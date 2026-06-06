@@ -1,0 +1,190 @@
+"""
+Download router for file distribution downloads.
+Target-based download system.
+"""
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
+from fastapi.responses import StreamingResponse
+from sqlalchemy.ext.asyncio import AsyncSession
+import urllib.parse
+from typing import Optional
+
+from app.database import get_db
+from app.middleware.rate_limit import check_rate_limit
+from app.config import settings
+from app.services.download import prepare_target_download, get_target_by_dl_token, get_files_for_target
+from app.services.gacha_engine import get_all_gacha_history_for_target
+
+
+router = APIRouter()
+
+
+@router.get("/{dl_token}")
+async def download_target_files(
+    dl_token: str,
+    request: Request,
+    gacha_set_id: Optional[int] = Query(None, description="ガチャセットIDで絞り込み"),
+    db: AsyncSession = Depends(get_db)
+):
+    """
+    Download files using a target's download token.
+
+    This endpoint is public (no authentication required) but requires a valid token.
+    Downloads all non-text files won by the target.
+    Pass gacha_set_id to download only files from a specific gacha set.
+    """
+    await check_rate_limit(request, settings.DOWNLOAD_RATE_LIMIT_PER_MINUTE, "download")
+
+    result = await prepare_target_download(db, dl_token, gacha_set_id=gacha_set_id)
+
+    if not result:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="無効なダウンロードリンクです"
+        )
+
+    zip_stream = result["zip_stream"]
+    filename = result["filename"]
+
+    encoded_filename = urllib.parse.quote(filename)
+    return StreamingResponse(
+        zip_stream,
+        media_type="application/zip",
+        headers={
+            "Content-Disposition": f"attachment; filename*=UTF-8''{encoded_filename}",
+        }
+    )
+
+
+@router.get("/{dl_token}/info")
+async def get_download_info(
+    dl_token: str,
+    request: Request,
+    db: AsyncSession = Depends(get_db)
+):
+    """
+    Get information about a target's download.
+
+    Returns information about what files are available for download.
+    """
+    await check_rate_limit(request, settings.DOWNLOAD_RATE_LIMIT_PER_MINUTE, "download-info")
+
+    target = await get_target_by_dl_token(db, dl_token)
+
+    if not target:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="無効なダウンロードリンクです"
+        )
+
+    if target.is_archived:
+        return {
+            "target_name": target.archived_name,
+            "is_archived": True,
+            "message": "このリンクは無効化されています"
+        }
+
+    from app.services.download import get_files_for_target
+
+    files = await get_files_for_target(db, target.id)
+
+    return {
+        "target_name": target.name,
+        "is_archived": False,
+        "file_count": len(files),
+        "files": [
+            {
+                "id": f.id,
+                "original_name": f.original_name,
+                "file_size": f.file_size,
+            }
+            for f in files
+        ]
+    }
+
+
+@router.get("/{dl_token}/gacha-history")
+async def get_gacha_history(
+    dl_token: str,
+    request: Request,
+    db: AsyncSession = Depends(get_db)
+):
+    """
+    Get gacha roll history for a target using download token.
+    
+    This endpoint is public (no authentication required) but requires a valid token.
+    Returns all gacha roll history for this target across all gacha sets.
+    """
+    await check_rate_limit(request, settings.DOWNLOAD_RATE_LIMIT_PER_MINUTE, "gacha-history")
+
+    target = await get_target_by_dl_token(db, dl_token)
+
+    if not target:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="無効なダウンロードリンクです"
+        )
+
+    if target.is_archived:
+        return {
+            "target_name": target.archived_name,
+            "is_archived": True,
+            "sets": []
+        }
+
+    history = await get_all_gacha_history_for_target(db, target.id)
+
+    return {
+        "target_name": target.name,
+        "is_archived": False,
+        "sets": history
+    }
+
+
+@router.get("/{dl_token}/file/{file_id}")
+async def download_single_file(
+    dl_token: str,
+    file_id: int,
+    request: Request,
+    db: AsyncSession = Depends(get_db)
+):
+    """
+    Download a single file using a target's download token.
+    The file must belong to the target (via gacha or common files).
+    """
+    from fastapi.responses import FileResponse
+    import os
+
+    await check_rate_limit(request, settings.DOWNLOAD_RATE_LIMIT_PER_MINUTE, "download")
+
+    target = await get_target_by_dl_token(db, dl_token)
+    if not target or target.is_archived:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="無効なダウンロードリンクです"
+        )
+
+    # Verify the file belongs to this target
+    files = await get_files_for_target(db, target.id)
+    file_obj = next((f for f in files if f.id == file_id), None)
+
+    if not file_obj:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="ファイルが見つかりません"
+        )
+
+    file_path = file_obj.file_path
+    if not os.path.exists(file_path):
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="ファイルが見つかりません"
+        )
+
+    encoded_filename = urllib.parse.quote(file_obj.original_name)
+    return FileResponse(
+        path=file_path,
+        media_type=file_obj.mime_type or "application/octet-stream",
+        headers={
+            "Content-Disposition": f"attachment; filename*=UTF-8''{encoded_filename}",
+        }
+    )

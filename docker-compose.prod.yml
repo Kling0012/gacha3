@@ -1,0 +1,134 @@
+name: gacha3-prod
+
+# =============================================================
+# 本番環境用 Docker Compose
+# 用途: Ubuntu サーバー上でのコンテナ運用
+# 外部公開: Caddy (リバースプロキシ) + FRP (トンネル)
+# ドメイン: irgatya.klinglab.site
+# =============================================================
+
+services:
+  # --------------------------------------------------
+  # PostgreSQL Database
+  # --------------------------------------------------
+  db:
+    image: postgres:15-alpine
+    container_name: gacha3-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+      POSTGRES_DB: ${POSTGRES_DB:-gacha3}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    # 本番ではDBポートを外部に露出しない
+    expose:
+      - "5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-postgres}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - internal
+
+  # --------------------------------------------------
+  # Redis (レートリミット用)
+  # --------------------------------------------------
+  redis:
+    image: redis:7-alpine
+    container_name: gacha3-redis
+    restart: unless-stopped
+    command: redis-server --save "" --appendonly no
+    expose:
+      - "6379"
+    networks:
+      - internal
+
+  # --------------------------------------------------
+  # FastAPI メインバックエンド
+  # --------------------------------------------------
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: gacha3-backend
+    restart: unless-stopped
+    env_file:
+      - ./backend/.env
+    environment:
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@db:5432/${POSTGRES_DB:-gacha3}
+      REDIS_URL: redis://redis:6379/0
+    volumes:
+      - backend_uploads:/app/uploads
+    # 内部ネットワークのみ。Caddyからアクセス
+    expose:
+      - "8000"
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_started
+    networks:
+      - internal
+    command: uvicorn app.main:app --host 0.0.0.0 --port 8000
+
+  # --------------------------------------------------
+  # FastAPI 管理者バックエンド（ローカルのみ）
+  # --------------------------------------------------
+  admin-backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: gacha3-admin-backend
+    restart: unless-stopped
+    env_file:
+      - ./backend/.env
+    environment:
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@db:5432/${POSTGRES_DB:-gacha3}
+      REDIS_URL: redis://redis:6379/0
+    volumes:
+      - backend_uploads:/app/uploads
+    # 内部ネットワークのみ（docker exec経由でアクセス）
+    expose:
+      - "8001"
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_started
+    networks:
+      - internal
+    command: uvicorn app.admin_main:app --host 0.0.0.0 --port 8001
+
+  # --------------------------------------------------
+  # Vue.js フロントエンド（本番ビルド + Nginx）
+  # Caddy / FRP はホスト上で別途設定
+  # Caddy のリバースプロキシ先: localhost:7083
+  # --------------------------------------------------
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile.prod
+      args:
+        VITE_API_URL: ""   # 同一オリジンなのでパスのみ使用
+        VITE_ADMIN_USERNAME: ${ADMIN_USERNAME:-admin}
+        VITE_ADMIN_PASSWORD: ${ADMIN_PASSWORD:-admin123}
+    container_name: gacha3-frontend
+    restart: unless-stopped
+    ports:
+      - "7083:80"   # 外部公開ポート
+    depends_on:
+      - backend
+    networks:
+      - internal
+
+volumes:
+  postgres_data:
+  backend_uploads:
+  redis_data:
+
+networks:
+  internal:
+    name: gacha3-prod-net
+    driver: bridge

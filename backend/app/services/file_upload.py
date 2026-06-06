@@ -1,0 +1,347 @@
+"""
+File service for file upload and management.
+"""
+import uuid
+import aiofiles
+from pathlib import Path
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy import select, func, case, or_
+from typing import Optional, List
+from fastapi import HTTPException, status, UploadFile
+
+from app.config import settings
+from app.models.file import File
+from app.models.user import User
+
+
+def get_upload_path(project_id: int) -> Path:
+    """Get the upload directory path for a project."""
+    upload_dir = Path(settings.UPLOAD_DIR) / "projects" / str(project_id)
+    upload_dir.mkdir(parents=True, exist_ok=True)
+    return upload_dir
+
+
+def generate_filename(original_name: str) -> str:
+    """Generate a unique filename while preserving extension."""
+    ext = Path(original_name).suffix
+    return f"{uuid.uuid4()}{ext}"
+
+
+def validate_file(file: UploadFile) -> None:
+    """Validate uploaded file."""
+    if not file.filename:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="ファイル名がありません"
+        )
+
+    # Check extension
+    ext = Path(file.filename).suffix.lstrip('.').lower()
+    if ext not in settings.ALLOWED_EXTENSIONS:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"許可されていないファイル形式です。許可: {', '.join(settings.ALLOWED_EXTENSIONS)}"
+        )
+
+
+async def upload_file(
+    db: AsyncSession,
+    project_id: int,
+    file: UploadFile,
+    user_id: int,
+    stock_quantity: Optional[int] = None,
+) -> File:
+    """
+    Upload a file to a project.
+
+    Args:
+        db: Database session
+        project_id: Project ID
+        file: Uploaded file
+        user_id: User ID uploading the file
+
+    Returns:
+        Created File instance
+    """
+    validate_file(file)
+
+    # Generate unique filename
+    filename = generate_filename(file.filename)
+    upload_dir = get_upload_path(project_id)
+    file_path = upload_dir / filename
+
+    # Read file content
+    content = await file.read()
+    file_size = len(content)
+
+    # Check file size
+    if file_size > settings.MAX_FILE_SIZE:
+        raise HTTPException(
+            status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+            detail=f"ファイルサイズが大きすぎます（最大 {settings.MAX_FILE_SIZE // 1024 // 1024}MB）"
+        )
+
+    # Check storage quota for the user
+    user_result = await db.execute(select(User).where(User.id == user_id))
+    user = user_result.scalar_one_or_none()
+    if user and user.storage_quota_bytes is not None:
+        # テキストエントリー(file_size=0)はクォータ対象外なので実際のファイルのみ集計
+        current_usage = await db.scalar(
+            select(func.coalesce(func.sum(File.file_size), 0)).where(
+                File.uploaded_by == user_id,
+                File.file_type == 'file'
+            )
+        ) or 0
+        if current_usage + file_size > user.storage_quota_bytes:
+            remaining = max(0, user.storage_quota_bytes - current_usage)
+            raise HTTPException(
+                status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+                detail=(
+                    f"ストレージ容量の上限に達しています。"
+                    f"残り {remaining / 1024 / 1024:.1f}MB / "
+                    f"アップロードファイル: {file_size / 1024 / 1024:.1f}MB"
+                )
+            )
+
+    # Save file
+    async with aiofiles.open(file_path, 'wb') as f:
+        await f.write(content)
+
+    # Create database record
+    file_record = File(
+        project_id=project_id,
+        filename=filename,
+        original_name=file.filename,
+        file_path=str(file_path),
+        file_size=file_size,
+        mime_type=file.content_type,
+        uploaded_by=user_id,
+        file_type='file',
+        stock_quantity=stock_quantity,
+    )
+
+    db.add(file_record)
+    await db.commit()
+    await db.refresh(file_record)
+
+    return file_record
+
+
+async def create_text_entry(
+    db: AsyncSession,
+    project_id: int,
+    label: str,
+    content: str,
+    user_id: int,
+    stock_quantity: Optional[int] = None,
+) -> File:
+    """
+    Create a text entry (e.g. external DL link) as a prize instead of an uploaded file.
+    Text entries do NOT count against the storage quota.
+    """
+    if not label.strip():
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="ラベルを入力してください"
+        )
+    if not content.strip():
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="テキスト内容を入力してください"
+        )
+
+    file_record = File(
+        project_id=project_id,
+        filename='text_entry',
+        original_name=label.strip(),
+        file_path='',
+        file_size=0,
+        mime_type='text/plain',
+        uploaded_by=user_id,
+        file_type='text',
+        text_content=content.strip(),
+        stock_quantity=stock_quantity,
+    )
+
+    db.add(file_record)
+    await db.commit()
+    await db.refresh(file_record)
+
+    return file_record
+
+
+async def get_project_files(
+    db: AsyncSession,
+    project_id: int,
+    search: Optional[str] = None,
+    file_type: Optional[str] = None,
+    stock_status: str = "all",
+    sort_by: str = "created_at",
+    sort_order: str = "desc",
+    page: int = 1,
+    page_size: int = 50,
+) -> tuple[List[File], int, dict[str, int]]:
+    """Get paginated project files with filtering, sorting, and summary stats."""
+    filters = [File.project_id == project_id]
+
+    trimmed_search = search.strip() if search else None
+    if trimmed_search:
+        search_term = f"%{trimmed_search}%"
+        filters.append(
+            or_(
+                File.original_name.ilike(search_term),
+                File.text_content.ilike(search_term),
+            )
+        )
+
+    if file_type in {"file", "text"}:
+        filters.append(File.file_type == file_type)
+
+    if stock_status == "unlimited":
+        filters.append(File.stock_quantity.is_(None))
+    elif stock_status == "finite":
+        filters.append(File.stock_quantity.is_not(None))
+        filters.append(File.stock_quantity > 0)
+    elif stock_status == "out_of_stock":
+        filters.append(File.stock_quantity == 0)
+
+    total = await db.scalar(
+        select(func.count(File.id)).where(*filters)
+    ) or 0
+
+    summary_row = (
+        await db.execute(
+            select(
+                func.count(File.id),
+                func.coalesce(func.sum(case((File.file_type == "file", 1), else_=0)), 0),
+                func.coalesce(func.sum(case((File.file_type == "text", 1), else_=0)), 0),
+                func.coalesce(func.sum(File.file_size), 0),
+                func.coalesce(func.sum(case((File.stock_quantity.is_(None), 1), else_=0)), 0),
+                func.coalesce(func.sum(case((File.stock_quantity == 0, 1), else_=0)), 0),
+            )
+            .where(File.project_id == project_id)
+        )
+    ).one()
+
+    sort_columns = {
+        "created_at": File.created_at,
+        "original_name": func.lower(File.original_name),
+        "file_size": File.file_size,
+    }
+
+    query = select(File).where(*filters)
+
+    if sort_by == "stock_quantity":
+        if sort_order == "asc":
+            query = query.order_by(
+                case((File.stock_quantity.is_(None), 1), else_=0).asc(),
+                File.stock_quantity.asc(),
+                File.id.desc(),
+            )
+        else:
+            query = query.order_by(
+                case((File.stock_quantity.is_(None), 1), else_=0).desc(),
+                File.stock_quantity.desc(),
+                File.id.desc(),
+            )
+    else:
+        sort_column = sort_columns.get(sort_by, File.created_at)
+        if sort_order == "asc":
+            query = query.order_by(sort_column.asc(), File.id.asc())
+        else:
+            query = query.order_by(sort_column.desc(), File.id.desc())
+
+    result = await db.execute(
+        query.offset((page - 1) * page_size).limit(page_size)
+    )
+
+    summary = {
+        "total_files": int(summary_row[0] or 0),
+        "uploaded_file_count": int(summary_row[1] or 0),
+        "text_entry_count": int(summary_row[2] or 0),
+        "total_bytes": int(summary_row[3] or 0),
+        "unlimited_stock_count": int(summary_row[4] or 0),
+        "out_of_stock_count": int(summary_row[5] or 0),
+    }
+
+    return list(result.scalars().all()), int(total), summary
+
+
+async def get_file_by_id(
+    db: AsyncSession,
+    file_id: int,
+    project_id: Optional[int] = None
+) -> Optional[File]:
+    """Get a file by ID, optionally filtering by project."""
+    query = select(File).where(File.id == file_id)
+
+    if project_id:
+        query = query.where(File.project_id == project_id)
+
+    result = await db.execute(query)
+    return result.scalar_one_or_none()
+
+
+async def delete_file(
+    db: AsyncSession,
+    file_id: int,
+    project_id: int
+) -> bool:
+    """
+    Delete a file from a project.
+
+    Returns True if deleted, False if not found.
+    """
+    file = await get_file_by_id(db, file_id, project_id)
+
+    if not file:
+        return False
+
+    # Delete physical file
+    try:
+        Path(file.file_path).unlink(missing_ok=True)
+    except Exception:
+        pass  # Ignore file system errors
+
+    # Delete database record
+    await db.delete(file)
+    await db.commit()
+
+    return True
+
+
+async def get_files_by_ids(
+    db: AsyncSession,
+    file_ids: List[int],
+    project_id: Optional[int] = None
+) -> List[File]:
+    """Get multiple files by their IDs."""
+    if not file_ids:
+        return []
+
+    query = select(File).where(File.id.in_(file_ids))
+
+    if project_id:
+        query = query.where(File.project_id == project_id)
+
+    result = await db.execute(query)
+    return list(result.scalars().all())
+
+
+async def update_file_stock(
+    db: AsyncSession,
+    file_id: int,
+    project_id: int,
+    stock_quantity: Optional[int],
+) -> Optional[File]:
+    """Update stock for a file. NULL means unlimited."""
+    file = await get_file_by_id(db, file_id, project_id)
+
+    if not file:
+        return None
+
+    file.stock_quantity = stock_quantity
+    await db.commit()
+    await db.refresh(file)
+
+    return file

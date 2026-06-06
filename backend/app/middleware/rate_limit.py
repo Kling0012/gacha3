@@ -1,0 +1,146 @@
+"""
+Rate limiting middleware for authentication and download endpoints.
+Uses Redis for persistent, multi-worker-safe rate limiting.
+Falls back to in-memory if Redis is unavailable.
+"""
+import time
+import logging
+from collections import defaultdict
+from fastapi import Request, HTTPException, status
+from starlette.middleware.base import BaseHTTPMiddleware
+from typing import Dict, Optional
+
+from app.config import settings
+
+logger = logging.getLogger(__name__)
+
+# Redis client (initialized lazily)
+_redis_client = None
+
+
+async def _get_redis():
+    """Get or create Redis client. Returns None if Redis is unavailable."""
+    global _redis_client
+    if _redis_client is not None:
+        return _redis_client
+    try:
+        import redis.asyncio as aioredis
+        client = aioredis.from_url(settings.REDIS_URL, decode_responses=True)
+        await client.ping()
+        _redis_client = client
+        logger.info("Redis rate limiter connected.")
+        return _redis_client
+    except Exception as e:
+        logger.warning(f"Redis unavailable, falling back to in-memory rate limiting: {e}")
+        return None
+
+
+# In-memory fallback store
+_fallback_store: Dict[str, list] = defaultdict(list)
+
+
+def _get_trusted_proxy_ips() -> set:
+    """Parse trusted proxy IPs from config."""
+    return {ip.strip() for ip in settings.TRUSTED_PROXY_IPS.split(",") if ip.strip()}
+
+
+def _get_client_ip(request: Request) -> str:
+    """
+    Extract real client IP from request.
+    Only trusts X-Forwarded-For / X-Real-IP headers when the direct
+    connection comes from a known trusted proxy IP.
+    """
+    direct_ip = request.client.host if request.client else "unknown"
+    trusted_proxies = _get_trusted_proxy_ips()
+
+    if direct_ip in trusted_proxies:
+        # Trust forwarded headers only from known proxies
+        forwarded = request.headers.get("X-Forwarded-For")
+        if forwarded:
+            # X-Forwarded-For: client, proxy1, proxy2 — take leftmost (real client)
+            return forwarded.split(",")[0].strip()
+        real_ip = request.headers.get("X-Real-IP")
+        if real_ip:
+            return real_ip.strip()
+
+    # Direct connection or untrusted proxy — use the actual connection IP
+    return direct_ip
+
+
+async def _is_rate_limited_redis(redis, key: str, limit: int, window: int = 60) -> bool:
+    """Check rate limit using Redis sliding window counter."""
+    try:
+        pipe = redis.pipeline()
+        now = int(time.time())
+        window_start = now - window
+
+        pipe.zremrangebyscore(key, 0, window_start)
+        pipe.zadd(key, {str(now): now})
+        pipe.zcard(key)
+        pipe.expire(key, window)
+        results = await pipe.execute()
+
+        count = results[2]
+        return count > limit
+    except Exception as e:
+        logger.warning(f"Redis rate limit check failed: {e}")
+        return False
+
+
+def _is_rate_limited_memory(key: str, limit: int, window: int = 60) -> bool:
+    """In-memory fallback rate limiter."""
+    now = time.time()
+    window_start = now - window
+    _fallback_store[key] = [ts for ts in _fallback_store[key] if ts > window_start]
+    if len(_fallback_store[key]) >= limit:
+        return True
+    _fallback_store[key].append(now)
+    return False
+
+
+async def check_rate_limit(request: Request, limit: int, prefix: str) -> None:
+    """
+    Check rate limit for the given request.
+    Raises HTTP 429 if limit exceeded.
+    """
+    client_ip = _get_client_ip(request)
+    key = f"ratelimit:{prefix}:{client_ip}"
+
+    redis = await _get_redis()
+    if redis:
+        limited = await _is_rate_limited_redis(redis, key, limit)
+    else:
+        limited = _is_rate_limited_memory(key, limit)
+
+    if limited:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="リクエスト回数が多すぎます。しばらく待ってから再度お試しください。",
+            headers={"Retry-After": "60"},
+        )
+
+
+class RateLimitMiddleware(BaseHTTPMiddleware):
+    """
+    Rate limiting middleware for authentication and download endpoints.
+    """
+
+    async def dispatch(self, request: Request, call_next):
+        """Apply rate limiting to specific endpoints."""
+        path = request.url.path
+        method = request.method
+
+        if path == "/api/auth/login" and method == "POST":
+            await check_rate_limit(request, settings.LOGIN_RATE_LIMIT_PER_MINUTE, "login")
+
+        # Password reset rate limits
+        if path == "/api/auth/forgot-password" and method == "POST":
+            # 3 requests per minute - strict to prevent email spam
+            await check_rate_limit(request, 3, "forgot_password")
+
+        if path == "/api/auth/reset-password" and method == "POST":
+            # 5 requests per minute - prevent brute force on 6-digit code
+            await check_rate_limit(request, 5, "reset_password")
+
+        return await call_next(request)
+

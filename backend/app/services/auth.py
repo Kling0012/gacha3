@@ -1,0 +1,160 @@
+"""
+Authentication service for user registration and login.
+"""
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy import select
+from typing import Optional
+from fastapi import HTTPException, status
+from datetime import datetime, timezone, timedelta
+
+from app.models.user import User
+from app.utils.security import hash_password, verify_password, create_access_token
+from app.config import settings
+
+
+async def get_user_by_email(db: AsyncSession, email: str) -> Optional[User]:
+    """Get a user by email address."""
+    result = await db.execute(select(User).where(User.email == email))
+    return result.scalar_one_or_none()
+
+
+async def get_user_by_id(db: AsyncSession, user_id: int) -> Optional[User]:
+    """Get a user by ID."""
+    result = await db.execute(select(User).where(User.id == user_id))
+    return result.scalar_one_or_none()
+
+
+async def create_user(
+    db: AsyncSession,
+    email: str,
+    password: str,
+    username: Optional[str] = None
+) -> User:
+    """
+    Create a new user.
+
+    Args:
+        db: Database session
+        email: User email
+        password: Plain text password
+        username: Optional username
+
+    Returns:
+        Created user instance
+    """
+    # Check if email already exists
+    existing_user = await get_user_by_email(db, email)
+    if existing_user:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="このメールアドレスは既に登録されています"
+        )
+
+    # Create user with hashed password
+    hashed_password = hash_password(password)
+    user = User(
+        email=email,
+        password_hash=hashed_password,
+        username=username,
+        site_role="normal",
+        storage_quota_bytes=settings.DEFAULT_STORAGE_QUOTA_BYTES
+    )
+
+    db.add(user)
+    await db.commit()
+    await db.refresh(user)
+
+    return user
+
+
+async def check_account_lockout(user: User) -> None:
+    """
+    Check if account is locked due to too many failed attempts.
+
+    Raises:
+        HTTPException: If account is locked
+    """
+    if user.locked_until:
+        if datetime.now(timezone.utc) < user.locked_until:
+            remaining = user.locked_until - datetime.now(timezone.utc)
+            remaining_minutes = int(remaining.total_seconds() / 60) + 1
+            raise HTTPException(
+                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                detail=f"アカウントがロックされています。{remaining_minutes}分後に再度お試しください。"
+            )
+        # Lockout expired, reset counter
+        user.failed_login_attempts = 0
+        user.locked_until = None
+
+
+async def record_failed_login(db: AsyncSession, user: User) -> None:
+    """
+    Record a failed login attempt and lock account if threshold exceeded.
+    """
+    user.failed_login_attempts = (user.failed_login_attempts or 0) + 1
+
+    if user.failed_login_attempts >= settings.MAX_LOGIN_ATTEMPTS:
+        user.locked_until = datetime.now(timezone.utc) + timedelta(
+            minutes=settings.LOCKOUT_DURATION_MINUTES
+        )
+        await db.commit()
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail=f"ログイン試行回数が上限を超えました。{settings.LOCKOUT_DURATION_MINUTES}分後に再度お試しください。"
+        )
+
+    await db.commit()
+
+
+async def reset_failed_attempts(db: AsyncSession, user: User) -> None:
+    """Reset failed login attempts after successful login."""
+    user.failed_login_attempts = 0
+    user.locked_until = None
+    await db.commit()
+
+
+async def authenticate_user(
+    db: AsyncSession,
+    email: str,
+    password: str
+) -> Optional[User]:
+    """
+    Authenticate a user by email and password.
+    Includes lockout protection.
+
+    Args:
+        db: Database session
+        email: User email
+        password: Plain text password
+
+    Returns:
+        User if authentication successful, None otherwise
+    """
+    user = await get_user_by_email(db, email)
+
+    if not user:
+        return None
+
+    # Check if account is locked
+    await check_account_lockout(user)
+
+    if not verify_password(password, user.password_hash):
+        await record_failed_login(db, user)
+        return None
+
+    if not user.is_active:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="アカウントが無効化されています"
+        )
+
+    # Reset failed attempts on successful login
+    await reset_failed_attempts(db, user)
+
+    return user
+
+
+def generate_auth_token(user: User) -> str:
+    """Generate JWT access token for a user."""
+    token_data = {"sub": user.id}
+    return create_access_token(token_data)

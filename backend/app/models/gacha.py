@@ -1,0 +1,150 @@
+"""
+Gacha-related models: GachaSet, GachaPrize, GachaRoll.
+"""
+from sqlalchemy import Column, Integer, String, DateTime, Boolean, Text, ForeignKey, Numeric
+from sqlalchemy.orm import relationship
+from sqlalchemy.sql import func
+from app.database import Base
+import enum
+
+
+class GachaSetStatus(str, enum.Enum):
+    """Gacha set status."""
+    DRAFT = "draft"  # Still being configured
+    ACTIVE = "active"  # Ready for rolling
+    DISTRIBUTED = "distributed"  # Finalized and distributed
+
+
+class DrawMode(str, enum.Enum):
+    """Gacha draw mode."""
+    EXHAUSTIBLE = "exhaustible"  # Legacy alias for exhaustible_set (後方互換)
+    EXHAUSTIBLE_SET = "exhaustible_set"  # No duplicate prizes in whole set (引切型/セット)
+    EXHAUSTIBLE_TARGET = "exhaustible_target"  # No duplicate prizes per target (引切型/対象者)
+    REPEATABLE = "repeatable"  # Allow duplicates (重複型)
+
+
+class ProbabilityMode(str, enum.Enum):
+    """Probability calculation mode."""
+    WEIGHT = "weight"  # Weightを使用した相対確率
+    FIXED = "fixed"  # タグ確率・個別固定確率を使用した絶対確率
+
+
+class GachaSet(Base):
+    """Gacha set containing prizes with weights."""
+
+    __tablename__ = "gacha_sets"
+
+    id = Column(Integer, primary_key=True, index=True)
+    project_id = Column(Integer, ForeignKey("projects.id"), nullable=False, index=True)
+    name = Column(String(255), nullable=False)
+    description = Column(Text, nullable=True)
+    draw_mode = Column(
+        String(20),
+        default=DrawMode.REPEATABLE.value,
+        nullable=False
+    )  # exhaustible_set / exhaustible_target / repeatable
+    probability_mode = Column(
+        String(20),
+        default=ProbabilityMode.WEIGHT.value,
+        nullable=False
+    )  # weight / fixed
+    source_set_id = Column(Integer, ForeignKey("gacha_sets.id"), nullable=True)  # Original set if copied
+    status = Column(
+        String(20),
+        default=GachaSetStatus.DRAFT.value,
+        nullable=False
+    )
+    pity_enabled = Column(Boolean, default=False, nullable=False)  # 天井機能ON/OFF
+    pity_count = Column(Integer, nullable=True)  # 天井回数
+    distributed_at = Column(DateTime(timezone=True), nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+    updated_at = Column(DateTime(timezone=True), onupdate=func.now())
+
+    # Relationships
+    project = relationship("Project", back_populates="gacha_sets", lazy="selectin")
+    prizes = relationship("GachaPrize", back_populates="gacha_set", lazy="selectin", order_by="GachaPrize.weight.desc()")
+    rolls = relationship("GachaRoll", back_populates="gacha_set", lazy="selectin")
+    distributions = relationship("Distribution", back_populates="gacha_set", lazy="selectin")
+    source_set = relationship("GachaSet", remote_side=[id], lazy="selectin", foreign_keys=[source_set_id])
+
+    @property
+    def is_exhaustible(self) -> bool:
+        """Check if this gacha set is exhaustible mode."""
+        return self.is_exhaustible_set or self.is_exhaustible_target
+
+    @property
+    def is_exhaustible_set(self) -> bool:
+        """Check if this gacha set is set-based exhaustible mode."""
+        return self.draw_mode in [DrawMode.EXHAUSTIBLE_SET.value, "exhaustible"]
+
+    @property
+    def is_exhaustible_target(self) -> bool:
+        """Check if this gacha set is target-based exhaustible mode."""
+        return self.draw_mode == DrawMode.EXHAUSTIBLE_TARGET.value
+
+    @property
+    def is_fixed_probability(self) -> bool:
+        """Check if this gacha set uses fixed probability mode."""
+        return self.probability_mode == ProbabilityMode.FIXED.value
+
+    @property
+    def has_rolls(self) -> bool:
+        """Check if this gacha set has any rolls (used for edit permission)."""
+        return len(self.rolls) > 0
+
+    def __repr__(self):
+        return f"<GachaSet(id={self.id}, name={self.name}, draw_mode={self.draw_mode}, probability_mode={self.probability_mode})>"
+
+
+class GachaPrize(Base):
+    """Prize within a gacha set with weight for probability calculation."""
+
+    __tablename__ = "gacha_prizes"
+
+    id = Column(Integer, primary_key=True, index=True)
+    gacha_set_id = Column(Integer, ForeignKey("gacha_sets.id"), nullable=False, index=True)
+    file_id = Column(Integer, ForeignKey("files.id"), nullable=True)  # NULL for lose prize
+    tag_id = Column(Integer, ForeignKey("prize_tags.id"), nullable=True)  # Prize tag (rarity)
+    name = Column(String(255), nullable=False)
+    description = Column(Text, nullable=True)
+    weight = Column(Integer, nullable=False, default=1)  # Weightモード用: 大きいほど当たりやすい
+
+    is_lose = Column(Boolean, default=False, nullable=False)
+    lose_message = Column(Text, nullable=True)  # Message shown when losing
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+    # Relationships
+    gacha_set = relationship("GachaSet", back_populates="prizes", lazy="selectin")
+    file = relationship("File", back_populates="gacha_prizes", lazy="selectin")
+    tag = relationship("PrizeTag", back_populates="prizes", lazy="selectin")
+    rolls = relationship("GachaRoll", back_populates="prize", lazy="selectin")
+
+    @property
+    def has_file(self) -> bool:
+        """Check if this prize has an associated file."""
+        return not self.is_lose and self.file_id is not None
+
+def __repr__(self):
+          return f"<GachaPrize(id={self.id}, name={self.name}, weight={self.weight})>"
+
+
+class GachaRoll(Base):
+    """Individual gacha roll record."""
+
+    __tablename__ = "gacha_rolls"
+
+    id = Column(Integer, primary_key=True, index=True)
+    gacha_set_id = Column(Integer, ForeignKey("gacha_sets.id"), nullable=False, index=True)
+    target_id = Column(Integer, ForeignKey("targets.id"), nullable=False, index=True)
+    gacha_prize_id = Column(Integer, ForeignKey("gacha_prizes.id"), nullable=False)
+    roll_number = Column(Integer, nullable=False)  # Roll number within the set for this target
+    is_pity = Column(Boolean, default=False, nullable=False)  # True if triggered by pity (天井)
+    rolled_at = Column(DateTime(timezone=True), server_default=func.now())
+
+    # Relationships
+    gacha_set = relationship("GachaSet", back_populates="rolls", lazy="selectin")
+    target = relationship("Target", back_populates="gacha_rolls", lazy="selectin")
+    prize = relationship("GachaPrize", back_populates="rolls", lazy="selectin")
+
+    def __repr__(self):
+        return f"<GachaRoll(id={self.id}, target_id={self.target_id}, prize_id={self.gacha_prize_id})>"

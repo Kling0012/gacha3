@@ -1,0 +1,1012 @@
+"""
+Gacha engine service for gacha set management and rolling.
+Supports both repeatable and exhaustible modes.
+Supports weight and fixed probability modes.
+"""
+import random
+import secrets
+from decimal import Decimal
+from datetime import datetime, timezone
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy import select, func
+from sqlalchemy.orm import selectinload
+from typing import Optional, List, Dict
+from fastapi import HTTPException, status
+
+from app.models.gacha import GachaSet, GachaPrize, GachaRoll, GachaSetStatus, DrawMode, ProbabilityMode
+from app.models.target import Target
+from app.models.distribution import Distribution
+from app.models.file import File
+from app.models.prize_tag import PrizeTag
+from app.services.probability_service import (
+    calculate_prize_probabilities,
+    weighted_random_select,
+    validate_gacha_set_probability,
+)
+
+
+async def get_gacha_set_by_id(
+    db: AsyncSession,
+    gacha_set_id: int,
+    project_id: Optional[int] = None
+) -> Optional[GachaSet]:
+    """Get a gacha set by ID, optionally filtering by project."""
+    query = select(GachaSet).options(
+        selectinload(GachaSet.prizes).selectinload(GachaPrize.file),
+        selectinload(GachaSet.prizes).selectinload(GachaPrize.tag),
+        selectinload(GachaSet.rolls)
+    ).where(GachaSet.id == gacha_set_id)
+
+    if project_id:
+        query = query.where(GachaSet.project_id == project_id)
+
+    result = await db.execute(query)
+    return result.scalar_one_or_none()
+
+
+async def get_project_gacha_sets(
+    db: AsyncSession,
+    project_id: int,
+    exclude_distributed: bool = False
+) -> List[GachaSet]:
+    """Get all gacha sets for a project."""
+    query = (
+        select(GachaSet)
+        .options(
+            selectinload(GachaSet.prizes).selectinload(GachaPrize.file),
+            selectinload(GachaSet.prizes).selectinload(GachaPrize.tag),
+            selectinload(GachaSet.rolls).selectinload(GachaRoll.target),
+            selectinload(GachaSet.rolls).selectinload(GachaRoll.prize).selectinload(GachaPrize.tag),
+        )
+        .where(GachaSet.project_id == project_id)
+        .order_by(GachaSet.created_at.desc())
+    )
+    if exclude_distributed:
+        query = query.where(GachaSet.status != GachaSetStatus.DISTRIBUTED.value)
+    result = await db.execute(query)
+    return list(result.scalars().all())
+
+
+async def create_gacha_set(
+    db: AsyncSession,
+    project_id: int,
+    name: str,
+    draw_mode: str = DrawMode.REPEATABLE.value,
+    probability_mode: str = ProbabilityMode.WEIGHT.value,
+    description: Optional[str] = None,
+    pity_enabled: bool = False,
+    pity_count: Optional[int] = None
+) -> GachaSet:
+    """Create a new gacha set with draw mode and probability mode."""
+    gacha_set = GachaSet(
+        project_id=project_id,
+        name=name,
+        description=description,
+        draw_mode=draw_mode,
+        probability_mode=probability_mode,
+        pity_enabled=pity_enabled,
+        pity_count=pity_count if pity_enabled else None,
+        status=GachaSetStatus.DRAFT.value
+    )
+
+    db.add(gacha_set)
+    await db.commit()
+    await db.refresh(gacha_set)
+
+    return gacha_set
+
+
+async def copy_gacha_set(
+    db: AsyncSession,
+    source_set_id: int,
+    new_name: Optional[str] = None,
+    draw_mode: Optional[str] = None
+) -> GachaSet:
+    """Copy a gacha set with all its prizes."""
+    source_set = await get_gacha_set_by_id(db, source_set_id)
+
+    if not source_set:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="コピー元のガチャセットが見つかりません"
+        )
+
+    # Create new set
+    new_set = GachaSet(
+        project_id=source_set.project_id,
+        name=new_name or f"{source_set.name} (コピー)",
+        description=source_set.description,
+        draw_mode=draw_mode or source_set.draw_mode,
+        probability_mode=source_set.probability_mode,
+        source_set_id=source_set.id,
+        pity_enabled=source_set.pity_enabled,
+        pity_count=source_set.pity_count,
+        status=GachaSetStatus.DRAFT.value
+    )
+
+    db.add(new_set)
+    await db.flush()  # Get ID
+
+    # Copy all prizes
+    for prize in source_set.prizes:
+        new_prize = GachaPrize(
+            gacha_set_id=new_set.id,
+            file_id=prize.file_id,
+            tag_id=prize.tag_id,
+            name=prize.name,
+            description=prize.description,
+            weight=prize.weight,
+            is_lose=prize.is_lose,
+            lose_message=prize.lose_message
+        )
+        db.add(new_prize)
+
+    await db.commit()
+    new_set = await get_gacha_set_by_id(db, new_set.id)
+
+    return new_set
+
+
+async def update_gacha_set(
+    db: AsyncSession,
+    gacha_set_id: int,
+    name: Optional[str] = None,
+    description: Optional[str] = None,
+    draw_mode: Optional[str] = None,
+    probability_mode: Optional[str] = None,
+    pity_enabled: Optional[bool] = None,
+    pity_count: Optional[int] = None
+) -> GachaSet:
+    """Update a gacha set. Only allowed if no rolls exist."""
+    gacha_set = await get_gacha_set_by_id(db, gacha_set_id)
+
+    if not gacha_set:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="ガチャセットが見つかりません"
+        )
+
+    # Check if there are any rolls
+    if gacha_set.rolls:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="既にガチャ実行履歴があるため編集できません。複製して新しいセットを作成してください。"
+        )
+
+    if name is not None:
+        gacha_set.name = name
+    if description is not None:
+        gacha_set.description = description
+    if draw_mode is not None:
+        gacha_set.draw_mode = draw_mode
+    if pity_enabled is not None:
+        gacha_set.pity_enabled = pity_enabled
+    if pity_count is not None:
+        gacha_set.pity_count = pity_count
+    if pity_enabled is False:
+        gacha_set.pity_count = None
+    if probability_mode is not None:
+        gacha_set.probability_mode = probability_mode
+
+    await db.commit()
+    await db.refresh(gacha_set)
+
+    return gacha_set
+
+
+async def add_gacha_prize(
+    db: AsyncSession,
+    gacha_set_id: int,
+    name: str,
+    weight: int,
+    file_id: Optional[int] = None,
+    description: Optional[str] = None,
+    is_lose: bool = False,
+    lose_message: Optional[str] = None,
+    tag_id: Optional[int] = None
+) -> GachaPrize:
+    """Add a prize to a gacha set."""
+    gacha_set = await get_gacha_set_by_id(db, gacha_set_id)
+    if not gacha_set:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="ガチャセットが見つかりません"
+        )
+
+    if gacha_set.status != GachaSetStatus.DRAFT.value:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="ドラフト状態のガチャセットにのみ景品を追加できます"
+        )
+
+    # If not a lose prize, verify file exists
+    if not is_lose and file_id:
+        file = await db.get(File, file_id)
+        if not file or file.project_id != gacha_set.project_id:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="ファイルが見つかりません"
+            )
+
+    prize = GachaPrize(
+        gacha_set_id=gacha_set_id,
+        file_id=file_id if not is_lose else None,
+        tag_id=tag_id,
+        name=name,
+        description=description,
+        weight=weight,
+        is_lose=is_lose,
+        lose_message=lose_message
+    )
+
+    db.add(prize)
+    await db.commit()
+    await db.refresh(prize)
+
+    return prize
+
+
+async def delete_gacha_prize(
+    db: AsyncSession,
+    gacha_set_id: int,
+    prize_id: int
+) -> bool:
+    """Delete a prize from a gacha set. Only allowed if no rolls exist."""
+    gacha_set = await get_gacha_set_by_id(db, gacha_set_id)
+
+    if not gacha_set:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="ガチャセットが見つかりません"
+        )
+
+    # Check if there are any rolls
+    if gacha_set.rolls:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="既にガチャ実行履歴があるため景品を削除できません"
+        )
+
+    prize = await db.get(GachaPrize, prize_id)
+    if not prize or prize.gacha_set_id != gacha_set_id:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="景品が見つかりません"
+        )
+
+    await db.delete(prize)
+    await db.commit()
+
+    return True
+
+
+async def delete_gacha_set(
+    db: AsyncSession,
+    gacha_set_id: int,
+    project_id: int
+) -> bool:
+    """Delete a gacha set. Only allowed if no rolls exist."""
+    gacha_set = await get_gacha_set_by_id(db, gacha_set_id, project_id=project_id)
+
+    if not gacha_set:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="ガチャセットが見つかりません"
+        )
+
+    if gacha_set.rolls:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="既にガチャ実行履歴があるため削除できません"
+        )
+
+    # Delete all prizes first
+    for prize in gacha_set.prizes:
+        await db.delete(prize)
+
+    await db.delete(gacha_set)
+    await db.commit()
+
+    return True
+
+
+async def update_gacha_set_status(
+    db: AsyncSession,
+    gacha_set_id: int,
+    new_status: str
+) -> GachaSet:
+    """Update the status of a gacha set.
+    
+    When activating (DRAFT -> ACTIVE), validates fixed probability mode if configured.
+    """
+    gacha_set = await get_gacha_set_by_id(db, gacha_set_id)
+
+    if not gacha_set:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="ガチャセットが見つかりません"
+        )
+
+    # Validate fixed probability mode when activating
+    if new_status == GachaSetStatus.ACTIVE.value and gacha_set.is_fixed_probability:
+        tags_dict = await _load_tags_for_set(db, gacha_set)
+        validation = validate_gacha_set_probability(gacha_set, list(gacha_set.prizes), tags_dict)
+        if not validation.is_valid:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="固定確率モードの設定が不正のためアクティブ化できません: " + "; ".join(validation.errors)
+            )
+
+    gacha_set.status = new_status
+
+    if new_status == GachaSetStatus.DISTRIBUTED.value:
+        gacha_set.distributed_at = datetime.now(timezone.utc)
+
+    await db.commit()
+    await db.refresh(gacha_set)
+
+    return gacha_set
+
+
+async def get_target_won_prize_ids(
+    db: AsyncSession,
+    gacha_set_id: int,
+    target_id: int
+) -> List[int]:
+    """Get list of prize IDs that target has already won (for exhaustible mode)."""
+    result = await db.execute(
+        select(GachaRoll.gacha_prize_id)
+        .where(
+            GachaRoll.gacha_set_id == gacha_set_id,
+            GachaRoll.target_id == target_id
+        )
+    )
+    return [row[0] for row in result.fetchall()]
+
+
+async def get_set_drawn_prize_ids(
+    db: AsyncSession,
+    gacha_set_id: int
+) -> List[int]:
+    """Get list of prize IDs already drawn in this set (for exhaustible mode)."""
+    result = await db.execute(
+        select(GachaRoll.gacha_prize_id)
+        .where(GachaRoll.gacha_set_id == gacha_set_id)
+    )
+    return [row[0] for row in result.fetchall()]
+
+
+async def _load_tags_for_set(db: AsyncSession, gacha_set: GachaSet) -> Dict[int, PrizeTag]:
+    """Load tags used by prizes in a gacha set as a dict {tag_id: PrizeTag}."""
+    tag_ids = {p.tag_id for p in gacha_set.prizes if p.tag_id is not None}
+    if not tag_ids:
+        return {}
+    result = await db.execute(
+        select(PrizeTag).where(PrizeTag.id.in_(tag_ids))
+    )
+    return {tag.id: tag for tag in result.scalars().all()}
+
+
+async def _load_stock_files_for_roll(
+    db: AsyncSession,
+    gacha_set: GachaSet,
+    is_test: bool,
+) -> Dict[int, File]:
+    """Load prize files used for stock checks. Non-test rolls lock the rows."""
+    prize_file_ids = sorted({
+        prize.file_id
+        for prize in gacha_set.prizes
+        if not prize.is_lose and prize.file_id is not None
+    })
+    if not prize_file_ids:
+        return {}
+
+    query = (
+        select(File)
+        .where(
+            File.project_id == gacha_set.project_id,
+            File.id.in_(prize_file_ids),
+        )
+    )
+    if not is_test:
+        query = query.with_for_update()
+
+    result = await db.execute(query)
+    return {file.id: file for file in result.scalars().all()}
+
+
+async def roll_gacha(
+    db: AsyncSession,
+    gacha_set_id: int,
+    target_id: int,
+    count: int,
+    is_test: bool = False
+) -> dict:
+    """
+    Roll gacha for a target.
+
+    Supports three draw modes:
+    - repeatable: Normal gacha, prizes can repeat
+    - exhaustible_set: Draw without replacement across the whole set
+    - exhaustible_target: Draw without replacement per target
+
+    Supports two probability modes:
+    - weight: Relative probability based on weight values
+    - fixed: Absolute probability based on tag probability and individual fixed probabilities
+
+    If is_test=True, does NOT save to DB (no rolls, no distribution).
+    Returns remaining_rolls for exhaustible mode.
+    """
+    gacha_set = await get_gacha_set_by_id(db, gacha_set_id)
+
+    if not gacha_set:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="ガチャセットが見つかりません"
+        )
+
+    if gacha_set.status != GachaSetStatus.ACTIVE.value:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="有効化されたガチャセットのみ実行できます"
+        )
+
+    if not gacha_set.prizes:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="ガチャセットに景品が登録されていません"
+        )
+
+    # Get target
+    target = await db.get(Target, target_id)
+    if not target or target.project_id != gacha_set.project_id:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="指定された対象者が見つかりません"
+        )
+
+    if target.is_archived:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="アーカイブされた対象者にはガチャを実行できません"
+        )
+
+    # Load tags for probability calculation
+    tags_dict = await _load_tags_for_set(db, gacha_set)
+
+    # Validate fixed probability mode before rolling
+    if gacha_set.is_fixed_probability:
+        validation = validate_gacha_set_probability(gacha_set, list(gacha_set.prizes), tags_dict)
+        if not validation.is_valid:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="固定確率モードの設定が不正です: " + "; ".join(validation.errors)
+            )
+
+    locked_stock_files = await _load_stock_files_for_roll(db, gacha_set, is_test=is_test)
+    remaining_stock_by_file_id = {
+        file_id: file.stock_quantity
+        for file_id, file in locked_stock_files.items()
+    }
+
+    def _has_available_stock(prize: GachaPrize) -> bool:
+        if prize.is_lose or prize.file_id is None:
+            return True
+        if prize.file_id not in locked_stock_files:
+            return False
+        remaining_stock = remaining_stock_by_file_id.get(prize.file_id)
+        return remaining_stock is None or remaining_stock > 0
+
+    def _consume_stock(prize: GachaPrize) -> None:
+        if prize.is_lose or prize.file_id is None:
+            return
+        if prize.file_id not in remaining_stock_by_file_id:
+            return
+        remaining_stock = remaining_stock_by_file_id[prize.file_id]
+        if remaining_stock is None:
+            return
+        remaining_stock_by_file_id[prize.file_id] = max(0, remaining_stock - 1)
+
+    def _collect_pity_prizes(target_won_files: set[int]) -> List[GachaPrize]:
+        pity_prizes: List[GachaPrize] = []
+        seen_file_ids = set(target_won_files)
+        for prize in gacha_set.prizes:
+            if prize.is_lose or not prize.file_id:
+                continue
+            if prize.file_id in seen_file_ids:
+                continue
+            if not _has_available_stock(prize):
+                continue
+            pity_prizes.append(prize)
+            seen_file_ids.add(prize.file_id)
+        return pity_prizes
+
+    def _get_stock_out_prize_names() -> List[str]:
+        stock_out_prize_names: List[str] = []
+        seen_names = set()
+        for prize in gacha_set.prizes:
+            if prize.is_lose or prize.file_id is None:
+                continue
+            if _has_available_stock(prize):
+                continue
+            if prize.name in seen_names:
+                continue
+            stock_out_prize_names.append(prize.name)
+            seen_names.add(prize.name)
+        return stock_out_prize_names
+
+    def _are_all_winning_prizes_out_of_stock() -> bool:
+        winning_prize_file_ids = {
+            prize.file_id
+            for prize in gacha_set.prizes
+            if not prize.is_lose and prize.file_id is not None and prize.file_id in locked_stock_files
+        }
+        if not winning_prize_file_ids:
+            return False
+
+        # 無限在庫の当たり景品がある場合は「全在庫切れ」ではない。
+        if any(remaining_stock_by_file_id.get(file_id) is None for file_id in winning_prize_file_ids):
+            return False
+
+        return all((remaining_stock_by_file_id.get(file_id) or 0) <= 0 for file_id in winning_prize_file_ids)
+
+    # Get current roll count for target in this set
+    current_count = await db.scalar(
+        select(func.count(GachaRoll.id)).where(
+            GachaRoll.gacha_set_id == gacha_set_id,
+            GachaRoll.target_id == target_id
+        )
+    ) or 0
+
+    # Get file_ids the target already owns in this gacha set for is_new check
+    existing_file_ids_result = await db.execute(
+        select(GachaPrize.file_id)
+        .join(GachaRoll)
+        .where(
+            GachaRoll.gacha_set_id == gacha_set_id,
+            GachaRoll.target_id == target_id,
+            GachaPrize.file_id.isnot(None),
+            GachaPrize.is_lose == False
+        )
+        .distinct()
+    )
+    already_owned_file_ids = set(row[0] for row in existing_file_ids_result.fetchall())
+
+    # Get prize_ids the target already owns in this gacha set (for file-less prizes)
+    existing_prize_ids_result = await db.execute(
+        select(GachaRoll.gacha_prize_id)
+        .where(
+            GachaRoll.gacha_set_id == gacha_set_id,
+            GachaRoll.target_id == target_id,
+        )
+        .distinct()
+    )
+    already_owned_prize_ids = set(row[0] for row in existing_prize_ids_result.fetchall())
+
+    # For exhaustible mode: get already drawn prizes based on exhaust scope
+    won_prize_ids = []
+    if gacha_set.is_exhaustible_set:
+        won_prize_ids = await get_set_drawn_prize_ids(db, gacha_set_id)
+    elif gacha_set.is_exhaustible_target:
+        won_prize_ids = await get_target_won_prize_ids(db, gacha_set_id, target_id)
+
+    # Get available prizes for exhaustible mode
+    available_prizes = [
+        p for p in gacha_set.prizes
+        if p.id not in won_prize_ids and _has_available_stock(p)
+    ]
+
+    # Check pity (天井)
+    pity_triggered = False
+    if gacha_set.pity_enabled and gacha_set.pity_count:
+        rolls_after = current_count + count
+        if rolls_after >= gacha_set.pity_count:
+            pity_triggered = True
+
+    if gacha_set.is_exhaustible and not pity_triggered and count > len(available_prizes):
+        scope_label = "セット" if gacha_set.is_exhaustible_set else "対象者"
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"引切型（{scope_label}ベース）の残り抽選可能回数は {len(available_prizes)} 回です"
+        )
+
+    # For exhaustible mode: check if exhausted
+    if gacha_set.is_exhaustible and not available_prizes and not pity_triggered:
+        return {
+            "target_id": target_id,
+            "target_name": target.name,
+            "gacha_set_id": gacha_set_id,
+            "gacha_set_name": gacha_set.name,
+            "draw_mode": gacha_set.draw_mode,
+            "total_rolls": 0,
+            "remaining_rolls": 0,
+            "exhausted": True,
+            "is_pity": False,
+            "stock_out_prize_names": _get_stock_out_prize_names(),
+            "all_prizes_out_of_stock": _are_all_winning_prizes_out_of_stock(),
+            "results": [],
+            "summary": {
+                "total_rolls": 0,
+                "wins": 0,
+                "loses": 0,
+                "unique_files": 0,
+                "file_ids": []
+            }
+        }
+
+    # Helper to build tag dict
+    def _tag_dict(prize):
+        if prize.tag:
+            return {"id": prize.tag.id, "name": prize.tag.name, "color": prize.tag.color}
+        return None
+
+    # Roll!
+    results = []
+    won_files = []
+    lose_count = 0
+    actual_rolls = 0
+    new_file_ids_this_session = set()  # Track files won in this roll session
+    new_prize_ids_this_session = set()  # Track file-less prizes won in this roll session
+
+    for i in range(count):
+        roll_number = current_count + i + 1
+
+        # Check pity: if target reaches pity_count, give all remaining un-won prizes
+        if gacha_set.pity_enabled and gacha_set.pity_count and roll_number >= gacha_set.pity_count and not pity_triggered:
+            # Will be handled after the loop
+            pass
+
+        if gacha_set.is_exhaustible:
+            # Refresh available prizes after each roll
+            current_available = [
+                p for p in gacha_set.prizes
+                if p.id not in won_prize_ids and _has_available_stock(p)
+            ]
+
+            if not current_available:
+                # Exhausted - stop rolling
+                break
+        else:
+            # Repeatable - all prizes available
+            current_available = [p for p in gacha_set.prizes if _has_available_stock(p)]
+
+            if not current_available:
+                break
+
+        # Calculate probabilities and select prize
+        available_ids = [p.id for p in current_available]
+        probabilities = calculate_prize_probabilities(
+            gacha_set, list(gacha_set.prizes), tags_dict, available_ids
+        )
+        selected_prize = weighted_random_select(current_available, probabilities)
+
+        # Record roll (skip if test mode)
+        if not is_test:
+            roll = GachaRoll(
+                gacha_set_id=gacha_set_id,
+                target_id=target_id,
+                gacha_prize_id=selected_prize.id,
+                roll_number=roll_number,
+                is_pity=False
+            )
+            db.add(roll)
+
+        # Track for exhaustible mode (set-wide)
+        if gacha_set.is_exhaustible:
+            won_prize_ids.append(selected_prize.id)
+
+        # Determine if this is a new prize for the target
+        is_new = True
+        if selected_prize.is_lose:
+            is_new = False
+        elif selected_prize.file_id:
+            if selected_prize.file_id in already_owned_file_ids or selected_prize.file_id in new_file_ids_this_session:
+                is_new = False
+            else:
+                new_file_ids_this_session.add(selected_prize.file_id)
+        else:
+            # file_id が None の非ロス景品は prize_id で判定
+            if selected_prize.id in already_owned_prize_ids or selected_prize.id in new_prize_ids_this_session:
+                is_new = False
+            else:
+                new_prize_ids_this_session.add(selected_prize.id)
+
+        # Track results
+        result = {
+            "roll_number": roll_number,
+            "prize_id": selected_prize.id,
+            "prize_name": selected_prize.name,
+            "is_lose": selected_prize.is_lose,
+            "is_pity": False,
+            "is_new": is_new,
+            "file_id": selected_prize.file_id if not selected_prize.is_lose else None,
+            "lose_message": selected_prize.lose_message if selected_prize.is_lose else None,
+            "tag": _tag_dict(selected_prize),
+            "prize": {
+                "id": selected_prize.id,
+                "name": selected_prize.name,
+                "is_lose": selected_prize.is_lose,
+                "lose_message": selected_prize.lose_message,
+            }
+        }
+        results.append(result)
+        actual_rolls += 1
+
+        if selected_prize.is_lose:
+            lose_count += 1
+        elif selected_prize.file_id:
+            won_files.append(selected_prize.file_id)
+        _consume_stock(selected_prize)
+
+    # Handle pity (天井): give all remaining un-won non-lose prizes
+    if pity_triggered and not is_test:
+        # Get all file IDs already won by this target
+        target_won_file_result = await db.execute(
+            select(GachaPrize.file_id)
+            .join(GachaRoll)
+            .where(
+                GachaRoll.target_id == target_id,
+                GachaPrize.file_id.isnot(None),
+                GachaPrize.is_lose == False
+            )
+            .distinct()
+        )
+        target_won_files = set(row[0] for row in target_won_file_result.fetchall())
+        # Also include files won in this session
+        target_won_files.update(new_file_ids_this_session)
+
+        # Find un-won non-lose prizes in this set with stock remaining
+        unwon_prizes = _collect_pity_prizes(target_won_files)
+
+        pity_roll_number = current_count + actual_rolls + 1
+        for prize in unwon_prizes:
+            roll = GachaRoll(
+                gacha_set_id=gacha_set_id,
+                target_id=target_id,
+                gacha_prize_id=prize.id,
+                roll_number=pity_roll_number,
+                is_pity=True
+            )
+            db.add(roll)
+
+            is_new = prize.file_id not in already_owned_file_ids and prize.file_id not in new_file_ids_this_session
+            new_file_ids_this_session.add(prize.file_id)
+
+            result = {
+                "roll_number": pity_roll_number,
+                "prize_id": prize.id,
+                "prize_name": prize.name,
+                "is_lose": False,
+                "is_pity": True,
+                "is_new": is_new,
+                "file_id": prize.file_id,
+                "lose_message": None,
+                "tag": _tag_dict(prize),
+                "prize": {
+                    "id": prize.id,
+                    "name": prize.name,
+                    "is_lose": False,
+                    "lose_message": None,
+                }
+            }
+            results.append(result)
+            won_files.append(prize.file_id)
+            _consume_stock(prize)
+            pity_roll_number += 1
+            actual_rolls += 1
+    elif pity_triggered and is_test:
+        # Test mode pity: simulate giving un-won prizes
+        target_won_files = set(already_owned_file_ids)
+        target_won_files.update(new_file_ids_this_session)
+        unwon_prizes = _collect_pity_prizes(target_won_files)
+        pity_roll_number = current_count + actual_rolls + 1
+        for prize in unwon_prizes:
+            is_new = prize.file_id not in already_owned_file_ids and prize.file_id not in new_file_ids_this_session
+            new_file_ids_this_session.add(prize.file_id)
+            result = {
+                "roll_number": pity_roll_number,
+                "prize_id": prize.id,
+                "prize_name": prize.name,
+                "is_lose": False,
+                "is_pity": True,
+                "is_new": is_new,
+                "file_id": prize.file_id,
+                "lose_message": None,
+                "tag": _tag_dict(prize),
+                "prize": {
+                    "id": prize.id,
+                    "name": prize.name,
+                    "is_lose": False,
+                    "lose_message": None,
+                }
+            }
+            results.append(result)
+            won_files.append(prize.file_id)
+            _consume_stock(prize)
+            pity_roll_number += 1
+            actual_rolls += 1
+
+    if not is_test:
+        for file_id, remaining_stock in remaining_stock_by_file_id.items():
+            file = locked_stock_files[file_id]
+            if file.stock_quantity is not None:
+                file.stock_quantity = remaining_stock
+        await db.commit()
+
+    # Calculate remaining rolls for exhaustible mode
+    remaining_rolls = None
+    exhausted = False
+    if gacha_set.is_exhaustible:
+        remaining_available = [
+            p for p in gacha_set.prizes
+            if p.id not in won_prize_ids and _has_available_stock(p)
+        ]
+        remaining_rolls = len(remaining_available)
+        exhausted = remaining_rolls == 0
+
+    # Build summary
+    summary = {
+        "total_rolls": actual_rolls,
+        "wins": actual_rolls - lose_count,
+        "loses": lose_count,
+        "unique_files": len(set(won_files)),
+        "file_ids": list(set(won_files))
+    }
+
+    return {
+        "target_id": target_id,
+        "target_name": target.name,
+        "gacha_set_id": gacha_set_id,
+        "gacha_set_name": gacha_set.name,
+        "draw_mode": gacha_set.draw_mode,
+        "total_rolls": actual_rolls,
+        "remaining_rolls": remaining_rolls,
+        "exhausted": exhausted,
+        "is_pity": pity_triggered,
+        "stock_out_prize_names": _get_stock_out_prize_names(),
+        "all_prizes_out_of_stock": _are_all_winning_prizes_out_of_stock(),
+        "results": results,
+        "summary": summary
+    }
+
+
+async def get_target_gacha_summary(
+    db: AsyncSession,
+    gacha_set_id: int,
+    target_id: int
+) -> dict:
+    """Get a target's gacha summary for a set."""
+    result = await db.execute(
+        select(GachaRoll)
+        .options(selectinload(GachaRoll.prize))
+        .where(
+            GachaRoll.gacha_set_id == gacha_set_id,
+            GachaRoll.target_id == target_id
+        )
+        .order_by(GachaRoll.roll_number)
+    )
+    rolls = list(result.scalars().all())
+
+    if not rolls:
+        return {
+            "total_rolls": 0,
+            "wins": 0,
+            "loses": 0,
+            "file_ids": [],
+            "rolls": []
+        }
+
+    file_ids = []
+    for roll in rolls:
+        if not roll.prize.is_lose and roll.prize.file_id:
+            file_ids.append(roll.prize.file_id)
+
+    return {
+        "total_rolls": len(rolls),
+        "wins": len(rolls) - len([r for r in rolls if r.prize.is_lose]),
+        "loses": len([r for r in rolls if r.prize.is_lose]),
+        "file_ids": list(set(file_ids)),
+        "rolls": [
+            {
+                "roll_number": r.roll_number,
+                "prize_name": r.prize.name,
+                "is_lose": r.prize.is_lose,
+                "file_id": r.prize.file_id if not r.prize.is_lose else None
+            }
+            for r in rolls
+        ]
+    }
+
+
+async def get_all_gacha_history_for_target(
+    db: AsyncSession,
+    target_id: int
+) -> List[dict]:
+    """Get all gacha history for a target across all gacha sets.
+    
+    Returns a list of gacha sets with their roll history.
+    """
+    # Get all rolls for this target, grouped by gacha set
+    result = await db.execute(
+        select(GachaRoll)
+        .options(
+            selectinload(GachaRoll.prize),
+            selectinload(GachaRoll.gacha_set)
+        )
+        .where(GachaRoll.target_id == target_id)
+        .order_by(GachaRoll.gacha_set_id, GachaRoll.roll_number)
+    )
+    rolls = list(result.scalars().all())
+
+    if not rolls:
+        return []
+
+    # Group by gacha set
+    sets_map: Dict[int, dict] = {}
+    for roll in rolls:
+        gs_id = roll.gacha_set_id
+        if gs_id not in sets_map:
+            sets_map[gs_id] = {
+                "gacha_set_id": gs_id,
+                "gacha_set_name": roll.gacha_set.name if roll.gacha_set else "Unknown",
+                "total_rolls": 0,
+                "wins": 0,
+                "loses": 0,
+                "pity_count": 0,
+                "rolls": []
+            }
+        
+        sets_map[gs_id]["total_rolls"] += 1
+        if roll.prize.is_lose:
+            sets_map[gs_id]["loses"] += 1
+        else:
+            sets_map[gs_id]["wins"] += 1
+        if roll.is_pity:
+            sets_map[gs_id]["pity_count"] += 1
+        
+        sets_map[gs_id]["rolls"].append({
+            "roll_number": roll.roll_number,
+            "prize_name": roll.prize.name,
+            "is_lose": roll.prize.is_lose,
+            "is_pity": roll.is_pity,
+            "rolled_at": roll.rolled_at.isoformat() if roll.rolled_at else None
+        })
+
+    return list(sets_map.values())
+
+
+async def sync_target_distribution(
+    db: AsyncSession,
+    target_id: int,
+    project_id: int,
+    file_ids: List[int],
+    gacha_set_id: Optional[int] = None
+) -> Distribution:
+    """Create or update distribution for a target."""
+    result = await db.execute(
+        select(Distribution).where(
+            Distribution.target_id == target_id,
+            Distribution.project_id == project_id
+        )
+    )
+    distribution = result.scalar_one_or_none()
+
+    if not distribution:
+        distribution = Distribution(
+            project_id=project_id,
+            target_id=target_id,
+            gacha_set_id=gacha_set_id,
+            download_token=secrets.token_urlsafe(48),
+            file_ids=file_ids
+        )
+        db.add(distribution)
+    else:
+        # Merge file IDs
+        existing_ids = set(distribution.file_ids)
+        new_ids = set(file_ids)
+        distribution.file_ids = list(existing_ids | new_ids)
+
+    await db.commit()
+    await db.refresh(distribution)
+
+    return distribution

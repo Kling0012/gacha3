@@ -1,0 +1,388 @@
+"""
+Target router for managing gacha recipients.
+"""
+from fastapi import APIRouter, Depends, HTTPException, status, Request
+from sqlalchemy.ext.asyncio import AsyncSession
+from typing import List
+
+from app.database import get_db
+from app.models.user import User
+from app.routers.auth import get_current_user
+from app.schemas.target import (
+    TargetCreate,
+    TargetUpdate,
+    TargetResponse,
+    TargetListResponse,
+    TargetDLPageResponse,
+    TargetDLFileResponse,
+    TargetDLTextEntryResponse,
+    CommonFileAdd,
+    CommonFileRemove,
+)
+from app.services.target import (
+    get_project_targets,
+    get_target_by_id,
+    create_target,
+    update_target_name,
+    archive_target,
+    rotate_target_dl_token,
+    get_target_prize_stats,
+    get_target_dl_page_data,
+    add_common_file_to_target,
+    remove_common_file_from_target,
+)
+from app.services.project import is_project_owner
+
+router = APIRouter()
+
+
+# ============== Target CRUD Endpoints ==============
+
+@router.post("/projects/{project_id}/targets", response_model=TargetResponse, status_code=status.HTTP_201_CREATED)
+async def create_new_target(
+    project_id: int,
+    target_data: TargetCreate,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db)
+):
+    """
+    Create a new target (Project Owner only).
+    """
+    if not await is_project_owner(db, current_user.id, project_id):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="この操作にはプロジェクトオーナー権限が必要です"
+        )
+
+    target = await create_target(
+        db=db,
+        project_id=project_id,
+        name=target_data.name
+    )
+
+    # Build DL URL
+    dl_url = f"/dl/{target.dl_token}"
+
+    return TargetResponse(
+        id=target.id,
+        project_id=target.project_id,
+        name=target.name,
+        dl_token=target.dl_token,
+        dl_url=dl_url,
+        is_archived=target.is_archived,
+        archived_at=target.archived_at,
+        archived_name=target.archived_name,
+        created_at=target.created_at,
+        updated_at=target.updated_at,
+        prize_count=0,
+        file_count=0
+    )
+
+
+@router.get("/projects/{project_id}/targets", response_model=TargetListResponse)
+async def list_targets(
+    project_id: int,
+    include_archived: bool = False,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db)
+):
+    """
+    List all targets for a project.
+    """
+    if not await is_project_owner(db, current_user.id, project_id):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="この操作にはプロジェクトオーナー権限が必要です"
+        )
+
+    targets = await get_project_targets(db, project_id, include_archived)
+
+    items = []
+    for t in targets:
+        stats = await get_target_prize_stats(db, t.id)
+        dl_url = f"/dl/{t.dl_token}" if not t.is_archived else None
+
+        items.append(TargetResponse(
+            id=t.id,
+            project_id=t.project_id,
+            name=t.name,
+            dl_token=t.dl_token,
+            dl_url=dl_url,
+            is_archived=t.is_archived,
+            archived_at=t.archived_at,
+            archived_name=t.archived_name,
+            created_at=t.created_at,
+            updated_at=t.updated_at,
+            prize_count=stats["prize_count"],
+            file_count=stats["file_count"]
+        ))
+
+    return TargetListResponse(items=items, total=len(items))
+
+
+@router.patch("/projects/{project_id}/targets/{target_id}", response_model=TargetResponse)
+async def update_target(
+    project_id: int,
+    target_id: int,
+    target_data: TargetUpdate,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db)
+):
+    """
+    Update a target's name (Project Owner only).
+    """
+    if not await is_project_owner(db, current_user.id, project_id):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="この操作にはプロジェクトオーナー権限が必要です"
+        )
+
+    # SECURITY FIX (AUTHZ-VULN-04): Validate target belongs to the specified project
+    target = await update_target_name(db, target_id, target_data.name, project_id)
+
+    stats = await get_target_prize_stats(db, target.id)
+    dl_url = f"/dl/{target.dl_token}" if not target.is_archived else None
+
+    return TargetResponse(
+        id=target.id,
+        project_id=target.project_id,
+        name=target.name,
+        dl_token=target.dl_token,
+        dl_url=dl_url,
+        is_archived=target.is_archived,
+        archived_at=target.archived_at,
+        archived_name=target.archived_name,
+        created_at=target.created_at,
+        updated_at=target.updated_at,
+        prize_count=stats["prize_count"],
+        file_count=stats["file_count"]
+    )
+
+
+@router.delete("/projects/{project_id}/targets/{target_id}")
+async def delete_target(
+    project_id: int,
+    target_id: int,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db)
+):
+    """
+    Archive a target (soft delete) (Project Owner only).
+    """
+    if not await is_project_owner(db, current_user.id, project_id):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="この操作にはプロジェクトオーナー権限が必要です"
+        )
+
+    # SECURITY FIX (AUTHZ-VULN-04): Validate target belongs to the specified project
+    target = await archive_target(db, target_id, project_id)
+
+    return {
+        "message": "対象者をアーカイブしました",
+        "archived_name": target.archived_name,
+        "original_name_available": True
+    }
+
+
+@router.post("/projects/{project_id}/targets/{target_id}/rotate-token", response_model=TargetResponse)
+async def rotate_token(
+    project_id: int,
+    target_id: int,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db)
+):
+    """
+    Rotate the download token for a target (Project Owner only).
+    """
+    if not await is_project_owner(db, current_user.id, project_id):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="この操作にはプロジェクトオーナー権限が必要です"
+        )
+
+    # SECURITY FIX (AUTHZ-VULN-04): Validate target belongs to the specified project
+    target = await rotate_target_dl_token(db, target_id, project_id)
+
+    stats = await get_target_prize_stats(db, target.id)
+
+    return TargetResponse(
+        id=target.id,
+        project_id=target.project_id,
+        name=target.name,
+        dl_token=target.dl_token,
+        dl_url=f"/dl/{target.dl_token}",
+        is_archived=target.is_archived,
+        archived_at=target.archived_at,
+        archived_name=target.archived_name,
+        created_at=target.created_at,
+        updated_at=target.updated_at,
+        prize_count=stats["prize_count"],
+        file_count=stats["file_count"]
+    )
+
+
+# ============== Public DL Page Endpoint ==============
+
+@router.get("/dl/{dl_token}", response_model=TargetDLPageResponse)
+async def get_target_dl_page(
+    dl_token: str,
+    db: AsyncSession = Depends(get_db)
+):
+    """
+    Get target's download page (public, no auth required).
+    Shows all files won by this target plus any common files added directly.
+    """
+    data = await get_target_dl_page_data(db, dl_token)
+
+    files = [
+        TargetDLFileResponse(
+            id=f["id"],
+            original_name=f["original_name"],
+            file_size=f["file_size"],
+            mime_type=f["mime_type"],
+            won_at=f.get("won_at"),
+            gacha_set_name=f.get("gacha_set_name"),
+            gacha_set_id=f.get("gacha_set_id"),
+            tag_id=f.get("tag_id"),
+            tag_name=f.get("tag_name"),
+            is_common=f.get("is_common", False),
+            added_at=f.get("added_at"),
+        )
+        for f in data["files"]
+    ]
+
+    text_entries = [
+        TargetDLTextEntryResponse(
+            id=t["id"],
+            original_name=t["original_name"],
+            text_content=t["text_content"] or "",
+            won_at=t.get("won_at"),
+            gacha_set_name=t.get("gacha_set_name"),
+            gacha_set_id=t.get("gacha_set_id"),
+            tag_id=t.get("tag_id"),
+            tag_name=t.get("tag_name"),
+            is_common=t.get("is_common", False),
+            added_at=t.get("added_at"),
+        )
+        for t in data.get("text_entries", [])
+    ]
+
+    common_files = [
+        TargetDLFileResponse(
+            id=f["id"],
+            original_name=f["original_name"],
+            file_size=f["file_size"],
+            mime_type=f["mime_type"],
+            won_at=f.get("won_at"),
+            gacha_set_name=f.get("gacha_set_name"),
+            gacha_set_id=f.get("gacha_set_id"),
+            tag_id=f.get("tag_id"),
+            tag_name=f.get("tag_name"),
+            is_common=True,
+            added_at=f.get("added_at"),
+        )
+        for f in data.get("common_files", [])
+    ]
+
+    common_text_entries = [
+        TargetDLTextEntryResponse(
+            id=t["id"],
+            original_name=t["original_name"],
+            text_content=t["text_content"] or "",
+            won_at=t.get("won_at"),
+            gacha_set_name=t.get("gacha_set_name"),
+            gacha_set_id=t.get("gacha_set_id"),
+            tag_id=t.get("tag_id"),
+            tag_name=t.get("tag_name"),
+            is_common=True,
+            added_at=t.get("added_at"),
+        )
+        for t in data.get("common_text_entries", [])
+    ]
+
+    return TargetDLPageResponse(
+        target_name=data["target_name"],
+        is_archived=data["is_archived"],
+        files=files,
+        text_entries=text_entries,
+        common_files=common_files,
+        common_text_entries=common_text_entries,
+        total_files=data["total_files"],
+        total_size=data["total_size"]
+    )
+
+
+# ============== Common File Management Endpoints ==============
+
+@router.post("/projects/{project_id}/targets/{target_id}/common-files", response_model=TargetResponse)
+async def add_common_file(
+    project_id: int,
+    target_id: int,
+    data: CommonFileAdd,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db)
+):
+    """
+    Add a file to target's common files (Project Owner only).
+    This file will appear in a "Common" group on the target's DL page.
+    """
+    if not await is_project_owner(db, current_user.id, project_id):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="この操作にはプロジェクトオーナー権限が必要です"
+        )
+
+    target = await add_common_file_to_target(db, target_id, data.file_id, project_id)
+    stats = await get_target_prize_stats(db, target.id)
+
+    return TargetResponse(
+        id=target.id,
+        project_id=target.project_id,
+        name=target.name,
+        dl_token=target.dl_token,
+        dl_url=f"/dl/{target.dl_token}" if not target.is_archived else None,
+        is_archived=target.is_archived,
+        archived_at=target.archived_at,
+        archived_name=target.archived_name,
+        created_at=target.created_at,
+        updated_at=target.updated_at,
+        prize_count=stats["prize_count"],
+        file_count=stats["file_count"]
+    )
+
+
+@router.delete("/projects/{project_id}/targets/{target_id}/common-files", response_model=TargetResponse)
+async def remove_common_file(
+    project_id: int,
+    target_id: int,
+    data: CommonFileRemove,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db)
+):
+    """
+    Remove a file from target's common files (Project Owner only).
+    """
+    if not await is_project_owner(db, current_user.id, project_id):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="この操作にはプロジェクトオーナー権限が必要です"
+        )
+
+    target = await remove_common_file_from_target(db, target_id, data.file_id, project_id)
+    stats = await get_target_prize_stats(db, target.id)
+
+    return TargetResponse(
+        id=target.id,
+        project_id=target.project_id,
+        name=target.name,
+        dl_token=target.dl_token,
+        dl_url=f"/dl/{target.dl_token}" if not target.is_archived else None,
+        is_archived=target.is_archived,
+        archived_at=target.archived_at,
+        archived_name=target.archived_name,
+        created_at=target.created_at,
+        updated_at=target.updated_at,
+        prize_count=stats["prize_count"],
+        file_count=stats["file_count"]
+    )

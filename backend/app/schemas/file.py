@@ -1,0 +1,56 @@
+"""
+File-related Pydantic schemas.
+"""
+from datetime import datetime
+from typing import Optional, List
+from pydantic import BaseModel, Field
+
+
+class FileResponse(BaseModel):
+    """Schema for file response."""
+    id: int
+    project_id: int
+    filename: str
+    original_name: str
+    file_size: int
+    mime_type: Optional[str] = None
+    uploaded_by: int
+    file_type: str = 'file'  # 'file' or 'text'
+    text_content: Optional[str] = None
+    stock_quantity: Optional[int] = None
+    created_at: datetime
+
+    class Config:
+        from_attributes = True
+
+
+class FileListSummary(BaseModel):
+    """Summary metrics for all project files."""
+    total_files: int
+    uploaded_file_count: int
+    text_entry_count: int
+    total_bytes: int
+    unlimited_stock_count: int
+    out_of_stock_count: int
+
+
+class FileListResponse(BaseModel):
+    """Paginated file list response."""
+    items: List[FileResponse]
+    total: int
+    page: int
+    page_size: int
+    pages: int
+    summary: FileListSummary
+
+
+class TextEntryCreate(BaseModel):
+    """Schema for creating a text entry (external link etc.)."""
+    label: str  # 表示名（景品名など）
+    content: str  # テキスト内容（DLリンクなど）
+    stock_quantity: Optional[int] = Field(None, ge=0)
+
+
+class FileStockUpdate(BaseModel):
+    """Schema for updating file stock. NULL means unlimited."""
+    stock_quantity: Optional[int] = Field(None, ge=0)

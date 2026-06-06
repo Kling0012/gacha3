@@ -1,0 +1,571 @@
+"""
+Authentication router for user registration, login, and profile.
+"""
+from fastapi import APIRouter, Depends, HTTPException, status, Response, Request
+from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy import select
+from typing import Optional
+from datetime import datetime, timezone, timedelta
+from pydantic import BaseModel, EmailStr
+
+from app.config import settings
+from app.database import get_db
+from app.models.user import User
+from app.models.invitation import InvitationToken
+from app.models.password_reset import PasswordResetToken
+from app.schemas.user import (
+    UserCreate,
+    UserLogin,
+    UserResponse,
+    AuthResponse,
+)
+from app.services.auth import (
+    create_user,
+    authenticate_user,
+    generate_auth_token,
+    get_user_by_id,
+    get_user_by_email
+)
+from app.utils.security import decode_access_token, decode_refresh_token, create_refresh_token, hash_password
+from app.services.email import send_password_reset_email
+
+
+router = APIRouter()
+security = HTTPBearer()
+
+# Cookie settings
+COOKIE_NAME = "access_token"
+REFRESH_COOKIE_NAME = "refresh_token"
+COOKIE_MAX_AGE = settings.ACCESS_TOKEN_EXPIRE_MINUTES * 60  # Convert to seconds
+REFRESH_COOKIE_MAX_AGE = settings.REFRESH_TOKEN_EXPIRE_DAYS * 24 * 60 * 60
+
+
+def set_auth_cookie(response: Response, token: str) -> None:
+    """Set HttpOnly cookie with short-lived JWT access token."""
+    response.set_cookie(
+        key=COOKIE_NAME,
+        value=token,
+        max_age=COOKIE_MAX_AGE,
+        httponly=True,
+        secure=settings.ENVIRONMENT == "production",
+        samesite="lax",
+        path="/",
+    )
+
+
+def set_refresh_cookie(response: Response, token: str) -> None:
+    """Set HttpOnly cookie with long-lived refresh token."""
+    response.set_cookie(
+        key=REFRESH_COOKIE_NAME,
+        value=token,
+        max_age=REFRESH_COOKIE_MAX_AGE,
+        httponly=True,
+        secure=settings.ENVIRONMENT == "production",
+        samesite="lax",
+        path="/api/auth/refresh",  # Restrict to refresh endpoint only
+    )
+
+
+def clear_auth_cookie(response: Response) -> None:
+    """Clear the auth cookies."""
+    response.delete_cookie(
+        key=COOKIE_NAME,
+        httponly=True,
+        secure=settings.ENVIRONMENT == "production",
+        samesite="lax",
+        path="/",
+    )
+    response.delete_cookie(
+        key=REFRESH_COOKIE_NAME,
+        httponly=True,
+        secure=settings.ENVIRONMENT == "production",
+        samesite="lax",
+        path="/api/auth/refresh",
+    )
+
+
+async def get_current_user(
+    request: Request,
+    db: AsyncSession = Depends(get_db)
+) -> User:
+    """
+    Dependency to get the current authenticated user from JWT token.
+    Supports both cookie and bearer token authentication.
+    """
+    # Try cookie first
+    token = request.cookies.get(COOKIE_NAME)
+
+    # Fall back to bearer token
+    if not token:
+        credentials = await HTTPBearer(auto_error=False)(request)
+        if credentials:
+            token = credentials.credentials
+
+    if not token:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="認証が必要です",
+        )
+
+    payload = decode_access_token(token)
+
+    if payload is None:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="無効なトークンです",
+        )
+
+    user_id: Optional[int] = payload.get("sub")
+    if user_id is None:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="無効なトークンです",
+        )
+
+    user = await get_user_by_id(db, user_id)
+    if user is None:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="ユーザーが見つかりません",
+        )
+
+    if not user.is_active:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="アカウントが無効化されています"
+        )
+
+    return user
+
+
+async def get_current_user_optional(
+    request: Request,
+    db: AsyncSession = Depends(get_db)
+) -> Optional[User]:
+    """
+    Dependency to get the current user if authenticated, otherwise None.
+    """
+    try:
+        return await get_current_user(request, db)
+    except HTTPException:
+        return None
+
+
+async def get_current_super_admin(
+    current_user: User = Depends(get_current_user)
+) -> User:
+    """
+    Dependency to verify that the current user is a super admin.
+    """
+    if current_user.site_role != "super_admin":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="この操作にはサイト管理者権限が必要です"
+        )
+    return current_user
+
+
+# ==================== Login/Logout ====================
+
+@router.post("/login", response_model=AuthResponse)
+async def login(
+    response: Response,
+    credentials: UserLogin,
+    db: AsyncSession = Depends(get_db)
+):
+    """
+    Login with email and password.
+
+    Sets JWT token in HttpOnly cookie and returns user info.
+    """
+    user = await authenticate_user(
+        db=db,
+        email=credentials.email,
+        password=credentials.password
+    )
+
+    if not user:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="メールアドレスまたはパスワードが正しくありません",
+        )
+
+    access_token = generate_auth_token(user)
+    refresh_token = create_refresh_token(user.id)
+    set_auth_cookie(response, access_token)
+    set_refresh_cookie(response, refresh_token)
+
+    return AuthResponse(
+        access_token=access_token,
+        token_type="bearer",
+        user=UserResponse.model_validate(user)
+    )
+
+
+@router.post("/refresh")
+async def refresh_token(
+    request: Request,
+    response: Response,
+    db: AsyncSession = Depends(get_db)
+):
+    """
+    Issue a new access token using a valid refresh token.
+    The refresh token must be present in the HttpOnly cookie.
+    """
+    token = request.cookies.get(REFRESH_COOKIE_NAME)
+    if not token:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="リフレッシュトークンがありません",
+        )
+
+    payload = decode_refresh_token(token)
+    if payload is None:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="無効または期限切れのリフレッシュトークンです",
+        )
+
+    user_id = payload.get("sub")
+    from app.services.auth import get_user_by_id
+    user = await get_user_by_id(db, user_id)
+    if not user or not user.is_active:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="ユーザーが見つかりません",
+        )
+
+    new_access_token = generate_auth_token(user)
+    set_auth_cookie(response, new_access_token)
+
+    return {"access_token": new_access_token, "token_type": "bearer"}
+
+
+@router.post("/logout")
+async def logout(
+    response: Response
+):
+    """
+    Logout by clearing the auth cookie.
+    """
+    clear_auth_cookie(response)
+    return {"message": "ログアウトしました"}
+
+
+@router.get("/me", response_model=dict)
+async def get_me(
+    current_user: User = Depends(get_current_user)
+):
+    """
+    Get the current authenticated user's info.
+    """
+    return {
+        "user": UserResponse.model_validate(current_user)
+    }
+
+
+# ==================== Invitation Registration ====================
+
+def _mask_email(email: str) -> str:
+    """Return a masked version like t***@example.com"""
+    try:
+        local, domain = email.split("@", 1)
+        if len(local) <= 1:
+            return f"{local}***@{domain}"
+        return f"{local[0]}{'*' * (len(local) - 1)}@{domain}"
+    except Exception:
+        return "***"
+
+
+class InviteValidateResponse(BaseModel):
+    valid: bool
+    site_role: str
+    expires_at: datetime
+    invite_email: Optional[str] = None  # マスクされたメールアドレス
+    message: Optional[str] = None
+
+    class Config:
+        from_attributes = True
+
+
+class InviteRegisterRequest(BaseModel):
+    token: str
+    password: str
+    username: Optional[str] = None
+
+
+@router.get("/invite/validate", response_model=InviteValidateResponse)
+async def validate_invitation(
+    token: str,
+    db: AsyncSession = Depends(get_db)
+):
+    """
+    Validate an invitation token.
+    """
+    result = await db.execute(
+        select(InvitationToken).where(InvitationToken.token == token)
+    )
+    invitation = result.scalar_one_or_none()
+
+    if not invitation:
+        return InviteValidateResponse(
+            valid=False,
+            site_role="",
+            expires_at=datetime.now(timezone.utc),
+            message="無効な招待トークンです"
+        )
+
+    if invitation.used_at:
+        return InviteValidateResponse(
+            valid=False,
+            site_role="",
+            expires_at=invitation.expires_at,
+            message="この招待トークンは既に使用されています"
+        )
+
+    if datetime.now(timezone.utc) > (invitation.expires_at.replace(tzinfo=timezone.utc) if invitation.expires_at.tzinfo is None else invitation.expires_at):
+        return InviteValidateResponse(
+            valid=False,
+            site_role="",
+            expires_at=invitation.expires_at,
+            message="この招待トークンは有効期限が切れています"
+        )
+
+    return InviteValidateResponse(
+        valid=True,
+        site_role=invitation.site_role,
+        expires_at=invitation.expires_at,
+        invite_email=_mask_email(invitation.invite_email) if invitation.invite_email else None,
+        message=None
+    )
+
+
+@router.post("/invite/register", response_model=AuthResponse, status_code=status.HTTP_201_CREATED)
+async def register_with_invitation(
+    response: Response,
+    data: InviteRegisterRequest,
+    db: AsyncSession = Depends(get_db)
+):
+    """
+    Register a new user using an invitation token.
+    The user can choose their own email and password.
+    """
+    # Validate invitation token
+    result = await db.execute(
+        select(InvitationToken).where(InvitationToken.token == data.token)
+    )
+    invitation = result.scalar_one_or_none()
+
+    if not invitation:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="無効な招待トークンです"
+        )
+
+    if invitation.used_at:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="この招待トークンは既に使用されています"
+        )
+
+    if datetime.now(timezone.utc) > (invitation.expires_at.replace(tzinfo=timezone.utc) if invitation.expires_at.tzinfo is None else invitation.expires_at):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="この招待トークンは有効期限が切れています"
+        )
+
+    # 招待のメールアドレスを使用する
+    if not invitation.invite_email:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="この招待にはメールアドレスが設定されていません"
+        )
+
+    # Check if email is already taken
+    existing_user = await get_user_by_email(db, invitation.invite_email)
+    if existing_user:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="このメールアドレスは既に使用されています"
+        )
+
+    # Validate password
+    if len(data.password) < 8:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="パスワードは8文字以上で入力してください"
+        )
+    if len(data.password) > 100:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="パスワードは100文字以下で入力してください"
+        )
+
+    # Create user with the role specified in the invitation
+    user = await create_user(
+        db=db,
+        email=invitation.invite_email,
+        password=data.password,
+        username=data.username
+    )
+
+    # Set the site role from invitation
+    user.site_role = invitation.site_role
+
+    # Mark invitation as used
+    invitation.used_at = datetime.now(timezone.utc)
+    invitation.used_by = user.id
+
+    await db.commit()
+    await db.refresh(user)
+
+    # Generate auth token and set cookie
+    access_token = generate_auth_token(user)
+    set_auth_cookie(response, access_token)
+
+    return AuthResponse(
+        access_token=access_token,
+        token_type="bearer",
+        user=UserResponse.model_validate(user)
+    )
+
+
+# ==================== Password Reset ====================
+
+PASSWORD_RESET_EXPIRE_MINUTES = 15  # 認証コードの有効期限（分）
+
+
+class ForgotPasswordRequest(BaseModel):
+    email: EmailStr
+
+
+class ResetPasswordRequest(BaseModel):
+    email: EmailStr
+    code: str
+    new_password: str
+
+
+@router.post("/forgot-password")
+async def forgot_password(
+    data: ForgotPasswordRequest,
+    db: AsyncSession = Depends(get_db)
+):
+    """
+    Request a password reset code.
+    Sends a 6-digit verification code to the user's email if the account exists.
+    Always returns success to prevent email enumeration.
+    """
+    user = await get_user_by_email(db, data.email)
+
+    if user:
+        # Invalidate any existing reset tokens for this user
+        result = await db.execute(
+            select(PasswordResetToken).where(
+                PasswordResetToken.user_id == user.id,
+                PasswordResetToken.used_at.is_(None)
+            )
+        )
+        existing_tokens = result.scalars().all()
+        for token in existing_tokens:
+            token.used_at = datetime.now(timezone.utc)
+
+        # Create new reset token
+        reset_token = PasswordResetToken(
+            token=PasswordResetToken.generate_token(),
+            user_id=user.id,
+            expires_at=datetime.now(timezone.utc) + timedelta(minutes=PASSWORD_RESET_EXPIRE_MINUTES)
+        )
+        db.add(reset_token)
+        await db.commit()
+
+        # Send email
+        import logging
+        logger = logging.getLogger(__name__)
+        email_sent = send_password_reset_email(
+            to=user.email,
+            reset_code=reset_token.token,
+            expires_minutes=PASSWORD_RESET_EXPIRE_MINUTES
+        )
+        if not email_sent:
+            logger.error(f"Failed to send password reset email to {user.email}")
+
+    # Always return success to prevent email enumeration
+    return {
+        "message": "パスワードリセット用の認証コードを送信しました（メールアドレスが登録されている場合）"
+    }
+
+
+@router.post("/reset-password")
+async def reset_password(
+    response: Response,
+    data: ResetPasswordRequest,
+    db: AsyncSession = Depends(get_db)
+):
+    """
+    Reset password using the verification code.
+    """
+    # Find user by email
+    user = await get_user_by_email(db, data.email)
+    if not user:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="無効な認証コードです"
+        )
+
+    # Find valid reset token
+    result = await db.execute(
+        select(PasswordResetToken).where(
+            PasswordResetToken.token == data.code,
+            PasswordResetToken.user_id == user.id,
+            PasswordResetToken.used_at.is_(None)
+        )
+    )
+    reset_token = result.scalar_one_or_none()
+
+    if not reset_token:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="無効な認証コードです"
+        )
+
+    if reset_token.is_expired:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="認証コードの有効期限が切れています"
+        )
+
+    # Validate new password
+    if len(data.new_password) < 8:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="パスワードは8文字以上で入力してください"
+        )
+    if len(data.new_password) > 100:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="パスワードは100文字以下で入力してください"
+        )
+
+    # Update password
+    user.password_hash = hash_password(data.new_password)
+    user.failed_login_attempts = 0
+    user.locked_until = None
+
+    # Mark token as used
+    reset_token.used_at = datetime.now(timezone.utc)
+
+    await db.commit()
+    await db.refresh(user)
+
+    # Generate auth token and set cookie (auto-login)
+    access_token = generate_auth_token(user)
+    refresh_token = create_refresh_token(user.id)
+    set_auth_cookie(response, access_token)
+    set_refresh_cookie(response, refresh_token)
+
+    return AuthResponse(
+        access_token=access_token,
+        token_type="bearer",
+        user=UserResponse.model_validate(user)
+    )

@@ -1,0 +1,93 @@
+version: '3.8'
+name: gacha3-dev
+
+services:
+  # PostgreSQL Database
+  db:
+    image: postgres:15-alpine
+    container_name: gacha3-dev-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: gacha3
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    ports:
+      - "5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - internal
+
+  # Redis (for rate limiting)
+  redis:
+    image: redis:7-alpine
+    container_name: gacha3-dev-redis
+    restart: unless-stopped
+    command: redis-server --save "" --appendonly no
+    ports:
+      - "127.0.0.1:6379:6379"
+    networks:
+      - internal
+
+  # Mailpit (開発用メールサーバー - SMTP + Web UI)
+  mailpit:
+    image: axllent/mailpit:latest
+    container_name: gacha3-dev-mailpit
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8025:8025"  # Web UI
+      - "127.0.0.1:1025:1025"  # SMTP
+    networks:
+      - internal
+
+  # 統合アプリケーションコンテナ (Frontend + Backend + Admin-Backend)
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile.dev
+    container_name: gacha3-dev-app
+    restart: unless-stopped
+    env_file:
+      - ./backend/.env.dev
+    environment:
+      - DATABASE_URL=postgresql+asyncpg://postgres:postgres@db:5432/gacha3
+      - REDIS_URL=redis://redis:6379/0
+      # VITE_API_URL を空にしてViteプロキシ経由にする
+      # - VITE_API_URL=http://localhost:8000
+      # - VITE_ADMIN_API_URL=http://localhost:8001
+    volumes:
+      # ソースコード（ホットリロード用）
+      - ./backend:/app/backend
+      - ./frontend:/app/frontend
+      - /app/frontend/node_modules
+      # アップロードファイル
+      - backend_uploads:/app/backend/uploads
+      # supervisordログ
+      - supervisor_logs:/var/log/supervisor
+    ports:
+      - "5173:5173"   # Frontend (Vite)
+      - "8000:8000"   # Backend API
+      - "8001:8001"   # Admin API
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_started
+      mailpit:
+        condition: service_started
+    networks:
+      - internal
+
+volumes:
+  postgres_data:
+  backend_uploads:
+  supervisor_logs:
+
+networks:
+  internal:
+    name: gacha3-dev-net

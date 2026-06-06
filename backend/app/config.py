@@ -1,0 +1,106 @@
+"""
+Application configuration settings.
+"""
+from pydantic_settings import BaseSettings
+from pydantic import field_validator
+from typing import Optional
+import os
+import warnings
+
+
+class Settings(BaseSettings):
+    """Application settings loaded from environment variables."""
+
+    # Application
+    APP_NAME: str = "ガチャツール3.0"
+    APP_VERSION: str = "1.0.0"
+    DEBUG: bool = True
+    ENVIRONMENT: str = "development"  # development, staging, production
+
+    # Server
+    HOST: str = "0.0.0.0"
+    PORT: int = 8000
+
+    # Database
+    DATABASE_URL: str = "postgresql+asyncpg://postgres:postgres@localhost:5432/gacha3"
+
+    # JWT
+    SECRET_KEY: str = "your-secret-key-change-in-production"
+    ALGORITHM: str = "HS256"
+    ACCESS_TOKEN_EXPIRE_MINUTES: int = 60  # 1 hour (short-lived)
+    REFRESH_TOKEN_EXPIRE_DAYS: int = 7  # 7 days for refresh token
+
+    # Security: Login protection
+    MAX_LOGIN_ATTEMPTS: int = 5  # Max failed attempts before lockout
+    LOCKOUT_DURATION_MINUTES: int = 30  # Lockout duration in minutes
+    LOGIN_RATE_LIMIT_PER_MINUTE: int = 10  # Max login attempts per IP per minute
+    DOWNLOAD_RATE_LIMIT_PER_MINUTE: int = 20  # Max download attempts per IP per minute
+
+    # Redis (for rate limiting)
+    REDIS_URL: str = "redis://localhost:6379/0"
+
+    # Trusted proxy IPs (comma-separated) - only these can set X-Forwarded-For
+    # Set to the IP of your reverse proxy (e.g., Caddy, Nginx)
+    TRUSTED_PROXY_IPS: str = "127.0.0.1,::1"
+
+    # File Upload
+    UPLOAD_DIR: str = "uploads"
+    MAX_FILE_SIZE: int = 100 * 1024 * 1024  # 100MB
+    DEFAULT_STORAGE_QUOTA_BYTES: int = 100 * 1024 * 1024  # 100MB per user
+    ALLOWED_EXTENSIONS: set = {
+        "jpg", "jpeg", "png", "gif", "webp", "bmp", "tiff", "ico",  # Images
+        "mp4", "mov", "avi", "mkv", "webm", "flv", "wmv", "m4v",  # Videos
+        "mp3", "wav", "flac", "ogg", "aac", "m4a", "wma", "opus",  # Audio
+        "pdf", "zip", "rar", "7z",  # Documents/Archives
+        "txt", "csv", "json", "xml",  # Text
+        "doc", "docx", "xls", "xlsx", "ppt", "pptx",  # Office
+        "psd", "ai", "eps", "svg",  # Design
+    }
+
+    # Frontend
+    FRONTEND_URL: str = "http://localhost:5173"
+
+    # CORS
+    CORS_ORIGINS: list = ["http://localhost:5173", "http://localhost:3000"]
+
+    # SMTP / Email
+    SMTP_HOST: str = "localhost"
+    SMTP_PORT: int = 587
+    SMTP_USERNAME: str = ""
+    SMTP_PASSWORD: str = ""
+    SMTP_FROM: str = ""
+    SMTP_ENABLED: bool = False
+    SMTP_SKIP_SSL_VERIFY: bool = False  # 開発環境用：SSL証明書検証をスキップ
+
+    # Admin API Authentication
+    ADMIN_USERNAME: str = "admin"
+    ADMIN_PASSWORD: str = "admin"
+
+    @field_validator("SECRET_KEY")
+    @classmethod
+    def validate_secret_key(cls, v: str, info) -> str:
+        """Validate SECRET_KEY is not using default in production."""
+        environment = info.data.get("ENVIRONMENT", "development")
+        default_key = "your-secret-key-change-in-production"
+
+        if v == default_key and environment == "production":
+            raise ValueError(
+                "SECRET_KEY must be set in production! "
+                "Generate a secure key with: python -c \"import secrets; print(secrets.token_urlsafe(32))\""
+            )
+
+        if v == default_key and environment != "development":
+            warnings.warn(
+                "Using default SECRET_KEY in non-development environment. "
+                "Set a secure SECRET_KEY in .env file.",
+                UserWarning
+            )
+
+        return v
+
+    class Config:
+        env_file = ".env"
+        case_sensitive = True
+
+
+settings = Settings()

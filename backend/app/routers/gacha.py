@@ -1,0 +1,643 @@
+"""
+Gacha router for gacha set management and rolling.
+"""
+from fastapi import APIRouter, Depends, HTTPException, status
+from sqlalchemy.ext.asyncio import AsyncSession
+from typing import List, Optional
+
+from app.database import get_db
+from app.models.user import User
+from app.routers.auth import get_current_user
+from app.schemas.gacha import (
+    GachaSetCreate,
+    GachaSetUpdate,
+    GachaSetResponse,
+    GachaSetListResponse,
+    GachaSetCopyResponse,
+    GachaPrizeCreate,
+    GachaPrizeResponse,
+    GachaPrizeUpdate,
+    GachaRollRequest,
+    GachaRollResponse,
+    FinalizeResponse,
+)
+from app.services.gacha_engine import (
+    create_gacha_set,
+    get_gacha_set_by_id,
+    get_project_gacha_sets,
+    update_gacha_set,
+    copy_gacha_set,
+    add_gacha_prize,
+    delete_gacha_prize,
+    delete_gacha_set,
+    update_gacha_set_status,
+    roll_gacha,
+    get_target_gacha_summary,
+    sync_target_distribution,
+    _load_tags_for_set,
+)
+from app.services.probability_service import validate_gacha_set_probability
+from app.services.project import is_project_owner
+from app.models.gacha import GachaSetStatus
+
+router = APIRouter()
+
+
+def _build_prize_response(p, calculated_probability: Optional[float] = None) -> GachaPrizeResponse:
+    """Build a GachaPrizeResponse from a GachaPrize model."""
+    tag_dict = None
+    if p.tag:
+        tag_dict = {
+            "id": p.tag.id,
+            "name": p.tag.name,
+            "color": p.tag.color,
+            "probability": float(p.tag.probability) if p.tag.probability is not None else None,
+        }
+    file_dict = None
+    if p.file:
+        file_dict = {
+            "id": p.file.id,
+            "original_name": p.file.original_name,
+            "file_size": p.file.file_size,
+        }
+    return GachaPrizeResponse(
+        id=p.id,
+        gacha_set_id=p.gacha_set_id,
+        file_id=p.file_id,
+        tag_id=p.tag_id,
+        tag=tag_dict,
+        name=p.name,
+        description=p.description,
+        weight=p.weight,
+        is_lose=p.is_lose,
+        lose_message=p.lose_message,
+        created_at=p.created_at,
+        file=file_dict,
+        calculated_probability=calculated_probability,
+    )
+
+
+def _calc_fixed_probabilities(prizes_orm) -> dict:
+    """Calculate per-prize probabilities for fixed probability mode (tag probability divided equally)."""
+    from collections import defaultdict
+    prizes_by_tag = defaultdict(list)
+    for p in prizes_orm:
+        if p.tag_id and p.tag and p.tag.probability is not None:
+            prizes_by_tag[p.tag_id].append(p)
+    prob_map = {}
+    for tag_prizes in prizes_by_tag.values():
+        tag_prob = float(tag_prizes[0].tag.probability)
+        per = tag_prob / len(tag_prizes)
+        for p in tag_prizes:
+            prob_map[p.id] = per
+    return prob_map
+
+
+def _build_set_response(gs, prizes_list=None, prizes_copied: int = None) -> GachaSetResponse:
+    """Build a GachaSetResponse from a GachaSet model."""
+    if prizes_list is not None:
+        prizes = prizes_list
+    else:
+        prizes_orm = gs.prizes or []
+        is_fixed = gs.probability_mode and getattr(gs.probability_mode, 'value', gs.probability_mode) == 'fixed'
+        if is_fixed:
+            prob_map = _calc_fixed_probabilities(prizes_orm)
+            prizes = [_build_prize_response(p, calculated_probability=prob_map.get(p.id)) for p in prizes_orm]
+        else:
+            prizes = [_build_prize_response(p) for p in prizes_orm]
+    total_weight = sum(p.weight for p in gs.prizes) if gs.prizes else 0
+    roll_count = len(gs.rolls) if gs.rolls else 0
+    has_rolls = roll_count > 0
+    return GachaSetResponse(
+        id=gs.id,
+        project_id=gs.project_id,
+        name=gs.name,
+        description=gs.description,
+        draw_mode=gs.draw_mode,
+        probability_mode=gs.probability_mode,
+        source_set_id=gs.source_set_id,
+        status=gs.status,
+        pity_enabled=gs.pity_enabled,
+        pity_count=gs.pity_count,
+        distributed_at=gs.distributed_at,
+        created_at=gs.created_at,
+        prizes=prizes,
+        total_weight=total_weight,
+        roll_count=roll_count,
+        has_rolls=has_rolls,
+        can_edit=not has_rolls,
+        prizes_copied=prizes_copied,
+    )
+
+
+# ============== Gacha Set Endpoints ==============
+
+@router.post("/projects/{project_id}/gacha-sets", response_model=GachaSetResponse, status_code=status.HTTP_201_CREATED)
+async def create_new_gacha_set(
+    project_id: int,
+    gacha_data: GachaSetCreate,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db)
+):
+    """
+    Create a new gacha set (Project Owner only).
+    """
+    if not await is_project_owner(db, current_user.id, project_id):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="この操作にはプロジェクトオーナー権限が必要です"
+        )
+
+    gacha_set = await create_gacha_set(
+        db=db,
+        project_id=project_id,
+        name=gacha_data.name,
+        description=gacha_data.description,
+        draw_mode=gacha_data.draw_mode,
+        probability_mode=gacha_data.probability_mode,
+        pity_enabled=gacha_data.pity_enabled,
+        pity_count=gacha_data.pity_count
+    )
+
+    return GachaSetResponse(
+        id=gacha_set.id,
+        project_id=gacha_set.project_id,
+        name=gacha_set.name,
+        description=gacha_set.description,
+        draw_mode=gacha_set.draw_mode,
+        probability_mode=gacha_set.probability_mode,
+        source_set_id=gacha_set.source_set_id,
+        status=gacha_set.status,
+        pity_enabled=gacha_set.pity_enabled,
+        pity_count=gacha_set.pity_count,
+        distributed_at=gacha_set.distributed_at,
+        created_at=gacha_set.created_at,
+        prizes=[],
+        total_weight=0,
+        roll_count=0,
+        has_rolls=False,
+        can_edit=True
+    )
+
+
+@router.get("/projects/{project_id}/gacha-sets", response_model=GachaSetListResponse)
+async def list_gacha_sets(
+    project_id: int,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db)
+):
+    """
+    List all gacha sets for a project.
+    """
+    if not await is_project_owner(db, current_user.id, project_id):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="この操作にはプロジェクトオーナー権限が必要です"
+        )
+
+    gacha_sets = await get_project_gacha_sets(db, project_id, exclude_distributed=True)
+
+    items = [_build_set_response(gs) for gs in gacha_sets]
+
+    return GachaSetListResponse(items=items, total=len(items))
+
+
+@router.get("/projects/{project_id}/gacha-sets/{gacha_set_id}", response_model=GachaSetResponse)
+async def get_gacha_set_detail(
+    project_id: int,
+    gacha_set_id: int,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db)
+):
+    """
+    Get a specific gacha set.
+    """
+    if not await is_project_owner(db, current_user.id, project_id):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="この操作にはプロジェクトオーナー権限が必要です"
+        )
+
+    gacha_set = await get_gacha_set_by_id(db, gacha_set_id, project_id)
+
+    if not gacha_set:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="ガチャセットが見つかりません"
+        )
+
+    return _build_set_response(gacha_set)
+
+
+@router.patch("/projects/{project_id}/gacha-sets/{gacha_set_id}", response_model=GachaSetResponse)
+async def update_gacha_set_detail(
+    project_id: int,
+    gacha_set_id: int,
+    gacha_data: GachaSetUpdate,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db)
+):
+    """
+    Update a gacha set (only if no rolls exist).
+    """
+    if not await is_project_owner(db, current_user.id, project_id):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="この操作にはプロジェクトオーナー権限が必要です"
+        )
+
+    gacha_set = await update_gacha_set(
+        db=db,
+        gacha_set_id=gacha_set_id,
+        name=gacha_data.name,
+        description=gacha_data.description,
+        draw_mode=gacha_data.draw_mode,
+        probability_mode=gacha_data.probability_mode,
+        pity_enabled=gacha_data.pity_enabled,
+        pity_count=gacha_data.pity_count
+    )
+
+    return _build_set_response(gacha_set)
+
+
+@router.post("/projects/{project_id}/gacha-sets/{gacha_set_id}/copy", response_model=GachaSetResponse, status_code=status.HTTP_201_CREATED)
+async def copy_gacha_set_endpoint(
+    project_id: int,
+    gacha_set_id: int,
+    copy_data: dict,  # {name: str, draw_mode: str}
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db)
+):
+    """
+    Copy a gacha set with all its prizes.
+    """
+    if not await is_project_owner(db, current_user.id, project_id):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="この操作にはプロジェクトオーナー権限が必要です"
+        )
+
+    new_name = copy_data.get("name")
+    draw_mode = copy_data.get("draw_mode")
+
+    new_set = await copy_gacha_set(
+        db=db,
+        source_set_id=gacha_set_id,
+        new_name=new_name,
+        draw_mode=draw_mode
+    )
+
+    return _build_set_response(new_set, prizes_copied=len(new_set.prizes) if new_set.prizes else 0)
+
+
+@router.post("/projects/{project_id}/gacha-sets/{gacha_set_id}/activate")
+async def activate_gacha_set(
+    project_id: int,
+    gacha_set_id: int,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db)
+):
+    """
+    Activate a gacha set for rolling.
+    """
+    if not await is_project_owner(db, current_user.id, project_id):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="この操作にはプロジェクトオーナー権限が必要です"
+        )
+
+    gacha_set = await update_gacha_set_status(
+        db=db,
+        gacha_set_id=gacha_set_id,
+        new_status=GachaSetStatus.ACTIVE.value
+    )
+
+    return {"message": "ガチャセットを有効化しました", "status": gacha_set.status}
+
+
+@router.post("/projects/{project_id}/gacha-sets/{gacha_set_id}/archive")
+async def archive_gacha_set(
+    project_id: int,
+    gacha_set_id: int,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db)
+):
+    """
+    Archive (terminate) an active gacha set.
+    """
+    if not await is_project_owner(db, current_user.id, project_id):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="この操作にはプロジェクトオーナー権限が必要です"
+        )
+
+    gacha_set = await update_gacha_set_status(
+        db=db,
+        gacha_set_id=gacha_set_id,
+        new_status=GachaSetStatus.DISTRIBUTED.value
+    )
+
+    return {"message": "ガチャセットを終了しました", "status": gacha_set.status}
+
+
+@router.get("/projects/{project_id}/gacha-archive-history")
+async def get_gacha_history(
+    project_id: int,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db)
+):
+    """
+    Get history of gacha sets (including non-archived) for a project.
+    """
+    if not await is_project_owner(db, current_user.id, project_id):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="この操作にはプロジェクトオーナー権限が必要です"
+        )
+
+    all_sets = await get_project_gacha_sets(db, project_id)
+    history_sets = [gs for gs in all_sets if gs.rolls and len(gs.rolls) > 0]
+
+    items = []
+    for gs in history_sets:
+        roll_count = len(gs.rolls) if gs.rolls else 0
+        # Build rolls detail
+        rolls_detail = []
+        for r in gs.rolls:
+            tag_dict = None
+            if r.prize and r.prize.tag:
+                tag_dict = {"id": r.prize.tag.id, "name": r.prize.tag.name, "color": r.prize.tag.color}
+            rolls_detail.append({
+                "id": r.id,
+                "target_name": r.target.name if r.target else "(削除済み)",
+                "prize_name": r.prize.name if r.prize else "(削除済み)",
+                "is_lose": r.prize.is_lose if r.prize else False,
+                "is_pity": r.is_pity,
+                "tag": tag_dict,
+                "rolled_at": r.rolled_at.isoformat() if r.rolled_at else None,
+            })
+        items.append({
+            "id": gs.id,
+            "name": gs.name,
+            "description": gs.description,
+            "draw_mode": gs.draw_mode,
+            "status": gs.status,
+            "created_at": gs.created_at.isoformat() if gs.created_at else None,
+            "distributed_at": gs.distributed_at.isoformat() if gs.distributed_at else None,
+            "roll_count": roll_count,
+            "rolls": rolls_detail,
+        })
+
+    return {"items": items, "total": len(items)}
+
+
+@router.delete("/projects/{project_id}/gacha-sets/{gacha_set_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def remove_gacha_set(
+    project_id: int,
+    gacha_set_id: int,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db)
+):
+    """
+    Delete a gacha set (only if no rolls exist).
+    """
+    if not await is_project_owner(db, current_user.id, project_id):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="この操作にはプロジェクトオーナー権限が必要です"
+        )
+
+    await delete_gacha_set(db, gacha_set_id, project_id)
+
+
+# ============== Gacha Prize Endpoints ==============
+
+@router.post("/projects/{project_id}/gacha-sets/{gacha_set_id}/prizes", response_model=GachaPrizeResponse, status_code=status.HTTP_201_CREATED)
+async def add_prize(
+    project_id: int,
+    gacha_set_id: int,
+    prize_data: GachaPrizeCreate,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db)
+):
+    """
+    Add a prize to a gacha set (Project Owner only).
+    """
+    if not await is_project_owner(db, current_user.id, project_id):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="この操作にはプロジェクトオーナー権限が必要です"
+        )
+
+    prize = await add_gacha_prize(
+        db=db,
+        gacha_set_id=gacha_set_id,
+        name=prize_data.name,
+        weight=prize_data.weight,
+        file_id=prize_data.file_id,
+        description=prize_data.description,
+        is_lose=prize_data.is_lose,
+        lose_message=prize_data.lose_message,
+        tag_id=prize_data.tag_id,
+    )
+
+    return _build_prize_response(prize)
+
+
+@router.delete("/projects/{project_id}/gacha-sets/{gacha_set_id}/prizes/{prize_id}")
+async def remove_prize(
+    project_id: int,
+    gacha_set_id: int,
+    prize_id: int,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db)
+):
+    """
+    Remove a prize from a gacha set (only if no rolls exist).
+    """
+    if not await is_project_owner(db, current_user.id, project_id):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="この操作にはプロジェクトオーナー権限が必要です"
+        )
+
+    await delete_gacha_prize(db, gacha_set_id, prize_id)
+
+    return {"message": "景品を削除しました"}
+
+
+@router.patch("/projects/{project_id}/gacha-sets/{gacha_set_id}/prizes/{prize_id}", response_model=GachaPrizeResponse)
+async def update_prize(
+    project_id: int,
+    gacha_set_id: int,
+    prize_id: int,
+    prize_data: GachaPrizeUpdate,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db)
+):
+    """
+    Update a prize in a gacha set (only if no rolls exist).
+    """
+    if not await is_project_owner(db, current_user.id, project_id):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="この操作にはプロジェクトオーナー権限が必要です"
+        )
+
+    from app.models.gacha import GachaPrize
+    from sqlalchemy import select
+
+    # Verify the prize belongs to this gacha set
+    gacha_set = await get_gacha_set_by_id(db, gacha_set_id, project_id)
+    if not gacha_set:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="ガチャセットが見つかりません")
+    if gacha_set.rolls:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="既にガチャ実行履歴があるため景品を編集できません"
+        )
+
+    prize = await db.get(GachaPrize, prize_id)
+    if not prize or prize.gacha_set_id != gacha_set_id:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="景品が見つかりません")
+
+    if prize_data.name is not None:
+        prize.name = prize_data.name
+    if prize_data.description is not None:
+        prize.description = prize_data.description
+    if prize_data.weight is not None:
+        prize.weight = prize_data.weight
+    if prize_data.is_lose is not None:
+        prize.is_lose = prize_data.is_lose
+    if prize_data.lose_message is not None:
+        prize.lose_message = prize_data.lose_message
+    if prize_data.file_id is not None:
+        prize.file_id = prize_data.file_id
+    if prize_data.tag_id is not None:
+        prize.tag_id = prize_data.tag_id
+    elif 'tag_id' in prize_data.model_fields_set:
+        prize.tag_id = None
+
+    await db.commit()
+    await db.refresh(prize)
+    return _build_prize_response(prize)
+
+
+@router.get("/projects/{project_id}/gacha-sets/{gacha_set_id}/validate-probability")
+async def validate_probability_config(
+    project_id: int,
+    gacha_set_id: int,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db)
+):
+    """
+    Validate the probability configuration of a gacha set.
+    Returns validation result with errors, warnings, and calculated probabilities per prize.
+    """
+    if not await is_project_owner(db, current_user.id, project_id):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="この操作にはプロジェクトオーナー権限が必要です"
+        )
+
+    gacha_set = await get_gacha_set_by_id(db, gacha_set_id, project_id)
+    if not gacha_set:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="ガチャセットが見つかりません")
+
+    tags_dict = await _load_tags_for_set(db, gacha_set)
+    validation = validate_gacha_set_probability(gacha_set, list(gacha_set.prizes), tags_dict)
+    return validation.to_dict()
+
+
+# ============== Gacha Roll Endpoints ==============
+
+@router.post("/projects/{project_id}/gacha-sets/{gacha_set_id}/roll", response_model=GachaRollResponse)
+async def roll_gacha_for_target(
+    project_id: int,
+    gacha_set_id: int,
+    roll_data: GachaRollRequest,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db)
+):
+    """
+    Roll gacha for a target (Project Owner only).
+    """
+    if not await is_project_owner(db, current_user.id, project_id):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="この操作にはプロジェクトオーナー権限が必要です"
+        )
+
+    result = await roll_gacha(
+        db=db,
+        gacha_set_id=gacha_set_id,
+        target_id=roll_data.target_id,
+        count=roll_data.count
+    )
+
+    # Sync distribution if there are won files
+    if result["summary"]["file_ids"]:
+        await sync_target_distribution(
+            db=db,
+            target_id=roll_data.target_id,
+            project_id=project_id,
+            file_ids=result["summary"]["file_ids"],
+            gacha_set_id=gacha_set_id
+        )
+
+    return GachaRollResponse(**result)
+
+
+@router.post("/projects/{project_id}/gacha-sets/{gacha_set_id}/test-roll", response_model=GachaRollResponse)
+async def test_roll_gacha(
+    project_id: int,
+    gacha_set_id: int,
+    roll_data: GachaRollRequest,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db)
+):
+    """
+    Test roll gacha (no DB writes, results are not saved).
+    """
+    if not await is_project_owner(db, current_user.id, project_id):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="この操作にはプロジェクトオーナー権限が必要です"
+        )
+
+    result = await roll_gacha(
+        db=db,
+        gacha_set_id=gacha_set_id,
+        target_id=roll_data.target_id,
+        count=roll_data.count,
+        is_test=True
+    )
+
+    return GachaRollResponse(**result)
+
+
+# ============== Target Gacha History Endpoints ==============
+
+@router.get("/projects/{project_id}/targets/{target_id}/gacha-summary")
+async def get_target_summary(
+    project_id: int,
+    target_id: int,
+    gacha_set_id: Optional[int] = None,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db)
+):
+    """
+    Get gacha summary for a target.
+    """
+    if not await is_project_owner(db, current_user.id, project_id):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="この操作にはプロジェクトオーナー権限が必要です"
+        )
+
+    if gacha_set_id:
+        summary = await get_target_gacha_summary(db, gacha_set_id, target_id)
+        return summary
+    else:
+        # TODO: Get summary across all gacha sets
+        return {"message": "Please specify gacha_set_id"}

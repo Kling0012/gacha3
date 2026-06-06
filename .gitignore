@@ -1,0 +1,62 @@
+# 依存関係
+node_modules/
+__pycache__/
+*.pyc
+*.pyo
+.venv/
+venv/
+backend/venv/
+
+# 環境変数（機密情報）
+.env
+.env.local
+.env.*.local
+.env.prod
+backend/.env
+backend/.env.local
+
+# アップロードファイル
+backend/uploads/
+backend/test_uploads/
+
+# ビルド成果物
+dist/
+build/
+frontend/dist/
+
+# ログ
+*.log
+logs/
+
+# テストカバレッジ・キャッシュ
+backend/htmlcov/
+.coverage
+backend/.coverage
+.pytest_cache/
+backend/.pytest_cache/
+
+# バックアップ
+*.sql.gz
+*.tar.gz
+backups/*.dump
+backups/*.tar.gz
+backups/backup.log
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# OS
+.DS_Store
+Thumbs.db
+
+# 開発ツール（一時ファイル）
+.playwright-mcp/
+.spec-workflow/
+.claude/
+.serena/
+backend/.serena/
+screenshots/
+deliverables/

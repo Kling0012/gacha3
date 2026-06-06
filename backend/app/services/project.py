@@ -1,0 +1,336 @@
+"""
+Project service for project management operations.
+Simplified version: Owner-based access control.
+"""
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy import select, func, or_
+from sqlalchemy.orm import selectinload
+from typing import Optional, List
+from fastapi import HTTPException, status
+from pathlib import Path
+import hashlib
+
+from app.models.project import Project, ProjectStatus
+from app.models.user import User
+from app.models.gacha import GachaSet, GachaPrize, GachaRoll
+from app.models.target import Target
+from app.models.file import File
+from app.models.distribution import Distribution
+
+
+async def get_project_by_id(db: AsyncSession, project_id: int) -> Optional[Project]:
+    """Get a project by ID."""
+    result = await db.execute(
+        select(Project).where(Project.id == project_id)
+    )
+    return result.scalar_one_or_none()
+
+
+async def get_project_with_counts(db: AsyncSession, project_id: int) -> Optional[dict]:
+    """Get a project with target and gacha set counts."""
+    project = await get_project_by_id(db, project_id)
+    if not project:
+        return None
+
+    # Count active targets
+    target_count = await db.scalar(
+        select(func.count(Target.id)).where(
+            Target.project_id == project_id,
+            Target.is_archived == False
+        )
+    )
+
+    # Count gacha sets
+    gacha_count = await db.scalar(
+        select(func.count(GachaSet.id)).where(
+            GachaSet.project_id == project_id
+        )
+    )
+
+    # Count files uploaded to this project
+    file_count = await db.scalar(
+        select(func.count(File.id)).where(
+            File.project_id == project_id
+        )
+    )
+
+    return {
+        "project": project,
+        "target_count": target_count or 0,
+        "gacha_set_count": gacha_count or 0,
+        "file_count": file_count or 0,
+    }
+
+
+async def list_public_projects(
+    db: AsyncSession,
+    page: int = 1,
+    page_size: int = 20,
+    search: Optional[str] = None
+) -> tuple[List[Project], int]:
+    """
+    List public projects with optional search.
+
+    Returns tuple of (projects, total_count).
+    """
+    query = select(Project).where(
+        Project.status == ProjectStatus.ACTIVE.value,
+        Project.allow_search == True
+    )
+
+    if search:
+        search_term = f"%{search}%"
+        query = query.where(
+            or_(
+                Project.name.ilike(search_term),
+                Project.description.ilike(search_term)
+            )
+        )
+
+    # Count total
+    count_query = select(func.count()).select_from(query.subquery())
+    total = await db.scalar(count_query) or 0
+
+    # Paginate
+    query = query.order_by(Project.created_at.desc())
+    query = query.offset((page - 1) * page_size).limit(page_size)
+
+    result = await db.execute(query)
+    projects = list(result.scalars().all())
+
+    return projects, total
+
+
+async def create_project(
+    db: AsyncSession,
+    name: str,
+    owner_user_id: int,
+    description: Optional[str] = None,
+    is_public: bool = True,
+    password: Optional[str] = None,
+    allow_search: bool = True
+) -> Project:
+    """
+    Create a new project.
+
+    Args:
+        db: Database session
+        name: Project name
+        owner_user_id: User ID of the project owner
+        description: Optional description
+        is_public: Whether project is publicly visible
+        password: Optional password for access control
+        allow_search: Whether to show in search results
+
+    Returns:
+        Created project instance
+    """
+    # Verify owner user exists
+    owner_user = await db.get(User, owner_user_id)
+    if not owner_user:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="指定されたユーザーが見つかりません"
+        )
+
+    # Create project
+    project = Project(
+        name=name,
+        description=description,
+        is_public=is_public,
+        password=hashlib.sha256(password.encode()).hexdigest() if password else None,
+        allow_search=allow_search,
+        created_by=owner_user_id,
+        status=ProjectStatus.ACTIVE.value
+    )
+
+    db.add(project)
+    await db.commit()
+    await db.refresh(project)
+
+    return project
+
+
+async def get_user_projects(
+    db: AsyncSession,
+    user_id: int
+) -> List[Project]:
+    """
+    Get all projects owned by a user.
+
+    Returns list of projects.
+    """
+    result = await db.execute(
+        select(Project)
+        .where(Project.created_by == user_id)
+        .order_by(Project.created_at.desc())
+    )
+
+    return list(result.scalars().all())
+
+
+async def is_project_owner(db: AsyncSession, user_id: int, project_id: int) -> bool:
+    """Check if a user is the owner of a project."""
+    result = await db.execute(
+        select(Project).where(
+            Project.id == project_id,
+            Project.created_by == user_id
+        )
+    )
+    return result.scalar_one_or_none() is not None
+
+
+async def verify_project_access(
+    db: AsyncSession,
+    user_id: int,
+    project_id: int
+) -> Project:
+    """
+    Verify user has access to project and return it.
+    Raises HTTPException if no access.
+    """
+    project = await get_project_by_id(db, project_id)
+
+    if not project:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="プロジェクトが見つかりません"
+        )
+
+    if not await is_project_owner(db, user_id, project_id):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="このプロジェクトへのアクセス権限がありません"
+        )
+
+    return project
+
+
+async def archive_project(
+    db: AsyncSession,
+    project_id: int,
+    user_id: int
+) -> Project:
+    """Archive a project."""
+    project = await verify_project_access(db, user_id, project_id)
+
+    project.status = ProjectStatus.ARCHIVED.value
+    await db.commit()
+    await db.refresh(project)
+
+    return project
+
+
+async def update_project(
+    db: AsyncSession,
+    project_id: int,
+    user_id: int,
+    name: Optional[str] = None,
+    description: Optional[str] = None,
+    is_public: Optional[bool] = None,
+    password: Optional[str] = None,
+    allow_search: Optional[bool] = None
+) -> Project:
+    """Update project settings."""
+    project = await verify_project_access(db, user_id, project_id)
+
+    if name is not None:
+        project.name = name
+    if description is not None:
+        project.description = description
+    if is_public is not None:
+        project.is_public = is_public
+    if password is not None:
+        project.password = hashlib.sha256(password.encode()).hexdigest() if password else None
+    if allow_search is not None:
+        project.allow_search = allow_search
+
+    await db.commit()
+    await db.refresh(project)
+
+    return project
+
+
+async def delete_project(
+    db: AsyncSession,
+    project_id: int,
+    user_id: int
+) -> None:
+    """
+    Permanently delete a project and all associated data.
+
+    Deletes in order: GachaRolls → Distributions → GachaPrizes → GachaSets → Targets → Files (physical + DB) → Project
+    """
+    project = await verify_project_access(db, user_id, project_id)
+
+    # 1. Get all gacha_set IDs for this project
+    gacha_set_ids_result = await db.execute(
+        select(GachaSet.id).where(GachaSet.project_id == project_id)
+    )
+    gacha_set_ids = [row[0] for row in gacha_set_ids_result.fetchall()]
+
+    if gacha_set_ids:
+        # 2. Get all prize IDs for deletion reference
+        prize_ids_result = await db.execute(
+            select(GachaPrize.id).where(GachaPrize.gacha_set_id.in_(gacha_set_ids))
+        )
+        prize_ids = [row[0] for row in prize_ids_result.fetchall()]
+
+        # 3. Delete GachaRolls
+        if prize_ids:
+            rolls = await db.execute(
+                select(GachaRoll).where(GachaRoll.gacha_prize_id.in_(prize_ids))
+            )
+            for roll in rolls.scalars().all():
+                await db.delete(roll)
+
+        # 4. Delete Distributions for this project
+        distributions = await db.execute(
+            select(Distribution).where(Distribution.project_id == project_id)
+        )
+        for dist in distributions.scalars().all():
+            await db.delete(dist)
+
+        # 5. Delete GachaPrizes
+        prizes = await db.execute(
+            select(GachaPrize).where(GachaPrize.gacha_set_id.in_(gacha_set_ids))
+        )
+        for prize in prizes.scalars().all():
+            await db.delete(prize)
+
+        # 6. Delete GachaSets
+        gacha_sets = await db.execute(
+            select(GachaSet).where(GachaSet.project_id == project_id)
+        )
+        for gs in gacha_sets.scalars().all():
+            await db.delete(gs)
+    else:
+        # Still delete distributions even if no gacha sets
+        distributions = await db.execute(
+            select(Distribution).where(Distribution.project_id == project_id)
+        )
+        for dist in distributions.scalars().all():
+            await db.delete(dist)
+
+    # 7. Delete Targets
+    targets = await db.execute(
+        select(Target).where(Target.project_id == project_id)
+    )
+    for target in targets.scalars().all():
+        await db.delete(target)
+
+    # 8. Delete Files (physical + DB)
+    files = await db.execute(
+        select(File).where(File.project_id == project_id)
+    )
+    for file in files.scalars().all():
+        if file.file_path:
+            try:
+                Path(file.file_path).unlink(missing_ok=True)
+            except Exception:
+                pass
+        await db.delete(file)
+
+    # 9. Delete the Project
+    await db.delete(project)
+    await db.commit()
