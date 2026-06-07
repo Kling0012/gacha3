@@ -5,23 +5,23 @@
         <h1 class="page-title">ガチャ履歴</h1>
         <div class="flex items-center gap-4">
           <!-- Tab Switcher -->
-          <div class="inline-flex rounded-lg border border-gray-200 dark:border-slate-700 overflow-hidden">
+          <div class="inline-flex rounded-lg border border-slate-200 dark:border-slate-700 overflow-hidden">
             <button
               @click="activeTab = 'history'"
               class="px-4 py-1.5 text-sm font-medium transition-colors"
               :class="activeTab === 'history'
-                ? 'bg-primary-600 text-white'
-                : 'bg-white dark:bg-slate-800 text-gray-600 dark:text-slate-300 hover:bg-gray-50 dark:hover:bg-slate-700'"
+                ? 'bg-indigo-600 text-white'
+                : 'bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-700'"
             >履歴</button>
             <button
               @click="activeTab = 'summary'"
               class="px-4 py-1.5 text-sm font-medium transition-colors"
               :class="activeTab === 'summary'
-                ? 'bg-primary-600 text-white'
-                : 'bg-white dark:bg-slate-800 text-gray-600 dark:text-slate-300 hover:bg-gray-50 dark:hover:bg-slate-700'"
+                ? 'bg-indigo-600 text-white'
+                : 'bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-700'"
             >集計</button>
           </div>
-          <span v-if="activeTab === 'history'" class="text-sm text-gray-500 dark:text-slate-400">{{ filteredSets.length }} / {{ historySets.length }} セット</span>
+          <span v-if="activeTab === 'history'" class="text-sm text-slate-500 dark:text-slate-400">{{ filteredSets.length }} / {{ historySets.length }} セット</span>
         </div>
       </div>
 
@@ -97,17 +97,17 @@
             class="card overflow-hidden"
           >
             <!-- Set Header (collapsible) -->
-            <div class="px-5 py-4 border-b border-gray-200 dark:border-slate-700 flex items-start justify-between gap-3 cursor-pointer select-none hover:bg-gray-50/50 dark:hover:bg-slate-700/30 transition-colors" @click="toggleSet(set.id)">
+            <div class="px-5 py-4 border-b border-slate-200 dark:border-slate-700 flex items-start justify-between gap-3 cursor-pointer select-none hover:bg-slate-50/50 dark:hover:bg-slate-700/30 transition-colors" @click="toggleSet(set.id)">
               <div class="min-w-0">
-                <h2 class="text-lg font-semibold text-gray-900 dark:text-slate-100 break-all flex items-center gap-2">
-                  <span class="text-gray-400 dark:text-slate-500 text-xs transition-transform duration-150" :class="{ 'rotate-[-90deg]': collapsedSets.has(set.id) }">▼</span>
+                <h2 class="text-lg font-semibold text-slate-900 dark:text-slate-100 break-all flex items-center gap-2">
+                  <span class="text-slate-400 dark:text-slate-500 text-xs transition-transform duration-150" :class="{ 'rotate-[-90deg]': collapsedSets.has(set.id) }">▼</span>
                   <span v-html="highlight(set.name, searchQuery)"></span>
                 </h2>
-                <p v-if="set.description" class="text-sm text-gray-500 dark:text-slate-400 mt-0.5 break-all">{{ set.description }}</p>
+                <p v-if="set.description" class="text-sm text-slate-500 dark:text-slate-400 mt-0.5 break-all">{{ set.description }}</p>
                 <div class="flex items-center gap-3 mt-1">
                   <Badge variant="primary" size="sm">{{ getDrawModeLabel(set.draw_mode) }}</Badge>
-                  <span class="text-xs text-gray-400 dark:text-slate-500">実行回数: {{ set.roll_count }}回</span>
-                  <span v-if="set.distributed_at" class="text-xs text-gray-400 dark:text-slate-500">
+                  <span class="text-xs text-slate-400 dark:text-slate-500">実行回数: {{ set.roll_count }}回</span>
+                  <span v-if="set.distributed_at" class="text-xs text-slate-400 dark:text-slate-500">
                     終了: {{ formatDate(set.distributed_at) }}
                   </span>
                 </div>
@@ -149,10 +149,10 @@
                             :name="roll.tag.name"
                             :color="roll.tag.color"
                           />
-                          <span v-else class="text-gray-300 dark:text-slate-600 text-xs">-</span>
+                          <span v-else class="text-slate-300 dark:text-slate-600 text-xs">-</span>
                         </td>
                         <td class="max-w-[12rem]">
-                          <span v-if="roll.is_lose" class="text-gray-400 dark:text-slate-500">ハズレ</span>
+                          <span v-if="roll.is_lose" class="text-slate-400 dark:text-slate-500">ハズレ</span>
                           <span v-else class="text-green-700 dark:text-green-400 flex items-center gap-1 min-w-0">
                             <span class="shrink-0">🎁</span>
                             <span class="truncate" :title="roll.prize_name" v-html="highlight(roll.prize_name, searchQuery)"></span>
@@ -162,7 +162,7 @@
                         <td class="text-right whitespace-nowrap">
                           {{ roll.count }}回
                         </td>
-                        <td class="text-right text-gray-400 dark:text-slate-500 whitespace-nowrap">
+                        <td class="text-right text-slate-400 dark:text-slate-500 whitespace-nowrap">
                           {{ roll.latest_rolled_at ? formatDate(roll.latest_rolled_at) : '-' }}
                         </td>
                       </tr>
@@ -170,10 +170,10 @@
                   </table>
                 </div>
               </div>
-              <div v-else-if="set.rolls.length === 0" class="p-5 text-sm text-gray-400 dark:text-slate-500">
+              <div v-else-if="set.rolls.length === 0" class="p-5 text-sm text-slate-400 dark:text-slate-500">
                 ロール履歴なし
               </div>
-              <div v-else class="p-5 text-sm text-gray-400 dark:text-slate-500">
+              <div v-else class="p-5 text-sm text-slate-400 dark:text-slate-500">
                 検索条件に一致するロールなし
               </div>
             </div><!-- end collapsible -->
@@ -195,16 +195,16 @@
           <!-- Gacha Set Selector -->
           <div class="card mb-6">
             <div class="card-header flex items-center justify-between">
-              <h3 class="text-sm font-semibold text-gray-700 dark:text-slate-300">集計対象ガチャセット（イベント）</h3>
+              <h3 class="text-sm font-semibold text-slate-700 dark:text-slate-300">集計対象ガチャセット（イベント）</h3>
               <div class="flex gap-2">
-                <button @click="selectAllSets" class="text-xs text-primary-600 dark:text-primary-400 hover:text-primary-800 dark:hover:text-primary-300">全選択</button>
-                <span class="text-gray-300 dark:text-slate-600">|</span>
-                <button @click="deselectAllSets" class="text-xs text-gray-500 dark:text-slate-400 hover:text-gray-700 dark:hover:text-slate-300">全解除</button>
+                <button @click="selectAllSets" class="text-xs text-indigo-600 dark:text-indigo-400 hover:text-indigo-800 dark:hover:text-indigo-300">全選択</button>
+                <span class="text-slate-300 dark:text-slate-600">|</span>
+                <button @click="deselectAllSets" class="text-xs text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-300">全解除</button>
               </div>
             </div>
             <div class="card-body">
               <!-- Apply mode/date/search filters too -->
-              <div v-if="filteredSets.length === 0" class="text-sm text-gray-400 dark:text-slate-500">
+              <div v-if="filteredSets.length === 0" class="text-sm text-slate-400 dark:text-slate-500">
                 条件に一致するガチャセットがありません
               </div>
               <div v-else class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
@@ -213,26 +213,26 @@
                   :key="set.id"
                   class="flex items-start gap-2 p-2 rounded-lg border cursor-pointer transition-colors"
                   :class="selectedSetIds.has(set.id)
-                    ? 'border-primary-400 dark:border-primary-500 bg-primary-50 dark:bg-primary-900/20'
-                    : 'border-gray-200 dark:border-slate-700 hover:bg-gray-50 dark:hover:bg-slate-700/50'"
+                    ? 'border-indigo-400 dark:border-indigo-500 bg-indigo-50 dark:bg-indigo-900/20'
+                    : 'border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700/50'"
                 >
                   <input
                     type="checkbox"
                     :checked="selectedSetIds.has(set.id)"
                     @change="toggleSetSelection(set.id)"
-                    class="mt-0.5 rounded border-gray-300 dark:border-slate-600 text-primary-600 focus:ring-primary-500"
+                    class="mt-0.5 rounded border-slate-300 dark:border-slate-600 text-indigo-600 focus:ring-indigo-500"
                   />
                   <div class="min-w-0">
-                    <div class="text-sm font-medium text-gray-900 dark:text-slate-100 truncate">{{ set.name }}</div>
+                    <div class="text-sm font-medium text-slate-900 dark:text-slate-100 truncate">{{ set.name }}</div>
                     <div class="flex items-center gap-2 mt-0.5">
-                      <span class="text-xs text-gray-400 dark:text-slate-500">{{ getDrawModeLabel(set.draw_mode) }}</span>
-                      <span class="text-xs text-gray-400 dark:text-slate-500">({{ set.rolls.length }}回)</span>
-                      <span v-if="set.distributed_at" class="text-xs text-gray-400 dark:text-slate-500">{{ formatDate(set.distributed_at) }}</span>
+                      <span class="text-xs text-slate-400 dark:text-slate-500">{{ getDrawModeLabel(set.draw_mode) }}</span>
+                      <span class="text-xs text-slate-400 dark:text-slate-500">({{ set.rolls.length }}回)</span>
+                      <span v-if="set.distributed_at" class="text-xs text-slate-400 dark:text-slate-500">{{ formatDate(set.distributed_at) }}</span>
                     </div>
                   </div>
                 </label>
               </div>
-              <div class="mt-3 text-xs text-gray-500 dark:text-slate-400">
+              <div class="mt-3 text-xs text-slate-500 dark:text-slate-400">
                 選択中: {{ selectedSetIds.size }} セット /
                 対象ロール数: {{ summaryRolls.length }}件（ハズレ除外後）
               </div>
@@ -250,7 +250,7 @@
             <!-- Summary Filters -->
             <div class="card mb-6">
               <div class="card-header flex items-center justify-between">
-                <h3 class="text-sm font-semibold text-gray-700 dark:text-slate-300">集計フィルター</h3>
+                <h3 class="text-sm font-semibold text-slate-700 dark:text-slate-300">集計フィルター</h3>
                 <button
                   @click="downloadCSV"
                   class="btn btn-accent btn-sm"
@@ -270,12 +270,12 @@
                   <div class="flex items-center justify-between mb-1">
                     <label class="form-label text-xs">タグ（レアリティ）で絞り込み</label>
                     <div class="flex gap-2">
-                      <button @click="selectAllTags" class="text-xs text-primary-600 dark:text-primary-400 hover:text-primary-800 dark:hover:text-primary-300">全選択</button>
-                      <span class="text-gray-300 dark:text-slate-600">|</span>
-                      <button @click="deselectAllTags" class="text-xs text-gray-500 dark:text-slate-400 hover:text-gray-700 dark:hover:text-slate-300">全解除</button>
+                      <button @click="selectAllTags" class="text-xs text-indigo-600 dark:text-indigo-400 hover:text-indigo-800 dark:hover:text-indigo-300">全選択</button>
+                      <span class="text-slate-300 dark:text-slate-600">|</span>
+                      <button @click="deselectAllTags" class="text-xs text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-300">全解除</button>
                     </div>
                   </div>
-                  <div v-if="allTags.length === 0 && summaryRolls.length === 0" class="text-xs text-gray-400 dark:text-slate-500 py-1">
+                  <div v-if="allTags.length === 0 && summaryRolls.length === 0" class="text-xs text-slate-400 dark:text-slate-500 py-1">
                     集計対象のセットを選択するとタグ一覧が表示されます
                   </div>
                   <div v-else class="flex flex-wrap gap-2">
@@ -288,7 +288,7 @@
                         type="checkbox"
                         :checked="selectedTagIds.has(tag.id)"
                         @change="toggleTagFilter(tag.id)"
-                        class="rounded border-gray-300 dark:border-slate-600 text-primary-600 focus:ring-primary-500"
+                        class="rounded border-slate-300 dark:border-slate-600 text-indigo-600 focus:ring-indigo-500"
                       />
                       <TagBadge :name="tag.name" :color="tag.color" />
                     </label>
@@ -297,9 +297,9 @@
                         type="checkbox"
                         :checked="selectedTagIds.has(0)"
                         @change="toggleTagFilter(0)"
-                        class="rounded border-gray-300 dark:border-slate-600 text-primary-600 focus:ring-primary-500"
+                        class="rounded border-slate-300 dark:border-slate-600 text-indigo-600 focus:ring-indigo-500"
                       />
-                      <span class="text-xs text-gray-400 dark:text-slate-500">タグなし</span>
+                      <span class="text-xs text-slate-400 dark:text-slate-500">タグなし</span>
                     </label>
                   </div>
                 </div>
@@ -309,7 +309,7 @@
             <!-- Prize Totals (Global) -->
             <div class="card mb-6">
               <div class="card-header">
-                <h3 class="text-sm font-semibold text-gray-700 dark:text-slate-300">景品別集計（全体）</h3>
+                <h3 class="text-sm font-semibold text-slate-700 dark:text-slate-300">景品別集計（全体）</h3>
               </div>
               <div class="card-body p-0">
                 <div class="table-container border-0 rounded-none">
@@ -324,27 +324,27 @@
                     </thead>
                     <tbody>
                       <tr v-for="prize in filteredPrizeTotals" :key="prize.prize_name">
-                        <td class="font-medium text-gray-900 dark:text-slate-100">{{ prize.prize_name }}</td>
+                        <td class="font-medium text-slate-900 dark:text-slate-100">{{ prize.prize_name }}</td>
                         <td>
                           <TagBadge
                             v-if="prize.tag"
                             :name="prize.tag.name"
                             :color="prize.tag.color"
                           />
-                          <span v-else class="text-gray-300 dark:text-slate-600 text-xs">-</span>
+                          <span v-else class="text-slate-300 dark:text-slate-600 text-xs">-</span>
                         </td>
-                        <td class="text-right font-bold text-primary-700 dark:text-primary-400">{{ prize.total_count }}</td>
-                        <td class="text-right text-gray-600 dark:text-slate-400">{{ prize.winner_count }}人</td>
+                        <td class="text-right font-bold text-indigo-700 dark:text-indigo-400">{{ prize.total_count }}</td>
+                        <td class="text-right text-slate-600 dark:text-slate-400">{{ prize.winner_count }}人</td>
                       </tr>
                       <tr v-if="filteredPrizeTotals.length === 0">
-                        <td colspan="4" class="text-center text-gray-400 dark:text-slate-500">当選データなし</td>
+                        <td colspan="4" class="text-center text-slate-400 dark:text-slate-500">当選データなし</td>
                       </tr>
                     </tbody>
                     <tfoot v-if="filteredPrizeTotals.length > 0">
-                      <tr class="font-bold text-gray-700 dark:text-slate-200 border-t-2 border-gray-300 dark:border-slate-600">
+                      <tr class="font-bold text-slate-700 dark:text-slate-200 border-t-2 border-slate-300 dark:border-slate-600">
                         <td class="pt-3">合計</td>
                         <td class="pt-3"></td>
-                        <td class="pt-3 text-right text-primary-700 dark:text-primary-400">{{ filteredPrizeTotals.reduce((s, p) => s + p.total_count, 0) }}</td>
+                        <td class="pt-3 text-right text-indigo-700 dark:text-indigo-400">{{ filteredPrizeTotals.reduce((s, p) => s + p.total_count, 0) }}</td>
                         <td class="pt-3 text-right">{{ filteredUniqueWinnerCount }}人</td>
                       </tr>
                     </tfoot>
@@ -356,16 +356,16 @@
             <!-- Target-wise Aggregation -->
             <div class="card">
               <div class="card-header">
-                <h3 class="text-sm font-semibold text-gray-700 dark:text-slate-300">対象者別集計（誰が何を何個当てたか）</h3>
+                <h3 class="text-sm font-semibold text-slate-700 dark:text-slate-300">対象者別集計（誰が何を何個当てたか）</h3>
               </div>
               <div class="card-body space-y-3">
                 <div
                   v-for="target in filteredTargetAggregation"
                   :key="target.target_name"
-                  class="border border-gray-200 dark:border-slate-700 rounded-lg overflow-hidden"
+                  class="border border-slate-200 dark:border-slate-700 rounded-lg overflow-hidden"
                 >
-                  <div class="bg-gray-50 dark:bg-slate-700/50 px-4 py-2 flex items-center justify-between">
-                    <span class="font-semibold text-gray-900 dark:text-slate-100">{{ target.target_name }}</span>
+                  <div class="bg-slate-50 dark:bg-slate-700/50 px-4 py-2 flex items-center justify-between">
+                    <span class="font-semibold text-slate-900 dark:text-slate-100">{{ target.target_name }}</span>
                     <Badge variant="gray" size="sm">合計 {{ target.total_count }}個</Badge>
                   </div>
                   <table class="table">
@@ -378,18 +378,18 @@
                               :name="item.tag.name"
                               :color="item.tag.color"
                             />
-                            <span class="text-gray-900 dark:text-slate-100">{{ item.prize_name }}</span>
+                            <span class="text-slate-900 dark:text-slate-100">{{ item.prize_name }}</span>
                           </div>
                         </td>
-                        <td class="text-right font-medium text-primary-700 dark:text-primary-400">{{ item.count }}個</td>
+                        <td class="text-right font-medium text-indigo-700 dark:text-indigo-400">{{ item.count }}個</td>
                       </tr>
                       <tr v-if="target.prizes.length === 0">
-                        <td colspan="2" class="text-center text-gray-400 dark:text-slate-500">当選なし</td>
+                        <td colspan="2" class="text-center text-slate-400 dark:text-slate-500">当選なし</td>
                       </tr>
                     </tbody>
                   </table>
                 </div>
-                <div v-if="filteredTargetAggregation.length === 0" class="text-center text-gray-400 dark:text-slate-500 py-4">
+                <div v-if="filteredTargetAggregation.length === 0" class="text-center text-slate-400 dark:text-slate-500 py-4">
                   当選データなし
                 </div>
               </div>

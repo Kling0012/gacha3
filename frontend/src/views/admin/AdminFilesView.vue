@@ -325,7 +325,7 @@ onActivated(() => {
         variant="default"
       >
         <template #trend>
-          <span class="text-xs text-gray-500 dark:text-slate-400">検索結果 {{ totalResults }} 件</span>
+          <span class="text-xs text-slate-500 dark:text-slate-400">検索結果 {{ totalResults }} 件</span>
         </template>
       </StatCard>
       <StatCard
@@ -335,7 +335,7 @@ onActivated(() => {
         variant="primary"
       >
         <template #trend>
-          <span class="text-xs text-gray-500 dark:text-slate-400">実ファイル / {{ summary?.text_entry_count || 0 }} テキスト</span>
+          <span class="text-xs text-slate-500 dark:text-slate-400">実ファイル / {{ summary?.text_entry_count || 0 }} テキスト</span>
         </template>
       </StatCard>
       <StatCard
@@ -345,7 +345,7 @@ onActivated(() => {
         variant="accent"
       >
         <template #trend>
-          <span class="text-xs text-gray-500 dark:text-slate-400">テキスト景品は容量対象外</span>
+          <span class="text-xs text-slate-500 dark:text-slate-400">テキスト景品は容量対象外</span>
         </template>
       </StatCard>
       <StatCard
@@ -355,7 +355,7 @@ onActivated(() => {
         :variant="(summary?.out_of_stock_count || 0) > 0 ? 'danger' : 'success'"
       >
         <template #trend>
-          <span class="text-xs text-gray-500 dark:text-slate-400">無限 {{ summary?.unlimited_stock_count || 0 }} 件</span>
+          <span class="text-xs text-slate-500 dark:text-slate-400">無限 {{ summary?.unlimited_stock_count || 0 }} 件</span>
         </template>
       </StatCard>
     </div>
@@ -372,8 +372,8 @@ onActivated(() => {
           <div class="flex flex-col gap-4">
             <div class="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
               <div>
-                <p class="text-sm font-medium text-gray-900 dark:text-slate-100">フィルター</p>
-                <p class="mt-1 text-sm text-gray-500 dark:text-slate-400">
+                <p class="text-sm font-medium text-slate-900 dark:text-slate-100">フィルター</p>
+                <p class="mt-1 text-sm text-slate-500 dark:text-slate-400">
                   検索結果 {{ totalResults }} / {{ summary?.total_files || 0 }} 件
                 </p>
               </div>
@@ -421,7 +421,7 @@ onActivated(() => {
                     @input="handleSearchInput"
                     @keyup.enter="applyImmediateFilters"
                   />
-                  <span class="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 dark:text-slate-500">🔍</span>
+                  <span class="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 dark:text-slate-500">🔍</span>
                 </div>
               </div>
 
@@ -537,10 +537,10 @@ onActivated(() => {
                   <!-- Name -->
                   <td>
                     <div class="max-w-xs">
-                      <p class="truncate font-medium text-gray-900 dark:text-slate-100" :title="file.original_name">
+                      <p class="truncate font-medium text-slate-900 dark:text-slate-100" :title="file.original_name">
                         {{ file.original_name }}
                       </p>
-                      <p v-if="file.mime_type" class="mt-1 text-xs text-gray-400 dark:text-slate-500">
+                      <p v-if="file.mime_type" class="mt-1 text-xs text-slate-400 dark:text-slate-500">
                         {{ file.mime_type }}
                       </p>
                     </div>
@@ -553,17 +553,17 @@ onActivated(() => {
                         :href="file.text_content || ''"
                         target="_blank"
                         rel="noopener noreferrer"
-                        class="block max-w-sm truncate text-blue-600 hover:underline dark:text-blue-400 dark:hover:text-blue-300"
+                        class="block max-w-sm truncate text-indigo-600 hover:underline dark:text-indigo-400 dark:hover:text-indigo-300"
                         :title="file.text_content || ''"
                       >
                         {{ file.text_content }}
                       </a>
-                      <p v-else class="max-w-sm truncate text-gray-700 dark:text-slate-300" :title="file.text_content || ''">
+                      <p v-else class="max-w-sm truncate text-slate-700 dark:text-slate-300" :title="file.text_content || ''">
                         {{ file.text_content || '-' }}
                       </p>
                     </template>
                     <template v-else>
-                      <span class="font-medium text-gray-700 dark:text-slate-300">{{ formatFileSize(file.file_size) }}</span>
+                      <span class="font-medium text-slate-700 dark:text-slate-300">{{ formatFileSize(file.file_size) }}</span>
                     </template>
                   </td>
                   <!-- Stock -->
@@ -583,7 +583,7 @@ onActivated(() => {
                         <button
                           @click="handleSaveStock(file.id)"
                           :disabled="savingStockId === file.id"
-                          class="text-sm font-medium text-primary-600 hover:text-primary-700 dark:text-primary-400 dark:hover:text-primary-300 disabled:opacity-50"
+                          class="text-sm font-medium text-indigo-600 hover:text-indigo-700 dark:text-indigo-400 dark:hover:text-indigo-300 disabled:opacity-50"
                         >
                           {{ savingStockId === file.id ? '更新中...' : '更新' }}
                         </button>
@@ -592,7 +592,7 @@ onActivated(() => {
                     </div>
                   </td>
                   <!-- Date -->
-                  <td class="whitespace-nowrap text-gray-500 dark:text-slate-400">
+                  <td class="whitespace-nowrap text-slate-500 dark:text-slate-400">
                     {{ formatDate(file.created_at) }}
                   </td>
                   <!-- Actions -->
@@ -611,7 +611,7 @@ onActivated(() => {
           </div>
 
           <!-- Pagination -->
-          <div class="border-t border-gray-200 dark:border-slate-700 px-4 py-3">
+          <div class="border-t border-slate-200 dark:border-slate-700 px-4 py-3">
             <Pagination
               :current-page="currentPage"
               :total-pages="totalPages"
@@ -634,7 +634,7 @@ onActivated(() => {
           <input
             type="file"
             multiple
-            class="w-full text-sm text-gray-700 dark:text-slate-300 file:mr-4 file:py-2 file:px-4 file:rounded-lg file:border-0 file:text-sm file:font-medium file:bg-primary-50 file:text-primary-700 dark:file:bg-primary-900/30 dark:file:text-primary-300 hover:file:bg-primary-100 dark:hover:file:bg-primary-900/50 file:cursor-pointer"
+            class="w-full text-sm text-slate-700 dark:text-slate-300 file:mr-4 file:py-2 file:px-4 file:rounded-lg file:border-0 file:text-sm file:font-medium file:bg-indigo-50 file:text-indigo-700 dark:file:bg-indigo-900/30 dark:file:text-indigo-300 hover:file:bg-indigo-100 dark:hover:file:bg-indigo-900/50 file:cursor-pointer"
             @change="handleFileSelect"
           />
         </div>
@@ -667,7 +667,7 @@ onActivated(() => {
 
     <!-- Text Entry Modal -->
     <Modal v-model:show="showTextModal" title="テキスト/リンクを景品として登録" size="md">
-      <p class="mb-4 text-sm text-gray-500 dark:text-slate-400">
+      <p class="mb-4 text-sm text-slate-500 dark:text-slate-400">
         外部サービスのDLリンクなどを景品として登録できます。アップロード容量にはカウントされません。
       </p>
       <ErrorMessage v-if="textEntryError" :message="textEntryError" />

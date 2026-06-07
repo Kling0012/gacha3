@@ -1,72 +1,69 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 
-const props = withDefaults(defineProps<{
+const props = defineProps<{
   label: string
   value: string | number
   icon?: string
-  trend?: 'up' | 'down' | 'neutral'
-  trendValue?: string
-  variant?: 'default' | 'primary' | 'accent' | 'success' | 'danger'
-  loading?: boolean
-}>(), {
-  variant: 'default',
-  loading: false,
-})
+  variant?: 'primary' | 'success' | 'warning' | 'danger' | 'accent' | 'default'
+  trend?: { value: number; label: string }
+}>()
 
-const variantClass = computed(() => {
-  const map: Record<string, string> = {
-    default: 'bg-white border-gray-200 dark:bg-slate-800 dark:border-slate-700',
-    primary: 'bg-primary-50 border-primary-200 dark:bg-primary-900/20 dark:border-primary-800',
-    accent: 'bg-amber-50 border-amber-200 dark:bg-amber-900/20 dark:border-amber-800',
-    success: 'bg-green-50 border-green-200 dark:bg-green-900/20 dark:border-green-800',
-    danger: 'bg-red-50 border-red-200 dark:bg-red-900/20 dark:border-red-800',
+const variantClasses = computed(() => {
+  switch (props.variant) {
+    case 'primary':
+      return 'bg-indigo-50 border-indigo-200 dark:bg-indigo-900/20 dark:border-indigo-800'
+    case 'success':
+      return 'bg-emerald-50 border-emerald-200 dark:bg-emerald-900/20 dark:border-emerald-800'
+    case 'warning':
+      return 'bg-amber-50 border-amber-200 dark:bg-amber-900/20 dark:border-amber-800'
+    case 'accent':
+      return 'bg-orange-50 border-orange-200 dark:bg-orange-900/20 dark:border-orange-800'
+    case 'danger':
+      return 'bg-red-50 border-red-200 dark:bg-red-900/20 dark:border-red-800'
+    default:
+      return 'bg-white border-slate-200 dark:bg-slate-800 dark:border-slate-700'
   }
-  return map[props.variant] || map.default
 })
 
-const iconBgClass = computed(() => {
-  const map: Record<string, string> = {
-    default: 'bg-gray-100 dark:bg-slate-700',
-    primary: 'bg-primary-100 dark:bg-primary-800/50',
-    accent: 'bg-amber-100 dark:bg-amber-800/50',
-    success: 'bg-green-100 dark:bg-green-800/50',
-    danger: 'bg-red-100 dark:bg-red-800/50',
+const iconClasses = computed(() => {
+  switch (props.variant) {
+    case 'primary':
+      return 'text-indigo-600 bg-indigo-100 dark:text-indigo-400 dark:bg-indigo-900/30'
+    case 'success':
+      return 'text-emerald-600 bg-emerald-100 dark:text-emerald-400 dark:bg-emerald-900/30'
+    case 'warning':
+      return 'text-amber-600 bg-amber-100 dark:text-amber-400 dark:bg-amber-900/30'
+    case 'accent':
+      return 'text-orange-600 bg-orange-100 dark:text-orange-400 dark:bg-orange-900/30'
+    case 'danger':
+      return 'text-red-600 bg-red-100 dark:text-red-400 dark:bg-red-900/30'
+    default:
+      return 'text-slate-600 bg-slate-100 dark:text-slate-400 dark:bg-slate-700'
   }
-  return map[props.variant] || map.default
-})
-
-const trendClass = computed(() => {
-  if (props.trend === 'up') return 'text-green-600 dark:text-green-400'
-  if (props.trend === 'down') return 'text-red-600 dark:text-red-400'
-  return 'text-gray-500 dark:text-slate-400'
 })
 </script>
 
 <template>
-  <div
-    class="rounded-xl border p-4 transition-shadow duration-200 hover:shadow-card-hover"
-    :class="variantClass"
-  >
+  <div class="rounded-xl border p-5 transition-all duration-200 hover:shadow-md" :class="variantClasses">
     <div class="flex items-start justify-between">
-      <div class="flex-1 min-w-0">
-        <p class="text-sm font-medium text-gray-500 dark:text-slate-400 truncate">
-          {{ label }}
-        </p>
-        <div class="mt-1 flex items-baseline gap-2">
-          <p v-if="!loading" class="text-2xl font-bold text-gray-900 dark:text-slate-100 tabular-nums">
-            {{ value }}
-          </p>
-          <div v-else class="h-8 w-16 bg-gray-200 dark:bg-slate-700 rounded animate-pulse" />
-          <span v-if="trend && trendValue && !loading" class="text-xs font-medium" :class="trendClass">
-            {{ trend === 'up' ? '↑' : trend === 'down' ? '↓' : '→' }} {{ trendValue }}
+      <div>
+        <p class="text-sm font-medium text-slate-500 dark:text-slate-400">{{ label }}</p>
+        <p class="mt-2 text-3xl font-bold text-slate-900 dark:text-slate-100">{{ value }}</p>
+        <div v-if="trend" class="mt-2 flex items-center gap-1">
+          <span
+            :class="trend.value >= 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-red-600 dark:text-red-400'"
+            class="text-xs font-medium"
+          >
+            {{ trend.value >= 0 ? '↑' : '↓' }} {{ Math.abs(trend.value) }}%
           </span>
+          <span class="text-xs text-slate-400 dark:text-slate-500">{{ trend.label }}</span>
         </div>
       </div>
       <div
         v-if="icon"
-        class="flex-shrink-0 w-10 h-10 rounded-lg flex items-center justify-center text-lg"
-        :class="iconBgClass"
+        class="flex h-10 w-10 items-center justify-center rounded-lg text-lg"
+        :class="iconClasses"
       >
         {{ icon }}
       </div>

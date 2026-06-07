@@ -241,7 +241,7 @@ onMounted(() => {
       <div v-else class="card">
         <!-- Card header with search & filter -->
         <div class="card-header flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-          <h2 class="text-base font-semibold text-gray-900 dark:text-slate-100">対象者一覧</h2>
+          <h2 class="card-title">対象者一覧</h2>
           <div class="flex items-center gap-3">
             <div class="relative">
               <input
@@ -250,13 +250,13 @@ onMounted(() => {
                 placeholder="名前で検索..."
                 class="input pl-9 py-1.5 text-sm w-48"
               />
-              <span class="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 dark:text-slate-500">🔍</span>
+              <span class="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 dark:text-slate-500">🔍</span>
             </div>
-            <label class="flex items-center text-sm text-gray-600 dark:text-slate-400 shrink-0 cursor-pointer">
+            <label class="flex items-center text-sm text-slate-600 dark:text-slate-400 shrink-0 cursor-pointer">
               <input
                 v-model="includeArchived"
                 type="checkbox"
-                class="mr-2 rounded border-gray-300 dark:border-slate-600 text-primary-600 focus:ring-primary-500"
+                class="mr-2 rounded border-slate-300 dark:border-slate-600 text-indigo-600 focus:ring-indigo-500"
                 @change="loadTargets"
               />
               アーカイブ済みも表示
@@ -288,28 +288,28 @@ onMounted(() => {
               <tr
                 v-for="target in filteredTargets"
                 :key="target.id"
-                :class="{ 'opacity-50 bg-gray-50 dark:bg-slate-800/50': target.is_archived }"
+                :class="{ 'opacity-50 bg-slate-50 dark:bg-slate-800/50': target.is_archived }"
               >
                 <td class="max-w-xs">
                   <template v-if="target.is_archived">
                     <div class="flex flex-wrap items-center gap-1.5">
-                      <span class="text-gray-400 dark:text-slate-500 line-through truncate" :title="target.archived_name ?? target.name">
+                      <span class="text-slate-400 dark:text-slate-500 line-through truncate" :title="target.archived_name ?? target.name">
                         {{ target.archived_name ?? target.name }}
                       </span>
                       <Badge variant="gray" size="sm">アーカイブ</Badge>
                     </div>
-                    <div v-if="target.archived_at" class="text-xs text-gray-400 dark:text-slate-500 mt-0.5">
+                    <div v-if="target.archived_at" class="text-xs text-slate-400 dark:text-slate-500 mt-0.5">
                       {{ formatDate(target.archived_at) }}
                     </div>
                   </template>
                   <template v-else>
-                    <span class="block truncate font-medium text-gray-900 dark:text-slate-100" :title="target.name">{{ target.name }}</span>
+                    <span class="block truncate font-medium text-slate-900 dark:text-slate-100" :title="target.name">{{ target.name }}</span>
                   </template>
                 </td>
                 <td class="whitespace-nowrap">
                   <div class="flex items-center gap-1.5">
                     <Badge variant="primary" size="sm">{{ target.file_count }}ファイル</Badge>
-                    <span class="text-gray-400 dark:text-slate-500">/</span>
+                    <span class="text-slate-400 dark:text-slate-500">/</span>
                     <Badge variant="success" size="sm">{{ target.prize_count }}回</Badge>
                   </div>
                 </td>
@@ -317,40 +317,40 @@ onMounted(() => {
                   <template v-if="!target.is_archived">
                     <button
                       @click="copyDLLink(target)"
-                      class="text-blue-600 hover:text-blue-800 dark:text-blue-400 dark:hover:text-blue-300 mr-2 text-sm"
+                      class="text-indigo-600 hover:text-indigo-800 dark:text-indigo-400 dark:hover:text-indigo-300 mr-2 text-sm"
                     >
                       📋 コピー
                     </button>
                     <button
                       @click="confirmRotateToken(target.id)"
-                      class="text-gray-500 hover:text-gray-700 dark:text-slate-400 dark:hover:text-slate-300 text-sm"
+                      class="text-slate-500 hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-300 text-sm"
                       title="リンクをローテーション"
                     >
                       🔄
                     </button>
                   </template>
-                  <span v-else class="text-gray-400 dark:text-slate-500">無効</span>
+                  <span v-else class="text-slate-400 dark:text-slate-500">無効</span>
                 </td>
-                <td class="whitespace-nowrap text-gray-500 dark:text-slate-400">
+                <td class="whitespace-nowrap text-slate-500 dark:text-slate-400">
                   {{ formatDate(target.created_at) }}
                 </td>
                 <td class="whitespace-nowrap text-right">
                   <template v-if="!target.is_archived">
                     <button
                       @click="openEditModal(target)"
-                      class="text-blue-600 hover:text-blue-800 dark:text-blue-400 dark:hover:text-blue-300 text-sm mr-3"
+                      class="text-indigo-600 hover:text-indigo-800 dark:text-indigo-400 dark:hover:text-indigo-300 text-sm mr-3"
                     >
                       編集
                     </button>
                     <router-link
                       :to="`/projects/${projectId}/admin/targets/${target.id}/files`"
-                      class="text-green-600 hover:text-green-900 dark:text-green-400 dark:hover:text-green-300 text-sm mr-3"
+                      class="text-emerald-600 hover:text-emerald-900 dark:text-emerald-400 dark:hover:text-emerald-300 text-sm mr-3"
                     >
                       管理
                     </router-link>
                     <button
                       @click="confirmArchive(target)"
-                      class="text-orange-600 hover:text-orange-900 dark:text-amber-400 dark:hover:text-amber-300 text-sm"
+                      class="text-amber-600 hover:text-amber-900 dark:text-amber-400 dark:hover:text-amber-300 text-sm"
                     >
                       アーカイブ
                     </button>
@@ -413,15 +413,15 @@ onMounted(() => {
     <!-- File Selection Modal -->
     <Modal v-model:show="showFileModal" title="" size="lg">
       <div class="max-h-[60vh] overflow-hidden flex flex-col">
-        <h3 class="text-lg font-semibold text-gray-900 dark:text-slate-100 mb-4">
+        <h3 class="text-lg font-semibold text-slate-900 dark:text-slate-100 mb-4">
           「{{ fileModalTarget?.name }}」にファイルを追加
-          <span class="text-sm font-normal text-gray-500 dark:text-slate-400">（共通グループとして表示）</span>
+          <span class="text-sm font-normal text-slate-500 dark:text-slate-400">（共通グループとして表示）</span>
         </h3>
 
         <!-- File list -->
         <div class="flex-1 overflow-y-auto mb-4 custom-scrollbar">
           <div v-if="loadingFiles" class="py-8 text-center">
-            <div class="animate-spin rounded-full h-8 w-8 border-b-2 border-primary-600 mx-auto"></div>
+            <div class="animate-spin rounded-full h-8 w-8 border-b-2 border-indigo-600 mx-auto"></div>
           </div>
           <EmptyState
             v-else-if="availableFiles.length === 0"
@@ -435,28 +435,28 @@ onMounted(() => {
               class="flex items-center p-3 border rounded-lg cursor-pointer transition-colors"
               :class="[
                 selectedFileIds.has(file.id)
-                  ? 'bg-primary-50 border-primary-300 dark:bg-primary-900/20 dark:border-primary-700'
-                  : 'border-gray-200 hover:bg-gray-50 dark:border-slate-700 dark:hover:bg-slate-700/50'
+                  ? 'bg-indigo-50 border-indigo-300 dark:bg-indigo-900/20 dark:border-indigo-700'
+                  : 'border-slate-200 hover:bg-slate-50 dark:border-slate-700 dark:hover:bg-slate-700/50'
               ]"
             >
               <input
                 type="checkbox"
                 :checked="selectedFileIds.has(file.id)"
                 @change="toggleFileSelection(file.id)"
-                class="mr-3 rounded border-gray-300 dark:border-slate-600 text-primary-600 focus:ring-primary-500"
+                class="mr-3 rounded border-slate-300 dark:border-slate-600 text-indigo-600 focus:ring-indigo-500"
               />
               <span class="text-2xl mr-3">{{ getFileIcon(file.mime_type) }}</span>
               <div class="flex-1 min-w-0">
-                <p class="font-medium text-gray-900 dark:text-slate-100 truncate">{{ file.original_name }}</p>
-                <p class="text-xs text-gray-500 dark:text-slate-400">{{ formatFileSize(file.file_size) }} · {{ formatDate(file.created_at) }}</p>
+                <p class="font-medium text-slate-900 dark:text-slate-100 truncate">{{ file.original_name }}</p>
+                <p class="text-xs text-slate-500 dark:text-slate-400">{{ formatFileSize(file.file_size) }} · {{ formatDate(file.created_at) }}</p>
               </div>
             </label>
           </div>
         </div>
 
         <!-- Selected count & actions -->
-        <div class="border-t border-gray-200 dark:border-slate-700 pt-4">
-          <p class="text-sm text-gray-500 dark:text-slate-400 mb-4">
+        <div class="border-t border-slate-200 dark:border-slate-700 pt-4">
+          <p class="text-sm text-slate-500 dark:text-slate-400 mb-4">
             {{ selectedFileIds.size }}個のファイルを選択中
           </p>
           <div class="flex justify-end gap-2">

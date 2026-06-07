@@ -299,8 +299,8 @@ onActivated(() => {
 
 <template>
   <div>
-    <div class="flex items-center justify-between mb-6">
-      <h1 class="text-2xl font-bold text-gray-900">ガチャ実行</h1>
+    <div class="page-header">
+      <h1 class="page-title">ガチャ実行</h1>
       <router-link :to="`/projects/${projectId}/admin/gacha`" class="btn btn-secondary">
         ガチャ管理へ戻る
       </router-link>
@@ -310,10 +310,10 @@ onActivated(() => {
     <ErrorMessage v-else-if="loadError" :message="loadError" :on-retry="loadData" />
 
     <div v-else class="space-y-6">
-      <div class="bg-white rounded-lg shadow p-6 space-y-4">
+      <div class="card p-6 space-y-4">
         <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
           <div>
-            <label class="block text-sm font-medium text-gray-700">有効ガチャセット</label>
+            <label class="block text-sm font-medium text-slate-700 dark:text-slate-300">有効ガチャセット</label>
             <select v-model.number="selectedSetId" class="mt-1 input w-full">
               <option :value="null">選択してください</option>
               <option v-for="set in activeSets" :key="set.id" :value="set.id">
@@ -323,7 +323,7 @@ onActivated(() => {
           </div>
 
           <div>
-            <label class="block text-sm font-medium text-gray-700">対象者</label>
+            <label class="block text-sm font-medium text-slate-700 dark:text-slate-300">対象者</label>
             <select v-model.number="selectedTargetId" class="mt-1 input w-full">
               <option :value="null">選択してください</option>
               <option v-for="target in targets" :key="target.id" :value="target.id">
@@ -333,7 +333,7 @@ onActivated(() => {
           </div>
 
           <div>
-            <label class="block text-sm font-medium text-gray-700">回数</label>
+            <label class="block text-sm font-medium text-slate-700 dark:text-slate-300">回数</label>
             <input
               v-model.number="rollCount"
               type="number"
@@ -346,7 +346,7 @@ onActivated(() => {
 
         <div
           v-if="(selectedSet?.draw_mode === 'exhaustible_set' || selectedSet?.draw_mode === 'exhaustible') && displayedRemainingRolls !== null"
-          class="bg-yellow-50 border border-yellow-200 rounded p-3 text-sm text-yellow-800"
+          class="bg-amber-50 border border-amber-200 rounded p-3 text-sm text-amber-800 dark:bg-amber-900/20 dark:border-amber-800 dark:text-amber-300"
         >
           <span v-if="shouldShowTestProjection">
             テスト実行後の想定残り抽選可能回数: {{ displayedRemainingRolls }}回
@@ -358,7 +358,7 @@ onActivated(() => {
 
         <div
           v-else-if="selectedSet?.draw_mode === 'exhaustible_target'"
-          class="bg-indigo-50 border border-indigo-200 rounded p-3 text-sm text-indigo-800"
+          class="bg-indigo-50 border border-indigo-200 rounded p-3 text-sm text-indigo-800 dark:bg-indigo-900/20 dark:border-indigo-800 dark:text-indigo-300"
         >
           引切型（対象者ベース）: 同じ対象者には同じ景品が再抽選されません。
         </div>
@@ -369,8 +369,8 @@ onActivated(() => {
           :class="[
             'rounded p-3 text-sm flex items-center gap-2',
             pityRemainingRolls === 0
-              ? 'bg-purple-100 border border-purple-300 text-purple-900 font-semibold'
-              : 'bg-purple-50 border border-purple-200 text-purple-800'
+              ? 'bg-violet-100 border border-violet-300 text-violet-900 font-semibold dark:bg-violet-900/30 dark:border-violet-700 dark:text-violet-300'
+              : 'bg-violet-50 border border-violet-200 text-violet-800 dark:bg-violet-900/20 dark:border-violet-800 dark:text-violet-300'
           ]"
         >
           <span>🎰</span>
@@ -378,18 +378,18 @@ onActivated(() => {
           <span v-else-if="pityRemainingRolls === 0">天井到達！次の実行で残り全景品が付与されます</span>
           <span v-else-if="pityRemainingRolls !== null">
             天井まであと <strong>{{ pityRemainingRolls }}</strong> 回
-            <span class="text-xs text-purple-600 ml-1">（{{ targetRollCount }}/{{ selectedSet.pity_count }}回）</span>
+            <span class="text-xs text-violet-600 dark:text-violet-400 ml-1">（{{ targetRollCount }}/{{ selectedSet.pity_count }}回）</span>
           </span>
           <span v-else>天井: {{ selectedSet.pity_count }}回</span>
         </div>
 
-        <div v-if="runError" class="bg-red-50 border border-red-200 rounded p-3 text-sm text-red-700">
+        <div v-if="runError" class="bg-red-50 border border-red-200 rounded p-3 text-sm text-red-700 dark:bg-red-900/20 dark:border-red-800 dark:text-red-400">
           {{ runError }}
         </div>
 
         <div
           v-if="stockOutPrizeNames.length > 0"
-          class="bg-orange-50 border border-orange-200 rounded p-3 text-sm text-orange-800"
+          class="bg-orange-50 border border-orange-200 rounded p-3 text-sm text-orange-800 dark:bg-orange-900/20 dark:border-orange-800 dark:text-orange-300"
         >
           在庫切れ景品: {{ stockOutPrizeNames.join('、') }}
         </div>
@@ -404,24 +404,24 @@ onActivated(() => {
           </button>
           <label class="flex items-center gap-2 text-sm">
             <input v-model="isTestMode" type="checkbox" class="w-4 h-4" />
-            <span class="text-gray-700">テストモード</span>
-            <span class="text-xs text-gray-400">（結果を保存しません）</span>
+            <span class="text-slate-700 dark:text-slate-300">テストモード</span>
+            <span class="text-xs text-slate-400 dark:text-slate-500">（結果を保存しません）</span>
           </label>
         </div>
 
-        <p v-if="activeSets.length === 0" class="text-sm text-gray-500">
+        <p v-if="activeSets.length === 0" class="text-sm text-slate-500 dark:text-slate-400">
           有効化されたガチャセットがありません。先にガチャ管理で有効化してください。
         </p>
       </div>
 
-      <div v-if="results.length > 0" class="bg-white rounded-lg shadow p-6">
+      <div v-if="results.length > 0" class="card p-6">
         <div class="flex items-center justify-between mb-3">
           <div class="flex items-center gap-2">
-            <h2 class="text-lg font-semibold text-gray-900">実行結果</h2>
-            <span v-if="lastRunWasTestMode" class="px-2 py-0.5 text-xs rounded bg-yellow-100 text-yellow-700">テスト</span>
-            <span v-if="isPityTriggered" class="px-2 py-0.5 text-xs rounded bg-purple-100 text-purple-700">天井発動</span>
+            <h2 class="text-lg font-semibold text-slate-900 dark:text-slate-100">実行結果</h2>
+            <span v-if="lastRunWasTestMode" class="px-2 py-0.5 text-xs rounded bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-300">テスト</span>
+            <span v-if="isPityTriggered" class="px-2 py-0.5 text-xs rounded bg-violet-100 text-violet-700 dark:bg-violet-900/30 dark:text-violet-300">天井発動</span>
           </div>
-          <span class="text-xs text-gray-500">{{ formatDate(new Date().toISOString()) }}</span>
+          <span class="text-xs text-slate-500 dark:text-slate-400">{{ formatDate(new Date().toISOString()) }}</span>
         </div>
 
         <!-- Tag-grouped aggregated view -->
@@ -438,39 +438,39 @@ onActivated(() => {
             <div
               v-for="item in group.items"
               :key="`${item.prize_id}-${item.is_lose}`"
-              class="text-sm py-1 border-b last:border-b-0 flex items-center gap-2"
+              class="text-sm py-1 border-b last:border-b-0 flex items-center gap-2 border-slate-100 dark:border-slate-700"
             >
-              <span v-if="item.is_lose" class="text-gray-500">💀 ハズレ - {{ item.lose_message || '残念...' }}</span>
-              <span v-else class="text-green-700">🎁 {{ item.prize_name }}</span>
-              <span v-if="item.count > 1" class="text-xs bg-gray-100 text-gray-600 px-1.5 py-0.5 rounded">
+              <span v-if="item.is_lose" class="text-slate-500 dark:text-slate-400">💀 ハズレ - {{ item.lose_message || '残念...' }}</span>
+              <span v-else class="text-emerald-700 dark:text-emerald-400">🎁 {{ item.prize_name }}</span>
+              <span v-if="item.count > 1" class="text-xs bg-slate-100 text-slate-600 dark:bg-slate-700 dark:text-slate-300 px-1.5 py-0.5 rounded">
                 ×{{ item.count }}
               </span>
-              <span v-if="!item.is_lose && item.is_new" class="text-xs bg-green-100 text-green-700 px-1.5 py-0.5 rounded">
+              <span v-if="!item.is_lose && item.is_new" class="text-xs bg-emerald-100 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-300 px-1.5 py-0.5 rounded">
                 NEW
               </span>
-              <span v-if="!item.is_lose && !item.is_new" class="text-xs bg-gray-100 text-gray-500 px-1.5 py-0.5 rounded">
+              <span v-if="!item.is_lose && !item.is_new" class="text-xs bg-slate-100 text-slate-500 dark:bg-slate-700 dark:text-slate-400 px-1.5 py-0.5 rounded">
                 獲得済
               </span>
-              <span v-if="item.is_pity" class="text-xs bg-purple-100 text-purple-700 px-1.5 py-0.5 rounded">
+              <span v-if="item.is_pity" class="text-xs bg-violet-100 text-violet-700 dark:bg-violet-900/30 dark:text-violet-300 px-1.5 py-0.5 rounded">
                 天井
               </span>
             </div>
           </div>
         </div>
 
-        <p v-if="lastRunExhausted" class="text-sm text-orange-700 mt-3">
+        <p v-if="lastRunExhausted" class="text-sm text-amber-700 dark:text-amber-400 mt-3">
           {{ lastRunWasTestMode ? 'テスト実行でこの引切型ガチャは引き切る想定です。' : 'この引切型ガチャは引き切りました。' }}
         </p>
 
-        <p v-if="allPrizesOutOfStock" class="text-sm text-red-700 mt-2">
+        <p v-if="allPrizesOutOfStock" class="text-sm text-red-700 dark:text-red-400 mt-2">
           当たり景品がすべて在庫切れです。
         </p>
       </div>
 
       <Modal v-model:show="showStockOutModal" title="在庫切れ" size="sm">
         <div class="space-y-4">
-          <p class="text-sm text-gray-700">当たり景品がすべて在庫切れです。在庫を補充してください。</p>
-          <div v-if="stockOutPrizeNames.length > 0" class="text-xs text-gray-500">
+          <p class="text-sm text-slate-700 dark:text-slate-300">当たり景品がすべて在庫切れです。在庫を補充してください。</p>
+          <div v-if="stockOutPrizeNames.length > 0" class="text-xs text-slate-500 dark:text-slate-400">
             在庫切れ景品: {{ stockOutPrizeNames.join('、') }}
           </div>
           <div class="flex justify-end">

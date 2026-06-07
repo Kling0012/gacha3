@@ -182,7 +182,7 @@ onMounted(async () => {
       <div>
         <router-link
           :to="`/projects/${projectId}/admin/targets`"
-          class="text-sm text-gray-500 hover:text-gray-700 dark:text-slate-400 dark:hover:text-slate-300 mb-2 inline-block transition-colors"
+          class="text-sm text-slate-500 hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-300 mb-2 inline-block transition-colors"
         >
           ← 対象者一覧に戻る
         </router-link>
@@ -203,15 +203,15 @@ onMounted(async () => {
     <!-- Info Card -->
     <div v-if="target" class="card mb-6">
       <div class="card-body">
-        <div class="text-sm text-blue-800 dark:text-blue-300 space-y-1">
+        <div class="text-sm text-indigo-800 dark:text-indigo-300 space-y-1">
           <p>
-            <strong class="text-gray-700 dark:text-slate-300">DLリンク:</strong>
+            <strong class="text-slate-700 dark:text-slate-300">DLリンク:</strong>
             <span class="font-mono text-xs select-all ml-1">{{ `${dlOrigin}/dl/${target.dl_token}` }}</span>
           </p>
           <p class="flex flex-wrap items-center gap-2">
-            <span class="text-gray-700 dark:text-slate-300"><strong>ガチャ獲得ファイル:</strong></span>
+            <span class="text-slate-700 dark:text-slate-300"><strong>ガチャ獲得ファイル:</strong></span>
             <Badge variant="primary">{{ gachaFiles.length }}個</Badge>
-            <span class="text-gray-700 dark:text-slate-300"><strong>追加ファイル:</strong></span>
+            <span class="text-slate-700 dark:text-slate-300"><strong>追加ファイル:</strong></span>
             <Badge variant="success">{{ commonFiles.length }}個</Badge>
           </p>
         </div>
@@ -228,14 +228,14 @@ onMounted(async () => {
         <div class="card-header">
           <div class="flex items-center gap-2">
             <span>🎁</span>
-            <h2 class="text-lg font-semibold text-gray-900 dark:text-slate-100">ガチャで獲得したファイル</h2>
+            <h2 class="text-lg font-semibold text-slate-900 dark:text-slate-100">ガチャで獲得したファイル</h2>
           </div>
-          <p class="text-sm text-gray-500 dark:text-slate-400 mt-1">
+          <p class="text-sm text-slate-500 dark:text-slate-400 mt-1">
             ガチャで獲得した景品ファイル・テキスト景品（ダウンロードページに自動で表示されます）
           </p>
         </div>
 
-        <div v-if="gachaFiles.length === 0" class="p-8 text-center text-gray-500 dark:text-slate-400">
+        <div v-if="gachaFiles.length === 0" class="p-8 text-center text-slate-500 dark:text-slate-400">
           まだガチャで獲得したファイルはありません
         </div>
 
@@ -253,25 +253,25 @@ onMounted(async () => {
             </thead>
             <tbody>
               <tr v-for="file in gachaFiles" :key="file.id">
-                <td class="font-medium text-gray-900 dark:text-slate-100 whitespace-nowrap">
+                <td class="font-medium text-slate-900 dark:text-slate-100 whitespace-nowrap">
                   {{ file.original_name }}
                 </td>
                 <td>
                   <Badge v-if="isTextEntry(file)" variant="primary">テキスト景品</Badge>
                   <Badge v-else variant="gray">ファイル</Badge>
                 </td>
-                <td class="text-gray-500 dark:text-slate-400 whitespace-nowrap">
+                <td class="text-slate-500 dark:text-slate-400 whitespace-nowrap">
                   {{ 'file_size' in file && file.file_size ? formatSize(file.file_size) : '-' }}
                 </td>
-                <td class="text-gray-500 dark:text-slate-400 whitespace-nowrap">
+                <td class="text-slate-500 dark:text-slate-400 whitespace-nowrap">
                   {{ file.gacha_set_name || '-' }}
                 </td>
                 <td>
                   <Badge v-if="file.tag_name" variant="warning">{{ file.tag_name }}</Badge>
-                  <span v-else class="text-gray-300 dark:text-slate-600">-</span>
+                  <span v-else class="text-slate-300 dark:text-slate-600">-</span>
                 </td>
                 <td class="text-right whitespace-nowrap">
-                  <span class="text-gray-400 dark:text-slate-500 text-sm">（自動追加）</span>
+                  <span class="text-slate-400 dark:text-slate-500 text-sm">（自動追加）</span>
                 </td>
               </tr>
             </tbody>
@@ -284,14 +284,14 @@ onMounted(async () => {
         <div class="card-header">
           <div class="flex items-center gap-2">
             <span>📎</span>
-            <h2 class="text-lg font-semibold text-gray-900 dark:text-slate-100">追加したファイル</h2>
+            <h2 class="text-lg font-semibold text-slate-900 dark:text-slate-100">追加したファイル</h2>
           </div>
-          <p class="text-sm text-gray-500 dark:text-slate-400 mt-1">
+          <p class="text-sm text-slate-500 dark:text-slate-400 mt-1">
             手動で追加したファイル・テキスト景品（DLページに表示 / 削除可能）
           </p>
         </div>
 
-        <div v-if="commonFiles.length === 0" class="p-8 text-center text-gray-500 dark:text-slate-400">
+        <div v-if="commonFiles.length === 0" class="p-8 text-center text-slate-500 dark:text-slate-400">
           追加されたファイルはありません。「ファイルを追加」ボタンで追加してください
         </div>
 
@@ -307,14 +307,14 @@ onMounted(async () => {
             </thead>
             <tbody>
               <tr v-for="file in commonFiles" :key="file.id">
-                <td class="font-medium text-gray-900 dark:text-slate-100 whitespace-nowrap">
+                <td class="font-medium text-slate-900 dark:text-slate-100 whitespace-nowrap">
                   {{ file.original_name }}
                 </td>
                 <td>
                   <Badge v-if="isTextEntry(file)" variant="primary">テキスト景品</Badge>
                   <Badge v-else variant="gray">ファイル</Badge>
                 </td>
-                <td class="text-gray-500 dark:text-slate-400 whitespace-nowrap">
+                <td class="text-slate-500 dark:text-slate-400 whitespace-nowrap">
                   {{ 'file_size' in file && file.file_size ? formatSize(file.file_size) : '-' }}
                 </td>
                 <td class="text-right whitespace-nowrap">
@@ -337,7 +337,7 @@ onMounted(async () => {
       <div class="space-y-4">
         <LoadingSpinner v-if="loadingFiles" size="md" />
 
-        <div v-else-if="availableFiles.length === 0" class="py-8 text-center text-gray-500 dark:text-slate-400">
+        <div v-else-if="availableFiles.length === 0" class="py-8 text-center text-slate-500 dark:text-slate-400">
           追加できるファイルがありません。先にファイルをアップロードしてください。
         </div>
 
@@ -352,7 +352,7 @@ onMounted(async () => {
             />
           </div>
 
-          <div v-if="filteredAvailableFiles.length === 0" class="py-8 text-center text-gray-500 dark:text-slate-400">
+          <div v-if="filteredAvailableFiles.length === 0" class="py-8 text-center text-slate-500 dark:text-slate-400">
             検索結果がありません
           </div>
 
@@ -372,7 +372,7 @@ onMounted(async () => {
                   :key="file.id"
                   @click="toggleFileSelection(file.id)"
                   class="cursor-pointer"
-                  :class="{ '!bg-primary-50 dark:!bg-primary-900/20': selectedFileIds.has(file.id) }"
+                  :class="{ '!bg-indigo-50 dark:!bg-indigo-900/20': selectedFileIds.has(file.id) }"
                 >
                   <td>
                     <input
@@ -383,20 +383,20 @@ onMounted(async () => {
                       class="rounded"
                     />
                   </td>
-                  <td class="font-medium text-gray-900 dark:text-slate-100">{{ file.original_name }}</td>
+                  <td class="font-medium text-slate-900 dark:text-slate-100">{{ file.original_name }}</td>
                   <td>
                     <Badge v-if="file.file_type === 'text'" variant="primary">テキスト景品</Badge>
                     <Badge v-else variant="gray">ファイル</Badge>
                   </td>
-                  <td class="text-gray-500 dark:text-slate-400">{{ formatSize(file.file_size) }}</td>
+                  <td class="text-slate-500 dark:text-slate-400">{{ formatSize(file.file_size) }}</td>
                 </tr>
               </tbody>
             </table>
           </div>
         </template>
 
-        <div class="flex justify-between items-center pt-4 border-t border-gray-200 dark:border-slate-700">
-          <span class="text-sm text-gray-500 dark:text-slate-400">{{ selectedFileIds.size }}個選択中</span>
+        <div class="flex justify-between items-center pt-4 border-t border-slate-200 dark:border-slate-700">
+          <span class="text-sm text-slate-500 dark:text-slate-400">{{ selectedFileIds.size }}個選択中</span>
           <div class="flex gap-3">
             <button
               type="button"

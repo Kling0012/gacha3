@@ -43,33 +43,48 @@ onMounted(() => {
 
 <template>
   <AppLayout>
-    <div class="lg:flex lg:gap-6">
+    <div class="lg:flex lg:gap-8">
+      <!-- Sidebar -->
       <aside class="mb-6 lg:mb-0 lg:w-64 lg:shrink-0">
         <div class="sticky top-20 space-y-4">
-          <div class="rounded-lg border border-gray-200 bg-white p-4 shadow-sm dark:border-slate-700 dark:bg-slate-800">
-            <router-link :to="`/projects/${projectId}`" class="text-sm text-blue-600 hover:text-blue-700 dark:text-blue-400 dark:hover:text-blue-300">
-              ← プロジェクト詳細
+          <!-- Project Info Card -->
+          <div class="card p-4">
+            <router-link
+              :to="`/projects/${projectId}`"
+              class="inline-flex items-center gap-1 text-sm font-medium text-indigo-600 hover:text-indigo-700 dark:text-indigo-400 dark:hover:text-indigo-300 transition-colors"
+            >
+              <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M15.75 19.5L8.25 12l7.5-7.5" />
+              </svg>
+              プロジェクト詳細
             </router-link>
-            <h1 class="mt-3 truncate text-base font-semibold text-gray-900 dark:text-slate-100" :title="projectName">
+            <h1 class="mt-3 truncate text-base font-bold text-slate-900 dark:text-slate-100" :title="projectName">
               {{ projectName || 'プロジェクト管理' }}
             </h1>
             <p v-if="loadError" class="mt-2 text-xs text-red-600">{{ loadError }}</p>
           </div>
 
-          <nav class="rounded-lg border border-gray-200 bg-white p-2 shadow-sm dark:border-slate-700 dark:bg-slate-800">
+          <!-- Navigation -->
+          <nav class="card p-2 space-y-0.5">
             <router-link
               v-for="item in navItems"
               :key="item.to"
               :to="item.to"
-              class="block rounded-md px-3 py-2 text-sm font-medium transition-colors"
-              :class="isActive(item.names) ? 'bg-blue-50 text-blue-700 dark:bg-blue-900/30 dark:text-blue-300' : 'text-gray-600 hover:bg-gray-50 hover:text-gray-900 dark:text-slate-300 dark:hover:bg-slate-700 dark:hover:text-slate-100'"
+              class="flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-all duration-150"
+              :class="isActive(item.names)
+                ? 'bg-indigo-50 text-indigo-700 dark:bg-indigo-900/20 dark:text-indigo-300'
+                : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-700 dark:hover:text-slate-100'"
             >
+              <span class="w-1.5 h-1.5 rounded-full transition-colors"
+                :class="isActive(item.names) ? 'bg-indigo-500' : 'bg-slate-300 dark:bg-slate-600'"
+              />
               {{ item.label }}
             </router-link>
           </nav>
         </div>
       </aside>
 
+      <!-- Main Content -->
       <section class="min-w-0 flex-1">
         <router-view />
       </section>

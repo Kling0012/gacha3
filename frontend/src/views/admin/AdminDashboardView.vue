@@ -83,7 +83,7 @@ async function deleteProject() {
 
     <!-- Loading -->
     <div v-if="isLoading" class="flex justify-center py-12">
-      <div class="animate-spin w-8 h-8 rounded-full border-2 border-gray-300 border-t-primary-500" />
+      <div class="animate-spin w-8 h-8 rounded-full border-2 border-slate-300 border-t-indigo-500" />
     </div>
 
     <!-- Error -->
@@ -129,7 +129,7 @@ async function deleteProject() {
       <!-- Quick Actions -->
       <div class="card">
         <div class="card-header">
-          <h2 class="text-base font-semibold text-gray-900 dark:text-slate-100">クイックアクション</h2>
+          <h2 class="card-title">クイックアクション</h2>
         </div>
         <div class="card-body">
           <div class="flex flex-wrap gap-3">
@@ -152,10 +152,10 @@ async function deleteProject() {
       <!-- Usage Guide -->
       <div class="card">
         <div class="card-header">
-          <h2 class="text-base font-semibold text-gray-900 dark:text-slate-100">使い方</h2>
+          <h2 class="card-title">使い方</h2>
         </div>
         <div class="card-body">
-          <ol class="list-decimal list-inside text-gray-700 dark:text-slate-300 space-y-2">
+          <ol class="list-decimal list-inside text-slate-700 dark:text-slate-300 space-y-2">
             <li><strong>対象者を追加</strong> — ガチャで当てる視聴者を名前で登録します</li>
             <li><strong>ファイルをアップロード</strong> — 配布するファイルをアップロードします</li>
             <li><strong>ガチャセットを作成</strong> — 賞品と確率を設定してガチャを作成します</li>

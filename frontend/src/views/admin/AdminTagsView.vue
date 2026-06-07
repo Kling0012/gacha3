@@ -187,11 +187,11 @@ onMounted(() => {
                 <td>
                   <Badge variant="gray" size="sm">{{ tag.sort_order }}</Badge>
                 </td>
-                <td class="font-medium text-gray-900 dark:text-slate-100">{{ tag.name }}</td>
+                <td class="font-medium text-slate-900 dark:text-slate-100">{{ tag.name }}</td>
                 <td>
                   <div class="flex items-center gap-2">
-                    <span class="w-4 h-4 rounded border border-gray-200 dark:border-slate-600" :style="{ backgroundColor: tag.color }"></span>
-                    <span class="text-gray-500 dark:text-slate-400 text-xs font-mono">{{ tag.color }}</span>
+                    <span class="w-4 h-4 rounded border border-slate-200 dark:border-slate-600" :style="{ backgroundColor: tag.color }"></span>
+                    <span class="text-slate-500 dark:text-slate-400 text-xs font-mono">{{ tag.color }}</span>
                   </div>
                 </td>
                 <td>
@@ -199,10 +199,10 @@ onMounted(() => {
                 </td>
                 <td class="text-right">
                   <Badge v-if="tag.probability != null" variant="primary">{{ tag.probability }}%</Badge>
-                  <span v-else class="text-gray-300 dark:text-slate-600">-</span>
+                  <span v-else class="text-slate-300 dark:text-slate-600">-</span>
                 </td>
                 <td class="text-right">
-                  <button @click="openEditModal(tag)" class="text-blue-600 hover:text-blue-800 dark:text-blue-400 dark:hover:text-blue-300 text-sm mr-3">
+                  <button @click="openEditModal(tag)" class="text-indigo-600 hover:text-indigo-800 dark:text-indigo-400 dark:hover:text-indigo-300 text-sm mr-3">
                     編集
                   </button>
                   <button @click="confirmDelete(tag)" class="text-red-600 hover:text-red-800 dark:text-red-400 dark:hover:text-red-300 text-sm">
@@ -231,7 +231,7 @@ onMounted(() => {
               :key="color"
               @click="tagColor = color"
               class="w-8 h-8 rounded-full border-2 transition-all"
-              :class="tagColor === color ? 'border-gray-800 dark:border-slate-200 scale-110' : 'border-transparent'"
+              :class="tagColor === color ? 'border-slate-800 dark:border-slate-200 scale-110' : 'border-transparent'"
               :style="{ backgroundColor: color }"
             />
           </div>
@@ -241,7 +241,7 @@ onMounted(() => {
           </div>
         </div>
         <div class="form-group">
-          <label class="form-label">確率 (%) <span class="text-gray-400 dark:text-slate-500 font-normal">オプション</span></label>
+          <label class="form-label">確率 (%) <span class="text-slate-400 dark:text-slate-500 font-normal">オプション</span></label>
           <input v-model.number="tagProbability" type="number" min="0" max="100" step="0.01" class="input w-32" placeholder="例: 20" />
           <p class="form-hint mt-1">固定確率モード時に使用。このタグ全体の当選確率(%)&thinsp;を設定します</p>
         </div>
@@ -249,8 +249,8 @@ onMounted(() => {
           <label class="form-label">表示順序</label>
           <input v-model.number="tagSortOrder" type="number" min="0" class="input w-24" />
         </div>
-        <div class="bg-gray-50 dark:bg-slate-700/50 rounded-lg p-3">
-          <span class="text-xs text-gray-500 dark:text-slate-400 mr-2">プレビュー:</span>
+        <div class="bg-slate-50 dark:bg-slate-700/50 rounded-lg p-3">
+          <span class="text-xs text-slate-500 dark:text-slate-400 mr-2">プレビュー:</span>
           <TagBadge :name="tagName || 'タグ名'" :color="tagColor" />
         </div>
         <div class="flex justify-end gap-2">

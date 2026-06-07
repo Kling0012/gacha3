@@ -4,6 +4,7 @@ import { useRouter } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
 import { adminApi } from '@/api/admin'
 import { useToast } from '@/composables/useToast'
+import AppLayout from '@/components/common/AppLayout.vue'
 import type { User, Invitation, InvitationResponse } from '@/types'
 
 const toast = useToast()
@@ -281,25 +282,26 @@ onMounted(async () => {
 </script>
 
 <template>
-  <div class="max-w-7xl mx-auto">
-    <div class="mb-6 flex items-center justify-between">
+  <AppLayout>
+    <div class="max-w-7xl mx-auto">
+    <div class="page-header">
       <div>
         <div class="flex items-center gap-4 mb-2">
-          <router-link to="/my-projects" class="text-blue-600 hover:text-blue-800 text-sm inline-flex items-center">
+          <router-link to="/my-projects" class="text-indigo-600 hover:text-indigo-700 dark:text-indigo-400 dark:hover:text-indigo-300 text-sm inline-flex items-center">
             <svg class="w-4 h-4 mr-1" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7" />
             </svg>
             マイページ
           </router-link>
-          <span class="text-gray-300">|</span>
-          <router-link to="/site-admin" class="text-primary-600 hover:text-primary-700 text-sm inline-flex items-center">
+          <span class="text-slate-300">|</span>
+          <router-link to="/site-admin" class="text-indigo-600 hover:text-indigo-700 dark:text-indigo-400 dark:hover:text-indigo-300 text-sm inline-flex items-center">
             <svg class="w-4 h-4 mr-1" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7" />
             </svg>
             サイト管理
           </router-link>
         </div>
-        <h1 class="text-3xl font-bold text-gray-900">ユーザー管理</h1>
+        <h1 class="page-title">ユーザー管理</h1>
       </div>
       <div class="flex gap-2">
         <button @click="showInviteModal = true" class="btn btn-primary">
@@ -312,15 +314,15 @@ onMounted(async () => {
     </div>
 
     <!-- Tabs -->
-    <div class="mb-6 border-b border-gray-200">
+    <div class="mb-6 border-b border-slate-200 dark:border-slate-700">
       <nav class="flex gap-8">
         <button
           @click="activeTab = 'users'"
           :class="[
             'py-2 px-1 border-b-2 font-medium text-sm',
             activeTab === 'users'
-              ? 'border-primary-500 text-primary-600'
-              : 'border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300'
+              ? 'border-indigo-500 text-indigo-600 dark:text-indigo-400'
+              : 'border-transparent text-slate-500 hover:text-slate-700 hover:border-slate-300 dark:text-slate-400 dark:hover:text-slate-200 dark:hover:border-slate-600'
           ]"
         >
           ユーザー一覧 ({{ users.length }})
@@ -330,8 +332,8 @@ onMounted(async () => {
           :class="[
             'py-2 px-1 border-b-2 font-medium text-sm',
             activeTab === 'invitations'
-              ? 'border-primary-500 text-primary-600'
-              : 'border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300'
+              ? 'border-indigo-500 text-indigo-600 dark:text-indigo-400'
+              : 'border-transparent text-slate-500 hover:text-slate-700 hover:border-slate-300 dark:text-slate-400 dark:hover:text-slate-200 dark:hover:border-slate-600'
           ]"
         >
           招待URL一覧 ({{ invitations.length }})
@@ -339,56 +341,56 @@ onMounted(async () => {
       </nav>
     </div>
 
-    <div v-if="loading" class="text-center py-12">
-      <div class="inline-block animate-spin rounded-full h-8 w-8 border-b-2 border-primary-600"></div>
-      <p class="mt-2 text-gray-600">読み込み中...</p>
+    <div v-if="loading" class="card p-8 text-center">
+      <div class="inline-block animate-spin rounded-full h-8 w-8 border-2 border-slate-300 border-t-indigo-600 dark:border-slate-600 dark:border-t-indigo-400"></div>
+      <p class="mt-2 text-slate-600 dark:text-slate-400">読み込み中...</p>
     </div>
 
-    <div v-else-if="error" class="bg-red-50 border border-red-200 rounded-lg p-4">
-      <p class="text-red-800">{{ error }}</p>
+    <div v-else-if="error" class="rounded-xl border border-red-200 bg-red-50 p-4 dark:border-red-900/60 dark:bg-red-900/20">
+      <p class="text-red-800 dark:text-red-200">{{ error }}</p>
     </div>
 
     <!-- Users Tab -->
-    <div v-else-if="activeTab === 'users'" class="bg-white rounded-lg shadow overflow-hidden">
-      <table class="min-w-full divide-y divide-gray-200">
-        <thead class="bg-gray-50">
+    <div v-else-if="activeTab === 'users'" class="card overflow-x-auto">
+      <table class="table">
+        <thead class="bg-slate-50 dark:bg-slate-800/50">
           <tr>
-            <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+            <th class="px-6 py-3 text-left text-xs font-medium text-slate-500 dark:text-slate-400 uppercase tracking-wider">
               ユーザー
             </th>
-            <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+            <th class="px-6 py-3 text-left text-xs font-medium text-slate-500 dark:text-slate-400 uppercase tracking-wider">
               権限
             </th>
-            <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+            <th class="px-6 py-3 text-left text-xs font-medium text-slate-500 dark:text-slate-400 uppercase tracking-wider">
               ステータス
             </th>
-            <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+            <th class="px-6 py-3 text-left text-xs font-medium text-slate-500 dark:text-slate-400 uppercase tracking-wider">
               ストレージ使用量
             </th>
-            <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+            <th class="px-6 py-3 text-left text-xs font-medium text-slate-500 dark:text-slate-400 uppercase tracking-wider">
               登録日
             </th>
-            <th class="px-6 py-3 text-right text-xs font-medium text-gray-500 uppercase tracking-wider">
+            <th class="px-6 py-3 text-right text-xs font-medium text-slate-500 dark:text-slate-400 uppercase tracking-wider">
               操作
             </th>
           </tr>
         </thead>
-        <tbody class="bg-white divide-y divide-gray-200">
+        <tbody class="divide-y divide-slate-100 dark:divide-slate-700/50">
           <tr v-for="user in users" :key="user.id">
             <td class="px-6 py-4 whitespace-nowrap">
-              <div class="text-sm font-medium text-gray-900">{{ user.email }}</div>
-              <div v-if="user.username" class="text-sm text-gray-500">{{ user.username }}</div>
+              <div class="text-sm font-medium text-slate-900 dark:text-slate-100">{{ user.email }}</div>
+              <div v-if="user.username" class="text-sm text-slate-500 dark:text-slate-400">{{ user.username }}</div>
             </td>
             <td class="px-6 py-4 whitespace-nowrap">
               <span
                 v-if="user.site_role === 'super_admin'"
-                class="px-2 inline-flex text-xs leading-5 font-semibold rounded-full bg-purple-100 text-purple-800"
+                class="badge-primary"
               >
                 サイト管理者
               </span>
               <span
                 v-else
-                class="px-2 inline-flex text-xs leading-5 font-semibold rounded-full bg-gray-100 text-gray-800"
+                class="badge-gray"
               >
                 通常ユーザー
               </span>
@@ -396,28 +398,28 @@ onMounted(async () => {
             <td class="px-6 py-4 whitespace-nowrap">
               <span
                 v-if="user.is_active"
-                class="px-2 inline-flex text-xs leading-5 font-semibold rounded-full bg-green-100 text-green-800"
+                class="badge-success"
               >
                 有効
               </span>
               <span
                 v-else
-                class="px-2 inline-flex text-xs leading-5 font-semibold rounded-full bg-red-100 text-red-800"
+                class="badge-danger"
               >
                 無効
               </span>
             </td>
             <!-- ストレージ列 -->
             <td class="px-6 py-4">
-              <div class="text-sm text-gray-900">
+              <div class="text-sm text-slate-900 dark:text-slate-100">
                 {{ formatBytes(user.total_upload_bytes) }}
-                <span v-if="user.storage_quota_bytes" class="text-gray-400">
+                <span v-if="user.storage_quota_bytes" class="text-slate-400 dark:text-slate-500">
                   / {{ formatBytes(user.storage_quota_bytes) }}
                 </span>
-                <span v-else class="text-gray-400 text-xs">クォータ未設定</span>
+                <span v-else class="text-slate-400 dark:text-slate-500 text-xs">クォータ未設定</span>
               </div>
               <!-- progress bar -->
-              <div v-if="user.storage_quota_bytes" class="mt-1 w-28 bg-gray-200 rounded-full h-1.5">
+              <div v-if="user.storage_quota_bytes" class="mt-1 w-28 bg-slate-200 dark:bg-slate-700 rounded-full h-1.5">
                 <div
                   class="h-1.5 rounded-full transition-all"
                   :class="storageUsagePercent(user) >= 90 ? 'bg-red-500' : storageUsagePercent(user) >= 70 ? 'bg-yellow-400' : 'bg-green-500'"
@@ -425,36 +427,36 @@ onMounted(async () => {
                 ></div>
               </div>
               <!-- expiry days -->
-              <div class="text-xs text-gray-400 mt-0.5">
+              <div class="text-xs text-slate-400 dark:text-slate-500 mt-0.5">
                 <span v-if="user.file_expiry_days">有効期限: {{ user.file_expiry_days }}日</span>
                 <span v-else>有効期限: 無期限</span>
               </div>
             </td>
-            <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-500">
+            <td class="px-6 py-4 whitespace-nowrap text-sm text-slate-500 dark:text-slate-400">
               {{ new Date(user.created_at).toLocaleDateString('ja-JP') }}
             </td>
             <td class="px-6 py-4 whitespace-nowrap text-right text-sm font-medium">
               <button
                 @click="openPasswordModal(user)"
-                class="text-yellow-600 hover:text-yellow-900 mr-3"
+                class="text-amber-600 hover:text-amber-700 dark:text-amber-400 dark:hover:text-amber-300 mr-3"
               >
                 PW変更
               </button>
               <button
                 @click="openStorageModal(user)"
-                class="text-blue-600 hover:text-blue-900 mr-3"
+                class="text-indigo-600 hover:text-indigo-700 dark:text-indigo-400 dark:hover:text-indigo-300 mr-3"
               >
                 容量設定
               </button>
               <button
                 @click="toggleUserRole(user)"
-                class="text-primary-600 hover:text-primary-900 mr-3"
+                class="text-indigo-600 hover:text-indigo-700 dark:text-indigo-400 dark:hover:text-indigo-300 mr-3"
               >
                 権限変更
               </button>
               <button
                 @click="toggleUserActive(user)"
-                :class="user.is_active ? 'text-red-600 hover:text-red-900' : 'text-green-600 hover:text-green-900'"
+                :class="user.is_active ? 'text-red-600 hover:text-red-700 dark:text-red-400 dark:hover:text-red-300' : 'text-emerald-600 hover:text-emerald-700 dark:text-emerald-400 dark:hover:text-emerald-300'"
                 :disabled="user.id === authStore.user?.id"
                 class="mr-3"
               >
@@ -462,7 +464,7 @@ onMounted(async () => {
               </button>
               <button
                 @click="deleteUser(user)"
-                class="text-red-600 hover:text-red-900"
+                class="text-red-600 hover:text-red-700 dark:text-red-400 dark:hover:text-red-300"
                 :disabled="user.id === authStore.user?.id"
               >
                 削除
@@ -474,85 +476,85 @@ onMounted(async () => {
     </div>
 
     <!-- Invitations Tab -->
-    <div v-else-if="activeTab === 'invitations'" class="bg-white rounded-lg shadow overflow-hidden">
-      <div v-if="invitations.length === 0" class="text-center py-12 text-gray-500">
+    <div v-else-if="activeTab === 'invitations'" class="card overflow-x-auto">
+      <div v-if="invitations.length === 0" class="p-8 text-center text-slate-500 dark:text-slate-400">
         招待URLはありません
       </div>
-      <table v-else class="min-w-full divide-y divide-gray-200">
-        <thead class="bg-gray-50">
+      <table v-else class="table">
+        <thead class="bg-slate-50 dark:bg-slate-800/50">
           <tr>
-            <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+            <th class="px-6 py-3 text-left text-xs font-medium text-slate-500 dark:text-slate-400 uppercase tracking-wider">
               ステータス
             </th>
-            <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+            <th class="px-6 py-3 text-left text-xs font-medium text-slate-500 dark:text-slate-400 uppercase tracking-wider">
               権限
             </th>
-            <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+            <th class="px-6 py-3 text-left text-xs font-medium text-slate-500 dark:text-slate-400 uppercase tracking-wider">
               送信先メール
             </th>
-            <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+            <th class="px-6 py-3 text-left text-xs font-medium text-slate-500 dark:text-slate-400 uppercase tracking-wider">
               作成者
             </th>
-            <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+            <th class="px-6 py-3 text-left text-xs font-medium text-slate-500 dark:text-slate-400 uppercase tracking-wider">
               有効期限
             </th>
-            <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+            <th class="px-6 py-3 text-left text-xs font-medium text-slate-500 dark:text-slate-400 uppercase tracking-wider">
               使用者
             </th>
-            <th class="px-6 py-3 text-right text-xs font-medium text-gray-500 uppercase tracking-wider">
+            <th class="px-6 py-3 text-right text-xs font-medium text-slate-500 dark:text-slate-400 uppercase tracking-wider">
               操作
             </th>
           </tr>
         </thead>
-        <tbody class="bg-white divide-y divide-gray-200">
+        <tbody class="divide-y divide-slate-100 dark:divide-slate-700/50">
           <tr v-for="inv in invitations" :key="inv.id">
             <td class="px-6 py-4 whitespace-nowrap">
               <span
                 v-if="inv.is_used"
-                class="px-2 inline-flex text-xs leading-5 font-semibold rounded-full bg-green-100 text-green-800"
+                class="badge-success"
               >
                 使用済み
               </span>
               <span
                 v-else-if="inv.is_expired"
-                class="px-2 inline-flex text-xs leading-5 font-semibold rounded-full bg-red-100 text-red-800"
+                class="badge-danger"
               >
                 期限切れ
               </span>
               <span
                 v-else
-                class="px-2 inline-flex text-xs leading-5 font-semibold rounded-full bg-blue-100 text-blue-800"
+                class="badge-primary"
               >
                 有効
               </span>
             </td>
-            <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-900">
+            <td class="px-6 py-4 whitespace-nowrap text-sm text-slate-900 dark:text-slate-100">
               {{ inv.site_role === 'super_admin' ? 'サイト管理者' : '通常ユーザー' }}
             </td>
-            <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-900">
+            <td class="px-6 py-4 whitespace-nowrap text-sm text-slate-900 dark:text-slate-100">
               {{ inv.invite_email || '-' }}
             </td>
-            <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-500">
+            <td class="px-6 py-4 whitespace-nowrap text-sm text-slate-500 dark:text-slate-400">
               {{ inv.created_by_email }}
             </td>
-            <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-500">
+            <td class="px-6 py-4 whitespace-nowrap text-sm text-slate-500 dark:text-slate-400">
               {{ new Date(inv.expires_at).toLocaleString('ja-JP') }}
             </td>
-            <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-500">
+            <td class="px-6 py-4 whitespace-nowrap text-sm text-slate-500 dark:text-slate-400">
               {{ inv.used_by_email || '-' }}
             </td>
             <td class="px-6 py-4 whitespace-nowrap text-right text-sm font-medium">
               <button
                 v-if="!inv.is_used && !inv.is_expired"
                 @click="copyInviteUrl(inv.token)"
-                class="text-primary-600 hover:text-primary-900 mr-3"
+                class="text-indigo-600 hover:text-indigo-700 dark:text-indigo-400 dark:hover:text-indigo-300 mr-3"
               >
                 URLコピー
               </button>
               <button
                 v-if="!inv.is_used"
                 @click="deleteInvitation(inv.id)"
-                class="text-red-600 hover:text-red-900"
+                class="text-red-600 hover:text-red-700 dark:text-red-400 dark:hover:text-red-300"
               >
                 削除
               </button>
@@ -563,13 +565,13 @@ onMounted(async () => {
     </div>
 
     <!-- Create User Modal -->
-    <div v-if="showCreateModal" class="fixed inset-0 bg-gray-600 bg-opacity-50 overflow-y-auto h-full w-full z-50" @click.self="showCreateModal = false">
-      <div class="relative top-20 mx-auto p-5 border w-96 shadow-lg rounded-md bg-white">
+    <div v-if="showCreateModal" class="fixed inset-0 z-50 overflow-y-auto bg-slate-900/60 px-4 py-8 backdrop-blur-sm" @click.self="showCreateModal = false">
+      <div class="mx-auto max-w-md rounded-xl border border-slate-200 bg-white p-6 shadow-lg dark:border-slate-700 dark:bg-slate-800">
         <div class="mt-3">
-          <h3 class="text-lg font-medium leading-6 text-gray-900 mb-4">新規ユーザー作成</h3>
+          <h3 class="text-lg font-medium leading-6 text-slate-900 dark:text-slate-100 mb-4">新規ユーザー作成</h3>
           <div class="space-y-4">
             <div>
-              <label class="block text-sm font-medium text-gray-700">メールアドレス *</label>
+              <label class="form-label">メールアドレス *</label>
               <input
                 v-model="newUser.email"
                 type="email"
@@ -578,7 +580,7 @@ onMounted(async () => {
               />
             </div>
             <div>
-              <label class="block text-sm font-medium text-gray-700">パスワード *</label>
+              <label class="form-label">パスワード *</label>
               <input
                 v-model="newUser.password"
                 type="password"
@@ -587,7 +589,7 @@ onMounted(async () => {
               />
             </div>
             <div>
-              <label class="block text-sm font-medium text-gray-700">ユーザー名</label>
+              <label class="form-label">ユーザー名</label>
               <input
                 v-model="newUser.username"
                 type="text"
@@ -595,7 +597,7 @@ onMounted(async () => {
               />
             </div>
             <div>
-              <label class="block text-sm font-medium text-gray-700">権限</label>
+              <label class="form-label">権限</label>
               <select v-model="newUser.site_role" class="mt-1 input w-full">
                 <option value="normal">通常ユーザー</option>
                 <option value="super_admin">サイト管理者</option>
@@ -615,14 +617,14 @@ onMounted(async () => {
     </div>
 
     <!-- Password Change Modal -->
-    <div v-if="showPasswordModal" class="fixed inset-0 bg-gray-600 bg-opacity-50 overflow-y-auto h-full w-full z-50" @click.self="showPasswordModal = false">
-      <div class="relative top-20 mx-auto p-5 border w-96 shadow-lg rounded-md bg-white">
+    <div v-if="showPasswordModal" class="fixed inset-0 z-50 overflow-y-auto bg-slate-900/60 px-4 py-8 backdrop-blur-sm" @click.self="showPasswordModal = false">
+      <div class="mx-auto max-w-md rounded-xl border border-slate-200 bg-white p-6 shadow-lg dark:border-slate-700 dark:bg-slate-800">
         <div class="mt-3">
-          <h3 class="text-lg font-medium leading-6 text-gray-900 mb-1">パスワード変更</h3>
-          <p class="text-sm text-gray-500 mb-4">{{ passwordTarget?.email }}</p>
+          <h3 class="text-lg font-medium leading-6 text-slate-900 dark:text-slate-100 mb-1">パスワード変更</h3>
+          <p class="text-sm text-slate-500 dark:text-slate-400 mb-4">{{ passwordTarget?.email }}</p>
           <div class="space-y-4">
             <div>
-              <label class="block text-sm font-medium text-gray-700">新しいパスワード <span class="text-gray-400 text-xs">(最低8文字)</span></label>
+              <label class="form-label">新しいパスワード <span class="text-slate-400 dark:text-slate-500 text-xs">(最低8文字)</span></label>
               <input
                 v-model="newPassword"
                 type="password"
@@ -642,24 +644,24 @@ onMounted(async () => {
     </div>
 
     <!-- Storage Settings Modal -->
-    <div v-if="showStorageModal" class="fixed inset-0 bg-gray-600 bg-opacity-50 overflow-y-auto h-full w-full z-50" @click.self="showStorageModal = false">
-      <div class="relative top-20 mx-auto p-5 border w-[480px] shadow-lg rounded-md bg-white">
+    <div v-if="showStorageModal" class="fixed inset-0 z-50 overflow-y-auto bg-slate-900/60 px-4 py-8 backdrop-blur-sm" @click.self="showStorageModal = false">
+      <div class="mx-auto max-w-lg rounded-xl border border-slate-200 bg-white p-6 shadow-lg dark:border-slate-700 dark:bg-slate-800">
         <div class="mt-3">
-          <h3 class="text-lg font-medium leading-6 text-gray-900 mb-1">ストレージ設定</h3>
-          <p class="text-sm text-gray-500 mb-4">{{ storageTarget?.email }}</p>
+          <h3 class="text-lg font-medium leading-6 text-slate-900 dark:text-slate-100 mb-1">ストレージ設定</h3>
+          <p class="text-sm text-slate-500 dark:text-slate-400 mb-4">{{ storageTarget?.email }}</p>
 
           <!-- 現在の使用量 -->
-          <div class="bg-gray-50 rounded-lg p-3 mb-4 text-sm">
+          <div class="bg-slate-50 dark:bg-slate-700/50 rounded-lg p-3 mb-4 text-sm">
             <div class="flex justify-between">
-              <span class="text-gray-600">現在の使用量</span>
+              <span class="text-slate-600 dark:text-slate-400">現在の使用量</span>
               <span class="font-medium">{{ formatBytes(storageTarget?.total_upload_bytes ?? null) }}</span>
             </div>
             <div class="flex justify-between mt-1">
-              <span class="text-gray-600">容量上限</span>
+              <span class="text-slate-600 dark:text-slate-400">容量上限</span>
               <span class="font-medium">{{ storageTarget?.storage_quota_bytes ? formatBytes(storageTarget.storage_quota_bytes) : '無制限' }}</span>
             </div>
             <div class="flex justify-between mt-1">
-              <span class="text-gray-600">ファイル有効期限</span>
+              <span class="text-slate-600 dark:text-slate-400">ファイル有効期限</span>
               <span class="font-medium">{{ storageTarget?.file_expiry_days ? `${storageTarget.file_expiry_days}日` : '無期限' }}</span>
             </div>
           </div>
@@ -667,9 +669,9 @@ onMounted(async () => {
           <div class="space-y-5">
             <!-- アップロード容量制限 -->
             <div>
-              <label class="block text-sm font-medium text-gray-700 mb-1">
+              <label class="form-label mb-1">
                 アップロード容量制限 (GB)
-                <span class="text-gray-400 text-xs ml-1">空欄 = 無制限</span>
+                <span class="text-slate-400 dark:text-slate-500 text-xs ml-1">空欄 = 無制限</span>
               </label>
               <div class="flex gap-2 items-center">
                 <input
@@ -688,16 +690,16 @@ onMounted(async () => {
                   {{ storageForm.reset_quota ? '✓ 無制限にする' : '無制限にする' }}
                 </button>
               </div>
-              <p v-if="storageForm.quota_gb && !storageForm.reset_quota" class="text-xs text-gray-500 mt-1">
+              <p v-if="storageForm.quota_gb && !storageForm.reset_quota" class="text-xs text-slate-500 dark:text-slate-400 mt-1">
                 = {{ formatBytes(Math.round(parseFloat(storageForm.quota_gb) * 1024 ** 3)) }}
               </p>
             </div>
 
             <!-- ファイル有効期限 -->
             <div>
-              <label class="block text-sm font-medium text-gray-700 mb-1">
+              <label class="form-label mb-1">
                 ファイル有効期限（日数）
-                <span class="text-gray-400 text-xs ml-1">空欄 = 無期限</span>
+                <span class="text-slate-400 dark:text-slate-500 text-xs ml-1">空欄 = 無期限</span>
               </label>
               <div class="flex gap-2 items-center">
                 <input
@@ -715,7 +717,7 @@ onMounted(async () => {
                   {{ storageForm.reset_expiry ? '✓ 無期限にする' : '無期限にする' }}
                 </button>
               </div>
-              <p class="text-xs text-gray-500 mt-1">アップロード後、指定した日数が経過したファイルを無効化（削除対象）にします</p>
+              <p class="text-xs text-slate-500 dark:text-slate-400 mt-1">アップロード後、指定した日数が経過したファイルを無効化（削除対象）にします</p>
             </div>
           </div>
 
@@ -728,18 +730,18 @@ onMounted(async () => {
     </div>
 
     <!-- Delete Confirmation Modal -->
-    <div v-if="showDeleteConfirm" class="fixed inset-0 bg-gray-600 bg-opacity-50 overflow-y-auto h-full w-full z-50" @click.self="showDeleteConfirm = false">
-      <div class="relative top-20 mx-auto p-5 border w-96 shadow-lg rounded-md bg-white">
+    <div v-if="showDeleteConfirm" class="fixed inset-0 z-50 overflow-y-auto bg-slate-900/60 px-4 py-8 backdrop-blur-sm" @click.self="showDeleteConfirm = false">
+      <div class="mx-auto max-w-md rounded-xl border border-slate-200 bg-white p-6 shadow-lg dark:border-slate-700 dark:bg-slate-800">
         <div class="mt-3">
-          <h3 class="text-lg font-medium leading-6 text-gray-900 mb-4">ユーザーを削除</h3>
-          <p class="text-sm text-gray-700 mb-2">
+          <h3 class="text-lg font-medium leading-6 text-slate-900 dark:text-slate-100 mb-4">ユーザーを削除</h3>
+          <p class="text-sm text-slate-700 dark:text-slate-300 mb-2">
             <strong>{{ deleteTarget?.email }}</strong> を削除しますか？
           </p>
           <p class="text-sm text-red-600 mb-4">
             このユーザーのプロジェクト・ファイル等すべてのデータが削除されます。この操作は取り消せません。
           </p>
           <div class="flex gap-2">
-            <button @click="confirmDeleteUser" class="btn btn-primary flex-1 !bg-red-600 !hover:bg-red-700">削除する</button>
+            <button @click="confirmDeleteUser" class="btn btn-danger flex-1">削除する</button>
             <button @click="showDeleteConfirm = false; deleteTarget = null" class="btn btn-secondary flex-1">キャンセル</button>
           </div>
         </div>
@@ -747,16 +749,16 @@ onMounted(async () => {
     </div>
 
     <!-- Create Invitation Modal -->
-    <div v-if="showInviteModal" class="fixed inset-0 bg-gray-600 bg-opacity-50 overflow-y-auto h-full w-full z-50" @click.self="showInviteModal = false">
-      <div class="relative top-20 mx-auto p-5 border w-96 shadow-lg rounded-md bg-white">
+    <div v-if="showInviteModal" class="fixed inset-0 z-50 overflow-y-auto bg-slate-900/60 px-4 py-8 backdrop-blur-sm" @click.self="showInviteModal = false">
+      <div class="mx-auto max-w-md rounded-xl border border-slate-200 bg-white p-6 shadow-lg dark:border-slate-700 dark:bg-slate-800">
         <div class="mt-3">
-          <h3 class="text-lg font-medium leading-6 text-gray-900 mb-4">招待メールを送信</h3>
-          <p class="text-sm text-gray-500 mb-4">
+          <h3 class="text-lg font-medium leading-6 text-slate-900 dark:text-slate-100 mb-4">招待メールを送信</h3>
+          <p class="text-sm text-slate-500 dark:text-slate-400 mb-4">
             指定したメールアドレスに招待メールを送信します。受信者はメール内のリンクからパスワードを設定して登録できます。
           </p>
           <div class="space-y-4">
             <div>
-              <label class="block text-sm font-medium text-gray-700">送信先メールアドレス <span class="text-red-500">*</span></label>
+              <label class="form-label">送信先メールアドレス <span class="text-red-500">*</span></label>
               <input
                 v-model="newInvite.invite_email"
                 type="email"
@@ -766,14 +768,14 @@ onMounted(async () => {
               />
             </div>
             <div>
-              <label class="block text-sm font-medium text-gray-700">権限</label>
+              <label class="form-label">権限</label>
               <select v-model="newInvite.site_role" class="mt-1 input w-full">
                 <option value="normal">通常ユーザー</option>
                 <option value="super_admin">サイト管理者</option>
               </select>
             </div>
             <div>
-              <label class="block text-sm font-medium text-gray-700">有効期限（日数）</label>
+              <label class="form-label">有効期限（日数）</label>
               <input
                 v-model.number="newInvite.expires_in_days"
                 type="number"
@@ -781,7 +783,7 @@ onMounted(async () => {
                 max="30"
                 class="mt-1 input w-full"
               />
-              <p class="text-xs text-gray-500 mt-1">1日〜30日で設定してください</p>
+              <p class="text-xs text-slate-500 dark:text-slate-400 mt-1">1日〜30日で設定してください</p>
             </div>
           </div>
           <div class="flex gap-2 mt-6">
@@ -797,17 +799,17 @@ onMounted(async () => {
     </div>
 
     <!-- Show Invite URL Modal -->
-    <div v-if="showInviteUrlModal" class="fixed inset-0 bg-gray-600 bg-opacity-50 overflow-y-auto h-full w-full z-50" @click.self="showInviteUrlModal = false">
-      <div class="relative top-20 mx-auto p-5 border w-[500px] shadow-lg rounded-md bg-white">
+    <div v-if="showInviteUrlModal" class="fixed inset-0 z-50 overflow-y-auto bg-slate-900/60 px-4 py-8 backdrop-blur-sm" @click.self="showInviteUrlModal = false">
+      <div class="mx-auto max-w-xl rounded-xl border border-slate-200 bg-white p-6 shadow-lg dark:border-slate-700 dark:bg-slate-800">
         <div class="mt-3">
-          <h3 class="text-lg font-medium leading-6 text-gray-900 mb-4">招待メールを送信しました</h3>
-          <div class="bg-green-50 border border-green-200 rounded-lg p-4 mb-4">
-            <p class="text-sm text-green-800">
+          <h3 class="text-lg font-medium leading-6 text-slate-900 dark:text-slate-100 mb-4">招待メールを送信しました</h3>
+          <div class="bg-green-50 border border-green-200 dark:bg-green-900/20 dark:border-green-900/60 rounded-lg p-4 mb-4">
+            <p class="text-sm text-green-800 dark:text-green-200">
               <strong>{{ createdInvite?.invite_email }}</strong> 宛に招待メールを送信しました。<br/>
               メール内のリンクからパスワードを設定して登録するよう伝えてください。
             </p>
           </div>
-          <div class="bg-blue-50 border border-blue-200 rounded-lg p-3 text-sm text-blue-800">
+          <div class="bg-indigo-50 border border-indigo-200 dark:bg-indigo-900/20 dark:border-indigo-900/60 rounded-lg p-3 text-sm text-indigo-800 dark:text-indigo-200">
             <p><strong>権限:</strong> {{ createdInvite?.site_role === 'super_admin' ? 'サイト管理者' : '通常ユーザー' }}</p>
             <p><strong>有効期限:</strong> {{ new Date(createdInvite?.expires_at || '').toLocaleString('ja-JP') }}</p>
           </div>
@@ -819,6 +821,7 @@ onMounted(async () => {
         </div>
       </div>
     </div>
-  </div>
+    </div>
+  </AppLayout>
 </template>
 

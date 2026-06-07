@@ -1,111 +1,97 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 
-const props = withDefaults(defineProps<{
+const props = defineProps<{
   currentPage: number
   totalPages: number
-  totalItems?: number
-  pageSize?: number
-  maxVisible?: number
-}>(), {
-  pageSize: 10,
-  maxVisible: 5,
-})
+  totalItems: number
+}>()
 
 const emit = defineEmits<{
-  'page-change': [page: number]
+  (e: 'update:page', page: number): void
 }>()
 
 const pages = computed(() => {
-  const total = props.totalPages
-  const current = props.currentPage
-  const max = props.maxVisible
+  const result: (number | string)[] = []
+  const maxVisible = 5
 
-  if (total <= max) {
-    return Array.from({ length: total }, (_, i) => i + 1)
+  if (props.totalPages <= maxVisible) {
+    for (let i = 1; i <= props.totalPages; i++) {
+      result.push(i)
+    }
+  } else {
+    result.push(1)
+
+    let start = Math.max(2, props.currentPage - 1)
+    let end = Math.min(props.totalPages - 1, props.currentPage + 1)
+
+    if (props.currentPage <= 2) {
+      end = Math.min(props.totalPages - 1, 4)
+    }
+    if (props.currentPage >= props.totalPages - 1) {
+      start = Math.max(2, props.totalPages - 3)
+    }
+
+    if (start > 2) result.push('...')
+    for (let i = start; i <= end; i++) {
+      result.push(i)
+    }
+    if (end < props.totalPages - 1) result.push('...')
+
+    result.push(props.totalPages)
   }
 
-  const half = Math.floor(max / 2)
-  let start = Math.max(1, current - half)
-  const end = Math.min(total, start + max - 1)
+  return result
+})
 
-  if (end - start + 1 < max) {
-    start = Math.max(1, end - max + 1)
+function goToPage(page: number) {
+  if (page >= 1 && page <= props.totalPages && page !== props.currentPage) {
+    emit('update:page', page)
   }
-
-  return Array.from({ length: end - start + 1 }, (_, i) => start + i)
-})
-
-const showingRange = computed(() => {
-  if (!props.totalItems) return null
-  const from = (props.currentPage - 1) * props.pageSize + 1
-  const to = Math.min(props.currentPage * props.pageSize, props.totalItems)
-  return { from, to }
-})
-
-function goTo(page: number) {
-  if (page < 1 || page > props.totalPages || page === props.currentPage) return
-  emit('page-change', page)
 }
 </script>
 
 <template>
-  <div v-if="totalPages > 1" class="flex items-center justify-between gap-4 pt-4">
-    <p v-if="showingRange && totalItems" class="text-sm text-gray-500 dark:text-slate-400">
-      {{ showingRange.from }}–{{ showingRange.to }} / {{ totalItems }}件
+  <div v-if="totalPages > 1" class="flex items-center justify-between">
+    <p class="text-sm text-slate-500 dark:text-slate-400">
+      全 {{ totalItems }} 件中 {{ (currentPage - 1) * 1 + 1 }} - {{ Math.min(currentPage * 1, totalItems) }} 件
     </p>
-    <div v-else />
-
-    <nav class="flex items-center gap-1" aria-label="ページネーション">
+    <nav class="flex items-center gap-1">
       <button
-        @click="goTo(currentPage - 1)"
-        :disabled="currentPage <= 1"
-        class="inline-flex items-center justify-center w-8 h-8 rounded-lg text-sm text-gray-600 dark:text-slate-400 hover:bg-gray-100 dark:hover:bg-slate-700 disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
-        aria-label="前のページ"
+        @click="goToPage(currentPage - 1)"
+        :disabled="currentPage === 1"
+        class="p-2 rounded-lg text-slate-500 hover:bg-slate-100 disabled:opacity-30 disabled:cursor-not-allowed transition-colors dark:text-slate-400 dark:hover:bg-slate-700"
       >
-        ‹
+        <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M15.75 19.5L8.25 12l7.5-7.5" />
+        </svg>
       </button>
-
-      <button
-        v-if="pages[0] > 1"
-        @click="goTo(1)"
-        class="inline-flex items-center justify-center w-8 h-8 rounded-lg text-sm text-gray-600 dark:text-slate-400 hover:bg-gray-100 dark:hover:bg-slate-700 transition-colors"
-      >
-        1
-      </button>
-      <span v-if="pages[0] > 2" class="w-8 text-center text-gray-400 dark:text-slate-500 text-xs">…</span>
 
       <button
         v-for="page in pages"
         :key="page"
-        @click="goTo(page)"
+        @click="typeof page === 'number' ? goToPage(page) : null"
+        :disabled="typeof page !== 'number'"
         :class="[
-          'inline-flex items-center justify-center w-8 h-8 rounded-lg text-sm font-medium transition-colors',
+          'min-w-[2rem] h-8 px-2 rounded-lg text-sm font-medium transition-colors',
           page === currentPage
-            ? 'bg-primary-600 text-white shadow-sm'
-            : 'text-gray-600 dark:text-slate-400 hover:bg-gray-100 dark:hover:bg-slate-700',
+            ? 'bg-indigo-600 text-white'
+            : typeof page === 'number'
+              ? 'text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-700'
+              : 'text-slate-400 cursor-default'
         ]"
-        :aria-current="page === currentPage ? 'page' : undefined"
       >
         {{ page }}
       </button>
 
-      <span v-if="pages[pages.length - 1] < totalPages - 1" class="w-8 text-center text-gray-400 dark:text-slate-500 text-xs">…</span>
       <button
-        v-if="pages[pages.length - 1] < totalPages"
-        @click="goTo(totalPages)"
-        class="inline-flex items-center justify-center w-8 h-8 rounded-lg text-sm text-gray-600 dark:text-slate-400 hover:bg-gray-100 dark:hover:bg-slate-700 transition-colors"
+        @click="goToPage(currentPage + 1)"
+        :disabled="currentPage === totalPages"
+        class="p-2 rounded-lg text-slate-500 hover:bg-slate-100 disabled:opacity-30 disabled:cursor-not-allowed transition-colors dark:text-slate-400 dark:hover:bg-slate-700"
       >
-        {{ totalPages }}
-      </button>
-
-      <button
-        @click="goTo(currentPage + 1)"
-        :disabled="currentPage >= totalPages"
-        class="inline-flex items-center justify-center w-8 h-8 rounded-lg text-sm text-gray-600 dark:text-slate-400 hover:bg-gray-100 dark:hover:bg-slate-700 disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
-        aria-label="次のページ"
-      >
-        ›
+        <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M8.25 4.5l7.5 7.5-7.5 7.5" />
+        </svg>
       </button>
     </nav>
   </div>

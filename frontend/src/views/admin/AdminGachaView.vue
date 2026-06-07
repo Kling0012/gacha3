@@ -380,8 +380,8 @@ onActivated(() => {
 
 <template>
     <div>
-      <div class="flex items-center justify-between mb-6">
-        <h1 class="text-2xl font-bold text-gray-900">ガチャ管理</h1>
+      <div class="page-header">
+        <h1 class="page-title">ガチャ管理</h1>
         <button @click="showCreateSetModal = true" class="btn btn-primary">
           + ガチャセットを作成
         </button>
@@ -391,23 +391,23 @@ onActivated(() => {
       <ErrorMessage v-else-if="loadError" :message="loadError" :on-retry="loadData" />
 
       <div v-else class="space-y-6">
-        <div v-if="actionError" class="bg-red-50 border border-red-200 rounded-lg p-3 text-red-700 text-sm flex items-center justify-between">
+        <div v-if="actionError" class="bg-red-50 border border-red-200 rounded-lg p-3 text-red-700 text-sm flex items-center justify-between dark:bg-red-900/20 dark:border-red-800 dark:text-red-400">
           <span>{{ actionError }}</span>
-          <button class="text-red-500 hover:text-red-700" @click="actionError = ''">✕</button>
+          <button class="text-red-500 hover:text-red-700 dark:text-red-400 dark:hover:text-red-300" @click="actionError = ''">✕</button>
         </div>
 
-        <div class="bg-white rounded-lg shadow p-4 flex items-center justify-between">
-          <p class="text-sm text-gray-600">ガチャ実行は専用ページで行います。対象者と有効化済みセットを選択して実行してください。</p>
+        <div class="card p-4 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
+          <p class="text-sm text-slate-600 dark:text-slate-400">ガチャ実行は専用ページで行います。対象者と有効化済みセットを選択して実行してください。</p>
           <router-link :to="getRunPageUrl()" class="btn btn-primary">ガチャ実行ページへ</router-link>
         </div>
 
         <!-- セット並べ替えボタン -->
         <div class="flex items-center gap-2">
-          <span class="text-sm text-gray-500">セット表示順:</span>
+          <span class="text-sm text-slate-500 dark:text-slate-400">セット表示順:</span>
           <button
             @click="setSortMode = setSortMode === 'default' ? 'newest' : 'default'"
             class="px-3 py-1 text-xs rounded-full border transition-colors"
-            :class="setSortMode === 'newest' ? 'bg-blue-100 text-blue-700 border-blue-300' : 'bg-white text-gray-600 border-gray-300 hover:bg-gray-50'"
+            :class="setSortMode === 'newest' ? 'bg-indigo-100 text-indigo-700 border-indigo-300 dark:bg-indigo-900/30 dark:border-indigo-700 dark:text-indigo-300' : 'bg-white text-slate-600 border-slate-300 hover:bg-slate-50 dark:bg-slate-800 dark:border-slate-600 dark:text-slate-300 dark:hover:bg-slate-700'"
           >
             {{ setSortMode === 'newest' ? '新着順 ▼' : '登録順' }}
           </button>
@@ -416,34 +416,34 @@ onActivated(() => {
         <div
           v-for="set in sortedGachaSets"
           :key="set.id"
-          class="bg-white rounded-lg shadow overflow-hidden"
+          class="card overflow-hidden"
         >
-          <div class="px-4 py-3 bg-gray-50 border-b">
+          <div class="px-4 py-3 bg-slate-50 border-b border-slate-200 dark:bg-slate-800/50 dark:border-slate-700">
             <div class="flex items-center justify-between">
               <div class="min-w-0 flex-1">
-                <h3 class="font-semibold text-gray-900 truncate" :title="set.name">{{ set.name }}</h3>
-                <div class="flex items-center gap-2 text-sm text-gray-500">
+                <h3 class="font-semibold text-slate-900 truncate dark:text-slate-100" :title="set.name">{{ set.name }}</h3>
+                <div class="flex items-center gap-2 text-sm text-slate-500 dark:text-slate-400">
                   <span>{{ set.description || '説明なし' }}</span>
-                  <span class="text-gray-300">|</span>
+                  <span class="text-slate-300 dark:text-slate-600">|</span>
                   <span
                     class="px-2 py-0.5 text-xs rounded"
                     :class="{
-                      'bg-purple-100 text-purple-700': set.draw_mode === 'exhaustible_set' || set.draw_mode === 'exhaustible',
-                      'bg-indigo-100 text-indigo-700': set.draw_mode === 'exhaustible_target',
-                      'bg-blue-100 text-blue-700': set.draw_mode === 'repeatable',
+                      'bg-violet-100 text-violet-700 dark:bg-violet-900/30 dark:text-violet-300': set.draw_mode === 'exhaustible_set' || set.draw_mode === 'exhaustible',
+                      'bg-indigo-100 text-indigo-700 dark:bg-indigo-900/30 dark:text-indigo-300': set.draw_mode === 'exhaustible_target',
+                      'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-300': set.draw_mode === 'repeatable',
                     }"
                   >
                     {{ getDrawModeLabel(set.draw_mode) }}
                   </span>
                   <span
                     class="px-2 py-0.5 text-xs rounded"
-                    :class="set.probability_mode === 'fixed' ? 'bg-orange-100 text-orange-700' : 'bg-gray-100 text-gray-600'"
+                    :class="set.probability_mode === 'fixed' ? 'bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-300' : 'bg-slate-100 text-slate-600 dark:bg-slate-700 dark:text-slate-300'"
                   >
                     {{ set.probability_mode === 'fixed' ? '固定確率' : 'ウェイト' }}
                   </span>
                   <template v-if="set.pity_enabled && set.pity_count">
-                    <span class="text-gray-300">|</span>
-                    <span class="px-2 py-0.5 text-xs rounded bg-yellow-100 text-yellow-700">
+                    <span class="text-slate-300 dark:text-slate-600">|</span>
+                    <span class="px-2 py-0.5 text-xs rounded bg-yellow-100 text-yellow-700 dark:bg-yellow-900/30 dark:text-yellow-300">
                       天井: {{ set.pity_count }}回
                     </span>
                   </template>
@@ -453,8 +453,8 @@ onActivated(() => {
                 <span
                   class="px-2 py-1 text-xs rounded-full"
                   :class="{
-                    'bg-green-100 text-green-700': set.status === 'active',
-                    'bg-gray-100 text-gray-700': set.status === 'draft',
+                    'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-300': set.status === 'active',
+                    'bg-slate-100 text-slate-700 dark:bg-slate-700 dark:text-slate-300': set.status === 'draft',
                   }"
                 >
                   {{ set.status === 'active' ? '有効' : '下書き' }}
@@ -464,62 +464,62 @@ onActivated(() => {
             <div class="flex items-center gap-2 mt-2">
               <button
                 @click="openEditModal(set)"
-                class="text-sm text-blue-600 hover:text-blue-800"
+                class="text-sm text-indigo-600 hover:text-indigo-800 dark:text-indigo-400 dark:hover:text-indigo-300"
                 :class="{ 'opacity-50 cursor-not-allowed': set.roll_count && set.roll_count > 0 }"
               >
                 編集
               </button>
               <button
                 @click="openCopyModal(set)"
-                class="text-sm text-gray-600 hover:text-gray-800"
+                class="text-sm text-slate-600 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-300"
               >
                 コピー
               </button>
               <template v-if="!set.roll_count || set.roll_count === 0">
-                <span class="text-gray-300">|</span>
+                <span class="text-slate-300 dark:text-slate-600">|</span>
                 <button
                   @click="handleDeleteSet(set)"
-                  class="text-sm text-red-600 hover:text-red-800"
+                  class="text-sm text-red-600 hover:text-red-800 dark:text-red-400 dark:hover:text-red-300"
                 >
                   削除
                 </button>
               </template>
-              <span class="text-gray-300">|</span>
+              <span class="text-slate-300 dark:text-slate-600">|</span>
               <button
                 @click="openAddPrizeModal(set)"
-                class="text-sm text-green-600 hover:text-green-800"
+                class="text-sm text-emerald-600 hover:text-emerald-800 dark:text-emerald-400 dark:hover:text-emerald-300"
               >
                 賞品追加
               </button>
               <template v-if="set.status === 'draft' && set.prizes && set.prizes.length > 0">
-                <span class="text-gray-300">|</span>
+                <span class="text-slate-300 dark:text-slate-600">|</span>
                 <button
                   @click="handleActivate(set)"
                   :disabled="isActivating || (set.probability_mode === 'fixed' && set.probability_validation != null && !set.probability_validation.is_valid)"
-                  class="text-sm text-purple-600 hover:text-purple-800 disabled:opacity-40 disabled:cursor-not-allowed"
+                  class="text-sm text-violet-600 hover:text-violet-800 dark:text-violet-400 dark:hover:text-violet-300 disabled:opacity-40 disabled:cursor-not-allowed"
                   :title="set.probability_mode === 'fixed' && set.probability_validation != null && !set.probability_validation.is_valid ? '確率設定にエラーがあります' : ''"
                 >
                   有効化
                 </button>
               </template>
               <template v-if="set.status === 'active'">
-                <span class="text-gray-300">|</span>
+                <span class="text-slate-300 dark:text-slate-600">|</span>
                 <button
                   @click="handleArchiveSet(set)"
-                  class="text-sm text-gray-500 hover:text-gray-700"
+                  class="text-sm text-slate-500 hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-300"
                 >
                   終了
                 </button>
               </template>
-              <span class="text-gray-300">|</span>
+              <span class="text-slate-300 dark:text-slate-600">|</span>
               <router-link
                 v-if="set.status === 'active'"
                 :to="getRunPageUrl(set.id)"
-                class="text-sm text-orange-600 hover:text-orange-800"
+                class="text-sm text-orange-600 hover:text-orange-800 dark:text-orange-400 dark:hover:text-orange-300"
               >
                 ガチャ実行
               </router-link>
-              <span v-else class="text-sm text-gray-400">有効化後に実行</span>
+              <span v-else class="text-sm text-slate-400 dark:text-slate-500">有効化後に実行</span>
             </div>
           </div>
 
@@ -530,25 +530,25 @@ onActivated(() => {
           >
             <div
               v-if="set.probability_validation.errors.length > 0"
-              class="rounded-md bg-red-50 border border-red-200 px-3 py-2"
+              class="rounded-md bg-red-50 border border-red-200 px-3 py-2 dark:bg-red-900/20 dark:border-red-800"
             >
-              <p class="text-xs font-semibold text-red-700 mb-1">&#9888; 確率設定エラー（有効化不可）</p>
+              <p class="text-xs font-semibold text-red-700 mb-1 dark:text-red-400">&#9888; 確率設定エラー（有効化不可）</p>
               <ul class="list-disc list-inside space-y-0.5">
-                <li v-for="err in set.probability_validation.errors" :key="err" class="text-xs text-red-600">{{ err }}</li>
+                <li v-for="err in set.probability_validation.errors" :key="err" class="text-xs text-red-600 dark:text-red-400">{{ err }}</li>
               </ul>
             </div>
             <div
               v-else-if="set.probability_validation.warnings.length > 0"
-              class="rounded-md bg-yellow-50 border border-yellow-200 px-3 py-2"
+              class="rounded-md bg-yellow-50 border border-yellow-200 px-3 py-2 dark:bg-yellow-900/20 dark:border-yellow-800"
             >
-              <p class="text-xs font-semibold text-yellow-700 mb-1">&#9888; 警告</p>
+              <p class="text-xs font-semibold text-yellow-700 mb-1 dark:text-yellow-400">&#9888; 警告</p>
               <ul class="list-disc list-inside space-y-0.5">
-                <li v-for="warn in set.probability_validation.warnings" :key="warn" class="text-xs text-yellow-700">{{ warn }}</li>
+                <li v-for="warn in set.probability_validation.warnings" :key="warn" class="text-xs text-yellow-700 dark:text-yellow-400">{{ warn }}</li>
               </ul>
             </div>
             <div
               v-else
-              class="rounded-md bg-green-50 border border-green-200 px-3 py-2 text-xs text-green-700"
+              class="rounded-md bg-emerald-50 border border-emerald-200 px-3 py-2 text-xs text-emerald-700 dark:bg-emerald-900/20 dark:border-emerald-800 dark:text-emerald-400"
             >
               &#10003; 確率設定は有効です（合計: {{ set.probability_validation.total_probability.toFixed(2) }}%）
             </div>
@@ -557,18 +557,18 @@ onActivated(() => {
           <div v-if="set.prizes && set.prizes.length > 0" class="p-4">
             <!-- 景品並べ替えボタン -->
             <div class="flex items-center gap-2 mb-2">
-              <span class="text-sm text-gray-500">景品表示順:</span>
+              <span class="text-sm text-slate-500 dark:text-slate-400">景品表示順:</span>
               <button
                 @click="prizeSortMode[set.id] = prizeSortMode[set.id] === 'name' ? 'default' : 'name'"
                 class="px-3 py-1 text-xs rounded-full border transition-colors"
-                :class="prizeSortMode[set.id] === 'name' ? 'bg-blue-100 text-blue-700 border-blue-300' : 'bg-white text-gray-600 border-gray-300 hover:bg-gray-50'"
+                :class="prizeSortMode[set.id] === 'name' ? 'bg-indigo-100 text-indigo-700 border-indigo-300 dark:bg-indigo-900/30 dark:border-indigo-700 dark:text-indigo-300' : 'bg-white text-slate-600 border-slate-300 hover:bg-slate-50 dark:bg-slate-800 dark:border-slate-600 dark:text-slate-300 dark:hover:bg-slate-700'"
               >
                 {{ prizeSortMode[set.id] === 'name' ? '名前順 (A-Z)' : '登録順' }}
               </button>
             </div>
             <table class="w-full">
               <thead>
-                <tr class="text-sm text-gray-500">
+                <tr class="text-sm text-slate-500 dark:text-slate-400">
                   <th class="text-left pb-2">賞品名</th>
                   <th class="text-left pb-2">タグ</th>
                   <th class="text-left pb-2">ファイル</th>
@@ -578,13 +578,13 @@ onActivated(() => {
                   <th class="text-right pb-2 w-16"></th>
                 </tr>
               </thead>
-              <tbody class="divide-y divide-gray-100">
+              <tbody class="divide-y divide-slate-100 dark:divide-slate-700">
                 <tr v-for="prize in getSortedPrizes(set)" :key="prize.id" class="text-sm">
                   <td class="py-2">
-                    <span :class="{ 'text-gray-400': prize.is_lose }">
+                    <span :class="{ 'text-slate-400 dark:text-slate-500': prize.is_lose }">
                       {{ prize.is_lose ? '💀 ハズレ' : prize.name }}
                     </span>
-                    <p v-if="prize.is_lose && prize.lose_message" class="text-xs text-gray-400">
+                    <p v-if="prize.is_lose && prize.lose_message" class="text-xs text-slate-400 dark:text-slate-500">
                       {{ prize.lose_message }}
                     </p>
                   </td>
@@ -596,23 +596,23 @@ onActivated(() => {
                     >
                       {{ prize.tag.name }}
                     </span>
-                    <span v-else class="text-gray-300 text-xs">-</span>
+                    <span v-else class="text-slate-300 dark:text-slate-600 text-xs">-</span>
                     <p
                       v-if="set.probability_mode === 'fixed' && prize.tag?.probability != null"
-                      class="text-xs text-gray-400 mt-0.5"
+                      class="text-xs text-slate-400 dark:text-slate-500 mt-0.5"
                     >
                       タグ計: {{ prize.tag.probability }}%
                     </p>
                   </td>
-                  <td class="py-2 text-gray-500">
+                  <td class="py-2 text-slate-500 dark:text-slate-400">
                     {{ prize.is_lose ? '-' : getFileName(prize.file_id) }}
                   </td>
-                  <td class="py-2 text-right text-gray-500">
+                  <td class="py-2 text-right text-slate-500 dark:text-slate-400">
                     <template v-if="set.probability_mode === 'fixed'">
                       <span v-if="prize.calculated_probability != null">
                         {{ prize.calculated_probability.toFixed(2) }}%
                       </span>
-                      <span v-else class="text-gray-300">-</span>
+                      <span v-else class="text-slate-300 dark:text-slate-600">-</span>
                     </template>
                     <template v-else>
                       {{ prize.weight }}
@@ -622,7 +622,7 @@ onActivated(() => {
                     <button
                       v-if="!set.roll_count || set.roll_count === 0"
                       @click="handleRemovePrize(set, prize.id)"
-                      class="text-red-500 hover:text-red-700 text-xs"
+                      class="text-red-500 hover:text-red-700 dark:text-red-400 dark:hover:text-red-300 text-xs"
                     >
                       削除
                     </button>
@@ -631,19 +631,19 @@ onActivated(() => {
               </tbody>
             </table>
           </div>
-          <div v-else class="p-4 text-center text-gray-400">
+          <div v-else class="p-4 text-center text-slate-400 dark:text-slate-500">
             賞品がありません
           </div>
 
           <!-- Stats -->
-          <div v-if="set.roll_count && set.roll_count > 0" class="px-4 py-2 bg-gray-50 text-sm text-gray-500 border-t">
+          <div v-if="set.roll_count && set.roll_count > 0" class="px-4 py-2 bg-slate-50 text-sm text-slate-500 border-t border-slate-200 dark:bg-slate-800/50 dark:text-slate-400 dark:border-slate-700">
             実行回数: {{ set.roll_count }}回
           </div>
         </div>
 
-        <div v-if="sortedGachaSets.length === 0" class="text-center py-12 text-gray-500 bg-white rounded-lg shadow">
+        <div v-if="sortedGachaSets.length === 0" class="text-center py-12 text-slate-500 bg-white rounded-lg shadow dark:bg-slate-800 dark:text-slate-400">
           <p>ガチャセットがありません</p>
-          <button @click="showCreateSetModal = true" class="text-primary-600 hover:text-primary-700 mt-2">
+          <button @click="showCreateSetModal = true" class="text-indigo-600 hover:text-indigo-700 dark:text-indigo-400 dark:hover:text-indigo-300 mt-2">
             最初のガチャセットを作成
           </button>
         </div>
@@ -653,15 +653,15 @@ onActivated(() => {
       <Modal v-model:show="showCreateSetModal" title="ガチャセットを作成" size="md">
         <div class="space-y-4">
           <div>
-            <label class="block text-sm font-medium text-gray-700">セット名</label>
+            <label class="block text-sm font-medium text-slate-700 dark:text-slate-300">セット名</label>
             <input v-model="newSetName" type="text" class="mt-1 input w-full" />
           </div>
           <div>
-            <label class="block text-sm font-medium text-gray-700">説明</label>
+            <label class="block text-sm font-medium text-slate-700 dark:text-slate-300">説明</label>
             <textarea v-model="newSetDescription" rows="3" class="mt-1 input w-full" />
           </div>
           <div>
-            <label class="block text-sm font-medium text-gray-700">抽選モード</label>
+            <label class="block text-sm font-medium text-slate-700 dark:text-slate-300">抽選モード</label>
             <div class="mt-2 space-y-2">
               <label class="flex items-start gap-2">
                 <input
@@ -671,8 +671,8 @@ onActivated(() => {
                   class="mt-1"
                 />
                 <div>
-                  <span class="font-medium">反復型</span>
-                  <p class="text-xs text-gray-500">同じ景品が何度も当たる可能性があります</p>
+                  <span class="font-medium text-slate-900 dark:text-slate-100">反復型</span>
+                  <p class="text-xs text-slate-500 dark:text-slate-400">同じ景品が何度も当たる可能性があります</p>
                 </div>
               </label>
               <label class="flex items-start gap-2">
@@ -683,8 +683,8 @@ onActivated(() => {
                   class="mt-1"
                 />
                 <div>
-                  <span class="font-medium">引切型（ガチャセットベース）</span>
-                  <p class="text-xs text-gray-500">セット全体で同じ景品は再抽選されません</p>
+                  <span class="font-medium text-slate-900 dark:text-slate-100">引切型（ガチャセットベース）</span>
+                  <p class="text-xs text-slate-500 dark:text-slate-400">セット全体で同じ景品は再抽選されません</p>
                 </div>
               </label>
               <label class="flex items-start gap-2">
@@ -695,27 +695,27 @@ onActivated(() => {
                   class="mt-1"
                 />
                 <div>
-                  <span class="font-medium">引切型（対象者ベース）</span>
-                  <p class="text-xs text-gray-500">各対象者ごとに同じ景品は再抽選されません</p>
+                  <span class="font-medium text-slate-900 dark:text-slate-100">引切型（対象者ベース）</span>
+                  <p class="text-xs text-slate-500 dark:text-slate-400">各対象者ごとに同じ景品は再抽選されません</p>
                 </div>
               </label>
             </div>
           </div>
           <div>
-            <label class="block text-sm font-medium text-gray-700">確率モード</label>
+            <label class="block text-sm font-medium text-slate-700 dark:text-slate-300">確率モード</label>
             <div class="mt-2 space-y-2">
               <label class="flex items-start gap-2">
                 <input v-model="newSetProbabilityMode" type="radio" value="weight" class="mt-1" />
                 <div>
-                  <span class="font-medium">ウェイトモード</span>
-                  <p class="text-xs text-gray-500">各景品のウェイト比率で抽選</p>
+                  <span class="font-medium text-slate-900 dark:text-slate-100">ウェイトモード</span>
+                  <p class="text-xs text-slate-500 dark:text-slate-400">各景品のウェイト比率で抽選</p>
                 </div>
               </label>
               <label class="flex items-start gap-2">
                 <input v-model="newSetProbabilityMode" type="radio" value="fixed" class="mt-1" />
                 <div>
-                  <span class="font-medium">固定確率モード</span>
-                  <p class="text-xs text-gray-500">タグに確率(%)を設定し、個別型固定確率も指定可能</p>
+                  <span class="font-medium text-slate-900 dark:text-slate-100">固定確率モード</span>
+                  <p class="text-xs text-slate-500 dark:text-slate-400">タグに確率(%)を設定し、個別型固定確率も指定可能</p>
                 </div>
               </label>
             </div>
@@ -723,12 +723,12 @@ onActivated(() => {
           <div>
             <label class="flex items-center gap-2">
               <input v-model="newSetPityEnabled" type="checkbox" class="w-4 h-4" />
-              <span class="text-sm font-medium text-gray-700">天井（ピティ）を有効にする</span>
+              <span class="text-sm font-medium text-slate-700 dark:text-slate-300">天井（ピティ）を有効にする</span>
             </label>
             <div v-if="newSetPityEnabled" class="mt-2 ml-6">
-              <label class="block text-sm text-gray-600">天井回数</label>
+              <label class="block text-sm text-slate-600 dark:text-slate-400">天井回数</label>
               <input v-model.number="newSetPityCount" type="number" min="1" class="mt-1 input w-32" placeholder="例: 10" />
-              <p class="text-xs text-gray-500 mt-1">指定回数に達すると未獲得の景品を全て獲得します</p>
+              <p class="text-xs text-slate-500 dark:text-slate-400 mt-1">指定回数に達すると未獲得の景品を全て獲得します</p>
             </div>
           </div>
           <div class="flex justify-end gap-2">
@@ -744,28 +744,28 @@ onActivated(() => {
       <Modal v-model:show="showEditModal" title="ガチャセットを編集" size="md">
         <div class="space-y-4">
           <div>
-            <label class="block text-sm font-medium text-gray-700">セット名</label>
+            <label class="block text-sm font-medium text-slate-700 dark:text-slate-300">セット名</label>
             <input v-model="editSetName" type="text" class="mt-1 input w-full" />
           </div>
           <div>
-            <label class="block text-sm font-medium text-gray-700">説明</label>
+            <label class="block text-sm font-medium text-slate-700 dark:text-slate-300">説明</label>
             <textarea v-model="editSetDescription" rows="3" class="mt-1 input w-full" />
           </div>
           <div>
-            <label class="block text-sm font-medium text-gray-700">確率モード</label>
+            <label class="block text-sm font-medium text-slate-700 dark:text-slate-300">確率モード</label>
             <div class="mt-2 space-y-2">
               <label class="flex items-start gap-2">
                 <input v-model="editSetProbabilityMode" type="radio" value="weight" class="mt-1" />
                 <div>
-                  <span class="font-medium">ウェイトモード</span>
-                  <p class="text-xs text-gray-500">各景品のウェイト比率で抗選</p>
+                  <span class="font-medium text-slate-900 dark:text-slate-100">ウェイトモード</span>
+                  <p class="text-xs text-slate-500 dark:text-slate-400">各景品のウェイト比率で抗選</p>
                 </div>
               </label>
               <label class="flex items-start gap-2">
                 <input v-model="editSetProbabilityMode" type="radio" value="fixed" class="mt-1" />
                 <div>
-                  <span class="font-medium">固定確率モード</span>
-                  <p class="text-xs text-gray-500">タグに確率(%)を設定し、個別型固定確率も指定可能</p>
+                  <span class="font-medium text-slate-900 dark:text-slate-100">固定確率モード</span>
+                  <p class="text-xs text-slate-500 dark:text-slate-400">タグに確率(%)を設定し、個別型固定確率も指定可能</p>
                 </div>
               </label>
             </div>
@@ -773,12 +773,12 @@ onActivated(() => {
           <div>
             <label class="flex items-center gap-2">
               <input v-model="editSetPityEnabled" type="checkbox" class="w-4 h-4" />
-              <span class="text-sm font-medium text-gray-700">天井（ピティ）を有効にする</span>
+              <span class="text-sm font-medium text-slate-700 dark:text-slate-300">天井（ピティ）を有効にする</span>
             </label>
             <div v-if="editSetPityEnabled" class="mt-2 ml-6">
-              <label class="block text-sm text-gray-600">天井回数</label>
+              <label class="block text-sm text-slate-600 dark:text-slate-400">天井回数</label>
               <input v-model.number="editSetPityCount" type="number" min="1" class="mt-1 input w-32" placeholder="例: 10" />
-              <p class="text-xs text-gray-500 mt-1">指定回数に達すると未獲得の景品を全て獲得します</p>
+              <p class="text-xs text-slate-500 dark:text-slate-400 mt-1">指定回数に達すると未獲得の景品を全て獲得します</p>
             </div>
           </div>
           <div class="flex justify-end gap-2">
@@ -793,15 +793,15 @@ onActivated(() => {
       <!-- Copy Set Modal -->
       <Modal v-model:show="showCopyModal" title="ガチャセットをコピー" size="md">
         <div class="space-y-4">
-          <p class="text-sm text-gray-600">
+          <p class="text-sm text-slate-600 dark:text-slate-400">
             「{{ copyingSet?.name }}」をコピーして新しいセットを作成します。
           </p>
           <div>
-            <label class="block text-sm font-medium text-gray-700">新しいセット名</label>
+            <label class="block text-sm font-medium text-slate-700 dark:text-slate-300">新しいセット名</label>
             <input v-model="copySetName" type="text" class="mt-1 input w-full" />
           </div>
           <div>
-            <label class="block text-sm font-medium text-gray-700">抽選モード</label>
+            <label class="block text-sm font-medium text-slate-700 dark:text-slate-300">抽選モード</label>
             <div class="mt-2 space-y-2">
               <label class="flex items-start gap-2">
                 <input
@@ -811,8 +811,8 @@ onActivated(() => {
                   class="mt-1"
                 />
                 <div>
-                  <span class="font-medium">反復型</span>
-                  <p class="text-xs text-gray-500">同じ景品が何度も当たる可能性があります</p>
+                  <span class="font-medium text-slate-900 dark:text-slate-100">反復型</span>
+                  <p class="text-xs text-slate-500 dark:text-slate-400">同じ景品が何度も当たる可能性があります</p>
                 </div>
               </label>
               <label class="flex items-start gap-2">
@@ -823,8 +823,8 @@ onActivated(() => {
                   class="mt-1"
                 />
                 <div>
-                  <span class="font-medium">引切型（ガチャセットベース）</span>
-                  <p class="text-xs text-gray-500">セット全体で同じ景品は再抽選されません</p>
+                  <span class="font-medium text-slate-900 dark:text-slate-100">引切型（ガチャセットベース）</span>
+                  <p class="text-xs text-slate-500 dark:text-slate-400">セット全体で同じ景品は再抽選されません</p>
                 </div>
               </label>
               <label class="flex items-start gap-2">
@@ -835,8 +835,8 @@ onActivated(() => {
                   class="mt-1"
                 />
                 <div>
-                  <span class="font-medium">引切型（対象者ベース）</span>
-                  <p class="text-xs text-gray-500">各対象者ごとに同じ景品は再抽選されません</p>
+                  <span class="font-medium text-slate-900 dark:text-slate-100">引切型（対象者ベース）</span>
+                  <p class="text-xs text-slate-500 dark:text-slate-400">各対象者ごとに同じ景品は再抽選されません</p>
                 </div>
               </label>
             </div>
@@ -856,22 +856,22 @@ onActivated(() => {
           <div>
             <label class="flex items-center gap-2">
               <input v-model="newPrize.is_lose" type="checkbox" class="w-4 h-4" />
-              <span class="text-sm text-gray-700">ハズレにする</span>
+              <span class="text-sm text-slate-700 dark:text-slate-300">ハズレにする</span>
             </label>
           </div>
 
           <div v-if="!newPrize.is_lose">
-            <label class="block text-sm font-medium text-gray-700">賞品名</label>
+            <label class="block text-sm font-medium text-slate-700 dark:text-slate-300">賞品名</label>
             <input v-model="newPrize.name" type="text" class="mt-1 input w-full" />
           </div>
 
           <div v-if="newPrize.is_lose">
-            <label class="block text-sm font-medium text-gray-700">ハズレメッセージ</label>
+            <label class="block text-sm font-medium text-slate-700 dark:text-slate-300">ハズレメッセージ</label>
             <input v-model="newPrize.lose_message" type="text" class="mt-1 input w-full" placeholder="残念..." />
           </div>
 
           <div v-if="!newPrize.is_lose">
-            <label class="block text-sm font-medium text-gray-700">ファイル</label>
+            <label class="block text-sm font-medium text-slate-700 dark:text-slate-300">ファイル</label>
             <select v-model="newPrize.file_id" class="mt-1 input w-full">
               <option :value="null">選択してください</option>
               <option v-for="file in files" :key="file.id" :value="file.id">
@@ -881,7 +881,7 @@ onActivated(() => {
           </div>
 
           <div v-if="!newPrize.is_lose && tags.length > 0">
-            <label class="block text-sm font-medium text-gray-700">タグ</label>
+            <label class="block text-sm font-medium text-slate-700 dark:text-slate-300">タグ</label>
             <select v-model="newPrize.tag_id" class="mt-1 input w-full">
               <option :value="null">なし</option>
               <option v-for="tag in tags" :key="tag.id" :value="tag.id">
@@ -891,9 +891,9 @@ onActivated(() => {
           </div>
 
           <div v-if="selectedSet?.probability_mode !== 'fixed'">
-            <label class="block text-sm font-medium text-gray-700">確率ウェイト</label>
+            <label class="block text-sm font-medium text-slate-700 dark:text-slate-300">確率ウェイト</label>
             <input v-model.number="newPrize.weight" type="number" min="1" class="mt-1 input w-full" />
-            <p class="text-xs text-gray-500 mt-1">数値が大きいほど当たりやすくなります</p>
+            <p class="text-xs text-slate-500 dark:text-slate-400 mt-1">数値が大きいほど当たりやすくなります</p>
           </div>
 
           <div class="flex justify-end gap-2">

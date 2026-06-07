@@ -1,5 +1,13 @@
 # Claude Code Configuration - Claude Flow V3
-
+## 重要
+    * 既存のデータと機能を損ねないこと
+    * 日本語で会話
+    * 作業開始前にコミットを確認
+    * 1つのコミットに1つの変更を含める
+    * テストを必ず追加する
+    * Fallbackをしない
+    * Raise報告を優先したテスト
+    * Raiseの場合はコミットしない
 ## Behavioral Rules (Always Enforced)
 
 - Do what has been asked; nothing more, nothing less

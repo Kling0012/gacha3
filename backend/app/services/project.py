@@ -16,6 +16,7 @@ from app.models.gacha import GachaSet, GachaPrize, GachaRoll
 from app.models.target import Target
 from app.models.file import File
 from app.models.distribution import Distribution
+from app.models.prize_tag import PrizeTag
 
 
 async def get_project_by_id(db: AsyncSession, project_id: int) -> Optional[Project]:
@@ -319,7 +320,14 @@ async def delete_project(
     for target in targets.scalars().all():
         await db.delete(target)
 
-    # 8. Delete Files (physical + DB)
+    # 8. Delete PrizeTags for this project
+    prize_tags = await db.execute(
+        select(PrizeTag).where(PrizeTag.project_id == project_id)
+    )
+    for tag in prize_tags.scalars().all():
+        await db.delete(tag)
+
+    # 9. Delete Files (physical + DB)
     files = await db.execute(
         select(File).where(File.project_id == project_id)
     )
@@ -331,6 +339,6 @@ async def delete_project(
                 pass
         await db.delete(file)
 
-    # 9. Delete the Project
+    # 10. Delete the Project
     await db.delete(project)
     await db.commit()
