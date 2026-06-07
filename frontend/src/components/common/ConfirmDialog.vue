@@ -13,6 +13,7 @@ defineProps<{
 const emit = defineEmits<{
   (e: 'confirm'): void
   (e: 'cancel'): void
+  (e: 'update:show', value: boolean): void
 }>()
 
 const variantClasses = {
@@ -20,15 +21,20 @@ const variantClasses = {
   primary: 'btn-primary',
   warning: 'btn-accent',
 }
+
+function cancel() {
+  emit('update:show', false)
+  emit('cancel')
+}
 </script>
 
 <template>
-  <Modal :show="show" :title="title" size="sm" @close="emit('cancel')">
+  <Modal :show="show" :title="title" size="sm" @close="cancel">
     <div class="space-y-4">
       <p class="text-sm text-slate-600 dark:text-slate-300">{{ message }}</p>
       <div class="flex gap-3 justify-end">
         <button
-          @click="emit('cancel')"
+          @click="cancel"
           class="btn btn-secondary"
         >
           {{ cancelLabel || 'キャンセル' }}

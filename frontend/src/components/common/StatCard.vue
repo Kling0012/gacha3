@@ -50,7 +50,10 @@ const iconClasses = computed(() => {
       <div>
         <p class="text-sm font-medium text-slate-500 dark:text-slate-400">{{ label }}</p>
         <p class="mt-2 text-3xl font-bold text-slate-900 dark:text-slate-100">{{ value }}</p>
-        <div v-if="trend" class="mt-2 flex items-center gap-1">
+        <div v-if="$slots.trend" class="mt-2">
+          <slot name="trend" />
+        </div>
+        <div v-else-if="trend" class="mt-2 flex items-center gap-1">
           <span
             :class="trend.value >= 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-red-600 dark:text-red-400'"
             class="text-xs font-medium"

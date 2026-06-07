@@ -3,12 +3,15 @@ Tests for project endpoints (owner-based system).
 """
 import pytest
 from httpx import AsyncClient
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.user import User
 from app.models.project import Project, ProjectStatus
 from app.models.target import Target
 from app.models.gacha import GachaSet
+from app.models.prize_tag import PrizeTag
+from app.services.prize_tag import create_tag
 from app.services.project import (
     create_project,
     get_project_by_id,
@@ -16,6 +19,7 @@ from app.services.project import (
     is_project_owner,
     update_project,
     archive_project,
+    delete_project,
     get_user_projects,
     verify_project_access,
 )
@@ -116,6 +120,33 @@ async def test_archive_project(db_session: AsyncSession, test_project: Project, 
     archived = await archive_project(db_session, test_project.id, test_user.id)
 
     assert archived.status == ProjectStatus.ARCHIVED.value
+
+
+@pytest.mark.asyncio
+async def test_delete_project_removes_prize_tags_without_nulling_project_id(
+    db_session: AsyncSession,
+    test_project: Project,
+    test_user: User
+):
+    """Smoke test: deleting a project with tags must not violate NOT NULL constraints."""
+    tag = await create_tag(
+        db=db_session,
+        project_id=test_project.id,
+        name="Smoke Tag",
+        color="#4F46E5",
+        probability=100,
+    )
+    tag_id = tag.id
+
+    await delete_project(db_session, test_project.id, test_user.id)
+
+    deleted_project = await get_project_by_id(db_session, test_project.id)
+    deleted_tag = await db_session.scalar(
+        select(PrizeTag).where(PrizeTag.id == tag_id)
+    )
+
+    assert deleted_project is None
+    assert deleted_tag is None
 
 
 @pytest.mark.asyncio

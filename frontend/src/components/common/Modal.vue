@@ -9,6 +9,7 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   (e: 'close'): void
+  (e: 'update:show', value: boolean): void
 }>()
 
 const sizeClasses = {
@@ -18,15 +19,20 @@ const sizeClasses = {
   xl: 'max-w-4xl',
 }
 
+function close() {
+  emit('update:show', false)
+  emit('close')
+}
+
 function handleEscape(e: KeyboardEvent) {
   if (e.key === 'Escape' && props.show) {
-    emit('close')
+    close()
   }
 }
 
 function handleBackdrop(e: MouseEvent) {
   if (e.target === e.currentTarget) {
-    emit('close')
+    close()
   }
 }
 
@@ -36,6 +42,7 @@ onMounted(() => {
 
 onUnmounted(() => {
   document.removeEventListener('keydown', handleEscape)
+  document.body.style.overflow = ''
 })
 
 watch(() => props.show, (show) => {
@@ -79,7 +86,7 @@ watch(() => props.show, (show) => {
             <div v-if="title" class="flex items-center justify-between px-6 py-4 border-b border-slate-200 dark:border-slate-700">
               <h3 class="text-lg font-semibold text-slate-900 dark:text-slate-100">{{ title }}</h3>
               <button
-                @click="emit('close')"
+                @click="close"
                 class="text-slate-400 hover:text-slate-600 dark:hover:text-slate-300 transition-colors"
               >
                 <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
