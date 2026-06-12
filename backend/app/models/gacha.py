@@ -63,9 +63,9 @@ class GachaSet(Base):
     # Relationships
     project = relationship("Project", back_populates="gacha_sets", lazy="selectin")
     prizes = relationship("GachaPrize", back_populates="gacha_set", lazy="selectin", order_by="GachaPrize.weight.desc()")
-    rolls = relationship("GachaRoll", back_populates="gacha_set", lazy="selectin")
-    distributions = relationship("Distribution", back_populates="gacha_set", lazy="selectin")
-    source_set = relationship("GachaSet", remote_side=[id], lazy="selectin", foreign_keys=[source_set_id])
+    rolls = relationship("GachaRoll", back_populates="gacha_set", lazy="raise")
+    distributions = relationship("Distribution", back_populates="gacha_set", lazy="raise")
+    source_set = relationship("GachaSet", remote_side=[id], lazy="raise", foreign_keys=[source_set_id])
 
     @property
     def is_exhaustible(self) -> bool:
@@ -114,10 +114,10 @@ class GachaPrize(Base):
     created_at = Column(DateTime(timezone=True), server_default=func.now())
 
     # Relationships
-    gacha_set = relationship("GachaSet", back_populates="prizes", lazy="selectin")
+    gacha_set = relationship("GachaSet", back_populates="prizes", lazy="raise")
     file = relationship("File", back_populates="gacha_prizes", lazy="selectin")
     tag = relationship("PrizeTag", back_populates="prizes", lazy="selectin")
-    rolls = relationship("GachaRoll", back_populates="prize", lazy="selectin")
+    rolls = relationship("GachaRoll", back_populates="prize", lazy="raise")
 
     @property
     def has_file(self) -> bool:
@@ -142,7 +142,7 @@ class GachaRoll(Base):
     rolled_at = Column(DateTime(timezone=True), server_default=func.now())
 
     # Relationships
-    gacha_set = relationship("GachaSet", back_populates="rolls", lazy="selectin")
+    gacha_set = relationship("GachaSet", back_populates="rolls", lazy="raise")
     target = relationship("Target", back_populates="gacha_rolls", lazy="selectin")
     prize = relationship("GachaPrize", back_populates="rolls", lazy="selectin")
 

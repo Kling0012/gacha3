@@ -251,7 +251,7 @@ async def get_target_dl_page_data(
     result = await db.execute(
         select(GachaRoll)
         .options(
-            selectinload(GachaRoll.prize).selectinload(GachaPrize.file),
+            selectinload(GachaRoll.prize),
             selectinload(GachaRoll.gacha_set)
         )
         .where(

@@ -29,9 +29,9 @@ class File(Base):
     created_at = Column(DateTime(timezone=True), server_default=func.now())
 
     # Relationships
-    project = relationship("Project", back_populates="files", lazy="selectin")
-    uploader = relationship("User", back_populates="uploaded_files", lazy="selectin")
-    gacha_prizes = relationship("GachaPrize", back_populates="file", lazy="selectin")
+    project = relationship("Project", back_populates="files", lazy="raise")
+    uploader = relationship("User", back_populates="uploaded_files", lazy="raise")
+    gacha_prizes = relationship("GachaPrize", back_populates="file", lazy="raise")
 
     def __repr__(self):
         return f"<File(id={self.id}, original_name={self.original_name}, file_type={self.file_type})>"

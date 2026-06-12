@@ -405,6 +405,7 @@ async def get_project_gacha_sets_for_filter(
     # Get all gacha sets for this project
     result = await db.execute(
         select(GachaSet)
+        .options(selectinload(GachaSet.rolls))
         .where(GachaSet.project_id == project_id)
         .order_by(GachaSet.created_at.desc())
     )

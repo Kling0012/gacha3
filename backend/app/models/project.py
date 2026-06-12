@@ -35,12 +35,12 @@ class Project(Base):
     updated_at = Column(DateTime(timezone=True), onupdate=func.now())
 
     # Relationships
-    owner = relationship("User", back_populates="owned_projects", lazy="selectin")
-    files = relationship("File", back_populates="project", lazy="selectin")
-    gacha_sets = relationship("GachaSet", back_populates="project", lazy="selectin")
-    targets = relationship("Target", back_populates="project", lazy="selectin", order_by="Target.created_at")
-    distributions = relationship("Distribution", back_populates="project", lazy="selectin")
-    prize_tags = relationship("PrizeTag", back_populates="project", lazy="selectin", order_by="PrizeTag.sort_order")
+    owner = relationship("User", back_populates="owned_projects", lazy="raise")
+    files = relationship("File", back_populates="project", lazy="raise")
+    gacha_sets = relationship("GachaSet", back_populates="project", lazy="raise")
+    targets = relationship("Target", back_populates="project", lazy="raise", order_by="Target.created_at")
+    distributions = relationship("Distribution", back_populates="project", lazy="raise")
+    prize_tags = relationship("PrizeTag", back_populates="project", lazy="raise", order_by="PrizeTag.sort_order")
 
     def __repr__(self):
         return f"<Project(id={self.id}, name={self.name})>"

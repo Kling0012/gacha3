@@ -25,9 +25,9 @@ class Target(Base):
     updated_at = Column(DateTime(timezone=True), onupdate=func.now())
 
     # Relationships
-    project = relationship("Project", back_populates="targets", lazy="selectin")
-    gacha_rolls = relationship("GachaRoll", back_populates="target", lazy="selectin")
-    distributions = relationship("Distribution", back_populates="target", lazy="selectin")
+    project = relationship("Project", back_populates="targets", lazy="raise")
+    gacha_rolls = relationship("GachaRoll", back_populates="target", lazy="raise")
+    distributions = relationship("Distribution", back_populates="target", lazy="raise")
 
     @staticmethod
     def generate_dl_token() -> str:

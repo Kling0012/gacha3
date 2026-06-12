@@ -23,9 +23,9 @@ class Distribution(Base):
     created_at = Column(DateTime(timezone=True), server_default=func.now())
 
     # Relationships
-    project = relationship("Project", back_populates="distributions", lazy="selectin")
-    target = relationship("Target", back_populates="distributions", lazy="selectin")
-    gacha_set = relationship("GachaSet", back_populates="distributions", lazy="selectin")
+    project = relationship("Project", back_populates="distributions", lazy="raise")
+    target = relationship("Target", back_populates="distributions", lazy="raise")
+    gacha_set = relationship("GachaSet", back_populates="distributions", lazy="raise")
 
     def add_file(self, file_id: int) -> bool:
         """Add a file to the distribution if not already present."""

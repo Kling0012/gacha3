@@ -54,9 +54,8 @@ async def get_project_gacha_sets(
         select(GachaSet)
         .options(
             selectinload(GachaSet.prizes).selectinload(GachaPrize.file),
-            selectinload(GachaSet.prizes).selectinload(GachaPrize.tag),
             selectinload(GachaSet.rolls).selectinload(GachaRoll.target),
-            selectinload(GachaSet.rolls).selectinload(GachaRoll.prize).selectinload(GachaPrize.tag),
+            selectinload(GachaSet.rolls).selectinload(GachaRoll.prize),
         )
         .where(GachaSet.project_id == project_id)
         .order_by(GachaSet.created_at.desc())
@@ -91,7 +90,7 @@ async def create_gacha_set(
 
     db.add(gacha_set)
     await db.commit()
-    await db.refresh(gacha_set)
+    await db.refresh(gacha_set, attribute_names=["prizes", "rolls"])
 
     return gacha_set
 
@@ -189,7 +188,7 @@ async def update_gacha_set(
         gacha_set.probability_mode = probability_mode
 
     await db.commit()
-    await db.refresh(gacha_set)
+    await db.refresh(gacha_set, attribute_names=["prizes", "rolls"])
 
     return gacha_set
 

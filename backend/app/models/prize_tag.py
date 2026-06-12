@@ -21,8 +21,8 @@ class PrizeTag(Base):
     created_at = Column(DateTime(timezone=True), server_default=func.now())
 
     # Relationships
-    project = relationship("Project", back_populates="prize_tags", lazy="selectin")
-    prizes = relationship("GachaPrize", back_populates="tag", lazy="selectin")
+    project = relationship("Project", back_populates="prize_tags", lazy="raise")
+    prizes = relationship("GachaPrize", back_populates="tag", lazy="raise")
 
     __table_args__ = (
         UniqueConstraint('project_id', 'name', name='uix_prize_tags_project_name'),
