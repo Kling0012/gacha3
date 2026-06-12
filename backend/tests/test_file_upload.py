@@ -176,16 +176,20 @@ class TestFileUploadOperations:
     @pytest.mark.asyncio
     async def test_get_project_files(self, db_session, test_project, test_file):
         """Test getting project files."""
-        files = await get_project_files(db_session, test_project.id)
+        files, total, summary = await get_project_files(db_session, test_project.id)
 
-        assert len(files) >= 1
+        assert total >= 1
+        assert summary["total_files"] >= 1
         assert any(f.id == test_file.id for f in files)
 
     @pytest.mark.asyncio
     async def test_get_project_files_empty(self, db_session):
         """Test getting files for project with no files."""
-        files = await get_project_files(db_session, 9999)
+        files, total, summary = await get_project_files(db_session, 9999)
+
         assert files == []
+        assert total == 0
+        assert summary["total_files"] == 0
 
     @pytest.mark.asyncio
     async def test_create_text_entry_with_stock(self, db_session, test_project, test_user):

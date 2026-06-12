@@ -41,6 +41,13 @@ async function handleLogout() {
               マイプロジェクト
             </router-link>
             <router-link
+              to="/invitations"
+              class="px-3 py-1.5 text-sm font-medium text-slate-600 hover:text-slate-900 hover:bg-slate-100 rounded-lg transition-colors dark:text-slate-300 dark:hover:text-slate-100 dark:hover:bg-slate-800"
+              active-class="text-indigo-600 bg-indigo-50 dark:text-indigo-400 dark:bg-indigo-900/20"
+            >
+              招待
+            </router-link>
+            <router-link
               v-if="isSuperAdmin"
               to="/site-admin"
               class="px-3 py-1.5 text-sm font-medium text-slate-600 hover:text-slate-900 hover:bg-slate-100 rounded-lg transition-colors dark:text-slate-300 dark:hover:text-slate-100 dark:hover:bg-slate-800"

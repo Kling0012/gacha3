@@ -3,6 +3,17 @@ import { ref, computed } from 'vue'
 import apiClient from '@/api/client'
 import type { User, LoginRequest, RegisterRequest, AuthResponse } from '@/types'
 
+const AUTH_HINT_COOKIE_NAME = 'auth_hint'
+
+function hasCookie(name: string): boolean {
+  if (typeof document === 'undefined') return false
+  const encodedName = `${encodeURIComponent(name)}=`
+  return document.cookie
+    .split(';')
+    .map(cookie => cookie.trim())
+    .some(cookie => cookie.startsWith(encodedName))
+}
+
 export const useAuthStore = defineStore('auth', () => {
   // State
   const user = ref<User | null>(null)
@@ -98,6 +109,10 @@ export const useAuthStore = defineStore('auth', () => {
     initialized.value = true
   }
 
+  function hasAuthHint() {
+    return hasCookie(AUTH_HINT_COOKIE_NAME)
+  }
+
   return {
     // State
     user,
@@ -115,5 +130,6 @@ export const useAuthStore = defineStore('auth', () => {
     initialize,
     setAuth,
     setUser,
+    hasAuthHint,
   }
 })

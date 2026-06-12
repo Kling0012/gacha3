@@ -81,6 +81,12 @@ const router = createRouter({
       component: () => import('@/views/MyProjectsView.vue'),
       meta: { requiresAuth: true }
     },
+    {
+      path: '/invitations',
+      name: 'user-invitations',
+      component: () => import('@/views/InvitationsView.vue'),
+      meta: { requiresAuth: true }
+    },
 
     // Download route (public with dl_token)
     {
@@ -169,26 +175,31 @@ const router = createRouter({
 // Navigation guard
 router.beforeEach(async (to, _from, next) => {
   const authStore = useAuthStore()
+  const requiresAuth = Boolean(to.meta.requiresAuth || to.matched.some(r => r.meta.requiresAuth))
+  const requiresGuest = Boolean(to.meta.requiresGuest || to.matched.some(r => r.meta.requiresGuest))
+  const requiresProjectOwner = Boolean(to.meta.requiresProjectOwner || to.matched.some(r => r.meta.requiresProjectOwner))
+  const requiresSuperAdmin = Boolean(to.meta.requiresSuperAdmin || to.matched.some(r => r.meta.requiresSuperAdmin))
+  const shouldInitializeAuth = requiresAuth || requiresProjectOwner || requiresSuperAdmin || authStore.hasAuthHint()
 
-  // Initialize auth state if not already done
-  if (!authStore.initialized) {
+  // Public pages without an auth hint do not need to block on /auth/me.
+  if (!authStore.initialized && shouldInitializeAuth) {
     await authStore.initialize()
   }
 
   const isAuthenticated = authStore.isAuthenticated
 
   // Check if route requires guest (login/register pages)
-  if (to.meta.requiresGuest && isAuthenticated) {
+  if (requiresGuest && isAuthenticated) {
     return next('/my-projects')
   }
 
   // Check if route requires authentication
-  if (to.meta.requiresAuth && !isAuthenticated) {
+  if (requiresAuth && !isAuthenticated) {
     return next('/login')
   }
 
   // Check if route requires project owner
-  if (to.meta.requiresProjectOwner || to.matched.some(r => r.meta.requiresProjectOwner)) {
+  if (requiresProjectOwner) {
     if (!isAuthenticated) {
       return next('/login')
     }
@@ -200,7 +211,7 @@ router.beforeEach(async (to, _from, next) => {
   }
 
   // Check if route requires super admin
-  if (to.meta.requiresSuperAdmin) {
+  if (requiresSuperAdmin) {
     if (!isAuthenticated) {
       return next('/login')
     }

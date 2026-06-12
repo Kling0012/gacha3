@@ -4,9 +4,28 @@ Tests for authentication endpoints.
 import pytest
 from httpx import AsyncClient
 from unittest.mock import patch, MagicMock
+from datetime import datetime, timezone, timedelta
 
 from app.models.user import User
+from app.models.invitation import InvitationToken
+from app.middleware.rate_limit import _fallback_store
 from app.utils.security import create_access_token
+
+
+@pytest.fixture(autouse=True)
+def clear_rate_limit_fallback_store():
+    """Isolate login rate-limit state between auth endpoint tests."""
+    _fallback_store.clear()
+    yield
+    _fallback_store.clear()
+
+
+def _cookie_headers(response, name: str) -> list[str]:
+    return [
+        header
+        for header in response.headers.get_list("set-cookie")
+        if header.startswith(f"{name}=")
+    ]
 
 
 class TestAuthEndpoints:
@@ -55,6 +74,44 @@ class TestAuthEndpoints:
         data = response.json()
         assert "access_token" in data
         assert data["user"]["email"] == test_user.email
+
+    @pytest.mark.asyncio
+    async def test_login_sets_auth_hint_cookie(self, client: AsyncClient, test_user: User):
+        """Test successful login sets a non-HttpOnly auth hint cookie."""
+        response = await client.post(
+            "/api/auth/login",
+            json={
+                "email": "test@example.com",
+                "password": "password123",
+            },
+        )
+
+        assert response.status_code == 200
+        assert response.cookies.get("auth_hint") == "1"
+
+        auth_hint_headers = _cookie_headers(response, "auth_hint")
+        assert auth_hint_headers
+        assert "HttpOnly" not in auth_hint_headers[0]
+        assert "SameSite=lax" in auth_hint_headers[0]
+
+    @pytest.mark.asyncio
+    async def test_logout_clears_auth_hint_cookie(self, client: AsyncClient, test_user: User):
+        """Test logout clears the client-readable auth hint cookie."""
+        login_response = await client.post(
+            "/api/auth/login",
+            json={
+                "email": "test@example.com",
+                "password": "password123",
+            },
+        )
+        assert login_response.status_code == 200
+
+        response = await client.post("/api/auth/logout")
+
+        assert response.status_code == 200
+        auth_hint_headers = _cookie_headers(response, "auth_hint")
+        assert auth_hint_headers
+        assert "Max-Age=0" in auth_hint_headers[0]
 
     @pytest.mark.asyncio
     async def test_login_wrong_password(self, client: AsyncClient, test_user: User):
@@ -154,6 +211,151 @@ class TestAuthEndpoints:
             headers={"Authorization": f"Bearer {token}"},
         )
         assert response.status_code == 401
+
+    @pytest.mark.asyncio
+    async def test_user_can_create_normal_invitation(self, client: AsyncClient, test_user: User, test_user_token: str):
+        """Test normal users can create normal-role invitation URLs."""
+        response = await client.post(
+            "/api/auth/invitations",
+            json={"invite_email": "invited@example.com", "expires_in_days": 7},
+            headers={"Authorization": f"Bearer {test_user_token}"},
+        )
+
+        assert response.status_code == 201
+        data = response.json()
+        assert data["site_role"] == "normal"
+        assert data["invite_email"] == "invited@example.com"
+        assert data["created_by"] == test_user.id
+        assert "/invite?token=" in data["invite_url"]
+
+    @pytest.mark.asyncio
+    async def test_user_invitation_rejects_site_role_escalation(self, client: AsyncClient, test_user_token: str):
+        """Test normal user invitation payloads cannot request super_admin role."""
+        response = await client.post(
+            "/api/auth/invitations",
+            json={
+                "invite_email": "admin-request@example.com",
+                "expires_in_days": 7,
+                "site_role": "super_admin",
+            },
+            headers={"Authorization": f"Bearer {test_user_token}"},
+        )
+
+        assert response.status_code == 422
+
+    @pytest.mark.asyncio
+    async def test_user_invitation_validates_expiry_range(self, client: AsyncClient, test_user_token: str):
+        """Test user-created invitation expiry must be between 1 and 30 days."""
+        response = await client.post(
+            "/api/auth/invitations",
+            json={"invite_email": "late@example.com", "expires_in_days": 31},
+            headers={"Authorization": f"Bearer {test_user_token}"},
+        )
+
+        assert response.status_code == 400
+        assert "有効期限" in response.json()["detail"]
+
+    @pytest.mark.asyncio
+    async def test_user_lists_only_own_invitations(
+        self, client: AsyncClient, db_session, test_user: User, test_other_user: User, test_user_token: str
+    ):
+        """Test invitation list is scoped to current user."""
+        own = InvitationToken(
+            site_role="normal",
+            created_by=test_user.id,
+            expires_at=datetime.now(timezone.utc) + timedelta(days=1),
+            invite_email="own@example.com",
+        )
+        other = InvitationToken(
+            site_role="normal",
+            created_by=test_other_user.id,
+            expires_at=datetime.now(timezone.utc) + timedelta(days=1),
+            invite_email="other-owned@example.com",
+        )
+        db_session.add_all([own, other])
+        await db_session.commit()
+
+        response = await client.get(
+            "/api/auth/invitations",
+            headers={"Authorization": f"Bearer {test_user_token}"},
+        )
+
+        assert response.status_code == 200
+        emails = [item["invite_email"] for item in response.json()]
+        assert "own@example.com" in emails
+        assert "other-owned@example.com" not in emails
+
+    @pytest.mark.asyncio
+    async def test_user_cannot_delete_other_users_invitation(
+        self, client: AsyncClient, db_session, test_other_user: User, test_user_token: str
+    ):
+        """Test deleting another user's invitation does not reveal or delete it."""
+        invitation = InvitationToken(
+            site_role="normal",
+            created_by=test_other_user.id,
+            expires_at=datetime.now(timezone.utc) + timedelta(days=1),
+            invite_email="other-delete@example.com",
+        )
+        db_session.add(invitation)
+        await db_session.commit()
+        await db_session.refresh(invitation)
+
+        response = await client.delete(
+            f"/api/auth/invitations/{invitation.id}",
+            headers={"Authorization": f"Bearer {test_user_token}"},
+        )
+
+        assert response.status_code == 404
+
+    @pytest.mark.asyncio
+    async def test_user_cannot_delete_used_invitation(
+        self, client: AsyncClient, db_session, test_user: User, test_other_user: User, test_user_token: str
+    ):
+        """Test used user-created invitations cannot be deleted."""
+        invitation = InvitationToken(
+            site_role="normal",
+            created_by=test_user.id,
+            expires_at=datetime.now(timezone.utc) + timedelta(days=1),
+            invite_email="used-delete@example.com",
+            used_at=datetime.now(timezone.utc),
+            used_by=test_other_user.id,
+        )
+        db_session.add(invitation)
+        await db_session.commit()
+        await db_session.refresh(invitation)
+
+        response = await client.delete(
+            f"/api/auth/invitations/{invitation.id}",
+            headers={"Authorization": f"Bearer {test_user_token}"},
+        )
+
+        assert response.status_code == 400
+        assert "既に使用" in response.json()["detail"]
+
+    @pytest.mark.asyncio
+    async def test_user_created_invitation_can_register_new_user(self, client: AsyncClient, test_user_token: str):
+        """Test user-created invitation tokens work with the existing registration flow."""
+        invite_response = await client.post(
+            "/api/auth/invitations",
+            json={"invite_email": "joined@example.com", "expires_in_days": 7},
+            headers={"Authorization": f"Bearer {test_user_token}"},
+        )
+        assert invite_response.status_code == 201
+
+        response = await client.post(
+            "/api/auth/invite/register",
+            json={
+                "token": invite_response.json()["token"],
+                "password": "password123",
+                "username": "joined",
+            },
+        )
+
+        assert response.status_code == 201
+        data = response.json()
+        assert data["user"]["email"] == "joined@example.com"
+        assert data["user"]["site_role"] == "normal"
+
 
     @pytest.mark.asyncio
     async def test_register_creates_token(self, client: AsyncClient, invite_token: str):

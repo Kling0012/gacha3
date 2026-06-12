@@ -458,6 +458,11 @@ export interface InvitationCreate {
   expires_in_days?: number
 }
 
+export interface UserInvitationCreate {
+  invite_email: string
+  expires_in_days?: number
+}
+
 export interface InvitationResponse {
   id: number
   token: string

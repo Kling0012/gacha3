@@ -55,6 +55,46 @@ test('StatCard renders trend slot content used by file summary cards', () => {
   assert.match(adminFiles, /<template #trend>/, 'Smoke fixture should cover a trend-slot consumer')
 })
 
+test('Auth boot uses a non-sensitive auth hint before calling /auth/me', () => {
+  const router = read('src/router/index.ts')
+  const authStore = read('src/stores/auth.ts')
+
+  assert.match(authStore, /const AUTH_HINT_COOKIE_NAME = 'auth_hint'/, 'Auth store should look for the non-sensitive auth hint cookie')
+  assert.match(authStore, /function hasAuthHint\(\)/, 'Auth store should expose auth hint detection')
+  assert.match(router, /const shouldInitializeAuth = requiresAuth \|\| requiresProjectOwner \|\| requiresSuperAdmin \|\| authStore\.hasAuthHint\(\)/, 'Router should only initialize auth when needed or hinted')
+  assert.match(router, /Public pages without an auth hint do not need to block on \/auth\/me\./, 'Router should document the public-page fast path')
+  assert.doesNotMatch(router, /if \(!authStore\.initialized\) \{\s*await authStore\.initialize\(\)\s*\}/, 'Router must not block every page on auth initialization')
+})
+
+test('AdminFiles filters use a bounded responsive layout', () => {
+  const adminFiles = read('src/views/admin/AdminFilesView.vue')
+
+  assert.match(adminFiles, /grid grid-cols-1 gap-3 md:grid-cols-2/, 'File filters should wrap before they overflow')
+  assert.match(adminFiles, /xl:grid-cols-\[minmax\(0,2fr\)_repeat\(5,minmax\(0,1fr\)\)\]/, 'Desktop filter columns should be bounded by the card width')
+  assert.match(adminFiles, /md:col-span-2 xl:col-span-1/, 'Search input should use full row space only on medium layouts')
+  assert.doesNotMatch(adminFiles, /xl:flex-row xl:items-end/, 'File filters must not return to a fixed-width horizontal row')
+})
+
+test('User invitation management route and API contracts stay wired', () => {
+  const router = read('src/router/index.ts')
+  const header = read('src/components/common/AppHeader.vue')
+  const authApi = read('src/api/auth.ts')
+  const types = read('src/types/index.ts')
+  const view = read('src/views/InvitationsView.vue')
+
+  assert.match(router, /path: '\/invitations'/, 'Authenticated users need an invitations route')
+  assert.match(router, /name: 'user-invitations'/, 'Invitation route name should remain stable')
+  assert.match(header, /to="\/invitations"/, 'Header should expose the user invitation screen')
+  assert.match(authApi, /post<InvitationResponse>\('\/auth\/invitations'/, 'User invite creation must use cookie-auth API')
+  assert.match(authApi, /get<Invitation\[]>\('\/auth\/invitations'\)/, 'User invite list must use cookie-auth API')
+  assert.match(authApi, /delete<\{ message: string \}>\(`\/auth\/invitations\//, 'User invite deletion must use cookie-auth API')
+  assert.match(types, /export interface UserInvitationCreate/, 'User invite payload must not reuse admin role selection')
+  assert.doesNotMatch(types.match(/export interface UserInvitationCreate \{[\s\S]*?\n\}/)?.[0] || '', /site_role/, 'User invite payload must not include site_role')
+  assert.match(view, /authApi\.createInvitation/, 'Invitation view should create user invitations')
+  assert.match(view, /navigator\.clipboard\.writeText/, 'Invitation view should expose URL copy')
+})
+
+
 test('Admin project name editing stays wired to the project update API', () => {
   const layout = read('src/views/admin/AdminLayout.vue')
   const dashboard = read('src/views/admin/AdminDashboardView.vue')

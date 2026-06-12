@@ -407,8 +407,8 @@ onActivated(() => {
             </div>
 
             <!-- Filter Controls -->
-            <div v-if="showFilters" class="flex flex-col gap-3 xl:flex-row xl:items-end">
-              <div class="flex-1 min-w-[220px]">
+            <div v-if="showFilters" class="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-[minmax(0,2fr)_repeat(5,minmax(0,1fr))] xl:items-end">
+              <div class="min-w-0 md:col-span-2 xl:col-span-1">
                 <label class="form-label text-xs uppercase tracking-wide">
                   キーワード検索
                 </label>
@@ -425,7 +425,7 @@ onActivated(() => {
                 </div>
               </div>
 
-              <div class="min-w-[140px]">
+              <div class="min-w-0">
                 <label class="form-label text-xs uppercase tracking-wide">種別</label>
                 <select v-model="fileTypeFilter" class="input" @change="applyImmediateFilters">
                   <option value="">すべて</option>
@@ -434,7 +434,7 @@ onActivated(() => {
                 </select>
               </div>
 
-              <div class="min-w-[160px]">
+              <div class="min-w-0">
                 <label class="form-label text-xs uppercase tracking-wide">在庫</label>
                 <select v-model="stockStatusFilter" class="input" @change="applyImmediateFilters">
                   <option value="all">すべて</option>
@@ -444,7 +444,7 @@ onActivated(() => {
                 </select>
               </div>
 
-              <div class="min-w-[170px]">
+              <div class="min-w-0">
                 <label class="form-label text-xs uppercase tracking-wide">並び替え</label>
                 <select v-model="sortBy" class="input" @change="applyImmediateFilters">
                   <option value="created_at">登録日</option>
@@ -454,7 +454,7 @@ onActivated(() => {
                 </select>
               </div>
 
-              <div class="min-w-[120px]">
+              <div class="min-w-0">
                 <label class="form-label text-xs uppercase tracking-wide">順序</label>
                 <select v-model="sortOrder" class="input" @change="applyImmediateFilters">
                   <option value="desc">降順</option>
@@ -462,7 +462,7 @@ onActivated(() => {
                 </select>
               </div>
 
-              <div class="min-w-[120px]">
+              <div class="min-w-0">
                 <label class="form-label text-xs uppercase tracking-wide">表示件数</label>
                 <select v-model="pageSize" class="input" @change="applyImmediateFilters">
                   <option v-for="size in pageSizeOptions" :key="size" :value="size">

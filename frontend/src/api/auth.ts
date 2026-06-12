@@ -1,5 +1,5 @@
 import apiClient from './client'
-import type { User, AuthResponse, LoginRequest, InviteValidateResponse, InviteRegisterRequest, ForgotPasswordRequest, ResetPasswordRequest } from '@/types'
+import type { User, AuthResponse, LoginRequest, Invitation, InvitationResponse, UserInvitationCreate, InviteValidateResponse, InviteRegisterRequest, ForgotPasswordRequest, ResetPasswordRequest } from '@/types'
 
 export const authApi = {
   async login(data: LoginRequest): Promise<AuthResponse> {
@@ -23,6 +23,21 @@ export const authApi = {
 
   async registerWithInvitation(data: InviteRegisterRequest): Promise<AuthResponse> {
     const response = await apiClient.post<AuthResponse>('/auth/invite/register', data)
+    return response.data
+  },
+
+  async createInvitation(data: UserInvitationCreate): Promise<InvitationResponse> {
+    const response = await apiClient.post<InvitationResponse>('/auth/invitations', data)
+    return response.data
+  },
+
+  async listInvitations(): Promise<Invitation[]> {
+    const response = await apiClient.get<Invitation[]>('/auth/invitations')
+    return response.data
+  },
+
+  async deleteInvitation(invitationId: number): Promise<{ message: string }> {
+    const response = await apiClient.delete<{ message: string }>(`/auth/invitations/${invitationId}`)
     return response.data
   },
 

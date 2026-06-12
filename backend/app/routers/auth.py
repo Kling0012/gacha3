@@ -5,9 +5,11 @@ from fastapi import APIRouter, Depends, HTTPException, status, Response, Request
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
-from typing import Optional
+from sqlalchemy.orm import selectinload
+from typing import Optional, List
 from datetime import datetime, timezone, timedelta
-from pydantic import BaseModel, EmailStr
+from pydantic import BaseModel, EmailStr, ConfigDict
+import secrets
 
 from app.config import settings
 from app.database import get_db
@@ -37,8 +39,22 @@ security = HTTPBearer()
 # Cookie settings
 COOKIE_NAME = "access_token"
 REFRESH_COOKIE_NAME = "refresh_token"
+AUTH_HINT_COOKIE_NAME = "auth_hint"
 COOKIE_MAX_AGE = settings.ACCESS_TOKEN_EXPIRE_MINUTES * 60  # Convert to seconds
 REFRESH_COOKIE_MAX_AGE = settings.REFRESH_TOKEN_EXPIRE_DAYS * 24 * 60 * 60
+
+
+def set_auth_hint_cookie(response: Response) -> None:
+    """Set a non-sensitive login hint cookie for client-side boot optimization."""
+    response.set_cookie(
+        key=AUTH_HINT_COOKIE_NAME,
+        value="1",
+        max_age=COOKIE_MAX_AGE,
+        httponly=False,
+        secure=settings.ENVIRONMENT == "production",
+        samesite="lax",
+        path="/",
+    )
 
 
 def set_auth_cookie(response: Response, token: str) -> None:
@@ -52,6 +68,7 @@ def set_auth_cookie(response: Response, token: str) -> None:
         samesite="lax",
         path="/",
     )
+    set_auth_hint_cookie(response)
 
 
 def set_refresh_cookie(response: Response, token: str) -> None:
@@ -82,6 +99,13 @@ def clear_auth_cookie(response: Response) -> None:
         secure=settings.ENVIRONMENT == "production",
         samesite="lax",
         path="/api/auth/refresh",
+    )
+    response.delete_cookie(
+        key=AUTH_HINT_COOKIE_NAME,
+        httponly=False,
+        secure=settings.ENVIRONMENT == "production",
+        samesite="lax",
+        path="/",
     )
 
 
@@ -295,6 +319,164 @@ class InviteRegisterRequest(BaseModel):
     username: Optional[str] = None
 
 
+class UserInvitationCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    invite_email: EmailStr
+    expires_in_days: int = 7
+
+
+class InvitationResponse(BaseModel):
+    id: int
+    token: str
+    site_role: str
+    invite_email: Optional[str] = None
+    created_by: int
+    expires_at: datetime
+    used_at: Optional[datetime] = None
+    used_by: Optional[int] = None
+    created_at: datetime
+    invite_url: str
+
+    class Config:
+        from_attributes = True
+
+
+class InvitationListResponse(BaseModel):
+    id: int
+    token: str
+    site_role: str
+    invite_email: Optional[str] = None
+    created_by_email: str
+    expires_at: datetime
+    used_at: Optional[datetime] = None
+    used_by_email: Optional[str] = None
+    created_at: datetime
+    is_used: bool
+    is_expired: bool
+
+    class Config:
+        from_attributes = True
+
+
+def _is_expired(expires_at: datetime) -> bool:
+    comparable = expires_at.replace(tzinfo=timezone.utc) if expires_at.tzinfo is None else expires_at
+    return datetime.now(timezone.utc) > comparable
+
+
+def _invite_url(token: str) -> str:
+    return f"{settings.FRONTEND_URL}/invite?token={token}"
+
+
+def _invitation_list_response(invitation: InvitationToken) -> InvitationListResponse:
+    return InvitationListResponse(
+        id=invitation.id,
+        token=invitation.token,
+        site_role=invitation.site_role,
+        invite_email=invitation.invite_email,
+        created_by_email=invitation.creator.email if invitation.creator else "Unknown",
+        expires_at=invitation.expires_at,
+        used_at=invitation.used_at,
+        used_by_email=invitation.used_user.email if invitation.used_user else None,
+        created_at=invitation.created_at,
+        is_used=invitation.used_at is not None,
+        is_expired=_is_expired(invitation.expires_at),
+    )
+
+
+@router.post("/invitations", response_model=InvitationResponse, status_code=status.HTTP_201_CREATED)
+async def create_user_invitation(
+    data: UserInvitationCreate,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db)
+):
+    """Create a normal-user invitation owned by the current user."""
+    if data.expires_in_days < 1 or data.expires_in_days > 30:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="有効期限は1日から30日の間で設定してください"
+        )
+
+    token = secrets.token_urlsafe(32)
+    expires_at = datetime.now(timezone.utc) + timedelta(days=data.expires_in_days)
+    invitation = InvitationToken(
+        token=token,
+        site_role="normal",
+        invite_email=str(data.invite_email),
+        created_by=current_user.id,
+        expires_at=expires_at
+    )
+
+    db.add(invitation)
+    await db.commit()
+    await db.refresh(invitation)
+
+    return InvitationResponse(
+        id=invitation.id,
+        token=invitation.token,
+        site_role=invitation.site_role,
+        invite_email=invitation.invite_email,
+        created_by=invitation.created_by,
+        expires_at=invitation.expires_at,
+        used_at=invitation.used_at,
+        used_by=invitation.used_by,
+        created_at=invitation.created_at,
+        invite_url=_invite_url(invitation.token)
+    )
+
+
+@router.get("/invitations", response_model=List[InvitationListResponse])
+async def list_user_invitations(
+    skip: int = 0,
+    limit: int = 100,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db)
+):
+    """List invitations created by the current user."""
+    result = await db.execute(
+        select(InvitationToken)
+        .options(selectinload(InvitationToken.creator), selectinload(InvitationToken.used_user))
+        .where(InvitationToken.created_by == current_user.id)
+        .order_by(InvitationToken.created_at.desc())
+        .offset(skip)
+        .limit(limit)
+    )
+    return [_invitation_list_response(invitation) for invitation in result.scalars().all()]
+
+
+@router.delete("/invitations/{invitation_id}")
+async def delete_user_invitation(
+    invitation_id: int,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db)
+):
+    """Delete an unused invitation created by the current user."""
+    result = await db.execute(
+        select(InvitationToken).where(
+            InvitationToken.id == invitation_id,
+            InvitationToken.created_by == current_user.id
+        )
+    )
+    invitation = result.scalar_one_or_none()
+
+    if not invitation:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="招待トークンが見つかりません"
+        )
+
+    if invitation.used_at:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="既に使用された招待トークンは削除できません"
+        )
+
+    await db.delete(invitation)
+    await db.commit()
+
+    return {"message": "招待トークンを削除しました"}
+
+
 @router.get("/invite/validate", response_model=InviteValidateResponse)
 async def validate_invitation(
     token: str,
@@ -324,7 +506,7 @@ async def validate_invitation(
             message="この招待トークンは既に使用されています"
         )
 
-    if datetime.now(timezone.utc) > (invitation.expires_at.replace(tzinfo=timezone.utc) if invitation.expires_at.tzinfo is None else invitation.expires_at):
+    if _is_expired(invitation.expires_at):
         return InviteValidateResponse(
             valid=False,
             site_role="",
@@ -369,7 +551,7 @@ async def register_with_invitation(
             detail="この招待トークンは既に使用されています"
         )
 
-    if datetime.now(timezone.utc) > (invitation.expires_at.replace(tzinfo=timezone.utc) if invitation.expires_at.tzinfo is None else invitation.expires_at):
+    if _is_expired(invitation.expires_at):
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="この招待トークンは有効期限が切れています"
