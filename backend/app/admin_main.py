@@ -51,18 +51,35 @@ def verify_admin_credentials(
     credentials: Annotated[HTTPBasicCredentials, Depends(security)]
 ):
     """
-    Basic認証で管理者を検証
+    Basic認証で管理者を検証（レート制限付き）
     """
+    import time as _time
+    _admin_auth_attempts: dict = verify_admin_credentials._attempts
+    now = _time.time()
+    ip = "admin_api"  # Admin API is internal-only, single key is sufficient
+    attempts = _admin_auth_attempts.get(ip, [])
+    # Remove attempts older than 60 seconds
+    attempts = [t for t in attempts if now - t < 60]
+    if len(attempts) >= 10:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="認証試行回数が多すぎます。しばらく待ってから再度お試しください。",
+        )
+
     correct_username = secrets.compare_digest(credentials.username, ADMIN_USERNAME)
     correct_password = secrets.compare_digest(credentials.password, ADMIN_PASSWORD)
-    
+
     if not (correct_username and correct_password):
+        attempts.append(now)
+        _admin_auth_attempts[ip] = attempts
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="認証に失敗しました",
             headers={"WWW-Authenticate": "Basic"},
         )
     return credentials.username
+
+verify_admin_credentials._attempts = {}
 
 
 @app.get("/")
@@ -92,11 +109,13 @@ async def reset_all_data(
     if settings.ENVIRONMENT != "development":
         raise HTTPException(status_code=403, detail="開発環境でのみ使用可能です")
     from sqlalchemy import text
-    tables = [
+    # Whitelist of allowed tables to prevent SQL injection
+    _ALLOWED_TABLES = frozenset({
         'gacha_rolls', 'gacha_prizes', 'gacha_sets',
         'distributions', 'files', 'targets',
         'prize_tags', 'projects', 'invitation_tokens', 'users',
-    ]
+    })
+    tables = list(_ALLOWED_TABLES)
     deleted = {}
     for t in tables:
         r = await db.execute(text(f'DELETE FROM {t}'))

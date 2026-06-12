@@ -480,11 +480,15 @@ async def delete_user_invitation(
 @router.get("/invite/validate", response_model=InviteValidateResponse)
 async def validate_invitation(
     token: str,
+    request: Request,
     db: AsyncSession = Depends(get_db)
 ):
     """
     Validate an invitation token.
     """
+    from app.middleware.rate_limit import check_rate_limit
+    await check_rate_limit(request, 10, "invite_validate")
+
     result = await db.execute(
         select(InvitationToken).where(InvitationToken.token == token)
     )

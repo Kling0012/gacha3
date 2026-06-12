@@ -63,6 +63,22 @@ class Settings(BaseSettings):
     # CORS
     CORS_ORIGINS: list = ["http://localhost:5173", "http://localhost:3000"]
 
+    @field_validator("CORS_ORIGINS")
+    @classmethod
+    def validate_cors_origins(cls, v: list, info) -> list:
+        """Strip insecure http:// origins in production."""
+        environment = info.data.get("ENVIRONMENT", "development")
+        if environment == "production":
+            insecure = [o for o in v if o.startswith("http://") and "localhost" not in o]
+            if insecure:
+                import warnings
+                warnings.warn(
+                    f"Removing insecure HTTP origins from CORS in production: {insecure}",
+                    UserWarning,
+                )
+                return [o for o in v if o not in insecure]
+        return v
+
     # SMTP / Email
     SMTP_HOST: str = "localhost"
     SMTP_PORT: int = 587

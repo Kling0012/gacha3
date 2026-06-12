@@ -8,7 +8,7 @@ import secrets
 from decimal import Decimal
 from datetime import datetime, timezone
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select, func
+from sqlalchemy import select, func, text
 from sqlalchemy.orm import selectinload
 from typing import Optional, List, Dict
 from fastapi import HTTPException, status
@@ -467,6 +467,18 @@ async def roll_gacha(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="ガチャセットに景品が登録されていません"
         )
+
+    # Advisory lock: serialize concurrent rolls on the same gacha set
+    # Uses pg_advisory_xact_lock which auto-releases on commit/rollback
+    # Only works on PostgreSQL; skip for SQLite (test environment)
+    if not is_test:
+        try:
+            await db.execute(
+                text("SELECT pg_advisory_xact_lock(:ns, :id)"),
+                {"ns": 1, "id": gacha_set_id},
+            )
+        except Exception:
+            pass  # SQLite or unsupported driver — skip advisory lock
 
     # Get target
     target = await db.get(Target, target_id)

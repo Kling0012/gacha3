@@ -37,5 +37,10 @@ COPY supervisord.dev.conf /etc/supervisord.conf
 # ポート
 EXPOSE 5173 8000 8001
 
+# 非rootユーザーで実行
+RUN groupadd -g 1001 appuser && useradd -u 1001 -g appuser -m appuser \
+    && chown -R appuser:appuser /app
+USER appuser
+
 # 起動
 CMD ["supervisord", "-c", "/etc/supervisord.conf"]

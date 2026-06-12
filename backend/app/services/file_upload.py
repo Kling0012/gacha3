@@ -43,6 +43,22 @@ def validate_file(file: UploadFile) -> None:
             detail=f"許可されていないファイル形式です。許可: {', '.join(settings.ALLOWED_EXTENSIONS)}"
         )
 
+    # Check Content-Type against dangerous types
+    if file.content_type:
+        _DANGEROUS_MIME_TYPES = {
+            "application/x-msdownload", "application/x-msdos-program",
+            "application/x-executable", "application/x-sh",
+            "application/x-bat", "application/x-csh",
+            "text/x-php", "application/x-httpd-php",
+            "application/java-archive", "application/x-apple-diskimage",
+        }
+        normalized = file.content_type.lower().split(";")[0].strip()
+        if normalized in _DANGEROUS_MIME_TYPES:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="危険なファイル形式はアップロードできません"
+            )
+
 
 async def upload_file(
     db: AsyncSession,
