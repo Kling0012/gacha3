@@ -7,6 +7,10 @@ import AppLayout from '@/components/common/AppLayout.vue'
 const route = useRoute()
 const projectName = ref('')
 const loadError = ref('')
+const isEditingProjectName = ref(false)
+const editProjectName = ref('')
+const isSavingProjectName = ref(false)
+const projectNameError = ref('')
 
 const projectId = computed(() => Number(route.params.projectId))
 
@@ -30,9 +34,47 @@ async function loadProject() {
     loadError.value = ''
     const project = await projectsApi.get(projectId.value)
     projectName.value = project.name
+    editProjectName.value = project.name
   } catch (e: any) {
     loadError.value = e.response?.data?.detail || 'プロジェクト情報の読み込みに失敗しました'
     projectName.value = `Project #${projectId.value}`
+  }
+}
+
+
+function openProjectNameEdit() {
+  editProjectName.value = projectName.value
+  projectNameError.value = ''
+  isEditingProjectName.value = true
+}
+
+function cancelProjectNameEdit() {
+  editProjectName.value = projectName.value
+  projectNameError.value = ''
+  isEditingProjectName.value = false
+}
+
+async function saveProjectName() {
+  const trimmedName = editProjectName.value.trim()
+  if (!trimmedName) {
+    projectNameError.value = 'プロジェクト名を入力してください'
+    return
+  }
+
+  isSavingProjectName.value = true
+  projectNameError.value = ''
+  try {
+    const updated = await projectsApi.update(projectId.value, { name: trimmedName })
+    projectName.value = updated.name
+    editProjectName.value = updated.name
+    isEditingProjectName.value = false
+    window.dispatchEvent(new CustomEvent('project-name-updated', {
+      detail: { projectId: projectId.value, name: updated.name },
+    }))
+  } catch (e: any) {
+    projectNameError.value = e.response?.data?.detail || 'プロジェクト名の更新に失敗しました'
+  } finally {
+    isSavingProjectName.value = false
   }
 }
 
@@ -61,6 +103,38 @@ onMounted(() => {
             <h1 class="mt-3 truncate text-base font-bold text-slate-900 dark:text-slate-100" :title="projectName">
               {{ projectName || 'プロジェクト管理' }}
             </h1>
+            <div v-if="isEditingProjectName" class="mt-3 space-y-2">
+              <input
+                v-model="editProjectName"
+                type="text"
+                class="input w-full text-sm"
+                maxlength="255"
+                @keyup.enter="saveProjectName"
+                @keyup.esc="cancelProjectNameEdit"
+              />
+              <div class="flex items-center gap-2">
+                <button
+                  type="button"
+                  class="btn btn-primary btn-sm"
+                  :disabled="isSavingProjectName || !editProjectName.trim()"
+                  @click="saveProjectName"
+                >
+                  {{ isSavingProjectName ? '保存中...' : '保存' }}
+                </button>
+                <button type="button" class="btn btn-secondary btn-sm" @click="cancelProjectNameEdit">
+                  キャンセル
+                </button>
+              </div>
+              <p v-if="projectNameError" class="text-xs text-red-600 dark:text-red-400">{{ projectNameError }}</p>
+            </div>
+            <button
+              v-else
+              type="button"
+              class="mt-2 text-xs font-medium text-slate-500 hover:text-indigo-600 dark:text-slate-400 dark:hover:text-indigo-300"
+              @click="openProjectNameEdit"
+            >
+              名前を変更
+            </button>
             <p v-if="loadError" class="mt-2 text-xs text-red-600">{{ loadError }}</p>
           </div>
 

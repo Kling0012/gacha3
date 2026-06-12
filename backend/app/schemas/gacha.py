@@ -10,7 +10,6 @@ from pydantic import BaseModel, Field
 
 class GachaPrizeBase(BaseModel):
     """Base gacha prize schema."""
-    name: str = Field(..., min_length=1, max_length=255)
     description: Optional[str] = None
     weight: int = Field(..., ge=1, description="比重（大きいほど当たりやすい） - WEIGHTモードでのみ使用")
     is_lose: bool = False
@@ -19,6 +18,7 @@ class GachaPrizeBase(BaseModel):
 
 class GachaPrizeCreate(GachaPrizeBase):
     """Schema for creating a gacha prize."""
+    name: Optional[str] = Field(None, max_length=255)
     file_id: Optional[int] = None  # None for lose prizes
     tag_id: Optional[int] = None  # Prize tag (rarity)
 
@@ -37,6 +37,7 @@ class GachaPrizeUpdate(BaseModel):
 class GachaPrizeResponse(GachaPrizeBase):
     """Schema for gacha prize response."""
     id: int
+    name: str = Field(..., min_length=1, max_length=255)
     gacha_set_id: int
     file_id: Optional[int] = None
     tag_id: Optional[int] = None

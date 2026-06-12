@@ -197,7 +197,7 @@ async def update_gacha_set(
 async def add_gacha_prize(
     db: AsyncSession,
     gacha_set_id: int,
-    name: str,
+    name: Optional[str],
     weight: int,
     file_id: Optional[int] = None,
     description: Optional[str] = None,
@@ -219,20 +219,32 @@ async def add_gacha_prize(
             detail="ドラフト状態のガチャセットにのみ景品を追加できます"
         )
 
-    # If not a lose prize, verify file exists
-    if not is_lose and file_id:
-        file = await db.get(File, file_id)
-        if not file or file.project_id != gacha_set.project_id:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="ファイルが見つかりません"
-            )
+    normalized_name = name.strip() if name else ""
+    file = None
+
+    if is_lose:
+        normalized_name = normalized_name or "ハズレ"
+    else:
+        if file_id is not None:
+            file = await db.get(File, file_id)
+            if not file or file.project_id != gacha_set.project_id:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="ファイルが見つかりません"
+                )
+        if not normalized_name:
+            if not file:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="景品名を省略する場合はファイルを選択してください"
+                )
+            normalized_name = file.original_name
 
     prize = GachaPrize(
         gacha_set_id=gacha_set_id,
         file_id=file_id if not is_lose else None,
         tag_id=tag_id,
-        name=name,
+        name=normalized_name,
         description=description,
         weight=weight,
         is_lose=is_lose,

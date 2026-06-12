@@ -242,7 +242,7 @@ export interface GachaPrize {
 }
 
 export interface GachaPrizeCreate {
-  name: string
+  name?: string
   description?: string
   weight: number
   file_id?: number

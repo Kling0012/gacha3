@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, onMounted } from 'vue'
+import { ref, onBeforeUnmount, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { filesApi, gachaApi, targetsApi, projectsApi } from '@/api'
 import { useToast } from '@/composables/useToast'
@@ -54,8 +54,21 @@ async function loadStats() {
   }
 }
 
+
+function handleProjectNameUpdated(event: Event) {
+  const detail = (event as CustomEvent<{ projectId: number; name: string }>).detail
+  if (detail?.projectId === projectId) {
+    projectName.value = detail.name
+  }
+}
+
 onMounted(() => {
   loadStats()
+  window.addEventListener('project-name-updated', handleProjectNameUpdated)
+})
+
+onBeforeUnmount(() => {
+  window.removeEventListener('project-name-updated', handleProjectNameUpdated)
 })
 
 async function deleteProject() {

@@ -61,6 +61,11 @@ const newPrize = ref({
 })
 const isAddingPrize = ref(false)
 
+const canAddPrize = computed(() => {
+  if (newPrize.value.is_lose) return true
+  return Boolean(newPrize.value.name.trim() || newPrize.value.file_id)
+})
+
 // Sort toggles
 const setSortMode = ref<'default' | 'newest'>('default')
 const prizeSortMode = ref<Record<number, 'default' | 'name'>>({})
@@ -249,17 +254,15 @@ function openAddPrizeModal(set: GachaSet) {
 }
 
 async function handleAddPrize() {
-  if (!selectedSet.value || (!newPrize.value.is_lose && !newPrize.value.name.trim())) return
+  if (!selectedSet.value || !canAddPrize.value) return
 
   isAddingPrize.value = true
   actionError.value = ''
   try {
-    const normalizedName = newPrize.value.is_lose
-      ? (newPrize.value.name.trim() || 'ハズレ')
-      : newPrize.value.name.trim()
+    const normalizedName = newPrize.value.name.trim()
 
     const prize = await gachaApi.addPrize(projectId, selectedSet.value.id, {
-      name: normalizedName,
+      name: normalizedName || undefined,
       description: newPrize.value.description.trim() || undefined,
       weight: newPrize.value.weight,
       file_id: newPrize.value.is_lose ? undefined : (newPrize.value.file_id ?? undefined),
@@ -861,8 +864,8 @@ onActivated(() => {
           </div>
 
           <div v-if="!newPrize.is_lose">
-            <label class="block text-sm font-medium text-slate-700 dark:text-slate-300">賞品名</label>
-            <input v-model="newPrize.name" type="text" class="mt-1 input w-full" />
+            <label class="block text-sm font-medium text-slate-700 dark:text-slate-300">賞品名（任意）</label>
+            <input v-model="newPrize.name" type="text" class="mt-1 input w-full" placeholder="未入力ならファイル名" />
           </div>
 
           <div v-if="newPrize.is_lose">
@@ -900,7 +903,7 @@ onActivated(() => {
             <button @click="showAddPrizeModal = false" class="btn btn-secondary">キャンセル</button>
             <button
               @click="handleAddPrize"
-              :disabled="isAddingPrize || (!newPrize.is_lose && !newPrize.name.trim())"
+              :disabled="isAddingPrize || !canAddPrize"
               class="btn btn-primary"
             >
               {{ isAddingPrize ? '追加中...' : '追加' }}

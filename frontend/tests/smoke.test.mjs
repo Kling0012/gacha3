@@ -54,3 +54,25 @@ test('StatCard renders trend slot content used by file summary cards', () => {
   assert.match(source, /<slot name="trend"/, 'StatCard must render trend slot content')
   assert.match(adminFiles, /<template #trend>/, 'Smoke fixture should cover a trend-slot consumer')
 })
+
+test('Admin project name editing stays wired to the project update API', () => {
+  const layout = read('src/views/admin/AdminLayout.vue')
+  const dashboard = read('src/views/admin/AdminDashboardView.vue')
+
+  assert.match(layout, /const isEditingProjectName = ref\(false\)/, 'Admin layout should expose project-name edit state')
+  assert.match(layout, /projectsApi\.update\(projectId\.value, \{ name: trimmedName \}\)/, 'Project name saves must use the project update API')
+  assert.match(layout, /project-name-updated/, 'Project name saves should notify child views')
+  assert.match(dashboard, /window\.addEventListener\('project-name-updated', handleProjectNameUpdated\)/, 'Dashboard should refresh its subtitle after a rename')
+  assert.match(dashboard, /window\.removeEventListener\('project-name-updated', handleProjectNameUpdated\)/, 'Dashboard should remove the rename listener')
+})
+
+test('Gacha prize creation can derive the prize name from the selected file', () => {
+  const view = read('src/views/admin/AdminGachaView.vue')
+  const types = read('src/types/index.ts')
+
+  assert.match(types.match(/export interface GachaPrizeCreate \{[\s\S]*?\n\}/)?.[0] || '', /name\?: string/, 'Prize create payload should not require a separate name')
+  assert.match(view, /const canAddPrize = computed/, 'Prize add form should centralize add eligibility')
+  assert.match(view, /newPrize\.value\.name\.trim\(\) \|\| newPrize\.value\.file_id/, 'Normal prizes should require either a name or selected file')
+  assert.match(view, /name: normalizedName \|\| undefined/, 'Empty prize names should be omitted from the API payload')
+  assert.match(view, /:disabled="isAddingPrize \|\| !canAddPrize"/, 'Add button should use the optional-name eligibility rule')
+})

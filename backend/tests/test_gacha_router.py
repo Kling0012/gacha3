@@ -2,6 +2,7 @@
 Tests for Gacha router endpoints.
 """
 import pytest
+from fastapi import HTTPException
 from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -123,6 +124,51 @@ async def test_add_gacha_prize_api(
     data = response.json()
     assert data["name"] == "API Prize"
     assert data["weight"] == 50
+
+
+
+@pytest.mark.asyncio
+async def test_add_gacha_prize_without_name_uses_file_name_api(
+    client: AsyncClient,
+    test_user_token: str,
+    test_project: Project,
+    test_gacha_set: GachaSet,
+    test_file: File
+):
+    """Test adding a file prize without a separate prize name."""
+    response = await client.post(
+        f"/api/projects/{test_project.id}/gacha-sets/{test_gacha_set.id}/prizes",
+        json={
+            "weight": 50,
+            "file_id": test_file.id,
+            "is_lose": False
+        },
+        headers={"Authorization": f"Bearer {test_user_token}"},
+    )
+
+    assert response.status_code == 201
+    data = response.json()
+    assert data["name"] == test_file.original_name
+    assert data["file_id"] == test_file.id
+
+
+@pytest.mark.asyncio
+async def test_add_gacha_prize_without_name_and_file_raises(
+    db_session: AsyncSession,
+    test_gacha_set: GachaSet
+):
+    """Test normal prizes without a name or file are rejected instead of guessed."""
+    with pytest.raises(HTTPException) as exc_info:
+        await add_gacha_prize(
+            db=db_session,
+            gacha_set_id=test_gacha_set.id,
+            name=None,
+            weight=50,
+            is_lose=False,
+        )
+
+    assert exc_info.value.status_code == 400
+    assert exc_info.value.detail == "景品名を省略する場合はファイルを選択してください"
 
 
 @pytest.mark.asyncio
