@@ -307,6 +307,7 @@ class InviteValidateResponse(BaseModel):
     site_role: str
     expires_at: datetime
     invite_email: Optional[str] = None  # マスクされたメールアドレス
+    has_email: bool = False  # 招待にメールが設定されているか
     message: Optional[str] = None
 
     class Config:
@@ -316,13 +317,14 @@ class InviteValidateResponse(BaseModel):
 class InviteRegisterRequest(BaseModel):
     token: str
     password: str
+    email: Optional[EmailStr] = None  # 招待にメールがない場合に必要
     username: Optional[str] = None
 
 
 class UserInvitationCreate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    invite_email: EmailStr
+    invite_email: Optional[EmailStr] = None  # 任意：未設定なら登録画面で入力させる
     expires_in_days: int = 7
 
 
@@ -402,7 +404,7 @@ async def create_user_invitation(
     invitation = InvitationToken(
         token=token,
         site_role="normal",
-        invite_email=str(data.invite_email),
+        invite_email=str(data.invite_email) if data.invite_email else None,
         created_by=current_user.id,
         expires_at=expires_at
     )
@@ -499,6 +501,7 @@ async def validate_invitation(
             valid=False,
             site_role="",
             expires_at=datetime.now(timezone.utc),
+            has_email=False,
             message="無効な招待トークンです"
         )
 
@@ -507,6 +510,7 @@ async def validate_invitation(
             valid=False,
             site_role="",
             expires_at=invitation.expires_at,
+            has_email=False,
             message="この招待トークンは既に使用されています"
         )
 
@@ -515,6 +519,7 @@ async def validate_invitation(
             valid=False,
             site_role="",
             expires_at=invitation.expires_at,
+            has_email=False,
             message="この招待トークンは有効期限が切れています"
         )
 
@@ -523,6 +528,7 @@ async def validate_invitation(
         site_role=invitation.site_role,
         expires_at=invitation.expires_at,
         invite_email=_mask_email(invitation.invite_email) if invitation.invite_email else None,
+        has_email=invitation.invite_email is not None,
         message=None
     )
 
@@ -561,15 +567,19 @@ async def register_with_invitation(
             detail="この招待トークンは有効期限が切れています"
         )
 
-    # 招待のメールアドレスを使用する
-    if not invitation.invite_email:
+    # メールアドレスの決定: 招待にメールがあればそれを使用、なければ登録フォームから取得
+    if invitation.invite_email:
+        user_email = invitation.invite_email
+    elif data.email:
+        user_email = str(data.email)
+    else:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="この招待にはメールアドレスが設定されていません"
+            detail="メールアドレスを入力してください"
         )
 
     # Check if email is already taken
-    existing_user = await get_user_by_email(db, invitation.invite_email)
+    existing_user = await get_user_by_email(db, user_email)
     if existing_user:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -591,7 +601,7 @@ async def register_with_invitation(
     # Create user with the role specified in the invitation
     user = await create_user(
         db=db,
-        email=invitation.invite_email,
+        email=user_email,
         password=data.password,
         username=data.username
     )

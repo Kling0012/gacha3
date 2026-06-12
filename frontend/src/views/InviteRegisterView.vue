@@ -13,6 +13,7 @@ const authStore = useAuthStore()
 
 const token = computed(() => typeof route.query.token === 'string' ? route.query.token : '')
 const validation = ref<InviteValidateResponse | null>(null)
+const email = ref('')
 const username = ref('')
 const password = ref('')
 const confirmPassword = ref('')
@@ -50,6 +51,12 @@ async function loadInvitation() {
 async function handleSubmit() {
   if (!validation.value?.valid) return
 
+  // 招待にメールがない場合、メール入力を必須とする
+  if (!validation.value.has_email && !email.value.trim()) {
+    error.value = 'メールアドレスを入力してください'
+    return
+  }
+
   if (!password.value || !confirmPassword.value) {
     error.value = 'パスワードを入力してください'
     return
@@ -72,6 +79,7 @@ async function handleSubmit() {
     const response = await authApi.registerWithInvitation({
       token: token.value,
       password: password.value,
+      email: !validation.value.has_email ? email.value.trim() : undefined,
       username: username.value.trim() || undefined,
     })
     authStore.setAuth(response.access_token, response.user)
@@ -108,12 +116,17 @@ onMounted(() => {
           <template v-if="validation?.valid">
             <div class="rounded-lg border border-blue-200 bg-blue-50 p-4 text-sm text-blue-800">
               <p class="font-medium">招待が確認できました</p>
-              <p class="mt-1">メール: {{ validation.invite_email || '招待メールアドレス' }}</p>
+              <p v-if="validation.has_email" class="mt-1">メール: {{ validation.invite_email }}</p>
               <p>権限: {{ roleLabel }}</p>
               <p>有効期限: {{ formatDate(validation.expires_at) }}</p>
             </div>
 
             <form class="space-y-5" @submit.prevent="handleSubmit">
+              <div v-if="!validation.has_email" class="form-group">
+                <label for="email" class="form-label">メールアドレス</label>
+                <input id="email" v-model="email" type="email" autocomplete="email" required class="input" placeholder="your@email.com" />
+              </div>
+
               <div class="form-group">
                 <label for="username" class="form-label">ユーザー名</label>
                 <input id="username" v-model="username" type="text" autocomplete="nickname" class="input" placeholder="任意" />

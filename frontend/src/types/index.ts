@@ -459,7 +459,7 @@ export interface InvitationCreate {
 }
 
 export interface UserInvitationCreate {
-  invite_email: string
+  invite_email?: string
   expires_in_days?: number
 }
 
@@ -481,12 +481,14 @@ export interface InviteValidateResponse {
   site_role: string
   expires_at: string
   invite_email: string | null
+  has_email: boolean
   message: string | null
 }
 
 export interface InviteRegisterRequest {
   token: string
   password: string
+  email?: string
   username?: string
 }
 

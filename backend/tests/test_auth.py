@@ -725,3 +725,83 @@ class TestAuthEndpoints:
         )
         # Depends on implementation
         assert response.status_code in [200, 401, 403]
+
+    # ========== URL-only invitation tests (no email required) ==========
+
+    @pytest.mark.asyncio
+    async def test_create_invitation_without_email(
+        self, client: AsyncClient, test_user_token: str
+    ):
+        """Test creating an invitation without email (URL-only)."""
+        response = await client.post(
+            "/api/auth/invitations",
+            json={"expires_in_days": 7},
+            headers={"Authorization": f"Bearer {test_user_token}"},
+        )
+        assert response.status_code == 201
+        data = response.json()
+        assert data["invite_email"] is None
+        assert "/invite?token=" in data["invite_url"]
+
+    @pytest.mark.asyncio
+    async def test_validate_no_email_invitation_has_email_false(
+        self, client: AsyncClient, invite_token_no_email: str
+    ):
+        """Test that validating a no-email invitation returns has_email=False."""
+        response = await client.get(
+            "/api/auth/invite/validate",
+            params={"token": invite_token_no_email},
+        )
+        assert response.status_code == 200
+        data = response.json()
+        assert data["valid"] is True
+        assert data["has_email"] is False
+        assert data["invite_email"] is None
+
+    @pytest.mark.asyncio
+    async def test_register_with_no_email_invitation_and_email_field(
+        self, client: AsyncClient, invite_token_no_email: str
+    ):
+        """Test registering via no-email invitation with email in the form."""
+        response = await client.post(
+            "/api/auth/invite/register",
+            json={
+                "token": invite_token_no_email,
+                "email": "self-registered@example.com",
+                "password": "testPassword123",
+            },
+        )
+        assert response.status_code == 201
+        data = response.json()
+        assert data["user"]["email"] == "self-registered@example.com"
+
+    @pytest.mark.asyncio
+    async def test_register_with_no_email_invitation_missing_email(
+        self, client: AsyncClient, invite_token_no_email: str
+    ):
+        """Test that registering without email on a no-email invitation fails."""
+        response = await client.post(
+            "/api/auth/invite/register",
+            json={
+                "token": invite_token_no_email,
+                "password": "testPassword123",
+            },
+        )
+        assert response.status_code == 400
+        assert "メールアドレス" in response.json()["detail"]
+
+    @pytest.mark.asyncio
+    async def test_register_with_no_email_invitation_duplicate_email(
+        self, client: AsyncClient, invite_token_no_email: str, test_user: User
+    ):
+        """Test that using an already-taken email on no-email invitation fails."""
+        response = await client.post(
+            "/api/auth/invite/register",
+            json={
+                "token": invite_token_no_email,
+                "email": test_user.email,
+                "password": "testPassword123",
+            },
+        )
+        assert response.status_code == 400
+        assert "既に使用されています" in response.json()["detail"]

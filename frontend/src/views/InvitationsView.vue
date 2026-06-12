@@ -36,20 +36,18 @@ async function loadInvitations() {
 }
 
 async function createInvitation() {
-  if (!inviteEmail.value.trim()) {
-    createError.value = '招待先メールアドレスを入力してください'
-    return
-  }
-
   isCreating.value = true
   createError.value = ''
   copyMessage.value = ''
 
   try {
-    createdInvite.value = await authApi.createInvitation({
-      invite_email: inviteEmail.value.trim(),
+    const payload: { invite_email?: string; expires_in_days: number } = {
       expires_in_days: expiresInDays.value,
-    })
+    }
+    if (inviteEmail.value.trim()) {
+      payload.invite_email = inviteEmail.value.trim()
+    }
+    createdInvite.value = await authApi.createInvitation(payload)
     inviteEmail.value = ''
     expiresInDays.value = 7
     await loadInvitations()
@@ -132,14 +130,13 @@ onMounted(() => {
             <ErrorMessage v-if="createError" :message="createError" />
 
             <div class="form-group">
-              <label for="invite-email" class="form-label">招待先メールアドレス</label>
+              <label for="invite-email" class="form-label">招待先メールアドレス（任意）</label>
               <input
                 id="invite-email"
                 v-model="inviteEmail"
                 type="email"
                 class="input"
-                placeholder="new-user@example.com"
-                required
+                placeholder="new-user@example.com（未入力なら登録画面で入力）"
               />
             </div>
 
@@ -170,7 +167,7 @@ onMounted(() => {
           <div class="card-body">
             <div v-if="createdInvite" class="space-y-4">
               <div>
-                <p class="text-sm font-medium text-slate-700 dark:text-slate-300">{{ createdInvite.invite_email }}</p>
+                <p class="text-sm font-medium text-slate-700 dark:text-slate-300">{{ createdInvite.invite_email || '（メール指定なし — 登録画面で入力）' }}</p>
                 <p class="mt-1 text-xs text-slate-500 dark:text-slate-400">
                   有効期限: {{ formatDate(createdInvite.expires_at) }}
                 </p>

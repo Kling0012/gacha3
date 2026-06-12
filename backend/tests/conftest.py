@@ -471,6 +471,21 @@ async def invite_token(db_session: AsyncSession, test_user: User) -> str:
 
 
 @pytest.fixture
+async def invite_token_no_email(db_session: AsyncSession, test_user: User) -> str:
+    """Create a valid invitation token WITHOUT email for URL-only registration tests."""
+    token = InvitationToken(
+        site_role="normal",
+        created_by=test_user.id,
+        expires_at=datetime.now(timezone.utc) + timedelta(days=1),
+        invite_email=None,
+    )
+    db_session.add(token)
+    await db_session.commit()
+    await db_session.refresh(token)
+    return token.token
+
+
+@pytest.fixture
 async def invite_token_with_existing_email(db_session: AsyncSession, test_user: User) -> str:
     """Create an invitation token pointing to an already-registered email."""
     token = InvitationToken(
