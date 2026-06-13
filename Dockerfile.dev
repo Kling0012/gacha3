@@ -8,6 +8,7 @@ RUN apt-get update && apt-get install -y \
     curl \
     gnupg \
     postgresql-client \
+    gosu \
     && curl -fsSL https://deb.nodesource.com/setup_20.x | bash - \
     && apt-get install -y nodejs \
     && apt-get clean \
@@ -34,13 +35,18 @@ COPY frontend ./frontend
 # supervisord設定
 COPY supervisord.dev.conf /etc/supervisord.conf
 
+# 名前付きボリュームの所有権修復後にappuserへ権限降格する
+COPY docker-entrypoint.dev.sh /app/docker-entrypoint.dev.sh
+
 # ポート
 EXPOSE 5173 8000 8001
 
-# 非rootユーザーで実行
+# 非rootユーザーと書き込み先を準備
 RUN groupadd -g 1001 appuser && useradd -u 1001 -g appuser -m appuser \
-    && chown -R appuser:appuser /app
-USER appuser
+    && mkdir -p /var/log/supervisor /app/backend/uploads \
+    && chown -R appuser:appuser /app /var/log/supervisor \
+    && chmod +x /app/docker-entrypoint.dev.sh
 
 # 起動
+ENTRYPOINT ["/app/docker-entrypoint.dev.sh"]
 CMD ["supervisord", "-c", "/etc/supervisord.conf"]
