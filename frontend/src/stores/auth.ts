@@ -41,6 +41,7 @@ export const useAuthStore = defineStore('auth', () => {
 
       // Token is now stored in HttpOnly cookie, no need to store in localStorage
       user.value = userData
+      initialized.value = true
 
       return true
     } catch (e: any) {
@@ -66,6 +67,7 @@ export const useAuthStore = defineStore('auth', () => {
       const { user: userData } = response.data
 
       user.value = userData
+      initialized.value = true
 
       return true
     } catch (e: any) {

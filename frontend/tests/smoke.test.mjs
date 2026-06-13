@@ -77,6 +77,15 @@ test('Login requests stop loading and report stalled connections', () => {
   assert.match(authStore, /finally \{\s*loading\.value = false\s*\}/, 'Login must always clear its loading state')
 })
 
+test('Successful authentication does not block the next protected route', () => {
+  const authStore = read('src/stores/auth.ts')
+  const loginAction = authStore.match(/async function login[\s\S]*?(?=\n  async function register)/)?.[0] || ''
+  const registerAction = authStore.match(/async function register[\s\S]*?(?=\n  async function fetchUser)/)?.[0] || ''
+
+  assert.match(loginAction, /user\.value = userData\s+initialized\.value = true/, 'Login success must mark auth initialization complete')
+  assert.match(registerAction, /user\.value = userData\s+initialized\.value = true/, 'Registration success must mark auth initialization complete')
+})
+
 test('AdminFiles filters use a bounded responsive layout', () => {
   const adminFiles = read('src/views/admin/AdminFilesView.vue')
 
