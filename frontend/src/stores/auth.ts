@@ -4,6 +4,7 @@ import apiClient from '@/api/client'
 import type { User, LoginRequest, RegisterRequest, AuthResponse } from '@/types'
 
 const AUTH_HINT_COOKIE_NAME = 'auth_hint'
+const LOGIN_REQUEST_TIMEOUT_MS = 10_000
 
 function hasCookie(name: string): boolean {
   if (typeof document === 'undefined') return false
@@ -33,7 +34,9 @@ export const useAuthStore = defineStore('auth', () => {
     error.value = null
 
     try {
-      const response = await apiClient.post<AuthResponse>('/auth/login', credentials)
+      const response = await apiClient.post<AuthResponse>('/auth/login', credentials, {
+        timeout: LOGIN_REQUEST_TIMEOUT_MS,
+      })
       const { user: userData } = response.data
 
       // Token is now stored in HttpOnly cookie, no need to store in localStorage
@@ -41,7 +44,13 @@ export const useAuthStore = defineStore('auth', () => {
 
       return true
     } catch (e: any) {
-      error.value = e.response?.data?.detail || 'ログインに失敗しました'
+      if (e.code === 'ECONNABORTED' || e.code === 'ETIMEDOUT') {
+        error.value = 'ログイン処理がタイムアウトしました。接続状態を確認して再度お試しください'
+      } else if (e.request && !e.response) {
+        error.value = 'サーバーに接続できません。接続状態を確認して再度お試しください'
+      } else {
+        error.value = e.response?.data?.detail || 'ログインに失敗しました'
+      }
       return false
     } finally {
       loading.value = false

@@ -66,6 +66,17 @@ test('Auth boot uses a non-sensitive auth hint before calling /auth/me', () => {
   assert.doesNotMatch(router, /if \(!authStore\.initialized\) \{\s*await authStore\.initialize\(\)\s*\}/, 'Router must not block every page on auth initialization')
 })
 
+test('Login requests stop loading and report stalled connections', () => {
+  const authStore = read('src/stores/auth.ts')
+
+  assert.match(authStore, /const LOGIN_REQUEST_TIMEOUT_MS = 10_000/, 'Login requests must have a bounded timeout')
+  assert.match(authStore, /timeout: LOGIN_REQUEST_TIMEOUT_MS/, 'Login must apply the bounded timeout')
+  assert.match(authStore, /ECONNABORTED/, 'Login must report Axios timeout errors')
+  assert.match(authStore, /ETIMEDOUT/, 'Login must report browser timeout errors')
+  assert.match(authStore, /e\.request && !e\.response/, 'Login must report connection failures without a response')
+  assert.match(authStore, /finally \{\s*loading\.value = false\s*\}/, 'Login must always clear its loading state')
+})
+
 test('AdminFiles filters use a bounded responsive layout', () => {
   const adminFiles = read('src/views/admin/AdminFilesView.vue')
 
