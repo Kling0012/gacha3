@@ -816,17 +816,45 @@ class TestSuperAdminInvitations:
 
     @pytest.mark.asyncio
     async def test_creates_invitation_records_creator(
-        self, client: AsyncClient, super_admin_user: User, super_admin_token: str
+        self, client: AsyncClient, db_session
     ):
-        """created_by が発行者（ログイン中のsuper_admin）自身になること。"""
+        """created_by が発行者（ログイン中のsuper_admin）自身になること。
+        2人のsuper_adminを用意し、order_by(User.id)の先頭ではない発行者で検証することで、
+        '最初のsuper_admin固定' regressionを確実に検出する。"""
+        from app.utils.security import hash_password
+
+        first_admin = User(
+            email="first-admin@example.com",
+            password_hash=hash_password("password123"),
+            username="first",
+            is_active=True,
+            site_role="super_admin",
+        )
+        issuer = User(
+            email="issuer@example.com",
+            password_hash=hash_password("password123"),
+            username="issuer",
+            is_active=True,
+            site_role="super_admin",
+        )
+        db_session.add_all([first_admin, issuer])
+        await db_session.commit()
+        await db_session.refresh(first_admin)
+        await db_session.refresh(issuer)
+
+        # first_admin が order_by(User.id) の先頭（regression なら created_by は first_admin になる）
+        assert first_admin.id < issuer.id
+
+        token = create_access_token({"sub": issuer.id})
         response = await client.post(
             "/api/auth/admin/invitations",
             json={"site_role": "super_admin", "expires_in_days": 7},
-            headers={"Authorization": f"Bearer {super_admin_token}"},
+            headers={"Authorization": f"Bearer {token}"},
         )
         assert response.status_code == 201, response.text
         data = response.json()
-        assert data["created_by"] == super_admin_user.id
+        assert data["created_by"] == issuer.id  # 発行者
+        assert data["created_by"] != first_admin.id  # '最初のsuper_admin' regression でない
         assert data["site_role"] == "super_admin"
         assert data["invite_email"] is None  # URL-only
 
@@ -886,6 +914,8 @@ class TestSuperAdminInvitations:
         assert post.status_code == 403
         get = await client.get("/api/auth/admin/invitations", headers=headers)
         assert get.status_code == 403
+        delete = await client.delete("/api/auth/admin/invitations/1", headers=headers)
+        assert delete.status_code == 403
 
     @pytest.mark.asyncio
     async def test_rejects_invalid_site_role(self, client: AsyncClient, super_admin_token: str):
