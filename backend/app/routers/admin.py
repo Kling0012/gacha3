@@ -344,7 +344,7 @@ async def change_user_password(
 # ==================== Invitation APIs ====================
 
 class InvitationCreate(BaseModel):
-    invite_email: EmailStr
+    invite_email: Optional[EmailStr] = None
     site_role: str = "normal"
     expires_in_days: int = 7
 
@@ -432,14 +432,17 @@ async def create_invitation(
     from app.config import settings
     invite_url = f"{settings.FRONTEND_URL}/invite?token={token}"
 
-    # Send invitation email
+    # Send invitation email only when an address is provided.
+    # URL-only invitations (no invite_email) skip sending and rely on the
+    # registration form to capture the invitee's email instead.
     expires_str = expires_at.strftime("%Y年%m月%d日 %H:%M")
-    send_invitation_email(
-        to=data.invite_email,
-        invite_url=invite_url,
-        site_role=data.site_role,
-        expires_at=expires_str
-    )
+    if data.invite_email:
+        send_invitation_email(
+            to=str(data.invite_email),
+            invite_url=invite_url,
+            site_role=data.site_role,
+            expires_at=expires_str
+        )
     
     return InvitationResponse(
         id=invitation.id,
