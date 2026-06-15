@@ -453,7 +453,7 @@ export interface Invitation {
 }
 
 export interface InvitationCreate {
-  invite_email: string
+  invite_email?: string
   site_role?: string
   expires_in_days?: number
 }

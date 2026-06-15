@@ -136,3 +136,20 @@ test('Gacha prize creation can derive the prize name from the selected file', ()
   assert.match(view, /name: normalizedName \|\| undefined/, 'Empty prize names should be omitted from the API payload')
   assert.match(view, /:disabled="isAddingPrize \|\| !canAddPrize"/, 'Add button should use the optional-name eligibility rule')
 })
+
+test('Invitation views drop the email input and track the creator instead', () => {
+  const userView = read('src/views/InvitationsView.vue')
+  const adminView = read('src/views/SiteAdminUsersView.vue')
+  const types = read('src/types/index.ts')
+
+  // ユーザー招待フォームが invite_email を送信しない（URL-only）
+  assert.doesNotMatch(userView, /\binviteEmail\b/, 'User invite form must not reference inviteEmail')
+  // ユーザー招待一覧が作成者列を表示する（メール列ではなく）
+  assert.match(userView, /created_by_email/, 'User invitation list must show the creator column')
+
+  // admin 招待も site_role を維持しつつ invite_email 入力を廃止
+  assert.match(adminView, /newInvite\.site_role/, 'Admin invite form must keep site_role selection')
+  assert.doesNotMatch(adminView, /newInvite\.invite_email/, 'Admin invite form must not reference invite_email')
+  const invitationCreate = types.match(/export interface InvitationCreate \{[\s\S]*?\n\}/)?.[0] || ''
+  assert.match(invitationCreate, /invite_email\?: string/, 'Admin invite payload email must be optional')
+})

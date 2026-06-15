@@ -44,7 +44,6 @@ const newUser = ref({
 })
 
 const newInvite = ref({
-  invite_email: '',
   site_role: 'normal',
   expires_in_days: 7
 })
@@ -240,7 +239,7 @@ async function createInvitation() {
     createdInvite.value = await adminApi.createInvitation(newInvite.value)
     showInviteModal.value = false
     showInviteUrlModal.value = true
-    newInvite.value = { invite_email: '', site_role: 'normal', expires_in_days: 7 }
+    newInvite.value = { site_role: 'normal', expires_in_days: 7 }
     await fetchInvitations()
   } catch (e: any) {
     toast.error(e.response?.data?.detail || '招待URLの生成に失敗しました')
@@ -305,7 +304,7 @@ onMounted(async () => {
       </div>
       <div class="flex gap-2">
         <button @click="showInviteModal = true" class="btn btn-primary">
-          ✉️ 招待メールを送信
+          ✉️ 招待URLを発行
         </button>
         <button @click="showCreateModal = true" class="btn btn-secondary">
           + ユーザーを作成
@@ -490,9 +489,6 @@ onMounted(async () => {
               権限
             </th>
             <th class="px-6 py-3 text-left text-xs font-medium text-slate-500 dark:text-slate-400 uppercase tracking-wider">
-              送信先メール
-            </th>
-            <th class="px-6 py-3 text-left text-xs font-medium text-slate-500 dark:text-slate-400 uppercase tracking-wider">
               作成者
             </th>
             <th class="px-6 py-3 text-left text-xs font-medium text-slate-500 dark:text-slate-400 uppercase tracking-wider">
@@ -530,9 +526,6 @@ onMounted(async () => {
             </td>
             <td class="px-6 py-4 whitespace-nowrap text-sm text-slate-900 dark:text-slate-100">
               {{ inv.site_role === 'super_admin' ? 'サイト管理者' : '通常ユーザー' }}
-            </td>
-            <td class="px-6 py-4 whitespace-nowrap text-sm text-slate-900 dark:text-slate-100">
-              {{ inv.invite_email || '-' }}
             </td>
             <td class="px-6 py-4 whitespace-nowrap text-sm text-slate-500 dark:text-slate-400">
               {{ inv.created_by_email }}
@@ -752,21 +745,11 @@ onMounted(async () => {
     <div v-if="showInviteModal" class="fixed inset-0 z-50 overflow-y-auto bg-slate-900/60 px-4 py-8 backdrop-blur-sm" @click.self="showInviteModal = false">
       <div class="mx-auto max-w-md rounded-xl border border-slate-200 bg-white p-6 shadow-lg dark:border-slate-700 dark:bg-slate-800">
         <div class="mt-3">
-          <h3 class="text-lg font-medium leading-6 text-slate-900 dark:text-slate-100 mb-4">招待メールを送信</h3>
+          <h3 class="text-lg font-medium leading-6 text-slate-900 dark:text-slate-100 mb-4">招待URLを発行</h3>
           <p class="text-sm text-slate-500 dark:text-slate-400 mb-4">
-            指定したメールアドレスに招待メールを送信します。受信者はメール内のリンクからパスワードを設定して登録できます。
+            招待URLを発行します。メールアドレスの入力は不要で、URL先の登録画面で相手が入力します。
           </p>
           <div class="space-y-4">
-            <div>
-              <label class="form-label">送信先メールアドレス <span class="text-red-500">*</span></label>
-              <input
-                v-model="newInvite.invite_email"
-                type="email"
-                required
-                class="mt-1 input w-full"
-                placeholder="user@example.com"
-              />
-            </div>
             <div>
               <label class="form-label">権限</label>
               <select v-model="newInvite.site_role" class="mt-1 input w-full">
@@ -788,7 +771,7 @@ onMounted(async () => {
           </div>
           <div class="flex gap-2 mt-6">
             <button @click="createInvitation" class="btn btn-primary flex-1">
-              送信
+              発行
             </button>
             <button @click="showInviteModal = false" class="btn btn-secondary flex-1">
               キャンセル
@@ -802,11 +785,10 @@ onMounted(async () => {
     <div v-if="showInviteUrlModal" class="fixed inset-0 z-50 overflow-y-auto bg-slate-900/60 px-4 py-8 backdrop-blur-sm" @click.self="showInviteUrlModal = false">
       <div class="mx-auto max-w-xl rounded-xl border border-slate-200 bg-white p-6 shadow-lg dark:border-slate-700 dark:bg-slate-800">
         <div class="mt-3">
-          <h3 class="text-lg font-medium leading-6 text-slate-900 dark:text-slate-100 mb-4">招待メールを送信しました</h3>
+          <h3 class="text-lg font-medium leading-6 text-slate-900 dark:text-slate-100 mb-4">招待URLを発行しました</h3>
           <div class="bg-green-50 border border-green-200 dark:bg-green-900/20 dark:border-green-900/60 rounded-lg p-4 mb-4">
             <p class="text-sm text-green-800 dark:text-green-200">
-              <strong>{{ createdInvite?.invite_email }}</strong> 宛に招待メールを送信しました。<br/>
-              メール内のリンクからパスワードを設定して登録するよう伝えてください。
+              招待URLを発行しました。URLを共有して、相手に登録画面でメールアドレスとパスワードを入力してもらってください。
             </p>
           </div>
           <div class="bg-indigo-50 border border-indigo-200 dark:bg-indigo-900/20 dark:border-indigo-900/60 rounded-lg p-3 text-sm text-indigo-800 dark:text-indigo-200">

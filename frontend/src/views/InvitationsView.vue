@@ -10,7 +10,6 @@ import type { Invitation, InvitationResponse } from '@/types'
 
 const invitations = ref<Invitation[]>([])
 const createdInvite = ref<InvitationResponse | null>(null)
-const inviteEmail = ref('')
 const expiresInDays = ref(7)
 const isLoading = ref(true)
 const isCreating = ref(false)
@@ -41,14 +40,9 @@ async function createInvitation() {
   copyMessage.value = ''
 
   try {
-    const payload: { invite_email?: string; expires_in_days: number } = {
+    createdInvite.value = await authApi.createInvitation({
       expires_in_days: expiresInDays.value,
-    }
-    if (inviteEmail.value.trim()) {
-      payload.invite_email = inviteEmail.value.trim()
-    }
-    createdInvite.value = await authApi.createInvitation(payload)
-    inviteEmail.value = ''
+    })
     expiresInDays.value = 7
     await loadInvitations()
   } catch (e: any) {
@@ -129,16 +123,7 @@ onMounted(() => {
           <div class="card-body space-y-4">
             <ErrorMessage v-if="createError" :message="createError" />
 
-            <div class="form-group">
-              <label for="invite-email" class="form-label">招待先メールアドレス（任意）</label>
-              <input
-                id="invite-email"
-                v-model="inviteEmail"
-                type="email"
-                class="input"
-                placeholder="new-user@example.com（未入力なら登録画面で入力）"
-              />
-            </div>
+            <p class="form-hint">メールアドレスの入力は不要です。発行したURL先の登録画面で入力します。</p>
 
             <div class="form-group">
               <label for="invite-days" class="form-label">有効期限（日）</label>
@@ -167,7 +152,6 @@ onMounted(() => {
           <div class="card-body">
             <div v-if="createdInvite" class="space-y-4">
               <div>
-                <p class="text-sm font-medium text-slate-700 dark:text-slate-300">{{ createdInvite.invite_email || '（メール指定なし — 登録画面で入力）' }}</p>
                 <p class="mt-1 text-xs text-slate-500 dark:text-slate-400">
                   有効期限: {{ formatDate(createdInvite.expires_at) }}
                 </p>
@@ -211,7 +195,7 @@ onMounted(() => {
             <table class="table">
               <thead>
                 <tr>
-                  <th>メールアドレス</th>
+                  <th>作成者</th>
                   <th>状態</th>
                   <th>有効期限</th>
                   <th>作成日</th>
@@ -221,7 +205,7 @@ onMounted(() => {
               <tbody>
                 <tr v-for="invitation in invitations" :key="invitation.id">
                   <td class="font-medium text-slate-900 dark:text-slate-100">
-                    {{ invitation.invite_email }}
+                    {{ invitation.created_by_email }}
                   </td>
                   <td>
                     <Badge :variant="statusVariant(invitation)">{{ statusLabel(invitation) }}</Badge>
