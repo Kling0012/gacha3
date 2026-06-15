@@ -195,7 +195,6 @@ onMounted(() => {
             <table class="table">
               <thead>
                 <tr>
-                  <th>作成者</th>
                   <th>状態</th>
                   <th>有効期限</th>
                   <th>作成日</th>
@@ -204,9 +203,6 @@ onMounted(() => {
               </thead>
               <tbody>
                 <tr v-for="invitation in invitations" :key="invitation.id">
-                  <td class="font-medium text-slate-900 dark:text-slate-100">
-                    {{ invitation.created_by_email }}
-                  </td>
                   <td>
                     <Badge :variant="statusVariant(invitation)">{{ statusLabel(invitation) }}</Badge>
                   </td>
