@@ -173,6 +173,13 @@ async def super_admin_user(db_session: AsyncSession) -> User:
     return user
 
 
+@pytest.fixture
+async def super_admin_token(super_admin_user: User, db_session: AsyncSession) -> str:
+    """Generate auth token for super admin user (cookie-auth admin invitation tests)."""
+    await db_session.refresh(super_admin_user)
+    return create_access_token({"sub": super_admin_user.id})
+
+
 # ============== Project Fixtures ==============
 
 @pytest.fixture

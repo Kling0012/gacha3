@@ -805,3 +805,132 @@ class TestAuthEndpoints:
         )
         assert response.status_code == 400
         assert "既に使用されています" in response.json()["detail"]
+
+
+class TestSuperAdminInvitations:
+    """Super admin invitation management via cookie-auth /api/auth/admin/invitations.
+
+    Unlike the Basic-auth admin.py path (created_by = fixed first super_admin), these
+    endpoints record the actual issuer via cookie auth.
+    """
+
+    @pytest.mark.asyncio
+    async def test_creates_invitation_records_creator(
+        self, client: AsyncClient, super_admin_user: User, super_admin_token: str
+    ):
+        """created_by が発行者（ログイン中のsuper_admin）自身になること。"""
+        response = await client.post(
+            "/api/auth/admin/invitations",
+            json={"site_role": "super_admin", "expires_in_days": 7},
+            headers={"Authorization": f"Bearer {super_admin_token}"},
+        )
+        assert response.status_code == 201, response.text
+        data = response.json()
+        assert data["created_by"] == super_admin_user.id
+        assert data["site_role"] == "super_admin"
+        assert data["invite_email"] is None  # URL-only
+
+    @pytest.mark.asyncio
+    async def test_url_only_invitation_registers_with_site_role(
+        self, client: AsyncClient, super_admin_token: str
+    ):
+        """URL-only の super_admin 招待で登録すると site_role が継承されること。"""
+        create = await client.post(
+            "/api/auth/admin/invitations",
+            json={"site_role": "super_admin", "expires_in_days": 7},
+            headers={"Authorization": f"Bearer {super_admin_token}"},
+        )
+        assert create.status_code == 201, create.text
+        token = create.json()["token"]
+
+        reg = await client.post(
+            "/api/auth/invite/register",
+            json={"token": token, "email": "sa-invited@example.com", "password": "password123"},
+        )
+        assert reg.status_code == 201, reg.text
+        assert reg.json()["user"]["site_role"] == "super_admin"
+        assert reg.json()["user"]["email"] == "sa-invited@example.com"
+
+    @pytest.mark.asyncio
+    async def test_lists_all_invitations_with_creator_and_registrant(
+        self, client: AsyncClient, db_session, test_user: User, super_admin_token: str
+    ):
+        """他ユーザーの招待含む全件 + created_by_email/used_by_email が含まれること。"""
+        other = InvitationToken(
+            site_role="normal",
+            created_by=test_user.id,
+            expires_at=datetime.now(timezone.utc) + timedelta(days=1),
+            invite_email=None,
+        )
+        db_session.add(other)
+        await db_session.commit()
+
+        response = await client.get(
+            "/api/auth/admin/invitations",
+            headers={"Authorization": f"Bearer {super_admin_token}"},
+        )
+        assert response.status_code == 200, response.text
+        body = response.json()
+        assert len(body) >= 1
+        assert any(item["created_by_email"] == test_user.email for item in body)
+        assert "created_by_email" in body[0]
+        assert "used_by_email" in body[0]
+
+    @pytest.mark.asyncio
+    async def test_normal_user_cannot_access_admin_invitations(
+        self, client: AsyncClient, test_user_token: str
+    ):
+        """通常ユーザーは admin 招待エンドポイントで403。"""
+        headers = {"Authorization": f"Bearer {test_user_token}"}
+        post = await client.post("/api/auth/admin/invitations", json={"site_role": "normal"}, headers=headers)
+        assert post.status_code == 403
+        get = await client.get("/api/auth/admin/invitations", headers=headers)
+        assert get.status_code == 403
+
+    @pytest.mark.asyncio
+    async def test_rejects_invalid_site_role(self, client: AsyncClient, super_admin_token: str):
+        response = await client.post(
+            "/api/auth/admin/invitations",
+            json={"site_role": "invalid", "expires_in_days": 7},
+            headers={"Authorization": f"Bearer {super_admin_token}"},
+        )
+        assert response.status_code == 400
+
+    @pytest.mark.asyncio
+    async def test_validates_expiry_range(self, client: AsyncClient, super_admin_token: str):
+        response = await client.post(
+            "/api/auth/admin/invitations",
+            json={"site_role": "normal", "expires_in_days": 31},
+            headers={"Authorization": f"Bearer {super_admin_token}"},
+        )
+        assert response.status_code == 400
+
+    @pytest.mark.asyncio
+    async def test_rejects_extra_field(self, client: AsyncClient, super_admin_token: str):
+        response = await client.post(
+            "/api/auth/admin/invitations",
+            json={"site_role": "normal", "expires_in_days": 7, "rogue": "x"},
+            headers={"Authorization": f"Bearer {super_admin_token}"},
+        )
+        assert response.status_code == 422
+
+    @pytest.mark.asyncio
+    async def test_url_only_skips_email_send(self, client: AsyncClient, super_admin_token: str):
+        """URL-only では send_invitation_email が呼ばれず、invite_email ありでは呼ばれること。"""
+        with patch("app.routers.auth.send_invitation_email") as mocked:
+            response = await client.post(
+                "/api/auth/admin/invitations",
+                json={"site_role": "normal", "expires_in_days": 7},
+                headers={"Authorization": f"Bearer {super_admin_token}"},
+            )
+            assert response.status_code == 201
+            mocked.assert_not_called()
+
+        with patch("app.routers.auth.send_invitation_email") as mocked:
+            response = await client.post(
+                "/api/auth/admin/invitations",
+                json={"site_role": "normal", "expires_in_days": 7, "invite_email": "with-email@example.com"},
+                headers={"Authorization": f"Bearer {super_admin_token}"},
+            )
+            assert response.status_code == 201
+            mocked.assert_called_once()

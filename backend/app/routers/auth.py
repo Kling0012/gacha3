@@ -30,7 +30,7 @@ from app.services.auth import (
     get_user_by_email
 )
 from app.utils.security import decode_access_token, decode_refresh_token, create_refresh_token, hash_password
-from app.services.email import send_password_reset_email
+from app.services.email import send_password_reset_email, send_invitation_email
 
 
 router = APIRouter()
@@ -328,6 +328,15 @@ class UserInvitationCreate(BaseModel):
     expires_in_days: int = 7
 
 
+class AdminInvitationCreate(BaseModel):
+    """Super admin 用招待作成。site_role を指定可能（cookie認証で発行者を正確に記録）。"""
+    model_config = ConfigDict(extra="forbid")
+
+    site_role: str = "normal"  # normal / super_admin
+    invite_email: Optional[EmailStr] = None  # 任意：未設定ならURL-only
+    expires_in_days: int = 7
+
+
 class InvitationResponse(BaseModel):
     id: int
     token: str
@@ -458,6 +467,118 @@ async def delete_user_invitation(
             InvitationToken.id == invitation_id,
             InvitationToken.created_by == current_user.id
         )
+    )
+    invitation = result.scalar_one_or_none()
+
+    if not invitation:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="招待トークンが見つかりません"
+        )
+
+    if invitation.used_at:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="既に使用された招待トークンは削除できません"
+        )
+
+    await db.delete(invitation)
+    await db.commit()
+
+    return {"message": "招待トークンを削除しました"}
+
+
+# ==================== Admin Invitation Management (super_admin only) ====================
+# cookie認証で保護。created_by にログイン中の super_admin（発行者）を記録する。
+# Basic認証の admin.py 側は created_by が固定だったため、発行者を正確に追跡できない問題を解決。
+
+@router.post("/admin/invitations", response_model=InvitationResponse, status_code=status.HTTP_201_CREATED)
+async def create_admin_invitation(
+    data: AdminInvitationCreate,
+    current_user: User = Depends(get_current_super_admin),
+    db: AsyncSession = Depends(get_db)
+):
+    """Super admin creates an invitation with a chosen site_role. The creator is the
+    logged-in super admin, so each invitation tracks who issued it."""
+    if data.site_role not in ("normal", "super_admin"):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="site_roleは'normal'または'super_admin'でなければなりません"
+        )
+
+    if data.expires_in_days < 1 or data.expires_in_days > 30:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="有効期限は1日から30日の間で設定してください"
+        )
+
+    token = secrets.token_urlsafe(32)
+    expires_at = datetime.now(timezone.utc) + timedelta(days=data.expires_in_days)
+    invitation = InvitationToken(
+        token=token,
+        site_role=data.site_role,
+        invite_email=str(data.invite_email) if data.invite_email else None,
+        created_by=current_user.id,
+        expires_at=expires_at
+    )
+
+    db.add(invitation)
+    await db.commit()
+    await db.refresh(invitation)
+
+    invite_url = _invite_url(invitation.token)
+
+    # URL-only 招待（invite_email なし）はメール送信をスキップ
+    expires_str = expires_at.strftime("%Y年%m月%d日 %H:%M")
+    if data.invite_email:
+        send_invitation_email(
+            to=str(data.invite_email),
+            invite_url=invite_url,
+            site_role=data.site_role,
+            expires_at=expires_str
+        )
+
+    return InvitationResponse(
+        id=invitation.id,
+        token=invitation.token,
+        site_role=invitation.site_role,
+        invite_email=invitation.invite_email,
+        created_by=invitation.created_by,
+        expires_at=invitation.expires_at,
+        used_at=invitation.used_at,
+        used_by=invitation.used_by,
+        created_at=invitation.created_at,
+        invite_url=invite_url
+    )
+
+
+@router.get("/admin/invitations", response_model=List[InvitationListResponse])
+async def list_admin_invitations(
+    skip: int = 0,
+    limit: int = 100,
+    current_user: User = Depends(get_current_super_admin),
+    db: AsyncSession = Depends(get_db)
+):
+    """List all invitations (super admin only). Includes creator and registrant emails."""
+    result = await db.execute(
+        select(InvitationToken)
+        .options(selectinload(InvitationToken.creator), selectinload(InvitationToken.used_user))
+        .order_by(InvitationToken.created_at.desc())
+        .offset(skip)
+        .limit(limit)
+    )
+    return [_invitation_list_response(invitation) for invitation in result.scalars().all()]
+
+
+@router.delete("/admin/invitations/{invitation_id}")
+async def delete_admin_invitation(
+    invitation_id: int,
+    current_user: User = Depends(get_current_super_admin),
+    db: AsyncSession = Depends(get_db)
+):
+    """Delete any unused invitation (super admin only)."""
+    result = await db.execute(
+        select(InvitationToken).where(InvitationToken.id == invitation_id)
     )
     invitation = result.scalar_one_or_none()
 
