@@ -3,6 +3,7 @@ import { ref, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
 import { adminApi } from '@/api/admin'
+import { authApi } from '@/api/auth'
 import { useToast } from '@/composables/useToast'
 import AppLayout from '@/components/common/AppLayout.vue'
 import type { User, Invitation, InvitationResponse } from '@/types'
@@ -68,7 +69,7 @@ async function fetchUsers() {
 
 async function fetchInvitations() {
   try {
-    invitations.value = await adminApi.listInvitations()
+    invitations.value = await authApi.listAdminInvitations()
   } catch (e: any) {
     console.error('招待一覧の取得に失敗:', e)
   }
@@ -236,7 +237,7 @@ async function changePassword() {
 
 async function createInvitation() {
   try {
-    createdInvite.value = await adminApi.createInvitation(newInvite.value)
+    createdInvite.value = await authApi.createAdminInvitation(newInvite.value)
     showInviteModal.value = false
     showInviteUrlModal.value = true
     newInvite.value = { site_role: 'normal', expires_in_days: 7 }
@@ -250,7 +251,7 @@ async function deleteInvitation(invitationId: number) {
   if (!confirm('この招待URLを削除しますか？')) return
   
   try {
-    await adminApi.deleteInvitation(invitationId)
+    await authApi.deleteAdminInvitation(invitationId)
     await fetchInvitations()
   } catch (e: any) {
     toast.error(e.response?.data?.detail || '招待の削除に失敗しました')

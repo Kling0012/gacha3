@@ -153,3 +153,18 @@ test('Invitation forms drop the email input for URL-only invitations', () => {
   const invitationCreate = types.match(/export interface InvitationCreate \{[\s\S]*?\n\}/)?.[0] || ''
   assert.match(invitationCreate, /invite_email\?: string/, 'Admin invite payload email must be optional')
 })
+
+test('Site admin invitations use cookie-auth admin endpoints', () => {
+  const authApiSrc = read('src/api/auth.ts')
+  const adminView = read('src/views/SiteAdminUsersView.vue')
+
+  // authApi が super_admin 専用の cookie 認証エンドポイントを使う
+  assert.match(authApiSrc, /post<InvitationResponse>\('\/auth\/admin\/invitations'/, 'Admin invite creation must use cookie-auth admin API')
+  assert.match(authApiSrc, /get<Invitation\[\]>\('\/auth\/admin\/invitations'\)/, 'Admin invite list must use cookie-auth admin API')
+  assert.match(authApiSrc, /\/auth\/admin\/invitations\/\$\{/, 'Admin invite deletion must use cookie-auth admin API')
+
+  // SiteAdminUsersView が authApi 経由で呼ぶ（adminApi ではなく）
+  assert.match(adminView, /authApi\.createAdminInvitation/, 'SiteAdminUsersView must create invitations via cookie-auth')
+  assert.match(adminView, /authApi\.listAdminInvitations/, 'SiteAdminUsersView must list invitations via cookie-auth')
+  assert.match(adminView, /authApi\.deleteAdminInvitation/, 'SiteAdminUsersView must delete invitations via cookie-auth')
+})

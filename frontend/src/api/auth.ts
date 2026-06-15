@@ -1,5 +1,5 @@
 import apiClient from './client'
-import type { User, AuthResponse, LoginRequest, Invitation, InvitationResponse, UserInvitationCreate, InviteValidateResponse, InviteRegisterRequest, ForgotPasswordRequest, ResetPasswordRequest } from '@/types'
+import type { User, AuthResponse, LoginRequest, Invitation, InvitationResponse, InvitationCreate, UserInvitationCreate, InviteValidateResponse, InviteRegisterRequest, ForgotPasswordRequest, ResetPasswordRequest } from '@/types'
 
 export const authApi = {
   async login(data: LoginRequest): Promise<AuthResponse> {
@@ -38,6 +38,23 @@ export const authApi = {
 
   async deleteInvitation(invitationId: number): Promise<{ message: string }> {
     const response = await apiClient.delete<{ message: string }>(`/auth/invitations/${invitationId}`)
+    return response.data
+  },
+
+  // ==================== Admin Invitation APIs (super_admin only, cookie auth) ====================
+
+  async createAdminInvitation(data: InvitationCreate): Promise<InvitationResponse> {
+    const response = await apiClient.post<InvitationResponse>('/auth/admin/invitations', data)
+    return response.data
+  },
+
+  async listAdminInvitations(): Promise<Invitation[]> {
+    const response = await apiClient.get<Invitation[]>('/auth/admin/invitations')
+    return response.data
+  },
+
+  async deleteAdminInvitation(invitationId: number): Promise<{ message: string }> {
+    const response = await apiClient.delete<{ message: string }>(`/auth/admin/invitations/${invitationId}`)
     return response.data
   },
 
