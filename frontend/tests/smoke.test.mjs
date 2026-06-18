@@ -175,7 +175,7 @@ test('TargetDLView TOC tracks active tab, filters, and scrollspy', () => {
   // セクションID と scroll-margin-top（ジャンプ先が隠れない土台）
   assert.match(view, /id="text-entries"/, 'Text entries section must carry an anchor id')
   assert.match(view, /history-set-\$\{set\.gacha_set_id\}/, 'History sets must carry anchor ids')
-  assert.match(view, /scroll-mt-20/, 'Sections need scroll-margin-top so anchors are not hidden')
+  assert.match(view, /scroll-mt-2\b/, 'Section scroll margin is minimal (no fixed header)')
 
   // 目次はタブ別に出し分け（履歴タブでもリンクが死なない）
   assert.match(view, /<template v-if="activeTab === 'files'">/, 'TOC must branch by active tab (files)')
@@ -185,4 +185,13 @@ test('TargetDLView TOC tracks active tab, filters, and scrollspy', () => {
   assert.match(view, /v-for="gs in filteredGachaSets"/, 'TOC links must follow filteredGachaSets')
   // scrollspy と共有する単一真理源
   assert.match(view, /const sectionIds = computed/, 'TOC needs a sectionIds computed as single source of truth')
+
+  // scrollspy + ジャンプ関数
+  assert.match(view, /const activeSection = ref/, 'scrollspy needs activeSection state')
+  assert.match(view, /function pickActive/, 'scrollspy must resolve the active section with a viewport-aware fallback')
+  assert.match(view, /IntersectionObserver/, 'scrollspy must use IntersectionObserver')
+  assert.match(view, /observer\?\.disconnect\(\)/, 'observer must disconnect on unmount')
+  assert.match(view, /@click\.prevent="jumpTo\(/, 'TOC links must preventDefault and call jumpTo')
+  assert.match(view, /\.focus\(\{ preventScroll: true \}\)/, 'jumpTo must move focus for keyboard/SR users')
+  assert.match(view, /:aria-current="/, 'TOC links must expose aria-current for the active section')
 })

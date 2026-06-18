@@ -33,8 +33,10 @@
           <a
             v-if="hasCommonFiles"
             href="#common-group"
-            @click="showSidebar = false"
-            class="flex items-center gap-2 px-3 py-2 rounded-lg text-gray-700 hover:bg-gray-100 transition-colors"
+            @click.prevent="jumpTo('common-group')"
+            class="flex items-center gap-2 px-3 py-2 rounded-lg hover:bg-gray-100 transition-colors"
+            :class="activeSection === 'common-group' ? 'bg-blue-50 text-blue-700' : 'text-gray-700'"
+            :aria-current="activeSection === 'common-group' ? 'location' : undefined"
           >
             <span class="text-lg">📦</span>
             <span class="font-medium">共通グループ</span>
@@ -45,8 +47,10 @@
           <a
             v-if="filteredTextEntries.length > 0"
             href="#text-entries"
-            @click="showSidebar = false"
-            class="flex items-center gap-2 px-3 py-2 rounded-lg text-gray-700 hover:bg-gray-100 transition-colors"
+            @click.prevent="jumpTo('text-entries')"
+            class="flex items-center gap-2 px-3 py-2 rounded-lg hover:bg-gray-100 transition-colors"
+            :class="activeSection === 'text-entries' ? 'bg-blue-50 text-blue-700' : 'text-gray-700'"
+            :aria-current="activeSection === 'text-entries' ? 'location' : undefined"
           >
             <span class="text-lg">🔗</span>
             <span class="font-medium">テキスト景品</span>
@@ -58,8 +62,10 @@
             v-for="gs in filteredGachaSets"
             :key="gs.id"
             :href="`#gacha-set-${gs.id}`"
-            @click="showSidebar = false"
-            class="flex items-center gap-2 px-3 py-2 rounded-lg text-gray-700 hover:bg-gray-100 transition-colors"
+            @click.prevent="jumpTo(`gacha-set-${gs.id}`)"
+            class="flex items-center gap-2 px-3 py-2 rounded-lg hover:bg-gray-100 transition-colors"
+            :class="activeSection === `gacha-set-${gs.id}` ? 'bg-blue-50 text-blue-700' : 'text-gray-700'"
+            :aria-current="activeSection === `gacha-set-${gs.id}` ? 'location' : undefined"
           >
             <span class="text-lg">🎰</span>
             <span class="font-medium truncate">{{ gs.name }}</span>
@@ -79,8 +85,10 @@
             v-for="set in historyData?.sets ?? []"
             :key="set.gacha_set_id"
             :href="`#history-set-${set.gacha_set_id}`"
-            @click="showSidebar = false"
-            class="flex items-center gap-2 px-3 py-2 rounded-lg text-gray-700 hover:bg-gray-100 transition-colors"
+            @click.prevent="jumpTo(`history-set-${set.gacha_set_id}`)"
+            class="flex items-center gap-2 px-3 py-2 rounded-lg hover:bg-gray-100 transition-colors"
+            :class="activeSection === `history-set-${set.gacha_set_id}` ? 'bg-blue-50 text-blue-700' : 'text-gray-700'"
+            :aria-current="activeSection === `history-set-${set.gacha_set_id}` ? 'location' : undefined"
           >
             <span class="text-lg">🎰</span>
             <span class="font-medium truncate">{{ set.gacha_set_name }}</span>
@@ -167,7 +175,7 @@
             </div>
             
             <!-- History List -->
-            <div v-else v-for="set in historyData.sets" :key="set.gacha_set_id" :id="`history-set-${set.gacha_set_id}`" class="bg-white rounded-lg shadow overflow-hidden scroll-mt-20">
+            <div v-else v-for="set in historyData.sets" :key="set.gacha_set_id" :id="`history-set-${set.gacha_set_id}`" tabindex="-1" class="bg-white rounded-lg shadow overflow-hidden scroll-mt-2">
               <!-- Set Header (collapsible) -->
               <div
                 @click="toggleHistorySet(set.gacha_set_id)"
@@ -245,7 +253,8 @@
         <div
           v-if="hasCommonFiles"
           id="common-group"
-          class="bg-white rounded-lg shadow overflow-hidden border-2 border-green-200 scroll-mt-20"
+          tabindex="-1"
+          class="bg-white rounded-lg shadow overflow-hidden border-2 border-green-200 scroll-mt-2"
         >
           <!-- Set Header -->
           <div class="px-4 py-3 border-b border-green-200 bg-green-50 flex items-center justify-between gap-3">
@@ -323,7 +332,7 @@
         </div>
 
         <!-- Text Entries (shown always, not in ZIP) -->
-        <div v-if="filteredTextEntries.length > 0" id="text-entries" class="bg-white rounded-lg shadow overflow-hidden scroll-mt-20">
+        <div v-if="filteredTextEntries.length > 0" id="text-entries" tabindex="-1" class="bg-white rounded-lg shadow overflow-hidden scroll-mt-2">
           <div class="px-4 py-3 border-b border-gray-200 flex items-center justify-between">
             <div class="flex items-center gap-2">
               <span class="text-lg">🔗</span>
@@ -374,7 +383,8 @@
           v-for="gs in filteredGachaSets"
           :key="gs.id"
           :id="`gacha-set-${gs.id}`"
-          class="bg-white rounded-lg shadow overflow-hidden scroll-mt-20"
+          tabindex="-1"
+          class="bg-white rounded-lg shadow overflow-hidden scroll-mt-2"
         >
           <!-- Set Header (collapsible) -->
           <div
@@ -452,7 +462,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted, watch } from 'vue'
+import { ref, computed, onMounted, onUnmounted, watch, nextTick } from 'vue'
 import { useRoute } from 'vue-router'
 import { targetsApi } from '@/api'
 import type { TargetDLPage, TargetDLFile, TargetDLTextEntry, GachaHistoryResponse } from '@/types'
@@ -599,6 +609,78 @@ const sectionIds = computed<string[]>(() => {
   return ids
 })
 
+// Active section highlighted by the scrollspy observer.
+const activeSection = ref<string | null>(null)
+
+let observer: IntersectionObserver | null = null
+// Suppresses scrollspy updates during a programmatic smooth scroll so the
+// destination highlight isn't briefly overwritten by sections passed en route.
+let jumpLock = false
+let unlockTimer = 0
+
+// Choose the section nearest the viewport's top edge. Falls back to the last
+// section scrolled past, so short/collapsed sections and the very bottom of
+// the page still highlight (not only sections sitting in the top band).
+function pickActive(): string | null {
+  let best: { id: string; top: number } | null = null
+  for (const id of sectionIds.value) {
+    const el = document.getElementById(id)
+    if (!el) continue
+    const top = el.getBoundingClientRect().top
+    if (best === null) {
+      best = { id, top }
+    } else if (top >= 0) {
+      // Prefer the topmost section at/below the top edge.
+      if (best.top < 0 || top < best.top) best = { id, top }
+    } else if (best.top < 0 && top > best.top) {
+      // Everything scrolled past — keep the closest one above the edge.
+      best = { id, top }
+    }
+  }
+  return best ? best.id : null
+}
+
+// (Re)build the IntersectionObserver over the current tab's sections.
+// Idempotent — disconnect first so tab/filter/data changes never double-observe.
+function rebuildObserver() {
+  observer?.disconnect()
+  if (sectionIds.value.length === 0) {
+    activeSection.value = null
+    observer = null
+    return
+  }
+  observer = new IntersectionObserver(
+    () => {
+      if (jumpLock) return
+      activeSection.value = pickActive()
+    },
+    { rootMargin: '0px 0px -60% 0px', threshold: 0 },
+  )
+  for (const id of sectionIds.value) {
+    const el = document.getElementById(id)
+    if (el) observer.observe(el)
+  }
+  // Resolve the initial highlight without waiting for the first scroll.
+  activeSection.value = pickActive()
+}
+
+// Jump to a section from the TOC: move focus for keyboard/SR users, smooth
+// scroll, close the mobile sidebar, highlight now, then briefly hold that
+// highlight against scrollspy updates fired while passing other sections.
+function jumpTo(id: string) {
+  const el = document.getElementById(id) as HTMLElement | null
+  if (!el) return
+  el.focus({ preventScroll: true })
+  el.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  showSidebar.value = false
+  activeSection.value = id
+  jumpLock = true
+  window.clearTimeout(unlockTimer)
+  unlockTimer = window.setTimeout(() => {
+    jumpLock = false
+  }, 700)
+}
+
 // ---------- Data load ----------
 async function loadData() {
   try {
@@ -625,12 +707,18 @@ async function loadHistory() {
   }
 }
 
-// Load history when tab switches
-watch(activeTab, (newTab) => {
+// Load history when tab switches, then refresh the scrollspy for the new tab
+watch(activeTab, async (newTab) => {
   if (newTab === 'history') {
-    loadHistory()
+    await loadHistory()
   }
+  activeSection.value = null
+  await nextTick()
+  rebuildObserver()
 })
+
+// Rebuild the observer whenever the visible sections change (filter/search/data load)
+watch(sectionIds, rebuildObserver, { flush: 'post' })
 
 // ---------- Download ----------
 async function triggerDownload(gachaSetId?: number) {
@@ -692,6 +780,11 @@ function singleFileUrl(fileId: number): string {
 }
 
 onMounted(() => {
-  loadData()
+  loadData().finally(() => nextTick(rebuildObserver))
+})
+
+onUnmounted(() => {
+  observer?.disconnect()
+  window.clearTimeout(unlockTimer)
 })
 </script>
