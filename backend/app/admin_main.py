@@ -20,7 +20,7 @@ settings = Settings()
 
 # 管理者専用FastAPIアプリケーション
 app = FastAPI(
-    title="ガチャツール3.0 - 管理者API",
+    title="ガチャボックス - 管理者API",
     description="サイト管理者専用の内部API（外部アクセス禁止）",
     version="3.0.0",
     docs_url="/docs",
@@ -86,7 +86,7 @@ verify_admin_credentials._attempts = {}
 async def root():
     """管理者APIルート"""
     return {
-        "service": "ガチャツール3.0 - 管理者API",
+        "service": "ガチャボックス - 管理者API",
         "version": "3.0.0",
         "status": "running",
         "warning": "このAPIは内部管理専用です"

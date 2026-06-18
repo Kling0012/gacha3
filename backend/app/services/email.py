@@ -67,14 +67,14 @@ def send_invitation_email(to: str, invite_url: str, site_role: str, expires_at: 
     """
     role_label = "サイト管理者" if site_role == "super_admin" else "通常ユーザー"
 
-    subject = "【ガチャツール】招待のご案内"
+    subject = "【ガチャボックス】招待のご案内"
 
     html_body = f"""
 <!DOCTYPE html>
 <html>
 <head><meta charset="utf-8"></head>
 <body style="font-family: sans-serif; max-width: 600px; margin: 0 auto; padding: 20px; color: #333;">
-  <h2 style="color: #2563eb;">ガチャツール3.0 への招待</h2>
+  <h2 style="color: #2563eb;">ガチャボックス への招待</h2>
   <p>以下のリンクからアカウントを作成してください。</p>
   <div style="background: #f3f4f6; border-radius: 8px; padding: 16px; margin: 24px 0;">
     <p style="margin: 0 0 8px; font-size: 13px; color: #6b7280;">招待リンク（クリックして登録）</p>
@@ -94,7 +94,7 @@ def send_invitation_email(to: str, invite_url: str, site_role: str, expires_at: 
 </html>
 """
 
-    text_body = f"""ガチャツール3.0 へのご招待
+    text_body = f"""ガチャボックス へのご招待
 
 以下のリンクからアカウントを作成してください。
 
@@ -113,7 +113,7 @@ def send_password_reset_email(to: str, reset_code: str, expires_minutes: int) ->
     """
     Send a password reset email with the verification code.
     """
-    subject = "【ガチャツール】パスワードリセットのご案内"
+    subject = "【ガチャボックス】パスワードリセットのご案内"
 
     html_body = f"""
 <!DOCTYPE html>

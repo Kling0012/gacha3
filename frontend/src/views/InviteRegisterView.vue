@@ -102,7 +102,7 @@ onMounted(() => {
       <div class="text-center">
         <router-link to="/" class="inline-flex items-center gap-2 text-3xl font-bold text-blue-600 dark:text-blue-400">
           <span>🎁</span>
-          <span>ガチャツール3.0</span>
+          <span>ガチャボックス</span>
         </router-link>
         <h1 class="mt-6 text-xl font-semibold text-gray-900 dark:text-slate-100">招待アカウント登録</h1>
       </div>

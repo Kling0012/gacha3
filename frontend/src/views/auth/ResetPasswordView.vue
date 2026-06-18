@@ -60,7 +60,7 @@ async function handleSubmit() {
       <div class="text-center">
         <router-link to="/" class="inline-flex items-center gap-2 text-3xl font-bold text-blue-600 dark:text-blue-400">
           <span>🎁</span>
-          <span>ガチャツール3.0</span>
+          <span>ガチャボックス</span>
         </router-link>
         <h1 class="mt-6 text-xl font-semibold text-gray-900 dark:text-slate-100">新しいパスワードを設定</h1>
         <p class="mt-2 text-sm text-gray-500 dark:text-slate-400">メールに届いた認証コードを入力してください</p>

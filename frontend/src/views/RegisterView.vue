@@ -51,7 +51,7 @@ async function handleSubmit() {
   <div class="min-h-screen flex items-center justify-center bg-gray-50 py-12 px-4">
     <div class="max-w-md w-full space-y-8">
       <div class="text-center">
-        <h1 class="text-3xl font-bold text-primary-600">🎁 ガチャツール3.0</h1>
+        <h1 class="text-3xl font-bold text-primary-600">🎁 ガチャボックス</h1>
         <h2 class="mt-4 text-xl text-gray-600">新規登録</h2>
       </div>
 

@@ -55,7 +55,7 @@ async function handleSubmit() {
               <line x1="12" y1="22.08" x2="12" y2="12"/>
             </svg>
           </div>
-          <span>ガチャツール</span>
+          <span>ガチャボックス</span>
         </router-link>
         <h1 class="mt-6 text-xl font-bold text-slate-900 dark:text-slate-100">ログイン</h1>
         <p class="mt-2 text-sm text-slate-500 dark:text-slate-400">アカウントで管理画面にアクセスします</p>
