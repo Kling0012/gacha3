@@ -27,30 +27,71 @@
         <h2 class="font-bold text-gray-900">📁 目次</h2>
       </div>
       <nav class="p-2">
-        <!-- Common Group Link -->
-        <a
-          v-if="hasCommonFiles"
-          href="#common-group"
-          @click="showSidebar = false"
-          class="flex items-center gap-2 px-3 py-2 rounded-lg text-gray-700 hover:bg-gray-100 transition-colors"
-        >
-          <span class="text-lg">📦</span>
-          <span class="font-medium">共通グループ</span>
-          <span class="ml-auto text-xs text-gray-400">({{ commonFilesCount + commonTextCount }})</span>
-        </a>
-        
-        <!-- Gacha Sets -->
-        <a
-          v-for="gs in gachaSets"
-          :key="gs.id"
-          :href="`#gacha-set-${gs.id}`"
-          @click="showSidebar = false"
-          class="flex items-center gap-2 px-3 py-2 rounded-lg text-gray-700 hover:bg-gray-100 transition-colors"
-        >
-          <span class="text-lg">🎰</span>
-          <span class="font-medium truncate">{{ gs.name }}</span>
-          <span class="ml-auto text-xs text-gray-400">({{ gs.files.length }})</span>
-        </a>
+        <!-- Files tab TOC -->
+        <template v-if="activeTab === 'files'">
+          <!-- Common Group Link -->
+          <a
+            v-if="hasCommonFiles"
+            href="#common-group"
+            @click="showSidebar = false"
+            class="flex items-center gap-2 px-3 py-2 rounded-lg text-gray-700 hover:bg-gray-100 transition-colors"
+          >
+            <span class="text-lg">📦</span>
+            <span class="font-medium">共通グループ</span>
+            <span class="ml-auto text-xs text-gray-400">({{ commonFilesCount + commonTextCount }})</span>
+          </a>
+
+          <!-- Text Entries Link -->
+          <a
+            v-if="filteredTextEntries.length > 0"
+            href="#text-entries"
+            @click="showSidebar = false"
+            class="flex items-center gap-2 px-3 py-2 rounded-lg text-gray-700 hover:bg-gray-100 transition-colors"
+          >
+            <span class="text-lg">🔗</span>
+            <span class="font-medium">テキスト景品</span>
+            <span class="ml-auto text-xs text-gray-400">({{ filteredTextEntries.length }})</span>
+          </a>
+
+          <!-- Gacha Sets (follows search/set filter) -->
+          <a
+            v-for="gs in filteredGachaSets"
+            :key="gs.id"
+            :href="`#gacha-set-${gs.id}`"
+            @click="showSidebar = false"
+            class="flex items-center gap-2 px-3 py-2 rounded-lg text-gray-700 hover:bg-gray-100 transition-colors"
+          >
+            <span class="text-lg">🎰</span>
+            <span class="font-medium truncate">{{ gs.name }}</span>
+            <span class="ml-auto text-xs text-gray-400">({{ gs.files.length }})</span>
+          </a>
+
+          <!-- Empty hint -->
+          <p v-if="sectionIds.length === 0" class="px-3 py-2 text-xs text-gray-400">
+            表示する景品がありません
+          </p>
+        </template>
+
+        <!-- History tab TOC -->
+        <template v-else>
+          <!-- History Sets -->
+          <a
+            v-for="set in historyData?.sets ?? []"
+            :key="set.gacha_set_id"
+            :href="`#history-set-${set.gacha_set_id}`"
+            @click="showSidebar = false"
+            class="flex items-center gap-2 px-3 py-2 rounded-lg text-gray-700 hover:bg-gray-100 transition-colors"
+          >
+            <span class="text-lg">🎰</span>
+            <span class="font-medium truncate">{{ set.gacha_set_name }}</span>
+            <span class="ml-auto text-xs text-gray-400">({{ set.total_rolls }})</span>
+          </a>
+
+          <!-- Empty hint -->
+          <p v-if="!historyData || historyData.sets.length === 0" class="px-3 py-2 text-xs text-gray-400">
+            抽選履歴はありません
+          </p>
+        </template>
       </nav>
     </aside>
 
@@ -542,6 +583,20 @@ const filteredTextEntries = computed<TargetDLTextEntry[]>(() => {
   return dlPage.value.text_entries.filter(
     t => filterSetId.value === '' || t.gacha_set_id === filterSetId.value
   )
+})
+
+// Anchor ids the TOC sidebar exposes for the current tab. Single source of
+// truth shared with the scrollspy observer so the TOC never links to an
+// off-screen/empty section.
+const sectionIds = computed<string[]>(() => {
+  if (activeTab.value !== 'files') {
+    return historyData.value?.sets.map(s => `history-set-${s.gacha_set_id}`) ?? []
+  }
+  const ids: string[] = []
+  if (hasCommonFiles.value) ids.push('common-group')
+  if (filteredTextEntries.value.length > 0) ids.push('text-entries')
+  ids.push(...filteredGachaSets.value.map(gs => `gacha-set-${gs.id}`))
+  return ids
 })
 
 // ---------- Data load ----------

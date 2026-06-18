@@ -176,4 +176,13 @@ test('TargetDLView TOC tracks active tab, filters, and scrollspy', () => {
   assert.match(view, /id="text-entries"/, 'Text entries section must carry an anchor id')
   assert.match(view, /history-set-\$\{set\.gacha_set_id\}/, 'History sets must carry anchor ids')
   assert.match(view, /scroll-mt-20/, 'Sections need scroll-margin-top so anchors are not hidden')
+
+  // 目次はタブ別に出し分け（履歴タブでもリンクが死なない）
+  assert.match(view, /<template v-if="activeTab === 'files'">/, 'TOC must branch by active tab (files)')
+  assert.match(view, /href="#text-entries"/, 'TOC must link to the text entries section')
+  assert.match(view, /#history-set-\$\{set\.gacha_set_id\}/, 'TOC must link to history sets')
+  // 目次はフィルタ後のセットに追従（死んだリンクを出さない）
+  assert.match(view, /v-for="gs in filteredGachaSets"/, 'TOC links must follow filteredGachaSets')
+  // scrollspy と共有する単一真理源
+  assert.match(view, /const sectionIds = computed/, 'TOC needs a sectionIds computed as single source of truth')
 })
