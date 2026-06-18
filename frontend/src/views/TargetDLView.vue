@@ -126,7 +126,7 @@
             </div>
             
             <!-- History List -->
-            <div v-else v-for="set in historyData.sets" :key="set.gacha_set_id" class="bg-white rounded-lg shadow overflow-hidden">
+            <div v-else v-for="set in historyData.sets" :key="set.gacha_set_id" :id="`history-set-${set.gacha_set_id}`" class="bg-white rounded-lg shadow overflow-hidden scroll-mt-20">
               <!-- Set Header (collapsible) -->
               <div
                 @click="toggleHistorySet(set.gacha_set_id)"
@@ -204,7 +204,7 @@
         <div
           v-if="hasCommonFiles"
           id="common-group"
-          class="bg-white rounded-lg shadow overflow-hidden border-2 border-green-200"
+          class="bg-white rounded-lg shadow overflow-hidden border-2 border-green-200 scroll-mt-20"
         >
           <!-- Set Header -->
           <div class="px-4 py-3 border-b border-green-200 bg-green-50 flex items-center justify-between gap-3">
@@ -282,7 +282,7 @@
         </div>
 
         <!-- Text Entries (shown always, not in ZIP) -->
-        <div v-if="filteredTextEntries.length > 0" class="bg-white rounded-lg shadow overflow-hidden">
+        <div v-if="filteredTextEntries.length > 0" id="text-entries" class="bg-white rounded-lg shadow overflow-hidden scroll-mt-20">
           <div class="px-4 py-3 border-b border-gray-200 flex items-center justify-between">
             <div class="flex items-center gap-2">
               <span class="text-lg">🔗</span>
@@ -333,7 +333,7 @@
           v-for="gs in filteredGachaSets"
           :key="gs.id"
           :id="`gacha-set-${gs.id}`"
-          class="bg-white rounded-lg shadow overflow-hidden"
+          class="bg-white rounded-lg shadow overflow-hidden scroll-mt-20"
         >
           <!-- Set Header (collapsible) -->
           <div

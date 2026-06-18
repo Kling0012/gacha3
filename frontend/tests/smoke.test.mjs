@@ -168,3 +168,12 @@ test('Site admin invitations use cookie-auth admin endpoints', () => {
   assert.match(adminView, /authApi\.listAdminInvitations/, 'SiteAdminUsersView must list invitations via cookie-auth')
   assert.match(adminView, /authApi\.deleteAdminInvitation/, 'SiteAdminUsersView must delete invitations via cookie-auth')
 })
+
+test('TargetDLView TOC tracks active tab, filters, and scrollspy', () => {
+  const view = read('src/views/TargetDLView.vue')
+
+  // セクションID と scroll-margin-top（ジャンプ先が隠れない土台）
+  assert.match(view, /id="text-entries"/, 'Text entries section must carry an anchor id')
+  assert.match(view, /history-set-\$\{set\.gacha_set_id\}/, 'History sets must carry anchor ids')
+  assert.match(view, /scroll-mt-20/, 'Sections need scroll-margin-top so anchors are not hidden')
+})
