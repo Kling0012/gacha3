@@ -8,6 +8,7 @@
     * Fallbackをしない
     * Raise報告を優先したテスト
     * Raiseの場合はコミットしない
+    * **作業の最後に必ずレビューとコミットを実行する**
 ## Behavioral Rules (Always Enforced)
 
 - Do what has been asked; nothing more, nothing less
