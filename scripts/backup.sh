@@ -10,7 +10,10 @@
 #   ./scripts/backup.sh --env prod --retention 14 --dir /opt/backups
 #
 # cron 登録例 (毎日 3:00):
-#   0 3 * * * cd /opt/gacha3 && ./scripts/backup.sh --env prod >> backups/backup.log 2>&1
+#   ※cron は HOME ディレクトリで実行されるため、相対パス指定だと
+#     「./scripts/backup.sh: not found」になります（スクリプト内の cd に
+#     届きません）。必ず絶対パスで指定してください。
+#   0 3 * * * /opt/gacha3/scripts/backup.sh --env prod >> /opt/gacha3/backups/backup.log 2>&1
 
 set -euo pipefail
 
