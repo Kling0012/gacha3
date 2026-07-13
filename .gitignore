@@ -36,6 +36,7 @@ backend/.coverage
 backend/.pytest_cache/
 
 # バックアップ
+backups/*.sql
 *.sql.gz
 *.tar.gz
 backups/*.dump
