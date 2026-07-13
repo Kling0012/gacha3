@@ -23,7 +23,7 @@ class TestMainApp:
         from app.main import app
 
         assert app is not None
-        assert "ガチャツール" in app.title
+        assert "ガチャボックス" in app.title
 
     def test_cors_middleware(self):
         """Test CORS middleware is configured."""
