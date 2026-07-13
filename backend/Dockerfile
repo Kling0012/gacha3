@@ -31,7 +31,10 @@ exec gosu appuser "$@"
 EOF
 RUN chmod +x /app/entrypoint.sh && apt-get update && apt-get install -y gosu && rm -rf /var/lib/apt/lists/*
 
-USER appuser
+# NOTE: Do NOT add `USER appuser` here. The entrypoint must start as root so it
+# can chown the root-owned named volume, then gosu drops privileges to appuser.
+# Setting USER appuser makes gosu fail ("operation not permitted") and the
+# backend crash-loops on startup. Verified by tests/test_prod_container.sh.
 
 # Expose port
 EXPOSE 8000
