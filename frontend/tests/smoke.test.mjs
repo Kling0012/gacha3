@@ -195,3 +195,21 @@ test('TargetDLView TOC tracks active tab, filters, and scrollspy', () => {
   assert.match(view, /\.focus\(\{ preventScroll: true \}\)/, 'jumpTo must move focus for keyboard/SR users')
   assert.match(view, /:aria-current="/, 'TOC links must expose aria-current for the active section')
 })
+
+test('Admin API client loads Basic-auth credentials from env without fallbacks', () => {
+  const source = read('src/api/admin.ts')
+  const envDevelopment = read('.env.development')
+
+  // フォールバック資格情報（admin / admin123）を持たない
+  assert.doesNotMatch(source, /admin123/, 'Fallback admin password must not exist')
+  assert.doesNotMatch(source, /\|\|\s*'admin'/, 'Fallback admin username must not exist')
+
+  // 認証情報は環境変数からのみ取得し、未設定なら fail fast する
+  assert.match(source, /import\.meta\.env\.VITE_ADMIN_USERNAME/, 'Username must come from the environment')
+  assert.match(source, /import\.meta\.env\.VITE_ADMIN_PASSWORD/, 'Password must come from the environment')
+  assert.match(source, /throw new Error/, 'Missing credentials must fail fast instead of silently authenticating')
+
+  // 開発用の非機密な既定値はコミット済みファイルで供給する
+  assert.match(envDevelopment, /VITE_ADMIN_USERNAME=admin/, 'Dev admin username must be pinned for local runs')
+  assert.match(envDevelopment, /VITE_ADMIN_PASSWORD=dev-admin-password/, 'Dev admin password must be pinned for local runs')
+})

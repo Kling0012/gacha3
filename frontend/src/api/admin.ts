@@ -4,9 +4,16 @@ import type { User, Invitation, InvitationCreate, InvitationResponse } from '@/t
 // 管理者API専用クライアント（Viteプロキシ経由）
 const ADMIN_API_URL = import.meta.env.VITE_ADMIN_API_URL || ''
 
-// Basic認証情報（環境変数または固定値）
-const ADMIN_USERNAME = import.meta.env.VITE_ADMIN_USERNAME || 'admin'
-const ADMIN_PASSWORD = import.meta.env.VITE_ADMIN_PASSWORD || 'admin123'
+// 管理者APIのBasic認証情報（環境変数から取得・フォールバックなし）
+const ADMIN_USERNAME = import.meta.env.VITE_ADMIN_USERNAME
+const ADMIN_PASSWORD = import.meta.env.VITE_ADMIN_PASSWORD
+
+if (!ADMIN_USERNAME || !ADMIN_PASSWORD) {
+  throw new Error(
+    'VITE_ADMIN_USERNAME / VITE_ADMIN_PASSWORD が未設定です。' +
+    'frontend/.env に設定してください（既定の資格情報は提供しません）'
+  )
+}
 
 // Basic認証ヘッダーを作成
 const basicAuthHeader = 'Basic ' + btoa(`${ADMIN_USERNAME}:${ADMIN_PASSWORD}`)
