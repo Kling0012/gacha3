@@ -1,6 +1,13 @@
 """
 Pytest configuration and fixtures for testing.
 """
+import os
+
+# admin_main.py は管理者資格情報のフォールバックを持たないため、
+# モジュール import より前にテスト用の値を明示設定する
+os.environ.setdefault("ADMIN_USERNAME", "test-admin")
+os.environ.setdefault("ADMIN_PASSWORD", "test-admin-password")
+
 import pytest
 import asyncio
 from datetime import datetime, timedelta, timezone

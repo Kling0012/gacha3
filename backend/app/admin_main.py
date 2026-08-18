@@ -42,9 +42,19 @@ app.add_middleware(
 # Basic認証設定
 security = HTTPBasic()
 
-# 管理者認証情報（環境変数から取得）
-ADMIN_USERNAME = os.getenv("ADMIN_USERNAME", "admin")
-ADMIN_PASSWORD = os.getenv("ADMIN_PASSWORD", "admin123")
+# 管理者認証情報（環境変数から取得・フォールバックなし）
+def _require_admin_credential(name: str) -> str:
+    value = os.getenv(name, "")
+    if not value:
+        raise RuntimeError(
+            f"{name} is not set. Configure it in the environment file; "
+            "the admin API refuses to start with default credentials."
+        )
+    return value
+
+
+ADMIN_USERNAME = _require_admin_credential("ADMIN_USERNAME")
+ADMIN_PASSWORD = _require_admin_credential("ADMIN_PASSWORD")
 
 
 def verify_admin_credentials(
