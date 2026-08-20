@@ -20,4 +20,12 @@ set_line="$(grep -n '^set -euo pipefail$' "$backup_sh" | cut -d: -f1)"
 test -n "$set_line"
 test "$line_no" -gt "$set_line"
 
+# アップロードの tar.gz はコンテナ直書きではなくホストのリダイレクトで作る。
+# BACKUP_DIR をコンテナにマウントする書き方だと root:644 で作られて umask 077 が無効になる。
+if grep -q '\${BACKUP_DIR}:/backup' "$backup_sh"; then
+    echo "FAIL: backup.sh mounts BACKUP_DIR into the tar container (root:644 output)" >&2
+    exit 1
+fi
+grep -q '> "$UPLOADS_FILE"' "$backup_sh"
+
 echo "OK: backup.sh creates archives with umask 077 (owner-only)"

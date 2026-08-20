@@ -149,10 +149,13 @@ fi
 echo "$LOG_PREFIX アップロードファイル バックアップ中..."
 
 uploads_success=false
+# tar はコンテナ内rootで動かすが、出力は stdout でホスト側に受け取る。
+# BACKUP_DIR をコンテナにマウントして直接書かせると、コンテナ側の umask(022)
+# で root:644 のファイルが作られ、スクリプトの umask 077 が無効になるため。
 docker run --rm \
     -v "${UPLOADS_VOLUME}:/data:ro" \
-    -v "${BACKUP_DIR}:/backup" \
-    alpine tar czf "/backup/$(basename "$UPLOADS_FILE")" -C /data . \
+    alpine tar cz -C /data . \
+    > "$UPLOADS_FILE" 2>/dev/null \
     && uploads_success=true
 
 if [ "$uploads_success" = true ]; then
