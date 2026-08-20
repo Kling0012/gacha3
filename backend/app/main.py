@@ -2,7 +2,7 @@
 FastAPI application entry point.
 """
 import logging
-from fastapi import FastAPI, Request, status
+from fastapi import Depends, FastAPI, Request, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from fastapi.exceptions import RequestValidationError
@@ -159,7 +159,8 @@ async def health_check():
 
 
 # Include routers
-from app.routers import auth, projects, files, gacha, download, targets, tags
+from app.routers import auth, projects, files, gacha, download, targets, tags, admin
+from app.routers.auth import get_current_super_admin
 
 app.include_router(auth.router, prefix="/api/auth", tags=["auth"])
 app.include_router(projects.router, prefix="/api/projects", tags=["projects"])
@@ -168,6 +169,13 @@ app.include_router(gacha.router, prefix="/api", tags=["gacha"])
 app.include_router(tags.router, prefix="/api", tags=["tags"])
 app.include_router(targets.router, prefix="/api", tags=["targets"])
 app.include_router(download.router, prefix="/api/download", tags=["download"])
+# サイトユーザー管理: cookie認証（super_admin 必須）。Basic認証版は admin_main.py 側に残存（移行期間）
+app.include_router(
+    admin.router,
+    prefix="/api/auth/admin",
+    tags=["site-admin"],
+    dependencies=[Depends(get_current_super_admin)],
+)
 
 
 if __name__ == "__main__":
