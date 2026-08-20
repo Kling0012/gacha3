@@ -74,34 +74,6 @@ services:
     command: uvicorn app.main:app --host 0.0.0.0 --port 8000
 
   # --------------------------------------------------
-  # FastAPI 管理者バックエンド（ローカルのみ）
-  # --------------------------------------------------
-  admin-backend:
-    build:
-      context: ./backend
-      dockerfile: Dockerfile
-    container_name: gacha3-admin-backend
-    restart: unless-stopped
-    env_file:
-      - ./backend/.env
-    environment:
-      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@db:5432/${POSTGRES_DB:-gacha3}
-      REDIS_URL: redis://redis:6379/0
-    volumes:
-      - backend_uploads:/app/uploads
-    # 内部ネットワークのみ（docker exec経由でアクセス）
-    expose:
-      - "8001"
-    depends_on:
-      db:
-        condition: service_healthy
-      redis:
-        condition: service_started
-    networks:
-      - internal
-    command: uvicorn app.admin_main:app --host 0.0.0.0 --port 8001
-
-  # --------------------------------------------------
   # Vue.js フロントエンド（本番ビルド + Nginx）
   # Caddy / FRP はホスト上で別途設定
   # Caddy のリバースプロキシ先: localhost:7083
@@ -112,8 +84,6 @@ services:
       dockerfile: Dockerfile.prod
       args:
         VITE_API_URL: ""   # 同一オリジンなのでパスのみ使用
-        VITE_ADMIN_USERNAME: ${ADMIN_USERNAME:-admin}
-        VITE_ADMIN_PASSWORD: ${ADMIN_PASSWORD:-admin123}
     container_name: gacha3-frontend
     restart: unless-stopped
     ports:

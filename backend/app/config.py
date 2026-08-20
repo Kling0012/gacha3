@@ -88,10 +88,6 @@ class Settings(BaseSettings):
     SMTP_ENABLED: bool = False
     SMTP_SKIP_SSL_VERIFY: bool = False  # 開発環境用：SSL証明書検証をスキップ
 
-    # Admin API Authentication
-    ADMIN_USERNAME: str = "admin"
-    ADMIN_PASSWORD: str = "admin"
-
     @field_validator("SECRET_KEY")
     @classmethod
     def validate_secret_key(cls, v: str, info) -> str:
@@ -117,6 +113,9 @@ class Settings(BaseSettings):
     class Config:
         env_file = ".env"
         case_sensitive = True
+        # .env には compose 用の変数等、Settings 未定義のキーも置かれる運用のため、
+        # 未知の変数があっても起動不能にしない
+        extra = "ignore"
 
 
 settings = Settings()

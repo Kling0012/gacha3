@@ -49,7 +49,7 @@ sudo ufw allow 443/udp   # HTTPS/3 (HTTP3)
 sudo ufw enable
 ```
 
-> **注意:** DB (5432)、Redis (6379)、バックエンド (8000)、管理者API (8001) は外部に開放しないこと。
+> **注意:** DB (5432)、Redis (6379)、バックエンド (8000) は外部に開放しないこと。
 
 ---
 
@@ -111,13 +111,12 @@ nano backend/.env
 | `DATABASE_URL` | `postgresql+asyncpg://postgres:<DBパスワード>@db:5432/gacha3` | `.env.prod` の `POSTGRES_PASSWORD` と一致させる |
 | `SECRET_KEY` | `<生成したキー>` | JWT 署名用。絶対に漏らさない |
 | `CORS_ORIGINS` | `["https://irgatya.klinglab.site"]` | 本番ドメインのみ |
-| `ADMIN_PASSWORD` | `<生成した管理者パスワード>` | 管理者API の Basic 認証パスワード |
 | `SMTP_*` | メールサーバー情報 | 招待メール送信に使用 |
 | `TRUSTED_PROXY_IPS` | `172.16.0.0/12,127.0.0.1,::1` | Docker 内部ネットワーク + localhost |
 
 ```bash
 # 設定確認（パスワードが入っているか）
-grep -E "SECRET_KEY|POSTGRES_PASSWORD|ADMIN_PASSWORD" backend/.env
+grep -E "SECRET_KEY|POSTGRES_PASSWORD" backend/.env
 ```
 
 ### 3-4. パーミッション設定
@@ -290,7 +289,6 @@ NAME                   STATUS
 gacha3-db              Up (healthy)
 gacha3-redis           Up
 gacha3-backend         Up
-gacha3-admin-backend   Up
 gacha3-frontend        Up
 ```
 
@@ -298,24 +296,34 @@ gacha3-frontend        Up
 
 ## 7. 初期管理者ユーザーの作成
 
-アプリケーション起動後、最初のサイト管理者ユーザーを作成します。
+アプリケーション起動後、最初のサイト管理者（super_admin）ユーザーを作成します。
+サイト管理APIはsuper_adminのログインが必要なため、初回のみバックエンドコンテナ内の
+サービス関数で直接作成します。
 
 ```bash
-# 管理者APIに接続して最初のユーザーを作成
-# ADMIN_USERNAME / ADMIN_PASSWORD は backend/.env で設定した値
+docker exec -it gacha3-backend python -c "
+import asyncio
+from app.database import async_session_maker
+from app.services.auth import create_user
 
-curl -X POST http://localhost:8001/admin/users \
-  -u "admin:<ADMIN_PASSWORD>" \
-  -H "Content-Type: application/json" \
-  -d '{
-    "email": "your-email@example.com",
-    "password": "your-strong-password",
-    "username": "管理者",
-    "site_role": "super_admin"
-  }'
+async def main():
+    async with async_session_maker() as db:
+        user = await create_user(
+            db=db,
+            email='your-email@example.com',
+            password='your-strong-password',
+            username='管理者',
+        )
+        user.site_role = 'super_admin'
+        await db.commit()
+        print('created super_admin:', user.email)
+
+asyncio.run(main())
+"
 ```
 
-成功すると `{"id": 1, "email": "..."}` が返ります。
+成功すると `created super_admin: your-email@example.com` と出力されます。
+以降のユーザーは `/site-admin` のサイト管理画面（cookie認証）から作成してください。
 
 ---
 
@@ -328,11 +336,7 @@ curl -I https://irgatya.klinglab.site
 
 # バックエンド ヘルスチェック（内部）
 curl http://localhost:8000/api/health
-# → {"status":"healthy","app":"ガチャツール3.0","version":"1.0.0"}
-
-# 管理者API ヘルスチェック（内部）
-curl -u "admin:<ADMIN_PASSWORD>" http://localhost:8001/admin/stats
-# → {"users":{"total":1,...}}
+# → {"status":"healthy","app":"ガチャボックス","version":"1.0.0"}
 ```
 
 ---

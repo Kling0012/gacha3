@@ -2,8 +2,7 @@
 Site admin router for user management and system administration.
 
 main.py がこのルーターを /api/auth/admin に super_admin（cookie認証）必須で
-マウントする。移行期間中は admin_main.py（Basic認証, /admin）からも提供される。
-招待APIは auth.py のcookie認証版（/api/auth/admin/invitations）に集約済み。
+マウントする。招待APIは auth.py（/api/auth/admin/invitations）を参照。
 """
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession

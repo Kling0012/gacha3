@@ -1,13 +1,6 @@
 """
 Pytest configuration and fixtures for testing.
 """
-import os
-
-# admin_main.py は管理者資格情報のフォールバックを持たないため、
-# モジュール import より前にテスト用の値を明示設定する
-os.environ.setdefault("ADMIN_USERNAME", "test-admin")
-os.environ.setdefault("ADMIN_PASSWORD", "test-admin-password")
-
 import pytest
 import asyncio
 from datetime import datetime, timedelta, timezone
@@ -89,33 +82,6 @@ async def client(db_session: AsyncSession) -> AsyncGenerator[AsyncClient, None]:
         yield ac
 
     app.dependency_overrides.clear()
-
-
-@pytest.fixture(scope="function")
-async def admin_client(db_session: AsyncSession) -> AsyncGenerator[AsyncClient, None]:
-    """Create test HTTP client for the admin API (Basic-auth, internal app)."""
-    from app.admin_main import (
-        app as admin_app,
-        verify_admin_credentials,
-        ADMIN_USERNAME,
-        ADMIN_PASSWORD,
-    )
-
-    async def override_get_db():
-        yield db_session
-
-    admin_app.dependency_overrides[get_db] = override_get_db
-    # Reset Basic-auth rate-limit state so tests are not throttled by prior runs.
-    verify_admin_credentials._attempts.clear()
-    transport = ASGITransport(app=admin_app)
-    async with AsyncClient(
-        transport=transport,
-        base_url="http://test",
-        auth=(ADMIN_USERNAME, ADMIN_PASSWORD),
-    ) as ac:
-        yield ac
-
-    admin_app.dependency_overrides.clear()
 
 
 # ============== User Fixtures ==============

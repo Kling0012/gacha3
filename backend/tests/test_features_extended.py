@@ -598,9 +598,9 @@ class TestSiteAdmin:
         await db_session.commit()
         await db_session.refresh(test_user)
 
-        # The admin endpoint is on a separate app (admin_main.py) with Basic auth
-        # For testing, we can mock the auth or use the protected endpoint
-        # Since admin.py is mounted separately, we'll test the service layer
+        # The admin user endpoints live at /api/auth/admin/users (cookie auth);
+        # their HTTP contract is covered by test_admin_users_cookie.py.
+        # Here we verify the service layer underneath.
         from app.services.auth import get_user_by_id
         user = await get_user_by_id(db_session, test_user.id)
         assert user is not None

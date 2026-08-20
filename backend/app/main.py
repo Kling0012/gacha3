@@ -169,7 +169,7 @@ app.include_router(gacha.router, prefix="/api", tags=["gacha"])
 app.include_router(tags.router, prefix="/api", tags=["tags"])
 app.include_router(targets.router, prefix="/api", tags=["targets"])
 app.include_router(download.router, prefix="/api/download", tags=["download"])
-# サイトユーザー管理: cookie認証（super_admin 必須）。Basic認証版は admin_main.py 側に残存（移行期間）
+# サイトユーザー管理: cookie認証（super_admin 必須）
 app.include_router(
     admin.router,
     prefix="/api/auth/admin",

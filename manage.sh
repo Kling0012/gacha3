@@ -185,25 +185,6 @@ run_health_check() {
         fi
     fi
 
-    # 管理者API
-    # DEV: ホストポート 8001 にアクセス, PROD: expose のみなので docker exec で確認
-    if [ "$ENV" = "dev" ]; then
-        HTTP_CODE=$(curl -s -o /dev/null -w "%{http_code}" http://localhost:8001/health 2>/dev/null || echo "000")
-        if [ "$HTTP_CODE" = "200" ]; then
-            success "  ✅ 管理者API (localhost:8001)"
-        else
-            warn "  ⚠️  管理者API - 起動中... (HTTP: $HTTP_CODE)"
-        fi
-    else
-        if docker exec gacha3-admin-backend python3 -c \
-            "import urllib.request; urllib.request.urlopen('http://localhost:8001/health').read()" \
-            > /dev/null 2>&1; then
-            success "  ✅ 管理者API (gacha3-admin-backend:8001)"
-        else
-            warn "  ⚠️  管理者API - 起動中..."
-        fi
-    fi
-
     # フロントエンド
     if [ "$ENV" = "dev" ]; then
         HTTP_CODE=$(curl -s -o /dev/null -w "%{http_code}" http://localhost:5173 2>/dev/null || echo "000")
@@ -241,7 +222,7 @@ cmd_start() {
 
     # PROD: compose 管理外（手動起動など）の同名コンテナを強制削除
     if [ "$ENV" = "prod" ]; then
-        for CNAME in gacha3-frontend gacha3-backend gacha3-admin-backend gacha3-db gacha3-redis; do
+        for CNAME in gacha3-frontend gacha3-backend gacha3-db gacha3-redis; do
             if docker ps -a --format "{{.Names}}" | grep -qx "${CNAME}"; then
                 warn "  → 残存コンテナ ${CNAME} を削除..."
                 docker rm -f "${CNAME}" > /dev/null 2>&1
@@ -269,11 +250,11 @@ cmd_start() {
         echo "📌 アクセス先:"
         echo "  - フロントエンド: http://localhost:5173"
         echo "  - メインAPI:      http://localhost:8000/api/docs"
-        echo "  - 管理者API:      http://localhost:8001/docs"
+        echo "  - サイト管理:     http://localhost:5173/site-admin (super_admin でログイン)"
     else
         echo "📌 アクセス先:"
         echo "  - サイト:         https://irgatya.klinglab.site"
-        echo "  - 管理者API:      http://localhost:8001/docs (ローカルのみ)"
+        echo "  - サイト管理:     https://irgatya.klinglab.site/site-admin (super_admin でログイン)"
     fi
     echo ""
 }
@@ -332,54 +313,6 @@ cmd_status() {
         fi
     fi
 
-    # 管理者API
-    # DEV: localhost:8001, PROD: expose のみなので docker exec で内部確認
-    if [ "$ENV" = "dev" ]; then
-        HTTP_CODE=$(curl -s -o /dev/null -w "%{http_code}" http://localhost:8001/health 2>/dev/null || echo "000")
-        if [ "$HTTP_CODE" = "200" ]; then
-            success "  ✅ 管理者API (localhost:8001)"
-        else
-            warn "  ❌ 管理者API (localhost:8001) - HTTP: $HTTP_CODE"
-        fi
-    else
-        if docker exec gacha3-admin-backend python3 -c \
-            "import urllib.request; urllib.request.urlopen('http://localhost:8001/health').read()" \
-            > /dev/null 2>&1; then
-            success "  ✅ 管理者API (gacha3-admin-backend:8001)"
-        else
-            warn "  ❌ 管理者API (gacha3-admin-backend:8001) - 応答なし"
-        fi
-    fi
-
-    # 管理者API 認証テスト (パスワードを .env から読み取り)
-    if [ -f "$ENV_FILE" ]; then
-        ADMIN_PASS=$(grep -E '^ADMIN_PASSWORD=' "$ENV_FILE" | cut -d= -f2- | tr -d '"' | tr -d "'")
-        if [ -n "$ADMIN_PASS" ]; then
-            if [ "$ENV" = "dev" ]; then
-                AUTH_CODE=$(curl -s -o /dev/null -w "%{http_code}" \
-                    -u "admin:${ADMIN_PASS}" \
-                    http://localhost:8001/admin/users 2>/dev/null || echo "000")
-            else
-                AUTH_CODE=$(docker exec -e _ADMIN_CREDS="admin:${ADMIN_PASS}" gacha3-admin-backend \
-                    python3 -c "import urllib.request, base64, os
-creds = base64.b64encode(os.environ['_ADMIN_CREDS'].encode()).decode()
-req = urllib.request.Request('http://localhost:8001/admin/users')
-req.add_header('Authorization', 'Basic ' + creds)
-try:
-    print(urllib.request.urlopen(req).getcode())
-except urllib.error.HTTPError as e:
-    print(e.code)
-except Exception:
-    print('000')" 2>/dev/null || echo "000")
-            fi
-            if [ "$AUTH_CODE" = "200" ]; then
-                success "  ✅ 管理者API 認証テスト"
-            else
-                warn "  ⚠️  管理者API 認証テスト - HTTP: $AUTH_CODE"
-            fi
-        fi
-    fi
-
     # フロントエンド
     if [ "$ENV" = "dev" ]; then
         HTTP_CODE=$(curl -s -o /dev/null -w "%{http_code}" http://localhost:5173 2>/dev/null || echo "000")
@@ -423,21 +356,19 @@ cmd_logs() {
         echo "======================================"
         echo "  1) 全サービス"
         echo "  2) backend"
-        echo "  3) admin-backend"
-        echo "  4) frontend"
-        echo "  5) db"
-        echo "  6) redis"
+        echo "  3) frontend"
+        echo "  4) db"
+        echo "  5) redis"
         echo ""
-        read -p "番号を入力 [1-6]: " -r CHOICE
+        read -p "番号を入力 [1-5]: " -r CHOICE
         echo ""
 
         case "$CHOICE" in
             1) $DC_CMD logs -f ;;
             2) $DC_CMD logs -f backend ;;
-            3) $DC_CMD logs -f admin-backend ;;
-            4) $DC_CMD logs -f frontend ;;
-            5) $DC_CMD logs -f db ;;
-            6) $DC_CMD logs -f redis ;;
+            3) $DC_CMD logs -f frontend ;;
+            4) $DC_CMD logs -f db ;;
+            5) $DC_CMD logs -f redis ;;
             *)
                 error "❌ 無効な選択です"
                 exit 1
@@ -510,7 +441,6 @@ cmd_reset_db() {
     echo "💡 アクセス先:"
     echo "  - フロントエンド: http://localhost:5173"
     echo "  - メインAPI:      http://localhost:8000/api/docs"
-    echo "  - 管理者API:      http://localhost:8001/docs"
     echo ""
 }
 
