@@ -1,5 +1,5 @@
 import apiClient from './client'
-import type { User, AuthResponse, LoginRequest, Invitation, InvitationResponse, InvitationCreate, UserInvitationCreate, InviteValidateResponse, InviteRegisterRequest, ForgotPasswordRequest, ResetPasswordRequest } from '@/types'
+import type { User, AuthResponse, LoginRequest, Invitation, InvitationResponse, InvitationCreate, UserInvitationCreate, InviteValidateResponse, InviteRegisterRequest, ForgotPasswordRequest, ResetPasswordRequest, CreateUserRequest } from '@/types'
 
 export const authApi = {
   async login(data: LoginRequest): Promise<AuthResponse> {
@@ -67,6 +67,67 @@ export const authApi = {
 
   async resetPassword(data: ResetPasswordRequest): Promise<AuthResponse> {
     const response = await apiClient.post<AuthResponse>('/auth/reset-password', data)
+    return response.data
+  },
+
+  // ==================== Site User Management APIs (super_admin only, cookie auth) ====================
+
+  async listAdminUsers(): Promise<User[]> {
+    const response = await apiClient.get<User[]>('/auth/admin/users')
+    return response.data
+  },
+
+  async createAdminUser(data: CreateUserRequest & { site_role?: string }): Promise<User> {
+    const response = await apiClient.post<User>('/auth/admin/users', data, {
+      params: { site_role: data.site_role || 'normal' }
+    })
+    return response.data
+  },
+
+  async updateAdminUserRole(userId: number, siteRole: string): Promise<{ message: string; user: User }> {
+    const response = await apiClient.patch<{ message: string; user: User }>(
+      `/auth/admin/users/${userId}/role`,
+      null,
+      { params: { site_role: siteRole } }
+    )
+    return response.data
+  },
+
+  async toggleAdminUserActive(userId: number, isActive: boolean): Promise<{ message: string; user: User }> {
+    const response = await apiClient.patch<{ message: string; user: User }>(
+      `/auth/admin/users/${userId}/active`,
+      null,
+      { params: { is_active: isActive } }
+    )
+    return response.data
+  },
+
+  async updateAdminUserStorage(
+    userId: number,
+    data: {
+      storage_quota_bytes?: number | null
+      file_expiry_days?: number | null
+      reset_quota?: boolean
+      reset_expiry?: boolean
+    }
+  ): Promise<{ message: string }> {
+    const response = await apiClient.patch<{ message: string }>(
+      `/auth/admin/users/${userId}/storage`,
+      data
+    )
+    return response.data
+  },
+
+  async changeAdminUserPassword(userId: number, newPassword: string): Promise<{ message: string }> {
+    const response = await apiClient.patch<{ message: string }>(
+      `/auth/admin/users/${userId}/password`,
+      { new_password: newPassword }
+    )
+    return response.data
+  },
+
+  async deleteAdminUser(userId: number): Promise<{ message: string }> {
+    const response = await apiClient.delete<{ message: string }>(`/auth/admin/users/${userId}`)
     return response.data
   },
 }

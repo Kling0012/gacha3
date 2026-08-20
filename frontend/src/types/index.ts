@@ -463,6 +463,12 @@ export interface UserInvitationCreate {
   expires_in_days?: number
 }
 
+export interface CreateUserRequest {
+  email: string
+  password: string
+  username?: string
+}
+
 export interface InvitationResponse {
   id: number
   token: string

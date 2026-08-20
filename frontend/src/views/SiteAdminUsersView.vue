@@ -2,7 +2,6 @@
 import { ref, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
-import { adminApi } from '@/api/admin'
 import { authApi } from '@/api/auth'
 import { useToast } from '@/composables/useToast'
 import AppLayout from '@/components/common/AppLayout.vue'
@@ -59,7 +58,7 @@ async function fetchUsers() {
   loading.value = true
   error.value = null
   try {
-    users.value = await adminApi.listUsers()
+    users.value = await authApi.listAdminUsers()
   } catch (e: any) {
     error.value = e.response?.data?.detail || 'ユーザーの取得に失敗しました'
   } finally {
@@ -81,7 +80,7 @@ async function createUser() {
   }
 
   try {
-    await adminApi.createUser(newUser.value)
+    await authApi.createAdminUser(newUser.value)
     showCreateModal.value = false
     newUser.value = { email: '', password: '', username: '', site_role: 'normal' }
     await fetchUsers()
@@ -97,7 +96,7 @@ async function toggleUserRole(user: User) {
   }
 
   try {
-    await adminApi.updateUserRole(user.id, newRole)
+    await authApi.updateAdminUserRole(user.id, newRole)
     await fetchUsers()
   } catch (e: any) {
     toast.error(e.response?.data?.detail || '権限の変更に失敗しました')
@@ -116,7 +115,7 @@ async function toggleUserActive(user: User) {
   }
 
   try {
-    await adminApi.toggleUserActive(user.id, newStatus)
+    await authApi.toggleAdminUserActive(user.id, newStatus)
     await fetchUsers()
   } catch (e: any) {
     toast.error(e.response?.data?.detail || 'ステータスの変更に失敗しました')
@@ -135,7 +134,7 @@ async function deleteUser(user: User) {
 async function confirmDeleteUser() {
   if (!deleteTarget.value) return
   try {
-    await adminApi.deleteUser(deleteTarget.value.id)
+    await authApi.deleteAdminUser(deleteTarget.value.id)
     toast.success('ユーザーを削除しました')
     showDeleteConfirm.value = false
     deleteTarget.value = null
@@ -197,7 +196,7 @@ async function updateStorageSettings() {
   }
 
   try {
-    await adminApi.updateUserStorage(storageTarget.value.id, payload)
+    await authApi.updateAdminUserStorage(storageTarget.value.id, payload)
     showStorageModal.value = false
     await fetchUsers()
   } catch (e: any) {
@@ -227,7 +226,7 @@ async function changePassword() {
     return
   }
   try {
-    await adminApi.changePassword(passwordTarget.value.id, newPassword.value)
+    await authApi.changeAdminUserPassword(passwordTarget.value.id, newPassword.value)
     showPasswordModal.value = false
     toast.success('パスワードを変更しました')
   } catch (e: any) {

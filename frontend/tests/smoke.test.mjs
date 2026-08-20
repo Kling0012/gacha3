@@ -196,20 +196,22 @@ test('TargetDLView TOC tracks active tab, filters, and scrollspy', () => {
   assert.match(view, /:aria-current="/, 'TOC links must expose aria-current for the active section')
 })
 
-test('Admin API client loads Basic-auth credentials from env without fallbacks', () => {
-  const source = read('src/api/admin.ts')
-  const envDevelopment = read('.env.development')
+test('Site admin user management uses cookie-auth endpoints without Basic credentials', () => {
+  const authApiSrc = read('src/api/auth.ts')
+  const view = read('src/views/SiteAdminUsersView.vue')
 
-  // フォールバック資格情報（admin / admin123）を持たない
-  assert.doesNotMatch(source, /admin123/, 'Fallback admin password must not exist')
-  assert.doesNotMatch(source, /\|\|\s*'admin'/, 'Fallback admin username must not exist')
+  // Basic認証クライアント（ビルド時埋め込み資格情報）は完全に排除する
+  assert.doesNotMatch(view, /adminApi/, 'Site admin view must not use the removed Basic-auth adminApi client')
+  let adminTsExists = true
+  try { read('src/api/admin.ts') } catch { adminTsExists = false }
+  assert.equal(adminTsExists, false, 'Basic-auth admin API client must stay deleted')
 
-  // 認証情報は環境変数からのみ取得し、未設定なら fail fast する
-  assert.match(source, /import\.meta\.env\.VITE_ADMIN_USERNAME/, 'Username must come from the environment')
-  assert.match(source, /import\.meta\.env\.VITE_ADMIN_PASSWORD/, 'Password must come from the environment')
-  assert.match(source, /throw new Error/, 'Missing credentials must fail fast instead of silently authenticating')
-
-  // 開発用の非機密な既定値はコミット済みファイルで供給する
-  assert.match(envDevelopment, /VITE_ADMIN_USERNAME=admin/, 'Dev admin username must be pinned for local runs')
-  assert.match(envDevelopment, /VITE_ADMIN_PASSWORD=dev-admin-password/, 'Dev admin password must be pinned for local runs')
+  // ユーザー管理はcookie認証API（/auth/admin/users）を使う
+  assert.match(authApiSrc, /get<User\[\]>\('\/auth\/admin\/users'\)/, 'User listing must use the cookie-auth API')
+  assert.match(authApiSrc, /post<User>\('\/auth\/admin\/users'/, 'User creation must use the cookie-auth API')
+  assert.match(authApiSrc, /\/auth\/admin\/users\/\$\{userId\}\/role/, 'Role updates must use the cookie-auth API')
+  assert.match(authApiSrc, /\/auth\/admin\/users\/\$\{userId\}\/active/, 'Activation toggles must use the cookie-auth API')
+  assert.match(authApiSrc, /\/auth\/admin\/users\/\$\{userId\}\/storage/, 'Storage settings must use the cookie-auth API')
+  assert.match(authApiSrc, /\/auth\/admin\/users\/\$\{userId\}\/password/, 'Password changes must use the cookie-auth API')
+  assert.match(authApiSrc, /apiClient\.delete<\{ message: string \}>\(`\/auth\/admin\/users\/\$\{userId\}`\)/, 'User deletion must use the cookie-auth API')
 })
