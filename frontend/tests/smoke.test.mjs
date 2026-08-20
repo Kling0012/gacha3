@@ -214,4 +214,8 @@ test('Site admin user management uses cookie-auth endpoints without Basic creden
   assert.match(authApiSrc, /\/auth\/admin\/users\/\$\{userId\}\/storage/, 'Storage settings must use the cookie-auth API')
   assert.match(authApiSrc, /\/auth\/admin\/users\/\$\{userId\}\/password/, 'Password changes must use the cookie-auth API')
   assert.match(authApiSrc, /apiClient\.delete<\{ message: string \}>\(`\/auth\/admin\/users\/\$\{userId\}`\)/, 'User deletion must use the cookie-auth API')
+
+  // 本番Nginxは旧Basic認証API(:8001)を参照しない（upstream解決失敗で起動しなくなる）
+  const nginxConf = read('nginx.conf')
+  assert.doesNotMatch(nginxConf, /admin-backend|:8001/, 'Nginx must not proxy to the retired Basic-auth admin API')
 })
