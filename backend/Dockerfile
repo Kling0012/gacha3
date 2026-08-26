@@ -22,11 +22,14 @@ RUN mkdir -p uploads \
     && chown -R appuser:appuser /app
 
 # Ensure uploads mount point is writable by appuser
-# Docker volumes are mounted as root:root by default; this entrypoint fixes ownership
+# Docker volumes are mounted as root:root by default; this entrypoint fixes ownership.
+# The chown must be RECURSIVE: subdirectories created by pre-appuser containers
+# (e.g. uploads/projects) stay root-owned otherwise, and every file upload fails
+# with [Errno 13] Permission denied.
 COPY <<'EOF' /app/entrypoint.sh
 #!/bin/bash
 mkdir -p /app/uploads
-chown appuser:appuser /app/uploads 2>/dev/null || true
+chown -R appuser:appuser /app/uploads 2>/dev/null || true
 exec gosu appuser "$@"
 EOF
 RUN chmod +x /app/entrypoint.sh && apt-get update && apt-get install -y gosu && rm -rf /var/lib/apt/lists/*
