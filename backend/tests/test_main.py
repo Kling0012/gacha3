@@ -37,8 +37,11 @@ class TestMainApp:
         """Test that routers are included."""
         from app.main import app
 
-        routes = [route.path for route in app.routes]
+        # fastapi>=0.141 wraps included routers (_IncludedRouter), making
+        # app.routes an unstable internal structure. The generated OpenAPI
+        # schema is the stable public contract for "which API paths exist".
+        paths = app.openapi().get("paths", {})
 
-        # Check for API routes
-        assert any("/api/auth" in str(route) for route in routes)
-        assert any("/api/projects" in str(route) for route in routes)
+        assert any(p.startswith("/api/auth") for p in paths)
+        assert any(p.startswith("/api/projects") for p in paths)
+        assert any(p.startswith("/api/auth/admin/users") for p in paths)
