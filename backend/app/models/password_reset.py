@@ -18,6 +18,9 @@ class PasswordResetToken(Base):
     user_id = Column(Integer, ForeignKey("users.id"), nullable=False)
     expires_at = Column(DateTime(timezone=True), nullable=False)
     used_at = Column(DateTime(timezone=True), nullable=True)
+    # 6桁コードは総当たり可能な空間のため、コード検証の失敗回数を数えて
+    # 上限（MAX_RESET_CODE_ATTEMPTS）到達時にトークンを使えなくする
+    failed_attempts = Column(Integer, nullable=False, default=0, server_default="0")
     created_at = Column(DateTime(timezone=True), server_default=func.now())
 
     # Relationships
@@ -38,4 +41,8 @@ class PasswordResetToken(Base):
     @property
     def is_expired(self) -> bool:
         from datetime import datetime, timezone
-        return datetime.now(timezone.utc) > self.expires_at
+        expires_at = self.expires_at
+        if expires_at.tzinfo is None:
+            # SQLite(aiosqlite) は naive で返るため UTC とみなす
+            expires_at = expires_at.replace(tzinfo=timezone.utc)
+        return datetime.now(timezone.utc) > expires_at

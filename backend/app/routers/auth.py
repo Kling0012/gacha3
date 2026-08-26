@@ -822,6 +822,10 @@ async def reset_password(
     """
     Reset password using the verification code.
     """
+    # 6桁コードは総当たり可能な空間のため、コード検証の失敗回数を
+    # トークンごとに数え、上限で失効させる（IP レート制限の補完）
+    MAX_RESET_CODE_ATTEMPTS = 5
+
     # Find user by email
     user = await get_user_by_email(db, data.email)
     if not user:
@@ -830,15 +834,14 @@ async def reset_password(
             detail="無効な認証コードです"
         )
 
-    # Find valid reset token
+    # Find the user's active reset token (forgot-password keeps at most one alive)
     result = await db.execute(
         select(PasswordResetToken).where(
-            PasswordResetToken.token == data.code,
             PasswordResetToken.user_id == user.id,
             PasswordResetToken.used_at.is_(None)
-        )
+        ).order_by(PasswordResetToken.created_at.desc())
     )
-    reset_token = result.scalar_one_or_none()
+    reset_token = result.scalars().first()
 
     if not reset_token:
         raise HTTPException(
@@ -850,6 +853,31 @@ async def reset_password(
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="認証コードの有効期限が切れています"
+        )
+
+    if reset_token.failed_attempts >= MAX_RESET_CODE_ATTEMPTS:
+        # 上限到達済み: トークンを失効させて総当たりを封じる
+        reset_token.used_at = datetime.now(timezone.utc)
+        await db.commit()
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="認証コードの試行回数が上限に達しました。もう一度リセットを申し込んでください"
+        )
+
+    if reset_token.token != data.code:
+        # 不正コード: 失敗をカウントし、上限到達なら失効させる
+        reset_token.failed_attempts += 1
+        if reset_token.failed_attempts >= MAX_RESET_CODE_ATTEMPTS:
+            reset_token.used_at = datetime.now(timezone.utc)
+            await db.commit()
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="認証コードの試行回数が上限に達しました。もう一度リセットを申し込んでください"
+            )
+        await db.commit()
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="無効な認証コードです"
         )
 
     # Validate new password
