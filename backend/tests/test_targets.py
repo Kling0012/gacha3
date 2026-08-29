@@ -5,6 +5,8 @@ import pytest
 from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.models.gacha import GachaPrize, GachaRoll, GachaSet
+from app.models.prize_tag import PrizeTag
 from app.models.target import Target
 from app.models.project import Project
 from app.models.file import File
@@ -18,6 +20,30 @@ from app.services.target import (
     get_target_prize_stats,
     get_target_dl_page_data,
 )
+
+
+async def _roll_prize(db_session, gacha_set_id: int, file_id: int, target_id: int,
+                      tag_id=None, roll_number: int = 1) -> None:
+    """Create a prize (optionally tagged) and a won roll for it, directly."""
+    prize = GachaPrize(
+        gacha_set_id=gacha_set_id,
+        file_id=file_id,
+        tag_id=tag_id,
+        name="prize",
+        weight=1,
+        is_lose=False,
+    )
+    db_session.add(prize)
+    await db_session.flush()
+
+    roll = GachaRoll(
+        gacha_set_id=gacha_set_id,
+        gacha_prize_id=prize.id,
+        target_id=target_id,
+        roll_number=roll_number,
+    )
+    db_session.add(roll)
+    await db_session.commit()
 
 
 # ============== Target Service Tests ==============
@@ -176,6 +202,98 @@ async def test_get_target_dl_page_data_archived(
     data = await get_target_dl_page_data(db_session, test_archived_target.dl_token)
 
     assert data["is_archived"] is True
+
+
+# ============== DL page multi-column visibility tests ==============
+# 同一ファイルを別タグ/別セットで獲得した場合、それぞれの欄に表示されること。
+# (かつてseen_filesでファイル単位の重複排除をしていたため、最新ロールの欄に
+# しか表示されず「獲得したのに表示されない」問題が起きていた)
+
+async def _make_tag(db_session, project_id: int, name: str) -> PrizeTag:
+    tag = PrizeTag(project_id=project_id, name=name)
+    db_session.add(tag)
+    await db_session.flush()
+    return tag
+
+
+@pytest.mark.asyncio
+async def test_dl_page_lists_file_under_each_won_tag(
+    db_session: AsyncSession,
+    test_target: Target,
+    test_file: File,
+    test_gacha_set_with_prizes: GachaSet,
+):
+    """同一ファイルをUR/SR両方のタグで獲得 → 両方のタグ欄に表示される"""
+    ur = await _make_tag(db_session, test_target.project_id, "UR")
+    sr = await _make_tag(db_session, test_target.project_id, "SR")
+
+    await _roll_prize(db_session, test_gacha_set_with_prizes.id, test_file.id,
+                      test_target.id, tag_id=ur.id, roll_number=1)
+    await _roll_prize(db_session, test_gacha_set_with_prizes.id, test_file.id,
+                      test_target.id, tag_id=sr.id, roll_number=2)
+
+    data = await get_target_dl_page_data(db_session, test_target.dl_token)
+
+    assert len(data["files"]) == 2, data["files"]
+    assert {e["tag_name"] for e in data["files"]} == {"UR", "SR"}
+    # 合計はユニークファイル基準（ダウンロード全体の実サイズと一致）
+    assert data["total_files"] == 1
+    assert data["total_size"] == test_file.file_size
+
+
+@pytest.mark.asyncio
+async def test_dl_page_lists_file_under_each_won_gacha_set(
+    db_session: AsyncSession,
+    test_target: Target,
+    test_file: File,
+    test_gacha_set_with_prizes: GachaSet,
+    test_project: Project,
+):
+    """同一ファイルを別ガチャセットで獲得 → 両セット欄に表示される"""
+    other_set = GachaSet(
+        project_id=test_project.id,
+        name="Other Set",
+        draw_mode="repeatable",
+        status="active",
+    )
+    db_session.add(other_set)
+    await db_session.flush()
+
+    await _roll_prize(db_session, test_gacha_set_with_prizes.id, test_file.id,
+                      test_target.id, roll_number=1)
+    await _roll_prize(db_session, other_set.id, test_file.id,
+                      test_target.id, roll_number=1)
+
+    data = await get_target_dl_page_data(db_session, test_target.dl_token)
+
+    assert len(data["files"]) == 2, data["files"]
+    assert {e["gacha_set_id"] for e in data["files"]} == {
+        test_gacha_set_with_prizes.id, other_set.id
+    }
+    assert data["total_files"] == 1
+    assert data["total_size"] == test_file.file_size
+
+
+@pytest.mark.asyncio
+async def test_dl_page_dedupes_repeated_rolls_same_tag_and_set(
+    db_session: AsyncSession,
+    test_target: Target,
+    test_file: File,
+    test_gacha_set_with_prizes: GachaSet,
+):
+    """同一(セット,タグ,ファイル)の重複ロールは1エントリにまとめる"""
+    tag = await _make_tag(db_session, test_target.project_id, "SSR")
+
+    await _roll_prize(db_session, test_gacha_set_with_prizes.id, test_file.id,
+                      test_target.id, tag_id=tag.id, roll_number=1)
+    await _roll_prize(db_session, test_gacha_set_with_prizes.id, test_file.id,
+                      test_target.id, tag_id=tag.id, roll_number=2)
+
+    data = await get_target_dl_page_data(db_session, test_target.dl_token)
+
+    assert len(data["files"]) == 1
+    assert data["files"][0]["tag_name"] == "SSR"
+    assert data["total_files"] == 1
 
 
 # ============== Target Router Tests ==============

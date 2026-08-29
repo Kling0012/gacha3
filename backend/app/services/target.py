@@ -264,34 +264,49 @@ async def get_target_dl_page_data(
     )
     rolls = list(result.scalars().all())
 
-    # Build unique file list with metadata (separate file and text entries)
-    seen_files = set()
+    # Build the entry list per won column (gacha set × tag).
+    # 同一ファイルを別タグ/別セットで獲得した場合、それぞれの欄に表示する
+    # （ダウンロードzipはロール存在ベースで全ファイルを含むため、表示を
+    #   実ダウンロードと一致させる）。同一(セット,タグ,ファイル)の重複
+    # ロールだけ 1 エントリにまとめる。
+    seen_entries = set()
     files = []
     text_entries = []
 
     for roll in rolls:
-        if roll.prize.file and roll.prize.file_id not in seen_files:
-            seen_files.add(roll.prize.file_id)
-            f = roll.prize.file
-            entry = {
-                "id": f.id,
-                "original_name": f.original_name,
-                "file_size": f.file_size,
-                "mime_type": f.mime_type,
-                "won_at": roll.rolled_at,
-                "gacha_set_name": roll.gacha_set.name,
-                "gacha_set_id": roll.gacha_set.id,
-                "file_type": f.file_type,
-                "text_content": f.text_content,
-                "tag_id": roll.prize.tag.id if roll.prize.tag else None,
-                "tag_name": roll.prize.tag.name if roll.prize.tag else None,
-            }
-            if f.file_type == 'text':
-                text_entries.append(entry)
-            else:
-                files.append(entry)
+        if not roll.prize.file:
+            continue
+        key = (roll.gacha_set_id, roll.prize.tag_id, roll.prize.file_id)
+        if key in seen_entries:
+            continue
+        seen_entries.add(key)
 
-    total_size = sum(f["file_size"] for f in files)
+        f = roll.prize.file
+        entry = {
+            "id": f.id,
+            "original_name": f.original_name,
+            "file_size": f.file_size,
+            "mime_type": f.mime_type,
+            "won_at": roll.rolled_at,
+            "gacha_set_name": roll.gacha_set.name,
+            "gacha_set_id": roll.gacha_set.id,
+            "file_type": f.file_type,
+            "text_content": f.text_content,
+            "tag_id": roll.prize.tag.id if roll.prize.tag else None,
+            "tag_name": roll.prize.tag.name if roll.prize.tag else None,
+        }
+        if f.file_type == 'text':
+            text_entries.append(entry)
+        else:
+            files.append(entry)
+
+    # 合計（件数・サイズ）はユニークファイル基準に保つ（DL全体の実態と一致）
+    unique_downloadable = {
+        roll.prize.file_id: roll.prize.file.file_size
+        for roll in rolls
+        if roll.prize.file and roll.prize.file.file_type != 'text'
+    }
+    total_size = sum(unique_downloadable.values())
 
     # Get common files (files added directly, not from gacha)
     common_files = []
@@ -333,7 +348,7 @@ async def get_target_dl_page_data(
         "text_entries": text_entries,
         "common_files": common_files,
         "common_text_entries": common_text_entries,
-        "total_files": len(files) + len(common_files),
+        "total_files": len(unique_downloadable) + len(common_files),
         "total_size": total_size,
     }
 

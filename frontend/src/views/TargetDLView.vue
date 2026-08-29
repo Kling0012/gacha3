@@ -528,10 +528,14 @@ const gachaSets = computed<GachaSetGroup[]>(() => {
     }
     const gs = map.get(f.gacha_set_id)!
     gs.files.push(f)
-    gs.totalSize += f.file_size
   }
   // Build tag groups within each gacha set
   for (const gs of map.values()) {
+    // セット欄の合計はセット内でユニークなファイル基準にする（セット別zipの実サイズと
+    // 一致させる。同一ファイルを別タグで獲得してもzipには1回しか入らないため）
+    gs.totalSize = [...new Map(gs.files.map((f) => [f.id, f.file_size])).values()]
+      .reduce((sum, size) => sum + size, 0)
+
     const tagMap = new Map<number | null, TagGroup>()
     for (const f of gs.files) {
       const key = f.tag_id ?? null

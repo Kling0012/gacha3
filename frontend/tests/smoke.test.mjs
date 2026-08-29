@@ -219,3 +219,11 @@ test('Site admin user management uses cookie-auth endpoints without Basic creden
   const nginxConf = read('nginx.conf')
   assert.doesNotMatch(nginxConf, /admin-backend|:8001/, 'Nginx must not proxy to the retired Basic-auth admin API')
 })
+
+test('TargetDLView set totals count unique files across tag columns', () => {
+  const view = read('src/views/TargetDLView.vue')
+
+  // 同一ファイルを別タグで獲得しても、セット欄の合計は二重計上しない（zip実サイズと一致）
+  assert.doesNotMatch(view, /gs\.totalSize \+= f\.file_size/, 'Set totals must not double-count files won under multiple tags')
+  assert.match(view, /new Map\(gs\.files\.map\(\(f\) => \[f\.id, f\.file_size\]\)\)/, 'Set totals must aggregate per unique file id')
+})
