@@ -319,6 +319,17 @@ async def delete_file(
     except Exception:
         pass  # Ignore file system errors
 
+    # このファイルを共通ファイルとして参照するターゲットから外す。
+    # 参照を残すと common_files 内のIDが孤児になり、DLページの共通ファイル欄から
+    # 静かに欠落し続ける（get_target_dl_page_data は存在するFileのみ返すため）
+    from app.models.target import Target
+    targets_result = await db.execute(
+        select(Target).where(Target.common_files.isnot(None))
+    )
+    for target in targets_result.scalars().all():
+        if target.common_files and file_id in target.common_files:
+            target.common_files = [fid for fid in target.common_files if fid != file_id]
+
     # Delete database record
     await db.delete(file)
     await db.commit()

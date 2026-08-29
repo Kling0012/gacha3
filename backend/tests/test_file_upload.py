@@ -276,6 +276,50 @@ class TestFileUploadOperations:
         assert result is False
 
     @pytest.mark.asyncio
+    async def test_delete_file_removes_it_from_target_common_files(
+        self, db_session, test_project, test_user
+    ):
+        """削除したファイルを共通ファイル参照から外す（DLページの静かな欠落防止）"""
+        import secrets
+        from app.models.target import Target
+
+        temp_dir = tempfile.mkdtemp()
+        temp_file_path = os.path.join(temp_dir, "common_delete.txt")
+        with open(temp_file_path, "w") as f:
+            f.write("bye")
+        file_record = File(
+            project_id=test_project.id,
+            filename="common_delete.txt",
+            original_name="common_delete.txt",
+            file_path=temp_file_path,
+            file_size=3,
+            mime_type="text/plain",
+            uploaded_by=test_user.id,
+        )
+        db_session.add(file_record)
+        await db_session.flush()
+
+        target = Target(
+            project_id=test_project.id,
+            name="CommonFileHolder",
+            dl_token=secrets.token_hex(32),
+            common_files=[file_record.id, 888],
+        )
+        db_session.add(target)
+        await db_session.commit()
+        await db_session.refresh(target)
+
+        result = await delete_file(db_session, file_record.id, test_project.id)
+
+        assert result is True
+        await db_session.refresh(target)
+        assert file_record.id not in (target.common_files or [])
+        # 削除対象外の参照はそのまま残る
+        assert 888 in (target.common_files or [])
+
+        shutil.rmtree(temp_dir, ignore_errors=True)
+
+    @pytest.mark.asyncio
     async def test_update_file_stock(self, db_session, test_project, test_file):
         """Test updating file stock."""
         updated = await update_file_stock(
