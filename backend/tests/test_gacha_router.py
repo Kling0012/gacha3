@@ -196,6 +196,54 @@ async def test_add_lose_prize_api(
     assert data["lose_message"] == "Better luck next time!"
 
 
+@pytest.mark.asyncio
+async def test_add_prize_without_file_rejected_api(
+    client: AsyncClient,
+    test_user_token: str,
+    test_project: Project,
+    test_gacha_set: GachaSet
+):
+    """名前だけの非はずれ景品は登録を拒否する（受け取りページに表示されないため）"""
+    response = await client.post(
+        f"/api/projects/{test_project.id}/gacha-sets/{test_gacha_set.id}/prizes",
+        json={
+            "name": "Fileless Prize",
+            "weight": 50,
+            "is_lose": False
+        },
+        headers={"Authorization": f"Bearer {test_user_token}"},
+    )
+
+    assert response.status_code == 400
+    assert "ファイルを紐付け" in response.json()["detail"]
+
+
+@pytest.mark.asyncio
+async def test_update_prize_cannot_become_fileless_normal_prize(
+    client: AsyncClient,
+    test_user_token: str,
+    test_project: Project,
+    test_gacha_set: GachaSet
+):
+    """はずれ景品をファイル無しの非はずれへ変更することも拒否する"""
+    add = await client.post(
+        f"/api/projects/{test_project.id}/gacha-sets/{test_gacha_set.id}/prizes",
+        json={"name": "Lose", "weight": 90, "is_lose": True, "lose_message": "miss"},
+        headers={"Authorization": f"Bearer {test_user_token}"},
+    )
+    assert add.status_code == 201
+    prize_id = add.json()["id"]
+
+    response = await client.patch(
+        f"/api/projects/{test_project.id}/gacha-sets/{test_gacha_set.id}/prizes/{prize_id}",
+        json={"is_lose": False},
+        headers={"Authorization": f"Bearer {test_user_token}"},
+    )
+
+    assert response.status_code == 400
+    assert "ファイルを紐付け" in response.json()["detail"]
+
+
 # ============== Gacha Roll Router Tests ==============
 
 @pytest.mark.asyncio

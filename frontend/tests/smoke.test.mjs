@@ -132,9 +132,11 @@ test('Gacha prize creation can derive the prize name from the selected file', ()
 
   assert.match(types.match(/export interface GachaPrizeCreate \{[\s\S]*?\n\}/)?.[0] || '', /name\?: string/, 'Prize create payload should not require a separate name')
   assert.match(view, /const canAddPrize = computed/, 'Prize add form should centralize add eligibility')
-  assert.match(view, /newPrize\.value\.name\.trim\(\) \|\| newPrize\.value\.file_id/, 'Normal prizes should require either a name or selected file')
+  // 名前のみの非はずれ景品は受け取りページに表示されないため、非はずれはファイル必須
+  assert.doesNotMatch(view, /newPrize\.value\.name\.trim\(\) \|\| newPrize\.value\.file_id/, 'Name-only normal prizes must not be submittable anymore')
+  assert.match(view, /if \(newPrize\.value\.is_lose\) return true\r?\n\s+return Boolean\(newPrize\.value\.file_id\)/, 'Normal prizes must have a selected file; lose prizes stay name-only')
   assert.match(view, /name: normalizedName \|\| undefined/, 'Empty prize names should be omitted from the API payload')
-  assert.match(view, /:disabled="isAddingPrize \|\| !canAddPrize"/, 'Add button should use the optional-name eligibility rule')
+  assert.match(view, /:disabled="isAddingPrize \|\| !canAddPrize"/, 'Add button should use the file-required eligibility rule')
 })
 
 test('Invitation forms drop the email input for URL-only invitations', () => {

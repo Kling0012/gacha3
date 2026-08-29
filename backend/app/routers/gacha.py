@@ -429,6 +429,14 @@ async def add_prize(
             detail="この操作にはプロジェクトオーナー権限が必要です"
         )
 
+    # 名前のみの非はずれ景品は受け取りページに表示されないため登録を拒否する
+    # （はずれ景品はファイル不要）
+    if not prize_data.is_lose and prize_data.file_id is None:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="はずれ景品以外にはファイルを紐付けてください（名前のみの景品は受け取りページに表示されません）",
+        )
+
     prize = await add_gacha_prize(
         db=db,
         gacha_set_id=gacha_set_id,
@@ -517,6 +525,13 @@ async def update_prize(
         prize.tag_id = prize_data.tag_id
     elif 'tag_id' in prize_data.model_fields_set:
         prize.tag_id = None
+
+    # 更新後の最終状態でも「非はずれ × ファイル無し」は作らせない
+    if not prize.is_lose and prize.file_id is None:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="はずれ景品以外にはファイルを紐付けてください（名前のみの景品は受け取りページに表示されません）",
+        )
 
     await db.commit()
     await db.refresh(prize)

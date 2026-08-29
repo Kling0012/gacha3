@@ -62,8 +62,10 @@ const newPrize = ref({
 const isAddingPrize = ref(false)
 
 const canAddPrize = computed(() => {
+  // はずれ景品は名前だけで登録可。非はずれはファイル必須
+  // （名前のみの景品は受け取りページに表示されないため登録させない）
   if (newPrize.value.is_lose) return true
-  return Boolean(newPrize.value.name.trim() || newPrize.value.file_id)
+  return Boolean(newPrize.value.file_id)
 })
 
 // Sort toggles
