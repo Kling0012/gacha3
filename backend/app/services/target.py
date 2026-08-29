@@ -247,7 +247,7 @@ async def get_target_dl_page_data(
             detail="無効なダウンロードリンクです"
         )
 
-    # Get all non-lose rolls with file info
+    # Get all non-lose rolls (file-linked and file-less prizes alike)
     result = await db.execute(
         select(GachaRoll)
         .options(
@@ -259,7 +259,6 @@ async def get_target_dl_page_data(
             GachaPrize.is_lose == False
         )
         .join(GachaPrize)
-        .where(GachaPrize.file_id.isnot(None))
         .order_by(GachaRoll.rolled_at.desc())
     )
     rolls = list(result.scalars().all())
@@ -274,31 +273,56 @@ async def get_target_dl_page_data(
     text_entries = []
 
     for roll in rolls:
-        if not roll.prize.file:
-            continue
-        key = (roll.gacha_set_id, roll.prize.tag_id, roll.prize.file_id)
-        if key in seen_entries:
-            continue
-        seen_entries.add(key)
+        prize = roll.prize
+        tag_id = prize.tag.id if prize.tag else None
+        tag_name = prize.tag.name if prize.tag else None
 
-        f = roll.prize.file
-        entry = {
-            "id": f.id,
-            "original_name": f.original_name,
-            "file_size": f.file_size,
-            "mime_type": f.mime_type,
-            "won_at": roll.rolled_at,
-            "gacha_set_name": roll.gacha_set.name,
-            "gacha_set_id": roll.gacha_set.id,
-            "file_type": f.file_type,
-            "text_content": f.text_content,
-            "tag_id": roll.prize.tag.id if roll.prize.tag else None,
-            "tag_name": roll.prize.tag.name if roll.prize.tag else None,
-        }
-        if f.file_type == 'text':
-            text_entries.append(entry)
+        if prize.file:
+            key = (roll.gacha_set_id, prize.tag_id, prize.file_id)
+            if key in seen_entries:
+                continue
+            seen_entries.add(key)
+
+            f = prize.file
+            entry = {
+                "id": f.id,
+                "original_name": f.original_name,
+                "file_size": f.file_size,
+                "mime_type": f.mime_type,
+                "won_at": roll.rolled_at,
+                "gacha_set_name": roll.gacha_set.name,
+                "gacha_set_id": roll.gacha_set.id,
+                "file_type": f.file_type,
+                "text_content": f.text_content,
+                "tag_id": tag_id,
+                "tag_name": tag_name,
+            }
+            if f.file_type == 'text':
+                text_entries.append(entry)
+            else:
+                files.append(entry)
         else:
-            files.append(entry)
+            # ファイル未紐付けの非はずれ景品（名前のみ登録されたもの）も
+            # テキスト項目として表示する。当たったのにDL一覧へ一切出ない
+            # 状態を救済する措置。id は files と衝突しないよう -prize.id。
+            key = (roll.gacha_set_id, prize.tag_id, -prize.id)
+            if key in seen_entries:
+                continue
+            seen_entries.add(key)
+
+            text_entries.append({
+                "id": -prize.id,
+                "original_name": prize.name,
+                "file_size": 0,
+                "mime_type": "text/plain",
+                "won_at": roll.rolled_at,
+                "gacha_set_name": roll.gacha_set.name,
+                "gacha_set_id": roll.gacha_set.id,
+                "file_type": "text",
+                "text_content": prize.description or prize.name,
+                "tag_id": tag_id,
+                "tag_name": tag_name,
+            })
 
     # 合計（件数・サイズ）はユニークファイル基準に保つ（DL全体の実態と一致）
     unique_downloadable = {

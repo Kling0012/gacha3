@@ -23,13 +23,13 @@ from app.services.target import (
 
 
 async def _roll_prize(db_session, gacha_set_id: int, file_id: int, target_id: int,
-                      tag_id=None, roll_number: int = 1) -> None:
+                      tag_id=None, roll_number: int = 1, name: str = "prize") -> GachaPrize:
     """Create a prize (optionally tagged) and a won roll for it, directly."""
     prize = GachaPrize(
         gacha_set_id=gacha_set_id,
         file_id=file_id,
         tag_id=tag_id,
-        name="prize",
+        name=name,
         weight=1,
         is_lose=False,
     )
@@ -44,6 +44,7 @@ async def _roll_prize(db_session, gacha_set_id: int, file_id: int, target_id: in
     )
     db_session.add(roll)
     await db_session.commit()
+    return prize
 
 
 # ============== Target Service Tests ==============
@@ -294,6 +295,35 @@ async def test_dl_page_dedupes_repeated_rolls_same_tag_and_set(
     assert len(data["files"]) == 1
     assert data["files"][0]["tag_name"] == "SSR"
     assert data["total_files"] == 1
+
+
+@pytest.mark.asyncio
+async def test_dl_page_shows_fileless_prize_as_text_entry(
+    db_session: AsyncSession,
+    test_target: Target,
+    test_gacha_set_with_prizes: GachaSet,
+):
+    """ファイル未紐付けの非はずれ景品はテキスト項目として表示される
+
+    名前だけの景品(UR_A等)はDL一覧から永久に消えていた問題の救済。
+    id は files と衝突しないよう -prize.id で返す。
+    """
+    ur = await _make_tag(db_session, test_target.project_id, "UR")
+    prize = await _roll_prize(db_session, test_gacha_set_with_prizes.id, None,
+                              test_target.id, tag_id=ur.id, roll_number=1, name="UR_A")
+
+    data = await get_target_dl_page_data(db_session, test_target.dl_token)
+
+    assert len(data["text_entries"]) == 1, data["text_entries"]
+    entry = data["text_entries"][0]
+    assert entry["original_name"] == "UR_A"
+    assert entry["text_content"] == "UR_A"
+    assert entry["tag_name"] == "UR"
+    assert entry["gacha_set_id"] == test_gacha_set_with_prizes.id
+    assert entry["id"] == -prize.id
+    # ダウンロード対象(合計)には含めない（実体ファイルが無いため）
+    assert data["total_files"] == 0
+    assert data["total_size"] == 0
 
 
 # ============== Target Router Tests ==============
