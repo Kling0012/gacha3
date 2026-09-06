@@ -59,6 +59,12 @@ const router = createRouter({
       redirect: '/my-projects'
     },
     {
+      path: '/privacy',
+      name: 'privacy-policy',
+      component: () => import('@/views/PrivacyPolicyView.vue'),
+      meta: {}
+    },
+    {
       path: '/projects',
       redirect: '/my-projects'
     },

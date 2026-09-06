@@ -66,6 +66,25 @@ test('Auth boot uses a non-sensitive auth hint before calling /auth/me', () => {
   assert.doesNotMatch(router, /if \(!authStore\.initialized\) \{\s*await authStore\.initialize\(\)\s*\}/, 'Router must not block every page on auth initialization')
 })
 
+test('Privacy policy is public and discloses Google Drive backup handling', () => {
+  const router = read('src/router/index.ts')
+  const login = read('src/views/auth/LoginView.vue')
+  const privacy = read('src/views/PrivacyPolicyView.vue')
+
+  assert.match(router, /path: '\/privacy'/, 'Privacy policy needs a stable public URL')
+  assert.match(router, /name: 'privacy-policy'/, 'Privacy policy route name should remain stable')
+  assert.doesNotMatch(
+    router.match(/\{\s*path: '\/privacy'[\s\S]*?\n\s*\}/)?.[0] || '',
+    /requiresAuth/,
+    'Privacy policy must not require authentication'
+  )
+  assert.match(login, /to="\/privacy"/, 'Login page should expose the privacy policy')
+  assert.match(privacy, /暗号化したデータベースバックアップ/, 'Policy must disclose backup data')
+  assert.match(privacy, /アプリ自身が作成したファイルのみ/, 'Policy must disclose limited Drive access')
+  assert.match(privacy, /第三者へ提供しません/, 'Policy must disclose third-party handling')
+  assert.match(privacy, /アクセス権を取り消す/, 'Policy must explain revocation')
+})
+
 test('Login requests stop loading and report stalled connections', () => {
   const authStore = read('src/stores/auth.ts')
 

@@ -116,6 +116,12 @@ async function handleSubmit() {
           {{ isLoading ? 'ログイン中...' : 'ログイン' }}
         </button>
       </form>
+
+      <p class="text-center text-xs text-slate-500 dark:text-slate-400">
+        <router-link to="/privacy" class="hover:text-indigo-600 dark:hover:text-indigo-400">
+          プライバシーポリシー
+        </router-link>
+      </p>
     </div>
   </div>
 </template>
