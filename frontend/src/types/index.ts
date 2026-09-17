@@ -369,6 +369,12 @@ export interface FileListResponse {
   summary: FileListSummary
 }
 
+export interface UploadEndpoint {
+  base_url: string | null  // When null, upload same-origin
+  token: string | null  // Short-lived token for the direct upload host
+  expires_in?: number | null
+}
+
 export interface GachaSetListResponse {
   items: GachaSet[]
   total: number

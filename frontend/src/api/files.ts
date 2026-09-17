@@ -1,5 +1,6 @@
+import axios from 'axios'
 import apiClient from './client'
-import type { File as FileType, FileListParams, FileListResponse } from '@/types'
+import type { File as FileType, FileListParams, FileListResponse, UploadEndpoint } from '@/types'
 
 export const filesApi = {
   async list(projectId: number, params?: FileListParams): Promise<FileListResponse> {
@@ -29,14 +30,19 @@ export const filesApi = {
       formData.append('stock_quantity', String(stockQuantity))
     }
 
-    const response = await apiClient.post<FileType>(
+    // If an upload URL has been issued, upload directly to that host (bypassing the CF proxy's
+    // 100MB limit); if not issued (null), upload same-origin as before
+    const { data: endpoint } = await apiClient.get<UploadEndpoint>('/uploads/endpoint')
+    const client = endpoint.base_url
+      ? axios.create({ baseURL: `${endpoint.base_url}/api`, withCredentials: false })
+      : apiClient
+    const headers: Record<string, string> = { 'Content-Type': 'multipart/form-data' }
+    if (endpoint.token) headers.Authorization = `Bearer ${endpoint.token}`
+
+    const response = await client.post<FileType>(
       `/projects/${projectId}/files/upload`,
       formData,
-      {
-        headers: {
-          'Content-Type': 'multipart/form-data',
-        },
-      }
+      { headers }
     )
     return response.data
   },
