@@ -97,7 +97,7 @@ class TestFileUploadOperations:
 
                 read_count = [0]
 
-                async def mock_read():
+                async def mock_read(size: int = -1):
                     if read_count[0] == 0:
                         read_count[0] += 1
                         return b"Test content for upload"
@@ -134,8 +134,12 @@ class TestFileUploadOperations:
                 mock_file.filename = "test_upload.pdf"
                 mock_file.content_type = "application/pdf"
 
-                async def mock_read():
-                    return b"Test content for upload"
+                read_count = [0]
+                async def mock_read(size: int = -1):
+                    if read_count[0] == 0:
+                        read_count[0] += 1
+                        return b"Test content for upload"
+                    return b""
 
                 mock_file.read = mock_read
 
@@ -153,25 +157,71 @@ class TestFileUploadOperations:
 
     @pytest.mark.asyncio
     async def test_upload_file_too_large(self, db_session, test_project, test_user):
-        """Test file upload with size exceeding limit."""
-        mock_file = MagicMock()
-        mock_file.filename = "large.pdf"
-        mock_file.content_type = "application/pdf"
+        """Test oversized upload is rejected mid-stream and leaves no partial file."""
+        temp_dir = tempfile.mkdtemp()
 
-        async def mock_read():
-            return b"x" * 200000000  # 200MB
+        try:
+            with patch('app.services.file_upload.settings.UPLOAD_DIR', temp_dir):
+                mock_file = MagicMock()
+                mock_file.filename = "large.pdf"
+                mock_file.content_type = "application/pdf"
 
-        mock_file.read = mock_read
+                read_count = [0]
 
-        from fastapi import HTTPException
-        with pytest.raises(HTTPException) as exc_info:
-            await upload_file(
-                db=db_session,
-                project_id=test_project.id,
-                file=mock_file,
-                user_id=test_user.id
-            )
-        assert exc_info.value.status_code == 413
+                async def mock_read(size: int = -1):
+                    # Single 200MB chunk: bigger than the 100MB limit.
+                    if read_count[0] == 0:
+                        read_count[0] += 1
+                        return b"x" * 200000000
+                    return b""
+
+                mock_file.read = mock_read
+
+                from fastapi import HTTPException
+                with pytest.raises(HTTPException) as exc_info:
+                    await upload_file(
+                        db=db_session,
+                        project_id=test_project.id,
+                        file=mock_file,
+                        user_id=test_user.id
+                    )
+                assert exc_info.value.status_code == 413
+                # 中途ファイルは残らない
+                leftovers = list(Path(temp_dir).glob("projects/*/*"))
+                assert leftovers == []
+        finally:
+            shutil.rmtree(temp_dir, ignore_errors=True)
+
+    @pytest.mark.asyncio
+    async def test_upload_file_multichunk_stream(self, db_session, test_project, test_user):
+        """Test multi-chunk streaming upload assembles the exact file content and size."""
+        temp_dir = tempfile.mkdtemp()
+        chunks = [b"a" * 1024 * 1024, b"b" * 512 * 1024, b"tail"]
+
+        try:
+            with patch('app.services.file_upload.settings.UPLOAD_DIR', temp_dir):
+                mock_file = MagicMock()
+                mock_file.filename = "multi.pdf"
+                mock_file.content_type = "application/octet-stream"
+
+                async def mock_read(size: int = -1):
+                    return chunks.pop(0) if chunks else b""
+
+                mock_file.read = mock_read
+
+                file_record = await upload_file(
+                    db=db_session,
+                    project_id=test_project.id,
+                    file=mock_file,
+                    user_id=test_user.id
+                )
+
+                expected = b"".join([b"a" * 1024 * 1024, b"b" * 512 * 1024, b"tail"])
+                assert file_record.file_size == len(expected)
+                with open(file_record.file_path, "rb") as f:
+                    assert f.read() == expected
+        finally:
+            shutil.rmtree(temp_dir, ignore_errors=True)
 
     @pytest.mark.asyncio
     async def test_get_project_files(self, db_session, test_project, test_file):

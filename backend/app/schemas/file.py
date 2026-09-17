@@ -54,3 +54,9 @@ class TextEntryCreate(BaseModel):
 class FileStockUpdate(BaseModel):
     """Schema for updating file stock. NULL means unlimited."""
     stock_quantity: Optional[int] = Field(None, ge=0)
+
+class UploadEndpointResponse(BaseModel):
+    """Issued direct-upload target for clients (URL発行)."""
+    base_url: Optional[str] = None  # None = upload same-origin
+    token: Optional[str] = None  # short-lived bearer token for the upload host
+    expires_in: Optional[int] = None  # seconds until the token expires

@@ -46,6 +46,11 @@ class Settings(BaseSettings):
     # File Upload
     UPLOAD_DIR: str = "uploads"
     MAX_FILE_SIZE: int = 100 * 1024 * 1024  # 100MB
+    # Direct upload host base URL (e.g. https://upload.klinglab.site/gatyabox).
+    # When set, GET /api/uploads/endpoint issues this URL plus a short-lived
+    # token so clients upload there directly, bypassing the CF 100MB proxy
+    # limit. Empty = clients upload same-origin as before.
+    UPLOAD_BASE_URL: str = ""
     DEFAULT_STORAGE_QUOTA_BYTES: int = 100 * 1024 * 1024  # 100MB per user
     ALLOWED_EXTENSIONS: set = {
         "jpg", "jpeg", "png", "gif", "webp", "bmp", "tiff", "ico",  # Images

@@ -7,7 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.database import get_db
 from app.models.user import User
 from app.routers.auth import get_current_user
-from app.schemas.file import FileResponse, FileListResponse, FileListSummary, TextEntryCreate, FileStockUpdate
+from app.schemas.file import FileResponse, FileListResponse, FileListSummary, TextEntryCreate, FileStockUpdate, UploadEndpointResponse
 from app.services.file_upload import (
     upload_file,
     create_text_entry,
@@ -16,6 +16,8 @@ from app.services.file_upload import (
     update_file_stock,
 )
 from app.services.project import is_project_owner
+from app.config import settings
+from app.utils.security import create_access_token
 
 
 router = APIRouter()
@@ -47,6 +49,28 @@ async def upload_project_file(
     )
 
     return FileResponse.model_validate(file_record)
+
+@router.get("/uploads/endpoint", response_model=UploadEndpointResponse)
+async def get_upload_endpoint(
+    current_user: User = Depends(get_current_user)
+):
+    """
+    Issue the upload target for direct file uploads (URL発行).
+
+    When a direct upload host is configured (UPLOAD_BASE_URL), returns its
+    base URL and a short-lived bearer token; clients upload to
+    ``{base_url}/api/projects/{id}/files/upload`` with
+    ``Authorization: Bearer {token}``. With no direct host configured,
+    base_url is null and clients upload same-origin with cookies as before.
+    """
+    if not settings.UPLOAD_BASE_URL:
+        return UploadEndpointResponse(base_url=None, token=None)
+    token = create_access_token(data={"sub": current_user.id})
+    return UploadEndpointResponse(
+        base_url=settings.UPLOAD_BASE_URL.rstrip("/"),
+        token=token,
+        expires_in=settings.ACCESS_TOKEN_EXPIRE_MINUTES * 60,
+    )
 
 
 @router.get("/projects/{project_id}/files", response_model=FileListResponse)

@@ -13,6 +13,9 @@ from app.config import settings
 from app.models.file import File
 from app.models.user import User
 
+# Chunk size for streaming uploads to disk (1MB).
+UPLOAD_CHUNK_SIZE = 1024 * 1024
+
 
 def get_upload_path(project_id: int) -> Path:
     """Get the upload directory path for a project."""
@@ -86,42 +89,48 @@ async def upload_file(
     upload_dir = get_upload_path(project_id)
     file_path = upload_dir / filename
 
-    # Read file content
-    content = await file.read()
-    file_size = len(content)
+    # Stream the file to disk in chunks, enforcing the size limit while
+    # reading so oversized uploads never buffer fully in memory.
+    file_size = 0
+    try:
+        async with aiofiles.open(file_path, 'wb') as f:
+            while True:
+                chunk = await file.read(UPLOAD_CHUNK_SIZE)
+                if not chunk:
+                    break
+                file_size += len(chunk)
+                if file_size > settings.MAX_FILE_SIZE:
+                    raise HTTPException(
+                        status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+                        detail=f"ファイルサイズが大きすぎます（最大 {settings.MAX_FILE_SIZE // 1024 // 1024}MB）"
+                    )
+                await f.write(chunk)
 
-    # Check file size
-    if file_size > settings.MAX_FILE_SIZE:
-        raise HTTPException(
-            status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
-            detail=f"ファイルサイズが大きすぎます（最大 {settings.MAX_FILE_SIZE // 1024 // 1024}MB）"
-        )
-
-    # Check storage quota for the user
-    user_result = await db.execute(select(User).where(User.id == user_id))
-    user = user_result.scalar_one_or_none()
-    if user and user.storage_quota_bytes is not None:
-        # テキストエントリー(file_size=0)はクォータ対象外なので実際のファイルのみ集計
-        current_usage = await db.scalar(
-            select(func.coalesce(func.sum(File.file_size), 0)).where(
-                File.uploaded_by == user_id,
-                File.file_type == 'file'
-            )
-        ) or 0
-        if current_usage + file_size > user.storage_quota_bytes:
-            remaining = max(0, user.storage_quota_bytes - current_usage)
-            raise HTTPException(
-                status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
-                detail=(
-                    f"ストレージ容量の上限に達しています。"
-                    f"残り {remaining / 1024 / 1024:.1f}MB / "
-                    f"アップロードファイル: {file_size / 1024 / 1024:.1f}MB"
+        # Check storage quota for the user
+        user_result = await db.execute(select(User).where(User.id == user_id))
+        user = user_result.scalar_one_or_none()
+        if user and user.storage_quota_bytes is not None:
+            # テキストエントリー(file_size=0)はクォータ対象外なので実際のファイルのみ集計
+            current_usage = await db.scalar(
+                select(func.coalesce(func.sum(File.file_size), 0)).where(
+                    File.uploaded_by == user_id,
+                    File.file_type == 'file'
                 )
-            )
-
-    # Save file
-    async with aiofiles.open(file_path, 'wb') as f:
-        await f.write(content)
+            ) or 0
+            if current_usage + file_size > user.storage_quota_bytes:
+                remaining = max(0, user.storage_quota_bytes - current_usage)
+                raise HTTPException(
+                    status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+                    detail=(
+                        f"ストレージ容量の上限に達しています。"
+                        f"残り {remaining / 1024 / 1024:.1f}MB / "
+                        f"アップロードファイル: {file_size / 1024 / 1024:.1f}MB"
+                    )
+                )
+    except HTTPException:
+        # 拒否されたアップロードの中途ファイルは残さない
+        file_path.unlink(missing_ok=True)
+        raise
 
     # Create database record
     file_record = File(

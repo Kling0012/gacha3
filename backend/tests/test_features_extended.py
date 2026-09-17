@@ -48,7 +48,11 @@ class TestFileUploadWithRealFiles:
                 # Minimal PDF content (header)
                 pdf_content = b"%PDF-1.4\n%mock pdf content\n%%EOF"
 
-                async def mock_read():
+                read_done = [False]
+                async def mock_read(size: int = -1):
+                    if read_done[0]:
+                        return b""
+                    read_done[0] = True
                     return pdf_content
 
                 mock_file.read = mock_read
@@ -82,7 +86,11 @@ class TestFileUploadWithRealFiles:
                 # Minimal PNG header
                 png_content = b"\x89PNG\r\n\x1a\n" + b"x" * 1024
 
-                async def mock_read():
+                read_done = [False]
+                async def mock_read(size: int = -1):
+                    if read_done[0]:
+                        return b""
+                    read_done[0] = True
                     return png_content
 
                 mock_file.read = mock_read
@@ -113,7 +121,11 @@ class TestFileUploadWithRealFiles:
                     mock_file.filename = f"file.{ext}"
                     mock_file.content_type = "application/octet-stream"
 
-                    async def mock_read():
+                    read_done = [False]
+                    async def mock_read(size: int = -1):
+                        if read_done[0]:
+                            return b""
+                        read_done[0] = True
                         return b"content"
 
                     mock_file.read = mock_read
@@ -137,7 +149,7 @@ class TestFileUploadWithRealFiles:
         mock_file.filename = "malicious.exe"
         mock_file.content_type = "application/octet-stream"
 
-        async def mock_read():
+        async def mock_read(size: int = -1):
             return b"binary"
 
         mock_file.read = mock_read
