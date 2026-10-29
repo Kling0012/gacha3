@@ -57,7 +57,6 @@ services:
     env_file:
       - ./backend/.env
     environment:
-      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@db:5432/${POSTGRES_DB:-gacha3}
       REDIS_URL: redis://redis:6379/0
     volumes:
       - backend_uploads:/app/uploads
