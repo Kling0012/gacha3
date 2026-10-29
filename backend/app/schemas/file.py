@@ -60,3 +60,19 @@ class UploadEndpointResponse(BaseModel):
     base_url: Optional[str] = None  # None = upload same-origin
     token: Optional[str] = None  # short-lived bearer token for the upload host
     expires_in: Optional[int] = None  # seconds until the token expires
+
+
+class ChunkedUploadCreate(BaseModel):
+    """チャンクアップロードセッション作成リクエスト。"""
+    filename: str
+    size: int
+    content_type: Optional[str] = None
+    stock_quantity: Optional[int] = Field(None, ge=0)
+
+
+class ChunkedUploadSessionResponse(BaseModel):
+    """チャンクアップロードセッションの状態（作成時・再開用）。"""
+    upload_id: str
+    chunk_size: int
+    total_chunks: int
+    received: List[int]

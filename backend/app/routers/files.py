@@ -2,18 +2,30 @@
 File router for file upload and management.
 """
 from typing import Literal
-from fastapi import APIRouter, Depends, HTTPException, status, UploadFile, File as FastAPIFile, Form, Query
+from fastapi import APIRouter, Depends, HTTPException, Request, status, UploadFile, File as FastAPIFile, Form, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 from app.database import get_db
 from app.models.user import User
 from app.routers.auth import get_current_user
-from app.schemas.file import FileResponse, FileListResponse, FileListSummary, TextEntryCreate, FileStockUpdate, UploadEndpointResponse
+from app.schemas.file import (
+    FileResponse, FileListResponse, FileListSummary, TextEntryCreate, FileStockUpdate,
+    UploadEndpointResponse, ChunkedUploadCreate, ChunkedUploadSessionResponse,
+)
 from app.services.file_upload import (
     upload_file,
     create_text_entry,
     get_project_files,
     delete_file,
     update_file_stock,
+)
+from app.services.chunked_upload import (
+    cleanup_expired_sessions,
+    complete_upload,
+    create_upload_session,
+    discard_session,
+    get_upload_session,
+    list_received_chunks,
+    write_chunk,
 )
 from app.services.project import is_project_owner
 from app.config import settings
@@ -71,6 +83,116 @@ async def get_upload_endpoint(
         token=token,
         expires_in=settings.ACCESS_TOKEN_EXPIRE_MINUTES * 60,
     )
+
+
+@router.post(
+    "/projects/{project_id}/files/uploads",
+    response_model=ChunkedUploadSessionResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+async def create_chunked_upload(
+    project_id: int,
+    data: ChunkedUploadCreate,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db)
+):
+    """
+    チャンク分割アップロードのセッションを作成する（Project Admin only）。
+    Cloudflare の 100MB ボディ制限を回避するため、ファイルを
+    chunk_size ずつに分けて PUT /api/uploads/{upload_id}/chunks/{index} で送る。
+    """
+    if not await is_project_owner(db, current_user.id, project_id):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="この操作にはプロジェクト管理者権限が必要です"
+        )
+
+    # 作成時に TTL を過ぎたセッションを掃除する（失敗しても作成は妨げない）
+    cleanup_expired_sessions()
+
+    session = await create_upload_session(
+        db=db,
+        project_id=project_id,
+        user_id=current_user.id,
+        filename=data.filename,
+        size=data.size,
+        content_type=data.content_type,
+        stock_quantity=data.stock_quantity,
+    )
+    return ChunkedUploadSessionResponse(**session)
+
+
+@router.put(
+    "/uploads/{upload_id}/chunks/{index}",
+    status_code=status.HTTP_204_NO_CONTENT,
+)
+async def upload_chunk(
+    upload_id: str,
+    index: int,
+    request: Request,
+    current_user: User = Depends(get_current_user)
+):
+    """
+    チャンク（生バイト列）を送る。同じ index の再送は上書きで成功する（冪等）。
+    長さは最後以外 chunk_size、最後は size - chunk_size*(total_chunks-1)。
+    """
+    meta = await get_upload_session(upload_id, current_user.id)
+    content_length = request.headers.get("content-length")
+    if content_length is not None and not content_length.isdigit():
+        content_length = None
+    await write_chunk(
+        meta,
+        index,
+        request.stream(),
+        content_length=int(content_length) if content_length is not None else None,
+    )
+
+
+@router.get(
+    "/uploads/{upload_id}",
+    response_model=ChunkedUploadSessionResponse,
+)
+async def get_chunked_upload_status(
+    upload_id: str,
+    current_user: User = Depends(get_current_user)
+):
+    """チャンクアップロードの受信済み状態を返す（再開用）。"""
+    meta = await get_upload_session(upload_id, current_user.id)
+    return ChunkedUploadSessionResponse(
+        upload_id=meta["upload_id"],
+        chunk_size=meta["chunk_size"],
+        total_chunks=meta["total_chunks"],
+        received=list_received_chunks(meta),
+    )
+
+
+@router.post(
+    "/uploads/{upload_id}/complete",
+    response_model=FileResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+async def complete_chunked_upload(
+    upload_id: str,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db)
+):
+    """受信済みチャンクを 1 つのファイルに確定し、File レコードを作る。"""
+    meta = await get_upload_session(upload_id, current_user.id)
+    file_record = await complete_upload(db, meta)
+    return FileResponse.model_validate(file_record)
+
+
+@router.delete(
+    "/uploads/{upload_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+)
+async def abort_chunked_upload(
+    upload_id: str,
+    current_user: User = Depends(get_current_user)
+):
+    """チャンクアップロードのセッションを中止して消す。"""
+    meta = await get_upload_session(upload_id, current_user.id)
+    discard_session(meta["upload_id"])
 
 
 @router.get("/projects/{project_id}/files", response_model=FileListResponse)
