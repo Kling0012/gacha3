@@ -32,14 +32,19 @@ def generate_filename(original_name: str) -> str:
 
 def validate_file(file: UploadFile) -> None:
     """Validate uploaded file."""
-    if not file.filename:
+    validate_file_name_and_type(file.filename, file.content_type)
+
+
+def validate_file_name_and_type(filename: Optional[str], content_type: Optional[str]) -> None:
+    """Validate a filename extension and Content-Type (shared by single and chunked uploads)."""
+    if not filename:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="ファイル名がありません"
         )
 
     # Check extension
-    ext = Path(file.filename).suffix.lstrip('.').lower()
+    ext = Path(filename).suffix.lstrip('.').lower()
     if ext not in settings.ALLOWED_EXTENSIONS:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -47,7 +52,7 @@ def validate_file(file: UploadFile) -> None:
         )
 
     # Check Content-Type against dangerous types
-    if file.content_type:
+    if content_type:
         _DANGEROUS_MIME_TYPES = {
             "application/x-msdownload", "application/x-msdos-program",
             "application/x-executable", "application/x-sh",
@@ -55,12 +60,70 @@ def validate_file(file: UploadFile) -> None:
             "text/x-php", "application/x-httpd-php",
             "application/java-archive", "application/x-apple-diskimage",
         }
-        normalized = file.content_type.lower().split(";")[0].strip()
+        normalized = content_type.lower().split(";")[0].strip()
         if normalized in _DANGEROUS_MIME_TYPES:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="危険なファイル形式はアップロードできません"
             )
+
+
+async def check_storage_quota(db: AsyncSession, user_id: int, file_size: int) -> None:
+    """
+    Raise 413 if adding file_size bytes would exceed the user's storage quota.
+    Text entries (file_size=0) are not counted against the quota.
+    """
+    user_result = await db.execute(select(User).where(User.id == user_id))
+    user = user_result.scalar_one_or_none()
+    if user and user.storage_quota_bytes is not None:
+        # テキストエントリー(file_size=0)はクォータ対象外なので実際のファイルのみ集計
+        current_usage = await db.scalar(
+            select(func.coalesce(func.sum(File.file_size), 0)).where(
+                File.uploaded_by == user_id,
+                File.file_type == 'file'
+            )
+        ) or 0
+        if current_usage + file_size > user.storage_quota_bytes:
+            remaining = max(0, user.storage_quota_bytes - current_usage)
+            raise HTTPException(
+                status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+                detail=(
+                    f"ストレージ容量の上限に達しています。"
+                    f"残り {remaining / 1024 / 1024:.1f}MB / "
+                    f"アップロードファイル: {file_size / 1024 / 1024:.1f}MB"
+                )
+            )
+
+
+async def create_file_record(
+    db: AsyncSession,
+    project_id: int,
+    filename: str,
+    original_name: str,
+    file_path: str,
+    file_size: int,
+    mime_type: Optional[str],
+    user_id: int,
+    stock_quantity: Optional[int] = None,
+) -> File:
+    """Create and commit a File record for an uploaded file."""
+    file_record = File(
+        project_id=project_id,
+        filename=filename,
+        original_name=original_name,
+        file_path=file_path,
+        file_size=file_size,
+        mime_type=mime_type,
+        uploaded_by=user_id,
+        file_type='file',
+        stock_quantity=stock_quantity,
+    )
+
+    db.add(file_record)
+    await db.commit()
+    await db.refresh(file_record)
+
+    return file_record
 
 
 async def upload_file(
@@ -107,47 +170,24 @@ async def upload_file(
                 await f.write(chunk)
 
         # Check storage quota for the user
-        user_result = await db.execute(select(User).where(User.id == user_id))
-        user = user_result.scalar_one_or_none()
-        if user and user.storage_quota_bytes is not None:
-            # テキストエントリー(file_size=0)はクォータ対象外なので実際のファイルのみ集計
-            current_usage = await db.scalar(
-                select(func.coalesce(func.sum(File.file_size), 0)).where(
-                    File.uploaded_by == user_id,
-                    File.file_type == 'file'
-                )
-            ) or 0
-            if current_usage + file_size > user.storage_quota_bytes:
-                remaining = max(0, user.storage_quota_bytes - current_usage)
-                raise HTTPException(
-                    status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
-                    detail=(
-                        f"ストレージ容量の上限に達しています。"
-                        f"残り {remaining / 1024 / 1024:.1f}MB / "
-                        f"アップロードファイル: {file_size / 1024 / 1024:.1f}MB"
-                    )
-                )
+        await check_storage_quota(db, user_id, file_size)
     except HTTPException:
         # 拒否されたアップロードの中途ファイルは残さない
         file_path.unlink(missing_ok=True)
         raise
 
     # Create database record
-    file_record = File(
+    file_record = await create_file_record(
+        db=db,
         project_id=project_id,
         filename=filename,
         original_name=file.filename,
         file_path=str(file_path),
         file_size=file_size,
         mime_type=file.content_type,
-        uploaded_by=user_id,
-        file_type='file',
+        user_id=user_id,
         stock_quantity=stock_quantity,
     )
-
-    db.add(file_record)
-    await db.commit()
-    await db.refresh(file_record)
 
     return file_record
 
