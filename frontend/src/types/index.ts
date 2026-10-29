@@ -375,6 +375,13 @@ export interface UploadEndpoint {
   expires_in?: number | null
 }
 
+export interface ChunkedUploadSession {
+  upload_id: string
+  chunk_size: number
+  total_chunks: number
+  received: number[]
+}
+
 export interface GachaSetListResponse {
   items: GachaSet[]
   total: number

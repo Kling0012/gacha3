@@ -29,6 +29,8 @@ const selectedFiles = ref<FileList | null>(null)
 const deletingId = ref<number | null>(null)
 const savingStockId = ref<number | null>(null)
 const uploadStockInput = ref('')
+const uploadProgress = ref<{ index: number; count: number; name: string; loaded: number; total: number } | null>(null)
+let uploadAbort: AbortController | null = null
 const stockInputs = ref<Record<number, string>>({})
 
 const searchQuery = ref('')
@@ -146,22 +148,53 @@ async function handleUpload() {
 
   isUploading.value = true
   uploadError.value = ''
+  uploadAbort = new AbortController()
+  const files = Array.from(selectedFiles.value)
 
   try {
     const stockQuantity = parseStockInput(uploadStockInput.value)
-    for (let i = 0; i < selectedFiles.value.length; i++) {
-      await filesApi.upload(projectId, selectedFiles.value[i], stockQuantity)
+    for (let i = 0; i < files.length; i++) {
+      const file = files[i]
+      uploadProgress.value = { index: i + 1, count: files.length, name: file.name, loaded: 0, total: file.size }
+      await filesApi.upload(projectId, file, stockQuantity, {
+        signal: uploadAbort.signal,
+        onProgress: (loaded, total) => {
+          uploadProgress.value = { index: i + 1, count: files.length, name: file.name, loaded, total }
+        },
+      })
     }
     showUploadModal.value = false
     selectedFiles.value = null
     uploadStockInput.value = ''
     await loadFiles()
   } catch (e: any) {
-    uploadError.value = e.response?.data?.detail || e.message || 'アップロードに失敗しました'
+    if (uploadAbort?.signal.aborted) {
+      uploadError.value = 'アップロードを中止しました'
+    } else {
+      uploadError.value = e.response?.data?.detail || e.message || 'アップロードに失敗しました'
+    }
+    // Files finished before the failure are already registered
+    await loadFiles()
   } finally {
     isUploading.value = false
+    uploadProgress.value = null
+    uploadAbort = null
   }
 }
+
+function cancelUpload() {
+  if (isUploading.value) {
+    uploadAbort?.abort()
+  } else {
+    showUploadModal.value = false
+  }
+}
+
+const uploadPercent = computed(() => {
+  const p = uploadProgress.value
+  if (!p || p.total === 0) return 0
+  return Math.min(100, Math.floor((p.loaded / p.total) * 100))
+})
 
 async function handleAddTextEntry() {
   if (!textForm.value.label.trim() || !textForm.value.content.trim()) {
@@ -650,9 +683,29 @@ onActivated(() => {
           <p class="form-hint mt-1">空欄にすると無限在庫になります</p>
         </div>
 
+        <div v-if="uploadProgress" class="space-y-1.5" data-testid="upload-progress">
+          <div class="flex items-baseline justify-between gap-3 text-sm">
+            <span class="min-w-0 truncate font-medium text-slate-700 dark:text-slate-200" :title="uploadProgress.name">
+              {{ uploadProgress.name }}
+            </span>
+            <span class="shrink-0 tabular-nums text-slate-500 dark:text-slate-400">
+              <template v-if="uploadProgress.count > 1">{{ uploadProgress.index }}/{{ uploadProgress.count }} · </template>{{ uploadPercent }}%
+            </span>
+          </div>
+          <div class="h-2 overflow-hidden rounded-full bg-slate-200 dark:bg-slate-700">
+            <div
+              class="h-full rounded-full bg-indigo-500 transition-[width] duration-300"
+              :style="{ width: `${uploadPercent}%` }"
+            />
+          </div>
+          <p class="text-xs tabular-nums text-slate-500 dark:text-slate-400">
+            {{ formatFileSize(uploadProgress.loaded) }} / {{ formatFileSize(uploadProgress.total) }}
+          </p>
+        </div>
+
         <div class="flex justify-end gap-2">
-          <button @click="showUploadModal = false" class="btn btn-secondary">
-            キャンセル
+          <button @click="cancelUpload" class="btn btn-secondary">
+            {{ isUploading ? '中止' : 'キャンセル' }}
           </button>
           <button
             @click="handleUpload"
