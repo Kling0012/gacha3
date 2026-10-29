@@ -112,7 +112,14 @@ if ! docker info > /dev/null 2>&1; then
     exit 1
 fi
 
-if ! docker ps --format '{{.Names}}' | grep -qx "$DB_CONTAINER"; then
+if [ "$ENV" = "prod" ]; then
+    # 本番DBはNeon: backend/.env の DATABASE_URL (postgresql+asyncpg://...) を libpq 形式に変換して使う
+    NEON_URL=$(grep -E '^DATABASE_URL=' backend/.env | head -1 | cut -d= -f2- | sed 's|postgresql+asyncpg://|postgresql://|' | sed 's|?ssl=|?sslmode=|')
+    if [ -z "$NEON_URL" ]; then
+        echo "$LOG_PREFIX ERROR: backend/.env に DATABASE_URL がありません" >&2
+        exit 1
+    fi
+elif ! docker ps --format '{{.Names}}' | grep -qx "$DB_CONTAINER"; then
     echo "$LOG_PREFIX ERROR: DBコンテナが起動していません: $DB_CONTAINER" >&2
     exit 1
 fi
@@ -125,14 +132,24 @@ fi
 echo "$LOG_PREFIX DBダンプ取得中..."
 
 db_success=false
-docker exec "$DB_CONTAINER" pg_dump \
-    -U "$DB_USER" \
-    -d "$DB_NAME" \
-    --format=custom \
-    --no-owner \
-    --no-acl \
-    > "$DB_FILE" 2>/dev/null \
-    && db_success=true
+if [ "$ENV" = "prod" ]; then
+    docker run --rm postgres:15-alpine pg_dump \
+        --dbname="$NEON_URL" \
+        --format=custom \
+        --no-owner \
+        --no-acl \
+        > "$DB_FILE" 2>/dev/null \
+        && db_success=true
+else
+    docker exec "$DB_CONTAINER" pg_dump \
+        -U "$DB_USER" \
+        -d "$DB_NAME" \
+        --format=custom \
+        --no-owner \
+        --no-acl \
+        > "$DB_FILE" 2>/dev/null \
+        && db_success=true
+fi
 
 if [ "$db_success" = true ]; then
     DB_SIZE=$(du -h "$DB_FILE" | cut -f1)
