@@ -190,13 +190,88 @@ class TestChunkedUpload:
         resp = await _put_chunk(client, test_user_token, upload_id, 3, b"x" * CHUNK_SIZE)
         assert resp.status_code == 400
 
-    # NOTE: the intended behavior "an oversized resend clears the received
-    # marker for that index (and complete then returns 409)" is NOT covered
-    # here: the current implementation rejects oversize chunks via the
-    # Content-Length pre-check in write_chunk, which sits OUTSIDE the
-    # try/except that unlinks the marker, so previously-received chunks stay
-    # marked and complete succeeds with wrong data. Reported to Claude;
-    # excluded from the commit per instructions.
+    @pytest.mark.asyncio
+    async def test_oversized_resend_rejected_by_content_length_keeps_data(
+        self, client, test_project, test_user_token
+    ):
+        """A too-long resend rejected via the Content-Length pre-check writes
+        nothing, so the previously received chunk stays marked and the
+        assembled file is the original bytes."""
+        resp = await _start(client, test_user_token, test_project.id)
+        upload_id = resp.json()["upload_id"]
+
+        for index in (0, 1, 2):
+            chunk = DATA[index * CHUNK_SIZE:(index + 1) * CHUNK_SIZE]
+            resp = await _put_chunk(client, test_user_token, upload_id, index, chunk)
+            assert resp.status_code == 204
+
+        # bytes body → httpx sets Content-Length → 413 before reading the stream
+        resp = await _put_chunk(
+            client, test_user_token, upload_id, 0, b"x" * (CHUNK_SIZE * 2)
+        )
+        assert resp.status_code == 413
+
+        resp = await client.get(f"/api/uploads/{upload_id}", headers=_auth(test_user_token))
+        assert resp.status_code == 200
+        assert resp.json()["received"] == [0, 1, 2]
+
+        resp = await client.post(
+            f"/api/uploads/{upload_id}/complete", headers=_auth(test_user_token)
+        )
+        assert resp.status_code == 201
+        data = resp.json()
+        saved = Path(settings.UPLOAD_DIR) / "projects" / str(test_project.id) / data["filename"]
+        assert saved.read_bytes() == DATA
+
+    @pytest.mark.asyncio
+    async def test_oversized_resend_detected_in_stream_clears_marker(
+        self, client, test_project, test_user_token
+    ):
+        """Without Content-Length (chunked transfer), oversize is detected
+        while streaming after partial writes, so the chunk's received marker
+        is cleared: complete returns 409 until the chunk is resent correctly."""
+        resp = await _start(client, test_user_token, test_project.id)
+        upload_id = resp.json()["upload_id"]
+
+        for index in (0, 1, 2):
+            chunk = DATA[index * CHUNK_SIZE:(index + 1) * CHUNK_SIZE]
+            resp = await _put_chunk(client, test_user_token, upload_id, index, chunk)
+            assert resp.status_code == 204
+
+        async def oversized_stream():
+            payload = b"x" * (CHUNK_SIZE * 2)
+            yield payload[:CHUNK_SIZE]
+            yield payload[CHUNK_SIZE:]
+
+        # async generator as content → chunked transfer, no Content-Length
+        resp = await client.put(
+            f"/api/uploads/{upload_id}/chunks/0",
+            content=oversized_stream(),
+            headers=_auth(test_user_token),
+        )
+        assert resp.status_code == 413
+
+        resp = await client.get(f"/api/uploads/{upload_id}", headers=_auth(test_user_token))
+        assert resp.status_code == 200
+        assert 0 not in resp.json()["received"]
+
+        resp = await client.post(
+            f"/api/uploads/{upload_id}/complete", headers=_auth(test_user_token)
+        )
+        assert resp.status_code == 409
+        assert "0" in resp.json()["detail"]
+
+        # Resend chunk 0 correctly and the session completes
+        resp = await _put_chunk(client, test_user_token, upload_id, 0, DATA[0:CHUNK_SIZE])
+        assert resp.status_code == 204
+
+        resp = await client.post(
+            f"/api/uploads/{upload_id}/complete", headers=_auth(test_user_token)
+        )
+        assert resp.status_code == 201
+        data = resp.json()
+        saved = Path(settings.UPLOAD_DIR) / "projects" / str(test_project.id) / data["filename"]
+        assert saved.read_bytes() == DATA
 
     @pytest.mark.asyncio
     async def test_other_user_session_operations_return_404(
