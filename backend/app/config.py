@@ -51,6 +51,11 @@ class Settings(BaseSettings):
     # token so clients upload there directly, bypassing the CF 100MB proxy
     # limit. Empty = clients upload same-origin as before.
     UPLOAD_BASE_URL: str = ""
+    # Chunked upload (server-side reassembly): files are sent in chunks of
+    # UPLOAD_CHUNK_BYTES so each request stays under the CF 100MB body limit.
+    # Sessions older than UPLOAD_SESSION_TTL_SECONDS are discarded.
+    UPLOAD_CHUNK_BYTES: int = 16 * 1024 * 1024
+    UPLOAD_SESSION_TTL_SECONDS: int = 24 * 3600
     DEFAULT_STORAGE_QUOTA_BYTES: int = 100 * 1024 * 1024  # 100MB per user
     ALLOWED_EXTENSIONS: set = {
         "jpg", "jpeg", "png", "gif", "webp", "bmp", "tiff", "ico",  # Images
