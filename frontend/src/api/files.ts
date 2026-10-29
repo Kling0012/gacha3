@@ -1,6 +1,23 @@
 import axios from 'axios'
 import apiClient from './client'
-import type { File as FileType, FileListParams, FileListResponse, UploadEndpoint } from '@/types'
+import type { File as FileType, FileListParams, FileListResponse, ChunkedUploadSession } from '@/types'
+
+const CHUNK_CONCURRENCY = 3
+const CHUNK_ATTEMPTS = 4
+
+export interface UploadOptions {
+  onProgress?: (loaded: number, total: number) => void
+  signal?: AbortSignal
+}
+
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
+
+// Network errors and 5xx/429 are worth retrying; 4xx means the request itself is wrong.
+function isRetryable(e: unknown): boolean {
+  if (axios.isCancel(e)) return false
+  const status = axios.isAxiosError(e) ? e.response?.status : undefined
+  return status === undefined || status >= 500 || status === 429
+}
 
 export const filesApi = {
   async list(projectId: number, params?: FileListParams): Promise<FileListResponse> {
@@ -23,28 +40,87 @@ export const filesApi = {
     return allItems
   },
 
-  async upload(projectId: number, file: File, stockQuantity?: number | null): Promise<FileType> {
-    const formData = new FormData()
-    formData.append('file', file)
-    if (stockQuantity !== undefined && stockQuantity !== null) {
-      formData.append('stock_quantity', String(stockQuantity))
+  /**
+   * Upload a file in chunks so each request stays under the Cloudflare proxy's
+   * 100MB body limit. Failed chunks are retried; already received chunks are not resent.
+   */
+  async upload(
+    projectId: number,
+    file: File,
+    stockQuantity?: number | null,
+    options: UploadOptions = {},
+  ): Promise<FileType> {
+    const { onProgress, signal } = options
+    const { data: session } = await apiClient.post<ChunkedUploadSession>(
+      `/projects/${projectId}/files/uploads`,
+      {
+        filename: file.name,
+        size: file.size,
+        content_type: file.type || null,
+        stock_quantity: stockQuantity ?? null,
+      },
+      { signal },
+    )
+
+    const chunkBytes = (index: number) =>
+      Math.min(session.chunk_size, file.size - index * session.chunk_size)
+    const loadedByChunk = new Map<number, number>()
+    for (const index of session.received) loadedByChunk.set(index, chunkBytes(index))
+    const report = () => {
+      let loaded = 0
+      for (const bytes of loadedByChunk.values()) loaded += bytes
+      onProgress?.(loaded, file.size)
+    }
+    report()
+
+    const pending: number[] = []
+    for (let i = 0; i < session.total_chunks; i++) {
+      if (!loadedByChunk.has(i)) pending.push(i)
     }
 
-    // If an upload URL has been issued, upload directly to that host (bypassing the CF proxy's
-    // 100MB limit); if not issued (null), upload same-origin as before
-    const { data: endpoint } = await apiClient.get<UploadEndpoint>('/uploads/endpoint')
-    const client = endpoint.base_url
-      ? axios.create({ baseURL: `${endpoint.base_url}/api`, withCredentials: false })
-      : apiClient
-    const headers: Record<string, string> = { 'Content-Type': 'multipart/form-data' }
-    if (endpoint.token) headers.Authorization = `Bearer ${endpoint.token}`
+    const sendChunk = async (index: number) => {
+      const start = index * session.chunk_size
+      const blob = file.slice(start, start + chunkBytes(index))
+      for (let attempt = 1; ; attempt++) {
+        try {
+          await apiClient.put(`/uploads/${session.upload_id}/chunks/${index}`, blob, {
+            headers: { 'Content-Type': 'application/octet-stream' },
+            signal,
+            onUploadProgress: (event) => {
+              loadedByChunk.set(index, event.loaded)
+              report()
+            },
+          })
+          loadedByChunk.set(index, blob.size)
+          report()
+          return
+        } catch (e) {
+          loadedByChunk.delete(index)
+          report()
+          if (signal?.aborted || attempt >= CHUNK_ATTEMPTS || !isRetryable(e)) throw e
+          await sleep(1000 * 2 ** (attempt - 1))
+        }
+      }
+    }
 
-    const response = await client.post<FileType>(
-      `/projects/${projectId}/files/upload`,
-      formData,
-      { headers }
-    )
-    return response.data
+    try {
+      const workers = Array.from({ length: Math.min(CHUNK_CONCURRENCY, pending.length) }, async () => {
+        for (let index = pending.shift(); index !== undefined; index = pending.shift()) {
+          await sendChunk(index)
+        }
+      })
+      await Promise.all(workers)
+      const response = await apiClient.post<FileType>(
+        `/uploads/${session.upload_id}/complete`,
+        undefined,
+        { signal },
+      )
+      return response.data
+    } catch (e) {
+      pending.length = 0
+      await apiClient.delete(`/uploads/${session.upload_id}`).catch(() => undefined)
+      throw e
+    }
   },
 
   async createTextEntry(
