@@ -79,6 +79,7 @@ watch(() => props.show, (show) => {
         >
           <div
             v-if="show"
+            data-modal-panel
             class="w-full bg-white dark:bg-slate-800 rounded-2xl shadow-2xl overflow-hidden"
             :class="sizeClasses[size || 'md']"
           >

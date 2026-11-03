@@ -7,6 +7,8 @@
           :key="toast.id"
           class="pointer-events-auto rounded-lg shadow-lg px-4 py-3 flex items-start gap-3 text-sm font-medium"
           :class="toastClass(toast.type)"
+          @mouseenter="pauseToast(toast.id)"
+          @mouseleave="resumeToast(toast.id)"
         >
           <span class="text-lg leading-none mt-0.5">{{ icon(toast.type) }}</span>
           <span class="flex-1 break-words">{{ toast.message }}</span>
@@ -21,7 +23,7 @@
 import { useToast } from '@/composables/useToast'
 import type { Toast } from '@/composables/useToast'
 
-const { toasts, removeToast } = useToast()
+const { toasts, removeToast, pauseToast, resumeToast } = useToast()
 
 function toastClass(type: Toast['type']): string {
   switch (type) {

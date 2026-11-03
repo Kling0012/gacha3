@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { computed, onActivated, onMounted, ref } from 'vue'
+import { computed, nextTick, onActivated, onMounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { filesApi } from '@/api'
+import { useToast } from '@/composables/useToast'
 import LoadingSpinner from '@/components/common/LoadingSpinner.vue'
 import ErrorMessage from '@/components/common/ErrorMessage.vue'
 import Modal from '@/components/common/Modal.vue'
@@ -13,6 +14,7 @@ import Pagination from '@/components/common/Pagination.vue'
 import type { File as FileType, FileListSummary, FileListParams } from '@/types'
 
 const route = useRoute()
+const toast = useToast()
 const projectId = Number(route.params.projectId)
 
 const files = ref<FileType[]>([])
@@ -135,6 +137,70 @@ async function loadFiles() {
     error.value = e.response?.data?.detail || 'ファイルの読み込みに失敗しました'
   } finally {
     isLoading.value = false
+  }
+}
+
+// 名前の変更（インライン編集）
+const renamingId = ref<number | null>(null)
+const renameInput = ref('')
+const renameError = ref('')
+const isRenaming = ref(false)
+const renameFieldRef = ref<HTMLInputElement | HTMLInputElement[] | null>(null)
+
+async function startRename(file: FileType) {
+  renamingId.value = file.id
+  renameInput.value = file.original_name
+  renameError.value = ''
+  await nextTick()
+  const el = Array.isArray(renameFieldRef.value) ? renameFieldRef.value[0] : renameFieldRef.value
+  el?.focus()
+  el?.select()
+}
+
+function cancelRename() {
+  if (isRenaming.value) return
+  renamingId.value = null
+  renameError.value = ''
+}
+
+async function submitRename(file: FileType) {
+  if (isRenaming.value || renamingId.value !== file.id) return
+  const name = renameInput.value.trim()
+  if (!name) {
+    renameError.value = '名称を入力してください'
+    return
+  }
+  if (name === file.original_name) {
+    cancelRename()
+    return
+  }
+  isRenaming.value = true
+  renameError.value = ''
+  try {
+    const updated = await filesApi.rename(projectId, file.id, name)
+    const target = files.value.find(f => f.id === file.id)
+    if (target) target.original_name = updated.original_name
+    renamingId.value = null
+    toast.success('名称を変更しました')
+  } catch (e: any) {
+    const detail = e.response?.data?.detail
+    renameError.value = typeof detail === 'string' ? detail : '名称を変更できませんでした。255文字以内で、/ \\ や制御文字を含まない名前にしてください'
+  } finally {
+    isRenaming.value = false
+  }
+}
+
+function handleRenameKeydown(e: KeyboardEvent, file: FileType) {
+  if (e.isComposing) return
+  if (e.key === 'Enter') {
+    // Ctrl/Cmd+Enter もここで確定する（全体の確定ショートカットには渡さない）
+    e.preventDefault()
+    e.stopPropagation()
+    submitRename(file)
+  } else if (e.key === 'Escape') {
+    e.preventDefault()
+    e.stopPropagation()
+    cancelRename()
   }
 }
 
@@ -570,8 +636,31 @@ onActivated(() => {
                   <!-- Name -->
                   <td>
                     <div class="max-w-xs">
-                      <p class="truncate font-medium text-slate-900 dark:text-slate-100" :title="file.original_name">
-                        {{ file.original_name }}
+                      <div v-if="renamingId === file.id">
+                        <input
+                          ref="renameFieldRef"
+                          v-model="renameInput"
+                          type="text"
+                          maxlength="255"
+                          class="input w-full !px-3 !py-1.5 text-sm"
+                          :disabled="isRenaming"
+                          aria-label="名称"
+                          @keydown="handleRenameKeydown($event, file)"
+                          @blur="cancelRename"
+                        />
+                        <p v-if="renameError" class="mt-1 text-xs text-red-600 dark:text-red-400">{{ renameError }}</p>
+                        <p v-else class="mt-1 text-xs text-slate-400 dark:text-slate-500">Enter で保存 / Esc でキャンセル</p>
+                      </div>
+                      <p v-else class="flex items-center gap-1.5 font-medium text-slate-900 dark:text-slate-100">
+                        <span class="truncate" :title="file.original_name">{{ file.original_name }}</span>
+                        <button
+                          type="button"
+                          class="shrink-0 text-xs font-medium text-indigo-600 hover:text-indigo-700 dark:text-indigo-400 dark:hover:text-indigo-300"
+                          :aria-label="`「${file.original_name}」の名称を変更`"
+                          @click="startRename(file)"
+                        >
+                          編集
+                        </button>
                       </p>
                       <p v-if="file.mime_type" class="mt-1 text-xs text-slate-400 dark:text-slate-500">
                         {{ file.mime_type }}
