@@ -1,9 +1,11 @@
 """
 File service for file upload and management.
 """
+import logging
 import uuid
 import aiofiles
 from pathlib import Path
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func, case, or_
 from typing import Optional, List
@@ -12,6 +14,8 @@ from fastapi import HTTPException, status, UploadFile
 from app.config import settings
 from app.models.file import File
 from app.models.user import User
+
+logger = logging.getLogger(__name__)
 
 # Chunk size for streaming uploads to disk (1MB).
 UPLOAD_CHUNK_SIZE = 1024 * 1024
@@ -423,11 +427,27 @@ async def update_file_stock(
     return file
 
 
+def display_name_with_extension(file: File, new_name: str) -> str:
+    """表示名の拡張子を保存済み実ファイルの拡張子で守る。
+
+    保存名（filename=UUID+拡張子）から拡張子を取り、new_name の拡張子（あれば
+    何であっても）をそれと置き換える。拡張子が無ければ付ける。
+    text 景品と、保存名に拡張子が無いファイルは new_name をそのまま返す。
+    """
+    if file.file_type == "text":
+        return new_name
+    ext = Path(file.filename).suffix
+    if not ext:
+        return new_name
+    return f"{Path(new_name).stem}{ext}"
+
+
 async def rename_file(
     db: AsyncSession,
     file_id: int,
     project_id: int,
     original_name: str,
+    user: Optional[User] = None,
 ) -> Optional[File]:
     """Update only the display name of a project file or text entry."""
     file = await get_file_by_id(db, file_id, project_id)
@@ -435,8 +455,34 @@ async def rename_file(
     if not file:
         return None
 
-    file.original_name = original_name
-    await db.commit()
-    await db.refresh(file)
+    # 元の拡張子を保つ（別の拡張子は置き換え、無ければ付ける）
+    new_name = display_name_with_extension(file, original_name)
+    if len(new_name) > 255:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="拡張子を含めて255文字以内の名前にしてください"
+        )
+
+    old_name = file.original_name
+    file.original_name = new_name
+    try:
+        await db.commit()
+        await db.refresh(file)
+    except SQLAlchemyError:
+        # 更新対象が変更中に削除された場合は404扱いにする（500にしない）
+        await db.rollback()
+        if await get_file_by_id(db, file_id, project_id) is None:
+            return None
+        raise
+
+    logger.info(
+        "file renamed: project_id=%d file_id=%d old_name=%r new_name=%r user_id=%s user_email=%s",
+        project_id,
+        file_id,
+        old_name,
+        new_name,
+        getattr(user, "id", None),
+        getattr(user, "email", None),
+    )
 
     return file

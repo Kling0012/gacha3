@@ -143,13 +143,30 @@ async function loadFiles() {
 // 名前の変更（インライン編集）
 const renamingId = ref<number | null>(null)
 const renameInput = ref('')
+const renameBase = ref('')
 const renameError = ref('')
 const isRenaming = ref(false)
 const renameFieldRef = ref<HTMLInputElement | HTMLInputElement[] | null>(null)
 
+// 実ファイルの拡張子（保存名 filename = UUID + 拡張子 から取る）。text 景品は ''。
+function fileExtOf(file: FileType): string {
+  if (file.file_type === 'text') return ''
+  const name = file.filename || ''
+  const dot = name.lastIndexOf('.')
+  return dot > 0 ? name.slice(dot) : ''
+}
+
+// 編集欄に表示するのは拡張子を除いた部分。名前が拡張子を持たなければそのまま。
+function nameStemOf(file: FileType): string {
+  const ext = fileExtOf(file)
+  const name = file.original_name
+  return ext && name.toLowerCase().endsWith(ext.toLowerCase()) ? name.slice(0, -ext.length) : name
+}
+
 async function startRename(file: FileType) {
   renamingId.value = file.id
-  renameInput.value = file.original_name
+  renameInput.value = nameStemOf(file)
+  renameBase.value = renameInput.value
   renameError.value = ''
   await nextTick()
   const el = Array.isArray(renameFieldRef.value) ? renameFieldRef.value[0] : renameFieldRef.value
@@ -170,7 +187,7 @@ async function submitRename(file: FileType) {
     renameError.value = '名称を入力してください'
     return
   }
-  if (name === file.original_name) {
+  if (name === renameBase.value) {
     cancelRename()
     return
   }
@@ -637,17 +654,24 @@ onActivated(() => {
                   <td>
                     <div class="max-w-xs">
                       <div v-if="renamingId === file.id">
-                        <input
-                          ref="renameFieldRef"
-                          v-model="renameInput"
-                          type="text"
-                          maxlength="255"
-                          class="input w-full !px-3 !py-1.5 text-sm"
-                          :disabled="isRenaming"
-                          aria-label="名称"
-                          @keydown="handleRenameKeydown($event, file)"
-                          @blur="cancelRename"
-                        />
+                        <div class="flex items-center gap-1">
+                          <input
+                            ref="renameFieldRef"
+                            v-model="renameInput"
+                            type="text"
+                            maxlength="255"
+                            class="input w-full !px-3 !py-1.5 text-sm"
+                            :disabled="isRenaming"
+                            :aria-label="fileExtOf(file) ? '名称（拡張子を除く）' : '名称'"
+                            @keydown="handleRenameKeydown($event, file)"
+                            @blur="cancelRename"
+                          />
+                          <span
+                            v-if="fileExtOf(file)"
+                            class="shrink-0 text-sm font-medium text-slate-400 dark:text-slate-500"
+                            :title="`拡張子 ${fileExtOf(file)} は自動で付きます`"
+                          >{{ fileExtOf(file) }}</span>
+                        </div>
                         <p v-if="renameError" class="mt-1 text-xs text-red-600 dark:text-red-400">{{ renameError }}</p>
                         <p v-else class="mt-1 text-xs text-slate-400 dark:text-slate-500">Enter で保存 / Esc でキャンセル</p>
                       </div>

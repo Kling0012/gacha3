@@ -288,6 +288,7 @@ async def rename_project_file(
         file_id=file_id,
         project_id=project_id,
         original_name=data.original_name,
+        user=current_user,
     )
 
     if not file_record:
