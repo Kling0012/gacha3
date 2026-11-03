@@ -1,9 +1,10 @@
 """
 File-related Pydantic schemas.
 """
+import unicodedata
 from datetime import datetime
 from typing import Optional, List
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 
 class FileResponse(BaseModel):
@@ -54,6 +55,23 @@ class TextEntryCreate(BaseModel):
 class FileStockUpdate(BaseModel):
     """Schema for updating file stock. NULL means unlimited."""
     stock_quantity: Optional[int] = Field(None, ge=0)
+
+
+class FileRename(BaseModel):
+    """Schema for updating a file's display name."""
+    original_name: str = Field(..., min_length=1, max_length=255)
+
+    @field_validator("original_name", mode="before")
+    @classmethod
+    def validate_original_name(cls, value: object) -> object:
+        if isinstance(value, str):
+            if "/" in value or "\\" in value or any(
+                unicodedata.category(char) == "Cc" for char in value
+            ):
+                raise ValueError("Name must not contain slashes or control characters")
+            return value.strip()
+        return value
+
 
 class UploadEndpointResponse(BaseModel):
     """Issued direct-upload target for clients (URL発行)."""

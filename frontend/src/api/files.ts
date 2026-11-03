@@ -136,6 +136,14 @@ export const filesApi = {
     return response.data
   },
 
+  async rename(projectId: number, fileId: number, originalName: string): Promise<FileType> {
+    const response = await apiClient.patch<FileType>(
+      `/projects/${projectId}/files/${fileId}`,
+      { original_name: originalName }
+    )
+    return response.data
+  },
+
   async updateStock(projectId: number, fileId: number, stockQuantity: number | null): Promise<FileType> {
     const response = await apiClient.patch<FileType>(
       `/projects/${projectId}/files/${fileId}/stock`,

@@ -8,7 +8,7 @@ from app.database import get_db
 from app.models.user import User
 from app.routers.auth import get_current_user
 from app.schemas.file import (
-    FileResponse, FileListResponse, FileListSummary, TextEntryCreate, FileStockUpdate,
+    FileResponse, FileListResponse, FileListSummary, TextEntryCreate, FileStockUpdate, FileRename,
     UploadEndpointResponse, ChunkedUploadCreate, ChunkedUploadSessionResponse,
 )
 from app.services.file_upload import (
@@ -17,6 +17,7 @@ from app.services.file_upload import (
     get_project_files,
     delete_file,
     update_file_stock,
+    rename_file,
 )
 from app.services.chunked_upload import (
     cleanup_expired_sessions,
@@ -263,6 +264,37 @@ async def create_text_entry_file(
         user_id=current_user.id,
         stock_quantity=data.stock_quantity,
     )
+
+    return FileResponse.model_validate(file_record)
+
+
+@router.patch("/projects/{project_id}/files/{file_id}", response_model=FileResponse)
+async def rename_project_file(
+    project_id: int,
+    file_id: int,
+    data: FileRename,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db)
+):
+    """Rename a project file or text entry (Project Admin only)."""
+    if not await is_project_owner(db, current_user.id, project_id):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="この操作にはプロジェクト管理者権限が必要です"
+        )
+
+    file_record = await rename_file(
+        db=db,
+        file_id=file_id,
+        project_id=project_id,
+        original_name=data.original_name,
+    )
+
+    if not file_record:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="ファイルが見つかりません"
+        )
 
     return FileResponse.model_validate(file_record)
 

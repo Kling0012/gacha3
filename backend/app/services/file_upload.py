@@ -421,3 +421,22 @@ async def update_file_stock(
     await db.refresh(file)
 
     return file
+
+
+async def rename_file(
+    db: AsyncSession,
+    file_id: int,
+    project_id: int,
+    original_name: str,
+) -> Optional[File]:
+    """Update only the display name of a project file or text entry."""
+    file = await get_file_by_id(db, file_id, project_id)
+
+    if not file:
+        return None
+
+    file.original_name = original_name
+    await db.commit()
+    await db.refresh(file)
+
+    return file
