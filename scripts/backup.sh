@@ -112,7 +112,14 @@ if ! docker info > /dev/null 2>&1; then
     exit 1
 fi
 
-if [ "$ENV" = "prod" ]; then
+# 本番DBの置き場所は backend/.env の DATABASE_URL で判断する。
+# Neon（neon.tech）なら URL で pg_dump、それ以外（2026-11-16 から khome の gacha3-db）はコンテナ内で pg_dump。
+USE_NEON=false
+if [ "$ENV" = "prod" ] && grep -E '^DATABASE_URL=' backend/.env | head -1 | grep -q 'neon\.tech'; then
+    USE_NEON=true
+fi
+
+if [ "$USE_NEON" = true ]; then
     # 本番DBはNeon: backend/.env の DATABASE_URL (postgresql+asyncpg://...) を libpq 形式に変換して使う
     NEON_URL=$(grep -E '^DATABASE_URL=' backend/.env | head -1 | cut -d= -f2- | sed 's|postgresql+asyncpg://|postgresql://|' | sed 's|?ssl=|?sslmode=|')
     if [ -z "$NEON_URL" ]; then
@@ -132,7 +139,7 @@ fi
 echo "$LOG_PREFIX DBダンプ取得中..."
 
 db_success=false
-if [ "$ENV" = "prod" ]; then
+if [ "$USE_NEON" = true ]; then
     docker run --rm postgres:15-alpine pg_dump \
         --dbname="$NEON_URL" \
         --format=custom \
