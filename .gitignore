@@ -61,3 +61,8 @@ Thumbs.db
 backend/.serena/
 screenshots/
 deliverables/
+
+# 2026-11-16 DB を Neon から khome へ移した時の控え（秘密と dump を含む。上げない）
+backups/migrate-*/
+*.pre-neon
+backend/.env.pre-*
