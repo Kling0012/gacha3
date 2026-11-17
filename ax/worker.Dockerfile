@@ -13,4 +13,8 @@ RUN uv venv -q --python 3.11 /opt/gacha3-venv \
 COPY frontend/package.json frontend/package-lock.json /opt/gacha3-node/
 RUN cd /opt/gacha3-node && npm ci --no-audit --no-fund --loglevel=error && chmod -R a+rX /opt
 ENV PATH=/opt/gacha3-venv/bin:$PATH NODE_PATH=/opt/gacha3-node/node_modules
+# Codex はコマンドを bash -lc（ログインシェル）で動かし、/etc/profile が PATH を作り直すので、ENV だけでは見えない
+RUN printf 'export PATH=/opt/gacha3-venv/bin:$PATH\nexport NODE_PATH=/opt/gacha3-node/node_modules\n' > /etc/profile.d/gacha3.sh \
+ && ln -sf /opt/gacha3-venv/bin/python /usr/local/bin/python \
+ && ln -sf /opt/gacha3-venv/bin/pytest /usr/local/bin/pytest
 WORKDIR /work
