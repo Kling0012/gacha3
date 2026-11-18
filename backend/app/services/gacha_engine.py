@@ -426,6 +426,46 @@ async def _load_stock_files_for_roll(
     return {file.id: file for file in result.scalars().all()}
 
 
+def apply_per_draw_pity(
+    draws: List[Dict],
+    rules: List[Dict],
+    replacement_prizes: List[Dict],
+) -> List[Dict]:
+    """Apply per-draw pity rules to a batch of drawn results."""
+    results = [dict(draw) for draw in draws]
+
+    for rule in sorted(rules, key=lambda item: item["index"]):
+        draw_count = rule["draw_count"]
+        minimum_count = rule["minimum_count"]
+        tag_ids = set(rule["tag_ids"])
+        window = results[-draw_count:]
+        qualifying_count = sum(item["tag_id"] in tag_ids for item in window)
+        missing_count = minimum_count - qualifying_count
+        if len(results) < draw_count or missing_count <= 0:
+            continue
+
+        replacement_candidates = [
+            replacement
+            for replacement in replacement_prizes
+            if replacement["tag_id"] in tag_ids
+        ]
+        replacement_index = 0
+        for result in window[max(0, draw_count - minimum_count):]:
+            if missing_count == 0 or replacement_index >= len(replacement_candidates):
+                break
+            if result["tag_id"] in tag_ids:
+                continue
+
+            replacement = replacement_candidates[replacement_index]
+            replacement_index += 1
+            missing_count -= 1
+            result.update(replacement)
+            result["is_pity"] = True
+            result["pity_rule_index"] = rule["index"]
+
+    return results
+
+
 async def roll_gacha(
     db: AsyncSession,
     gacha_set_id: int,
