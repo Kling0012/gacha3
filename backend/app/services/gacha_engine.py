@@ -76,7 +76,11 @@ async def create_gacha_set(
     pity_enabled: bool = False,
     pity_count: Optional[int] = None,
     point_ceiling_enabled: bool = False,
-    point_ceiling_count: Optional[int] = None
+    point_ceiling_count: Optional[int] = None,
+    pt_per_roll: Optional[int] = None,
+    bundle_count: Optional[int] = None,
+    completion_pt: Optional[int] = None,
+    free_roll_count: Optional[int] = None
 ) -> GachaSet:
     """Create a new gacha set with draw mode and probability mode."""
     gacha_set = GachaSet(
@@ -89,6 +93,10 @@ async def create_gacha_set(
         pity_count=pity_count if pity_enabled else None,
         point_ceiling_enabled=point_ceiling_enabled,
         point_ceiling_count=point_ceiling_count if point_ceiling_enabled else None,
+        pt_per_roll=pt_per_roll,
+        bundle_count=bundle_count,
+        completion_pt=completion_pt,
+        free_roll_count=free_roll_count or 0,
         status=GachaSetStatus.DRAFT.value
     )
 
@@ -163,7 +171,11 @@ async def update_gacha_set(
     pity_enabled: Optional[bool] = None,
     pity_count: Optional[int] = None,
     point_ceiling_enabled: Optional[bool] = None,
-    point_ceiling_count: Optional[int] = None
+    point_ceiling_count: Optional[int] = None,
+    pt_per_roll: Optional[int] = None,
+    bundle_count: Optional[int] = None,
+    completion_pt: Optional[int] = None,
+    free_roll_count: Optional[int] = None
 ) -> GachaSet:
     """Update a gacha set. Only allowed if no rolls exist."""
     gacha_set = await get_gacha_set_by_id(db, gacha_set_id)
@@ -201,6 +213,14 @@ async def update_gacha_set(
         gacha_set.point_ceiling_count = point_ceiling_count
     if point_ceiling_enabled is False:
         gacha_set.point_ceiling_count = None
+    if pt_per_roll is not None:
+        gacha_set.pt_per_roll = pt_per_roll
+    if bundle_count is not None:
+        gacha_set.bundle_count = bundle_count
+    if completion_pt is not None:
+        gacha_set.completion_pt = completion_pt
+    if free_roll_count is not None:
+        gacha_set.free_roll_count = free_roll_count
 
     await db.commit()
     await db.refresh(gacha_set, attribute_names=["prizes", "rolls"])

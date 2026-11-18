@@ -76,6 +76,10 @@ class GachaSetCreate(GachaSetBase):
     pity_count: Optional[int] = Field(None, ge=1, description="天井回数")
     point_ceiling_enabled: bool = False
     point_ceiling_count: Optional[int] = Field(None, ge=1)
+    pt_per_roll: Optional[int] = Field(None, ge=1)
+    bundle_count: Optional[int] = Field(None, ge=1, le=5)
+    completion_pt: Optional[int] = Field(None, ge=1)
+    free_roll_count: Optional[int] = Field(None, ge=1)
 
 
 class GachaSetUpdate(BaseModel):
@@ -96,6 +100,10 @@ class GachaSetUpdate(BaseModel):
     pity_count: Optional[int] = Field(None, ge=1)
     point_ceiling_enabled: Optional[bool] = None
     point_ceiling_count: Optional[int] = Field(None, ge=1)
+    pt_per_roll: Optional[int] = Field(None, ge=1)
+    bundle_count: Optional[int] = Field(None, ge=1, le=5)
+    completion_pt: Optional[int] = Field(None, ge=1)
+    free_roll_count: Optional[int] = Field(None, ge=1)
 
 
 class GachaSetResponse(GachaSetBase):
@@ -108,6 +116,10 @@ class GachaSetResponse(GachaSetBase):
     pity_count: Optional[int] = None
     point_ceiling_enabled: bool = False
     point_ceiling_count: Optional[int] = None
+    pt_per_roll: Optional[int] = None
+    bundle_count: Optional[int] = None
+    completion_pt: Optional[int] = None
+    free_roll_count: int = 0
     distributed_at: Optional[datetime] = None
     created_at: datetime
     prizes: List[GachaPrizeResponse] = []

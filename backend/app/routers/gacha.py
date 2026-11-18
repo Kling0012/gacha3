@@ -121,6 +121,10 @@ def _build_set_response(gs, prizes_list=None, prizes_copied: int = None) -> Gach
         pity_count=gs.pity_count,
         point_ceiling_enabled=gs.point_ceiling_enabled,
         point_ceiling_count=gs.point_ceiling_count,
+        pt_per_roll=gs.pt_per_roll,
+        bundle_count=gs.bundle_count,
+        completion_pt=gs.completion_pt,
+        free_roll_count=gs.free_roll_count,
         distributed_at=gs.distributed_at,
         created_at=gs.created_at,
         prizes=prizes,
@@ -160,7 +164,11 @@ async def create_new_gacha_set(
         pity_enabled=gacha_data.pity_enabled,
         pity_count=gacha_data.pity_count,
         point_ceiling_enabled=gacha_data.point_ceiling_enabled,
-        point_ceiling_count=gacha_data.point_ceiling_count
+        point_ceiling_count=gacha_data.point_ceiling_count,
+        pt_per_roll=gacha_data.pt_per_roll,
+        bundle_count=gacha_data.bundle_count,
+        completion_pt=gacha_data.completion_pt,
+        free_roll_count=gacha_data.free_roll_count
     )
 
     return GachaSetResponse(
@@ -176,6 +184,10 @@ async def create_new_gacha_set(
         pity_count=gacha_set.pity_count,
         point_ceiling_enabled=gacha_set.point_ceiling_enabled,
         point_ceiling_count=gacha_set.point_ceiling_count,
+        pt_per_roll=gacha_set.pt_per_roll,
+        bundle_count=gacha_set.bundle_count,
+        completion_pt=gacha_set.completion_pt,
+        free_roll_count=gacha_set.free_roll_count,
         distributed_at=gacha_set.distributed_at,
         created_at=gacha_set.created_at,
         prizes=[],
@@ -262,7 +274,11 @@ async def update_gacha_set_detail(
         pity_enabled=gacha_data.pity_enabled,
         pity_count=gacha_data.pity_count,
         point_ceiling_enabled=gacha_data.point_ceiling_enabled,
-        point_ceiling_count=gacha_data.point_ceiling_count
+        point_ceiling_count=gacha_data.point_ceiling_count,
+        pt_per_roll=gacha_data.pt_per_roll,
+        bundle_count=gacha_data.bundle_count,
+        completion_pt=gacha_data.completion_pt,
+        free_roll_count=gacha_data.free_roll_count
     )
 
     return _build_set_response(gacha_set)
