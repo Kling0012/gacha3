@@ -3,7 +3,7 @@ Gacha-related Pydantic schemas.
 """
 from datetime import datetime
 from typing import Optional, List
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StrictBool
 
 
 # ============== Gacha Prize Schemas ==============
@@ -76,6 +76,7 @@ class GachaSetCreate(GachaSetBase):
     pity_count: Optional[int] = Field(None, ge=1, description="天井回数")
     point_ceiling_enabled: bool = False
     point_ceiling_count: Optional[int] = Field(None, ge=1)
+    free_roll_count: Optional[int] = Field(None, ge=1)
 
 
 class GachaSetUpdate(BaseModel):
@@ -96,6 +97,7 @@ class GachaSetUpdate(BaseModel):
     pity_count: Optional[int] = Field(None, ge=1)
     point_ceiling_enabled: Optional[bool] = None
     point_ceiling_count: Optional[int] = Field(None, ge=1)
+    free_roll_count: Optional[int] = Field(None, ge=1)
 
 
 class GachaSetResponse(GachaSetBase):
@@ -108,6 +110,7 @@ class GachaSetResponse(GachaSetBase):
     pity_count: Optional[int] = None
     point_ceiling_enabled: bool = False
     point_ceiling_count: Optional[int] = None
+    free_roll_count: Optional[int] = None
     distributed_at: Optional[datetime] = None
     created_at: datetime
     prizes: List[GachaPrizeResponse] = []
@@ -151,6 +154,7 @@ class GachaRollRequest(BaseModel):
     target_id: int = Field(..., description="対象者ID")
     count: int = Field(..., ge=1, le=1000, description="ガチャを回す回数（1〜1000）")
     is_free_draw: bool = False
+    haipos: Optional[StrictBool] = None
 
 
 class GachaRollResult(BaseModel):
