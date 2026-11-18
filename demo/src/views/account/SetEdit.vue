@@ -450,10 +450,12 @@ const modeLabel = (m: GachaSet['draw_mode']) => (m === 'repeatable' ? '重複あ
 
 <style scoped>
 .head { grid-template-columns: 1fr 120px; padding-top: 8px; }
+@media (max-width: 299px) { .head { grid-template-columns: 1fr; } }
 .sk.h { display: block; height: 72px; }
 .sk.b { display: block; height: 320px; }
 .prize { display: grid; gap: 0; padding: 4px 4px 4px 8px; }
-.line { display: flex; align-items: center; gap: var(--space-1); min-height: 52px; }
+.line { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1); min-height: 52px; }
+.line .grow { flex-basis: 96px; }
 .line .grow { flex: 1; min-width: 0; }
 .tag { width: 88px; flex: none; min-height: 44px; padding: 0 6px 0 22px; font-size: var(--text-sm); font-weight: 600; border-color: transparent; background: radial-gradient(circle at 11px 50%, var(--c, var(--color-muted-foreground)) 4px, transparent 4.5px) var(--color-muted); }
 .rate { width: 44px; text-align: right; flex: none; }

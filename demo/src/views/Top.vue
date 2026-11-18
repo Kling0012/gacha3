@@ -35,7 +35,7 @@ import { registrationOpen, user } from '../store/session.ts'
 
 <style scoped>
 .top { min-height: 100dvh; display: grid; grid-template-rows: 1fr auto; gap: var(--space-6); padding-top: max(var(--space-6), env(safe-area-inset-top)); }
-.brand { display: flex; align-items: center; gap: var(--space-3); font-size: var(--text-2xl); letter-spacing: -.02em; }
+.brand { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); overflow-wrap: anywhere; font-size: var(--text-2xl); letter-spacing: -.02em; }
 .mark { width: 40px; height: 40px; flex: none; }
 .hero { display: grid; align-content: center; gap: var(--space-8); }
 .preview { margin: 0; padding: var(--space-4); background: var(--color-card); border: 1px solid var(--color-border); border-radius: var(--radius-lg); display: grid; gap: var(--space-2); font-size: var(--text-sm); }

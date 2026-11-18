@@ -397,7 +397,9 @@ function del() {
 
 <style scoped>
 .head { grid-template-columns: 1fr 120px; padding-top: 8px; }
-.prize { display: flex; align-items: center; gap: var(--space-1); min-height: 56px; padding: 4px 4px 4px 8px; }
+@media (max-width: 299px) { .head { grid-template-columns: 1fr; } }
+.prize { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1); min-height: 56px; padding: 4px 4px 4px 8px; }
+.prize .grow { flex-basis: 96px; }
 .prize .grow { flex: 1; min-width: 0; }
 .tag { width: 88px; flex: none; min-height: 44px; padding: 0 6px 0 22px; font-size: 13px; font-weight: 600; border-color: transparent; background: radial-gradient(circle at 11px 50%, var(--c, var(--color-muted-foreground)) 4px, transparent 4.5px) var(--color-muted); }
 .rate { width: 44px; text-align: right; flex: none; }
