@@ -143,6 +143,7 @@ class GachaRoll(Base):
     roll_number = Column(Integer, nullable=False)  # Roll number within the set for this target
     is_pity = Column(Boolean, default=False, nullable=False)  # True if triggered by pity (天井)
     is_free_draw = Column(Boolean, default=False, nullable=False)
+    pt_spent = Column(Integer, default=0, nullable=False)
     rolled_at = Column(DateTime(timezone=True), server_default=func.now())
 
     # Relationships
