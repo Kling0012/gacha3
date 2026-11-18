@@ -488,11 +488,7 @@ async def roll_gacha(
             detail="指定された対象者が見つかりません"
         )
 
-    if target.is_archived:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="アーカイブされた対象者にはガチャを実行できません"
-        )
+    dl_url = None if is_test or target.is_archived else f"/dl/{target.dl_token}"
 
     # Load tags for probability calculation
     tags_dict = await _load_tags_for_set(db, gacha_set)
@@ -638,6 +634,7 @@ async def roll_gacha(
         return {
             "target_id": target_id,
             "target_name": target.name,
+            "dl_url": dl_url,
             "gacha_set_id": gacha_set_id,
             "gacha_set_name": gacha_set.name,
             "draw_mode": gacha_set.draw_mode,
@@ -879,6 +876,7 @@ async def roll_gacha(
     return {
         "target_id": target_id,
         "target_name": target.name,
+        "dl_url": dl_url,
         "gacha_set_id": gacha_set_id,
         "gacha_set_name": gacha_set.name,
         "draw_mode": gacha_set.draw_mode,
