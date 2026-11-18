@@ -192,6 +192,11 @@ async def get_current_super_admin(
 
 # ==================== Login/Logout ====================
 
+@router.get("/registration")
+async def get_registration_status():
+    """Return whether registration is currently open."""
+    return {"open": settings.OPEN_REGISTRATION}
+
 @router.post("/login", response_model=AuthResponse)
 async def login(
     response: Response,
