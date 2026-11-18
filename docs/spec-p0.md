@@ -95,7 +95,7 @@
   "version": 1,
   "exported_at": "2026-11-18T13:00:00+09:00",
   "name": "配信者名や作業の名前（取り込み時のプロジェクト名）",
-  "tags": [{"local_id": "t1", "name": "SSR", "color": "#f59e0b", "probability": 3.0, "sort_order": 0}],
+  "tags": [{"local_id": "t1", "name": "SSR", "color": "#f59e0b", "probability": 3.0, "sort_order": 3}],
   "gachas": [{
     "local_id": "g1",
     "name": "11月の闇ガチャ",
@@ -117,6 +117,10 @@
 - `draw_mode`・`probability_mode` の値は サーバーの `DrawMode`・`ProbabilityMode` と同じ。
 - `pity_rules` は 3.1 と同じ形で、`tag_id`・`prize_id` の代わりに `tag_local_id`・`prize_local_id` を使う。
 - `draws`（履歴）は P0 の取り込みでは入れない（形は残す）。
+- `tags` の `sort_order` は**大きいほど上のレアリティ**（サーバーの既定タグ N=0, R=1, SR=2, SSR=3, UR=4, LR=5 と同じ向き）。取り込みは値をそのまま `PrizeTag.sort_order` に入れ、並べ替えない。ローカルのタグは可変（足す・名前と色を変える・上下を入れ替える・消す）。
+- ハズレはタグではなく景品の `is_lose` で表す。ローカルの「ハズレ」のタグは取り込みで送らない（`is_lose` の景品は `tag_id` 無し）。
+- 旧い向き（SSR=0 が上）の書き出しファイルは、読み込むときにフロントが向きを直してから扱う（`demo/src/domain/tags.ts` の `normalizeTagOrder`）。
+- 取り込みの確認の画面には「引いた記録は取り込まれません」を 1 行出す。
 
 ### API（新規）
 
@@ -210,7 +214,7 @@ IRIAM のガチャ枠でよく使われる形（shimmy3 の「n 連以上で 1 �
 
 | `reward.kind` | 名前（画面） | 候補 |
 |---|---|---|
-| `tag_at_least` | ◯◯以上確定 | 当たりの景品で、タグの `sort_order` が指定のタグ以上の物。候補の中は普段の確率の比で選ぶ |
+| `tag_at_least` | ◯◯以上確定 | 当たりの景品で、タグの `sort_order` が指定のタグの `sort_order` **以上**（大きいほど上）の物。候補の中は普段の確率の比で選ぶ |
 | `prize` | 景品指定 | `prize_id` の 1 つ |
 | `choice` | 好きな物と交換 | 配信者があとで選ぶ（`per_draw` では使えない） |
 
@@ -304,6 +308,23 @@ IRIAM のガチャ枠でよく使われる形（shimmy3 の「n 連以上で 1 �
 | `GET/POST /api/projects/{pid}/files…` | 景品のファイル |
 | `POST /api/projects/{pid}/targets`（新しい名前で回すとき先に作る）、`…/rotate-token` | 回す・リスナー一覧 |
 | `GET /api/download/{token}`・`/{token}/file/{fid}`・`/{token}/gacha-history` | 受け取りページ |
+| `POST /api/auth/forgot-password`・`/reset-password` | `/forgot`・`/reset`（認証コード 6 桁で再設定） |
+| `GET /api/auth/invite/validate`・`POST /api/auth/invite/register` | `/invite?token=`（今の招待の登録） |
+| `GET /api/projects/user/my-projects`、`PATCH/DELETE /api/projects/{pid}` | プロジェクト一覧・名前の変更・削除 |
+| `PATCH /api/projects/{pid}/files/{fid}`（名前）・`…/{fid}/stock`、`DELETE …/files/{fid}`、`POST …/files/text`、`GET /api/uploads/endpoint`・`/api/uploads/chunked…`（分割アップロード） | 景品のファイル（ファイル・テキスト/リンクの景品） |
+| `GET /api/projects/{pid}/targets?include_archived=`、`PATCH/DELETE …/targets/{tid}`（名前の変更・アーカイブ）、`POST/DELETE …/targets/{tid}/common-files`（個別に景品を足す） | リスナー一覧・リスナーの画面 |
+| `POST /api/projects/{pid}/gacha-sets/{sid}/copy`、`DELETE …/gacha-sets/{sid}` | ガチャの中身（複製・削除） |
+| `GET /api/projects/{pid}/gacha-history?target_id=&gacha_set_id=&target_name=&page=&page_size=` | 履歴・集計・CSV（集計と CSV は今のフロントと同じく画面側で数える） |
+| `GET /api/dl/{token}`（ガチャごとの見出し・共通グループの元） | 受け取りページ |
+
+**追記の案（2026-11-18、完成版のデモ demo/frontend-uupm-20261118 から）**
+
+- 上の表の「今のまま使う物」の 9 行（再設定・招待・プロジェクト・ファイル・リスナー・複製・履歴・`/api/dl`）は、今の画面にあるのにこの表から漏れていた物。どれも master の backend にそのままある。
+- `GET /api/projects/{pid}/gacha-history` の各行に `is_pity` と `tag_id`（または `tag_name`）を足す。集計を等級で並べるのと、天井の印のため（今は景品の id からフロントで引いている）。
+- `GET /api/dl/{token}` の応答にも `project_name`・`streamer_name` を足す（4 章で info に足す物と同じ）。受け取りページが 1 回の呼び出しで足りる。等級の色のため、各ファイルに `tag_color` を足す。
+- 天井の選択肢: 既存の `pity_enabled`・`pity_count`（累計 n 連で未獲得を全部）は 3.1 の 4 形と並べて画面に出す（最大 1 つ）。回す画面に「次の天井まであと n 連」と引切の「残り n 回」を 1 行で出す（`remaining_rolls` は今の応答にある）。
+- 受け取りページ: ガチャごとの見出し（新しい順）・ガチャごとの保存（`GET /api/download/{token}?gacha_set_id=`）・2 組以上で目次・20 件を超えたら検索・畳んだ「引いた記録」（全部／当たり／ハズレ／天井）・共通グループ（個別にもらった物）を残したうえで、広告の置き場（12 行ごと・末尾・待ち・空、同時 1 枠）と「自分の景品に追加」を載せる。
+- `/privacy` は今の文面のまま残す（Google の OAuth の同意画面が参照している）。
 
 ローカルモードはサーバーの API を使わない（`/signup` の後の取り込みだけ）。
 
