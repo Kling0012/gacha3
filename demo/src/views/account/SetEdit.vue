@@ -455,7 +455,7 @@ const modeLabel = (m: GachaSet['draw_mode']) => (m === 'repeatable' ? '重複あ
 .prize { display: grid; gap: 0; padding: 4px 4px 4px 8px; }
 .line { display: flex; align-items: center; gap: var(--space-1); min-height: 52px; }
 .line .grow { flex: 1; min-width: 0; }
-.tag { width: 88px; flex: none; min-height: 40px; padding: 0 6px 0 22px; font-size: var(--text-sm); font-weight: 600; border-color: transparent; background: radial-gradient(circle at 11px 50%, var(--c, var(--color-muted-foreground)) 4px, transparent 4.5px) var(--color-muted); }
+.tag { width: 88px; flex: none; min-height: 44px; padding: 0 6px 0 22px; font-size: var(--text-sm); font-weight: 600; border-color: transparent; background: radial-gradient(circle at 11px 50%, var(--c, var(--color-muted-foreground)) 4px, transparent 4.5px) var(--color-muted); }
 .rate { width: 44px; text-align: right; flex: none; }
 .attach { justify-self: start; min-height: 44px; max-width: 100%; margin-left: 88px; font-size: var(--text-sm); color: var(--color-foreground); }
 .attach.none { color: var(--color-primary-text); }

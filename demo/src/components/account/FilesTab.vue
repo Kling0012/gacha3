@@ -84,7 +84,7 @@ async function createText() {
           <Icon :name="fileIcon(f)" class="muted" />
           <span class="grow"><span class="title">{{ f.original_name }}</span>
             <span class="sub num">
-              <template v-if="f.file_type === 'text'"><a v-if="isUrl(f.text_content)" :href="f.text_content!" target="_blank" rel="noopener">リンク</a><template v-else>テキスト</template></template>
+              <template v-if="f.file_type === 'text'"><a v-if="isUrl(f.text_content)" class="btn quiet" :href="f.text_content!" target="_blank" rel="noopener">リンク<Icon name="external" size="sm" /></a><template v-else>テキスト</template></template>
               <template v-else>{{ fmtBytes(f.file_size) }}</template>
               · {{ f.stock_quantity == null ? '無制限' : f.stock_quantity === 0 ? '在庫切れ' : `残り ${num(f.stock_quantity)}` }}</span></span>
           <button class="btn icon quiet" type="button" :aria-label="`${f.original_name} の操作`" :aria-expanded="open === f.id" :aria-controls="`fl-${f.id}`" @click="toggle(f)"><Icon name="more" /></button>

@@ -113,7 +113,7 @@ const histTotal = computed(() => hist.value?.reduce((a, s) => a + s.total_rolls,
         <p v-if="info.project_name" class="muted small">{{ info.project_name }}</p>
         <h1>{{ info.streamer_name ?? '配信者' }}</h1>
         <div class="row meta">
-          <span class="grow muted small num">{{ info.target_name }} さん · {{ total.toLocaleString('ja-JP') }} 件<template v-if="page.total_size"> · {{ fmtSize(page.total_size) }}</template></span>
+          <span class="grow muted small num">{{ info.target_name }} さん · {{ total.toLocaleString('ja-JP') }} 件<template v-if="page.total_size"> · <span class="nw">{{ fmtSize(page.total_size) }}</span></template></span>
           <button v-if="user" class="btn quiet" type="button" :disabled="added" @click="addMine">{{ added ? '追加済み' : '自分の景品に追加' }}</button>
         </div>
       </header>
@@ -125,7 +125,7 @@ const histTotal = computed(() => hist.value?.reduce((a, s) => a + s.total_rolls,
 
       <template v-else>
         <nav v-if="groups.length >= 2" class="toc" aria-label="ガチャ">
-          <a v-for="g in groups" :key="g.key" class="chip toc-a" :href="`#${anchor(g.key)}`" @click.prevent="jump(g.key)">{{ g.name }}<span class="muted num">{{ g.rows.length }}</span></a>
+          <a v-for="g in groups" :key="g.key" class="toc-a" :href="`#${anchor(g.key)}`" @click.prevent="jump(g.key)">{{ g.name }}<span class="muted num">{{ g.rows.length }}</span></a>
         </nav>
 
         <label v-if="total > 20" class="field search">景品を探す
@@ -136,7 +136,7 @@ const histTotal = computed(() => hist.value?.reduce((a, s) => a + s.total_rolls,
         <section v-for="(g, gi) in shown" :key="g.key" class="section grp" :class="{ spaced: blocks[gi][0]?.spaced }" :aria-labelledby="anchor(g.key)">
           <div class="row ghead">
             <h2 :id="anchor(g.key)" class="grow gname" tabindex="-1">{{ g.name }}<span class="muted num small"> · {{ g.rows.length }} 件<template v-if="g.at"> · {{ date(g.at) }}</template></span></h2>
-            <button v-if="g.set_id != null" class="btn quiet" type="button" :aria-label="`このガチャを保存（${g.name}）`" @click="save(() => api.downloadZip(token, g.set_id!))">このガチャを保存</button>
+            <button v-if="g.set_id != null" class="btn quiet gsave" type="button" :aria-label="`${g.name} を保存`" @click="save(() => api.downloadZip(token, g.set_id!))"><Icon name="download" size="sm" />保存</button>
           </div>
           <template v-for="(b, bi) in blocks[gi]" :key="bi">
             <ul class="list" :class="{ spaced: b.spaced && !b.first }">
@@ -202,13 +202,15 @@ const histTotal = computed(() => hist.value?.reduce((a, s) => a + s.total_rolls,
 <style scoped>
 .recv { display: grid; gap: var(--space-4); align-content: start; }
 .head { display: grid; gap: 2px; padding: max(var(--space-6), env(safe-area-inset-top)) 0 0; }
-.meta { min-height: var(--tap); }
+.meta { min-height: var(--tap); flex-wrap: wrap; }
+.nw { white-space: nowrap; }
+.gsave { flex: none; }
 .sk-pre { width: 30%; height: 16px; }
 .sk-title { width: 45%; height: 32px; margin: 4px 0; }
 .sk-sub { width: 65%; height: 16px; }
 .sk-row { display: block; width: 100%; height: 20px; }
 .toc { display: flex; flex-wrap: wrap; gap: var(--space-2); }
-.toc-a { min-height: 44px; padding: 0 var(--space-3); border: 1px solid var(--color-input); border-radius: var(--radius-md); background: var(--color-card); color: var(--color-foreground); text-decoration: none; }
+.toc-a { display: inline-flex; align-items: center; gap: var(--space-2); font-size: var(--text-sm); font-weight: 600; min-height: 44px; padding: 0 var(--space-3); border: 1px solid var(--color-input); border-radius: var(--radius-md); background: var(--color-card); color: var(--color-foreground); text-decoration: none; }
 .toc-a:hover { background: var(--color-muted); }
 .search { font-weight: 600; }
 .grp { padding-top: var(--space-2); }

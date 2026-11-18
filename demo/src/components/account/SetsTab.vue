@@ -42,7 +42,7 @@ async function create() {
 
 <style scoped>
 .gacha { display: flex; align-items: center; gap: var(--space-2); padding-right: var(--space-3); }
-.gacha .item { min-width: 0; }
+.gacha .item { flex: 1; min-width: 0; }
 .run { flex: none; padding: 0 var(--space-4); }
 .sk { display: block; height: 16px; width: 60%; }
 </style>

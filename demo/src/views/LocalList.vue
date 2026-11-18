@@ -95,7 +95,7 @@ function price(g: (typeof ws.gachas)[number]) {
 <style scoped>
 .first { padding-top: 0; }
 .gacha { display: flex; align-items: center; gap: var(--space-2); padding-right: var(--space-3); }
-.gacha .item { min-width: 0; }
+.gacha .item { flex: 1; min-width: 0; }
 .run { flex: none; padding: 0 var(--space-4); }
 .templates { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-2); }
 .tpl { display: grid; gap: var(--space-1); align-content: start; min-height: 96px; padding: var(--space-3) var(--space-4); text-align: left; border: 1px solid var(--color-border); border-radius: var(--radius-lg); background: var(--color-card); color: var(--color-foreground); font: inherit; transition: background-color var(--dur-press) linear, border-color var(--dur-press) linear; }

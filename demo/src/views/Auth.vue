@@ -79,8 +79,8 @@ async function doImport() {
       <button class="btn primary big" type="submit" :disabled="busy">{{ mode === 'signup' ? '登録する' : 'ログイン' }}</button>
       <p v-if="mode === 'signup'" class="small muted center">登録すると<RouterLink to="/privacy">プライバシーポリシー</RouterLink>に同意したことになります</p>
       <p class="small muted center">
-        <RouterLink v-if="mode === 'signup'" :to="{ path: '/login', query: route.query }">アカウントがある</RouterLink>
-        <RouterLink v-else :to="{ path: '/signup', query: route.query }">アカウントを作る</RouterLink>
+        <RouterLink v-if="mode === 'signup'" class="btn quiet" :to="{ path: '/login', query: route.query }">アカウントがある</RouterLink>
+        <RouterLink v-else class="btn quiet" :to="{ path: '/signup', query: route.query }">アカウントを作る</RouterLink>
       </p>
     </form>
 
