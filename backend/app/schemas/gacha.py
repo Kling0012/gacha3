@@ -100,6 +100,7 @@ class GachaSetResponse(GachaSetBase):
     status: str
     pity_enabled: bool = False
     pity_count: Optional[int] = None
+    point_settings: Optional[dict] = None
     distributed_at: Optional[datetime] = None
     created_at: datetime
     prizes: List[GachaPrizeResponse] = []

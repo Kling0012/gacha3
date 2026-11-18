@@ -11,7 +11,10 @@ import math
 
 from app.database import get_db
 from app.models.user import User
+from app.models.project import Project
 from app.models.gacha import GachaSet, GachaRoll
+from app.models.gacha import GachaListener, GachaPrize
+from app.models.prize_tag import PrizeTag
 from app.models.target import Target
 from app.routers.auth import get_current_user
 from app.schemas.project import (
@@ -19,6 +22,7 @@ from app.schemas.project import (
     ProjectResponse,
     ProjectListResponse,
     ProjectUpdate,
+    LocalGachaImportPayload,
 )
 from app.services.project import (
     create_project,
@@ -34,6 +38,142 @@ from app.services.project import (
 
 
 router = APIRouter()
+
+
+@router.post("/import-local", status_code=status.HTTP_201_CREATED)
+async def import_local_gacha(
+    payload: LocalGachaImportPayload,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Import a local gacha configuration as a new draft project."""
+    tag_ids = {tag.local_id for tag in payload.tags}
+    prize_ids = {
+        prize.local_id
+        for imported_set in payload.gacha_sets
+        for prize in imported_set.prizes
+    }
+    for imported_set in payload.gacha_sets:
+        for prize in imported_set.prizes:
+            if prize.tag_local_id is not None and prize.tag_local_id not in tag_ids:
+                raise HTTPException(
+                    status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                    detail=f"未知のタグ参照です: {prize.tag_local_id}",
+                )
+        for listener in imported_set.listeners:
+            if listener.prize_local_id not in prize_ids:
+                raise HTTPException(
+                    status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                    detail=f"未知の景品参照です: {listener.prize_local_id}",
+                )
+
+    project = Project(
+        name=payload.project.name,
+        description=payload.project.description,
+        is_public=payload.project.is_public,
+        allow_search=payload.project.allow_search,
+        created_by=current_user.id,
+    )
+    db.add(project)
+    await db.flush()
+
+    tag_id_map: dict[str, int] = {}
+    prize_id_map: dict[str, int] = {}
+    listener_id_map: dict[str, int] = {}
+    set_id_map: dict[str, int] = {}
+    listener_responses: list[dict] = []
+    set_responses: list[dict] = []
+
+    for tag_data in payload.tags:
+        tag = PrizeTag(
+            project_id=project.id,
+            name=tag_data.name,
+            color=tag_data.color,
+            probability=tag_data.probability,
+            sort_order=tag_data.sort_order,
+        )
+        db.add(tag)
+        await db.flush()
+        tag_id_map[tag_data.local_id] = tag.id
+
+    for set_data in payload.gacha_sets:
+        pity = set_data.pity or {}
+        gacha_set = GachaSet(
+            project_id=project.id,
+            name=set_data.name,
+            description=set_data.description,
+            draw_mode=set_data.draw_mode,
+            probability_mode=set_data.probability_mode,
+            pity_enabled=bool(pity.get("enabled", False)),
+            pity_count=pity.get("count"),
+            point_settings=set_data.point_settings,
+        )
+        db.add(gacha_set)
+        await db.flush()
+        set_id_map[set_data.local_id] = gacha_set.id
+
+        for prize_data in set_data.prizes:
+            prize = GachaPrize(
+                gacha_set_id=gacha_set.id,
+                tag_id=(
+                    tag_id_map[prize_data.tag_local_id]
+                    if prize_data.tag_local_id is not None
+                    else None
+                ),
+                name=prize_data.name,
+                description=prize_data.description,
+                weight=prize_data.weight,
+                is_lose=prize_data.is_lose,
+                lose_message=prize_data.lose_message,
+            )
+            db.add(prize)
+            await db.flush()
+            prize_id_map[prize_data.local_id] = prize.id
+
+        for listener_data in set_data.listeners:
+            listener = GachaListener(
+                gacha_set_id=gacha_set.id,
+                prize_id=prize_id_map[listener_data.prize_local_id],
+                event=listener_data.event,
+                action=listener_data.action,
+            )
+            db.add(listener)
+            await db.flush()
+            listener_id_map[listener_data.local_id] = listener.id
+            listener_responses.append(
+                {
+                    "id": listener.id,
+                    "event": listener.event,
+                    "prize_id": listener.prize_id,
+                    "action": listener.action,
+                }
+            )
+
+        set_responses.append(
+            {
+                "id": gacha_set.id,
+                "project_id": gacha_set.project_id,
+                "name": gacha_set.name,
+                "description": gacha_set.description,
+                "draw_mode": gacha_set.draw_mode,
+                "probability_mode": gacha_set.probability_mode,
+                "status": gacha_set.status,
+                "pity_enabled": gacha_set.pity_enabled,
+                "pity_count": gacha_set.pity_count,
+                "point_settings": gacha_set.point_settings,
+            }
+        )
+
+    await db.commit()
+    return {
+        "project_id": project.id,
+        "gacha_sets": set_responses,
+        "gacha_set_id_map": set_id_map,
+        "tag_id_map": tag_id_map,
+        "prize_id_map": prize_id_map,
+        "listeners": listener_responses,
+        "listener_id_map": listener_id_map,
+    }
 
 
 # ============== Project CRUD ==============

@@ -1,7 +1,17 @@
 """
 Gacha-related models: GachaSet, GachaPrize, GachaRoll.
 """
-from sqlalchemy import Column, Integer, String, DateTime, Boolean, Text, ForeignKey, Numeric
+from sqlalchemy import (
+    JSON,
+    Boolean,
+    Column,
+    DateTime,
+    ForeignKey,
+    Integer,
+    Numeric,
+    String,
+    Text,
+)
 from sqlalchemy.orm import relationship
 from sqlalchemy.sql import func
 from app.database import Base
@@ -56,6 +66,7 @@ class GachaSet(Base):
     )
     pity_enabled = Column(Boolean, default=False, nullable=False)  # 天井機能ON/OFF
     pity_count = Column(Integer, nullable=True)  # 天井回数
+    point_settings = Column(JSON, nullable=True)
     distributed_at = Column(DateTime(timezone=True), nullable=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     updated_at = Column(DateTime(timezone=True), onupdate=func.now())
@@ -126,6 +137,31 @@ class GachaPrize(Base):
 
 def __repr__(self):
           return f"<GachaPrize(id={self.id}, name={self.name}, weight={self.weight})>"
+
+
+class GachaListener(Base):
+    """Event listener attached to a gacha set."""
+
+    __tablename__ = "gacha_listeners"
+
+    id = Column(Integer, primary_key=True, index=True)
+    gacha_set_id = Column(
+        Integer,
+        ForeignKey("gacha_sets.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    prize_id = Column(
+        Integer,
+        ForeignKey("gacha_prizes.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    event = Column(String(100), nullable=False)
+    action = Column(JSON, nullable=False)
+
+    def __repr__(self):
+        return f"<GachaListener(id={self.id}, gacha_set_id={self.gacha_set_id}, event={self.event})>"
 
 
 class GachaRoll(Base):
