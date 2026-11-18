@@ -13,7 +13,7 @@ from sqlalchemy.orm import selectinload
 from typing import Optional, List, Dict
 from fastapi import HTTPException, status
 
-from app.models.gacha import GachaSet, GachaPrize, GachaRoll, GachaSetStatus, DrawMode, ProbabilityMode
+from app.models.gacha import GachaSet, GachaPrize, GachaRoll, GachaPityGrant, GachaSetStatus, DrawMode, ProbabilityMode
 from app.models.target import Target
 from app.models.distribution import Distribution
 from app.models.file import File
@@ -562,6 +562,72 @@ async def roll_gacha(
             seen_file_ids.add(prize.file_id)
         return pity_prizes
 
+    def _collect_deferred_pity_prizes(target_won_files: set[int]) -> List[GachaPrize]:
+        pity_prizes: List[GachaPrize] = []
+        seen_file_ids = set(target_won_files)
+        for prize in gacha_set.prizes:
+            if prize.is_lose or not prize.file_id:
+                continue
+            if prize.file_id in seen_file_ids:
+                continue
+            pity_prizes.append(prize)
+            seen_file_ids.add(prize.file_id)
+        return pity_prizes
+
+    def _tag_dict(prize):
+        if prize.tag:
+            return {"id": prize.tag.id, "name": prize.tag.name, "color": prize.tag.color}
+        return None
+
+    results = []
+    won_files = []
+    lose_count = 0
+    actual_rolls = 0
+    request_points = 0
+    new_file_ids_this_session = set()
+    new_prize_ids_this_session = set()
+
+    def _emit_pity_prize(prize: GachaPrize, roll_number: int, *, record: bool) -> dict:
+        nonlocal actual_rolls
+
+        if record:
+            db.add(GachaRoll(
+                gacha_set_id=gacha_set_id,
+                target_id=target_id,
+                gacha_prize_id=prize.id,
+                roll_number=roll_number,
+                is_pity=True,
+                is_free_draw=is_free_draw,
+            ))
+
+        is_new = (
+            prize.file_id not in already_owned_file_ids
+            and prize.file_id not in new_file_ids_this_session
+        )
+        new_file_ids_this_session.add(prize.file_id)
+        result = {
+            "roll_number": roll_number,
+            "prize_id": prize.id,
+            "prize_name": prize.name,
+            "is_lose": False,
+            "is_pity": True,
+            "is_new": is_new,
+            "file_id": prize.file_id,
+            "lose_message": None,
+            "tag": _tag_dict(prize),
+            "prize": {
+                "id": prize.id,
+                "name": prize.name,
+                "is_lose": False,
+                "lose_message": None,
+            }
+        }
+        results.append(result)
+        won_files.append(prize.file_id)
+        _consume_stock(prize)
+        actual_rolls += 1
+        return result
+
     def _get_stock_out_prize_names() -> List[str]:
         stock_out_prize_names: List[str] = []
         seen_names = set()
@@ -648,6 +714,82 @@ async def roll_gacha(
         if p.id not in won_prize_ids and _has_available_stock(p)
     ]
 
+    pending_grant = None
+    if not is_test:
+        target_grant = await db.scalar(
+            select(GachaPityGrant).where(
+                GachaPityGrant.gacha_set_id == gacha_set_id,
+                GachaPityGrant.target_id == target_id,
+            ).limit(1)
+        )
+        if target_grant is not None and target_grant.status == "pending":
+            pending_grant = target_grant
+            count = 0
+        elif target_grant is not None and target_grant.status == "granted":
+            count = 0
+        else:
+            pending_grant = await db.scalar(
+                select(GachaPityGrant).where(
+                    GachaPityGrant.gacha_set_id == gacha_set_id,
+                    GachaPityGrant.status == "pending",
+                ).limit(1)
+            )
+            if pending_grant is not None and pending_grant.target_id != target_id:
+                count = 0
+
+    if pending_grant is not None and pending_grant.target_id == target_id and not is_test:
+        target_won_files = set(already_owned_file_ids)
+        target_won_files.update(new_file_ids_this_session)
+        pending_prizes = _collect_deferred_pity_prizes(target_won_files)
+        if pending_prizes:
+            pending_grant.status = "granted"
+            pending_grant.granted_at = func.now()
+            pity_roll_number = current_count + 1
+            for prize in pending_prizes:
+                _emit_pity_prize(prize, pity_roll_number, record=True)
+                if gacha_set.is_exhaustible:
+                    won_prize_ids.append(prize.id)
+                pity_roll_number += 1
+
+            for file_id, remaining_stock in remaining_stock_by_file_id.items():
+                file = locked_stock_files[file_id]
+                if file.stock_quantity is not None:
+                    file.stock_quantity = remaining_stock
+            await db.commit()
+
+            remaining_rolls = None
+            exhausted = False
+            if gacha_set.is_exhaustible:
+                remaining_available = [
+                    p for p in gacha_set.prizes
+                    if p.id not in won_prize_ids and _has_available_stock(p)
+                ]
+                remaining_rolls = len(remaining_available)
+                exhausted = remaining_rolls == 0
+
+            return {
+                "target_id": target_id,
+                "target_name": target.name,
+                "gacha_set_id": gacha_set_id,
+                "gacha_set_name": gacha_set.name,
+                "draw_mode": gacha_set.draw_mode,
+                "total_rolls": actual_rolls,
+                "remaining_rolls": remaining_rolls,
+                "exhausted": exhausted,
+                "is_pity": True,
+                "stock_out_prize_names": _get_stock_out_prize_names(),
+                "all_prizes_out_of_stock": _are_all_winning_prizes_out_of_stock(),
+                "results": results,
+                "summary": {
+                    "total_rolls": actual_rolls,
+                    "wins": actual_rolls - lose_count,
+                    "loses": lose_count,
+                    "point_total": current_points,
+                    "unique_files": len(set(won_files)),
+                    "file_ids": list(set(won_files))
+                }
+            }
+
     # Check pity (天井)
     pity_triggered = False
     if gacha_set.pity_enabled and gacha_set.pity_count:
@@ -688,21 +830,7 @@ async def roll_gacha(
             }
         }
 
-    # Helper to build tag dict
-    def _tag_dict(prize):
-        if prize.tag:
-            return {"id": prize.tag.id, "name": prize.tag.name, "color": prize.tag.color}
-        return None
-
     # Roll!
-    results = []
-    won_files = []
-    lose_count = 0
-    actual_rolls = 0
-    request_points = 0
-    new_file_ids_this_session = set()  # Track files won in this roll session
-    new_prize_ids_this_session = set()  # Track file-less prizes won in this roll session
-
     for i in range(count):
         roll_number = current_count + i + 1
 
@@ -802,7 +930,8 @@ async def roll_gacha(
 
     # Handle pity (天井): give all remaining un-won non-lose prizes
     pity_triggered = pity_triggered or point_ceiling_triggered
-    if pity_triggered and not is_test:
+    deferred_pity = False
+    if pity_triggered:
         # Get all file IDs already won by this target
         target_won_file_result = await db.execute(
             select(GachaPrize.file_id)
@@ -821,47 +950,29 @@ async def roll_gacha(
         # Find un-won non-lose prizes in this set with stock remaining
         unwon_prizes = _collect_pity_prizes(target_won_files)
 
-        pity_roll_number = current_count + actual_rolls + 1
-        for prize in unwon_prizes:
-            roll = GachaRoll(
-                gacha_set_id=gacha_set_id,
-                target_id=target_id,
-                gacha_prize_id=prize.id,
-                roll_number=pity_roll_number,
-                is_pity=True
+        if not unwon_prizes and not is_test:
+            has_unwon_prizes = any(
+                not prize.is_lose
+                and prize.file_id is not None
+                and prize.file_id not in target_won_files
+                for prize in gacha_set.prizes
             )
-            db.add(roll)
+            if has_unwon_prizes:
+                if pending_grant is None:
+                    db.add(GachaPityGrant(
+                        gacha_set_id=gacha_set_id,
+                        target_id=target_id,
+                        status="pending",
+                    ))
+                deferred_pity = True
+        else:
+            pity_roll_number = current_count + actual_rolls + 1
+            for prize in unwon_prizes:
+                _emit_pity_prize(prize, pity_roll_number, record=not is_test)
+                pity_roll_number += 1
 
-            is_new = prize.file_id not in already_owned_file_ids and prize.file_id not in new_file_ids_this_session
-            new_file_ids_this_session.add(prize.file_id)
-
-            result = {
-                "roll_number": pity_roll_number,
-                "prize_id": prize.id,
-                "prize_name": prize.name,
-                "is_lose": False,
-                "is_pity": True,
-                "is_new": is_new,
-                "file_id": prize.file_id,
-                "lose_message": None,
-                "tag": _tag_dict(prize),
-                "prize": {
-                    "id": prize.id,
-                    "name": prize.name,
-                    "is_lose": False,
-                    "lose_message": None,
-                }
-            }
-            results.append(result)
-            won_files.append(prize.file_id)
-            _consume_stock(prize)
-            pity_roll_number += 1
-            actual_rolls += 1
-    elif pity_triggered and is_test:
-        # Test mode pity: simulate giving un-won prizes
-        target_won_files = set(already_owned_file_ids)
-        target_won_files.update(new_file_ids_this_session)
-        unwon_prizes = _collect_pity_prizes(target_won_files)
+        if not unwon_prizes and not deferred_pity and not is_test:
+            pity_triggered = False
         pity_roll_number = current_count + actual_rolls + 1
         for prize in unwon_prizes:
             is_new = prize.file_id not in already_owned_file_ids and prize.file_id not in new_file_ids_this_session

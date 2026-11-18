@@ -152,3 +152,19 @@ class GachaRoll(Base):
 
     def __repr__(self):
         return f"<GachaRoll(id={self.id}, target_id={self.target_id}, prize_id={self.gacha_prize_id})>"
+
+
+class GachaPityGrant(Base):
+    """Deferred pity grant for a target whose prize stock was empty."""
+
+    __tablename__ = "gacha_pity_grants"
+
+    id = Column(Integer, primary_key=True, index=True)
+    gacha_set_id = Column(Integer, ForeignKey("gacha_sets.id"), nullable=False, index=True)
+    target_id = Column(Integer, ForeignKey("targets.id"), nullable=False, index=True)
+    status = Column(String(20), nullable=False, default="pending", index=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    granted_at = Column(DateTime(timezone=True), nullable=True)
+
+    def __repr__(self):
+        return f"<GachaPityGrant(id={self.id}, gacha_set_id={self.gacha_set_id}, target_id={self.target_id}, status={self.status})>"
