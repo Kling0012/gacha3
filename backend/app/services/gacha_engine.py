@@ -13,7 +13,7 @@ from sqlalchemy.orm import selectinload
 from typing import Optional, List, Dict
 from fastapi import HTTPException, status
 
-from app.models.gacha import GachaSet, GachaPrize, GachaRoll, GachaSetStatus, DrawMode, ProbabilityMode
+from app.models.gacha import GachaSet, GachaPrize, GachaDraw, GachaRoll, GachaSetStatus, DrawMode, ProbabilityMode
 from app.models.target import Target
 from app.models.distribution import Distribution
 from app.models.file import File
@@ -527,6 +527,7 @@ async def roll_gacha(
     is_test: bool = False,
     is_free_draw: bool = False,
     pt_spent: int = 0,
+    create_draw: bool = False,
 ) -> dict:
     """
     Roll gacha for a target.
@@ -780,6 +781,13 @@ async def roll_gacha(
     request_points = 0
     new_file_ids_this_session = set()  # Track files won in this roll session
     new_prize_ids_this_session = set()  # Track file-less prizes won in this roll session
+    draw_id = None
+
+    if not is_test and create_draw:
+        draw = GachaDraw(gacha_set_id=gacha_set_id, target_id=target_id)
+        db.add(draw)
+        await db.flush()
+        draw_id = draw.id
 
     for i in range(count):
         roll_number = current_count + i + 1
@@ -825,6 +833,7 @@ async def roll_gacha(
                 is_pity=False,
                 is_free_draw=is_free_draw,
                 pt_spent=1 if pt_spent else 0,
+                draw_id=draw_id,
             )
             db.add(roll)
 
@@ -907,7 +916,8 @@ async def roll_gacha(
                 target_id=target_id,
                 gacha_prize_id=prize.id,
                 roll_number=pity_roll_number,
-                is_pity=True
+                is_pity=True,
+                draw_id=draw_id,
             )
             db.add(roll)
 
@@ -1007,6 +1017,7 @@ async def roll_gacha(
         "exhausted": exhausted,
         "is_pity": pity_triggered,
         "pt_spent": pt_spent,
+        "draw_id": draw_id,
         "stock_out_prize_names": _get_stock_out_prize_names(),
         "all_prizes_out_of_stock": _are_all_winning_prizes_out_of_stock(),
         "results": results,
