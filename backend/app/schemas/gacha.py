@@ -14,6 +14,7 @@ class GachaPrizeBase(BaseModel):
     weight: int = Field(..., ge=1, description="比重（大きいほど当たりやすい） - WEIGHTモードでのみ使用")
     is_lose: bool = False
     lose_message: Optional[str] = None
+    point_value: int = Field(0, ge=0)
 
 
 class GachaPrizeCreate(GachaPrizeBase):
@@ -30,6 +31,7 @@ class GachaPrizeUpdate(BaseModel):
     weight: Optional[int] = Field(None, ge=1)
     is_lose: Optional[bool] = None
     lose_message: Optional[str] = None
+    point_value: Optional[int] = Field(None, ge=0)
     file_id: Optional[int] = None
     tag_id: Optional[int] = None
 
@@ -72,6 +74,8 @@ class GachaSetCreate(GachaSetBase):
     """Schema for creating a gacha set."""
     pity_enabled: bool = False
     pity_count: Optional[int] = Field(None, ge=1, description="天井回数")
+    point_ceiling_enabled: bool = False
+    point_ceiling_count: Optional[int] = Field(None, ge=1)
 
 
 class GachaSetUpdate(BaseModel):
@@ -90,6 +94,8 @@ class GachaSetUpdate(BaseModel):
     )
     pity_enabled: Optional[bool] = None
     pity_count: Optional[int] = Field(None, ge=1)
+    point_ceiling_enabled: Optional[bool] = None
+    point_ceiling_count: Optional[int] = Field(None, ge=1)
 
 
 class GachaSetResponse(GachaSetBase):
@@ -100,6 +106,8 @@ class GachaSetResponse(GachaSetBase):
     status: str
     pity_enabled: bool = False
     pity_count: Optional[int] = None
+    point_ceiling_enabled: bool = False
+    point_ceiling_count: Optional[int] = None
     distributed_at: Optional[datetime] = None
     created_at: datetime
     prizes: List[GachaPrizeResponse] = []
@@ -142,6 +150,7 @@ class GachaRollRequest(BaseModel):
     """Schema for gacha roll request."""
     target_id: int = Field(..., description="対象者ID")
     count: int = Field(..., ge=1, le=1000, description="ガチャを回す回数（1〜1000）")
+    is_free_draw: bool = False
 
 
 class GachaRollResult(BaseModel):

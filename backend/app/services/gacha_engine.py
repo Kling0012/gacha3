@@ -74,7 +74,9 @@ async def create_gacha_set(
     probability_mode: str = ProbabilityMode.WEIGHT.value,
     description: Optional[str] = None,
     pity_enabled: bool = False,
-    pity_count: Optional[int] = None
+    pity_count: Optional[int] = None,
+    point_ceiling_enabled: bool = False,
+    point_ceiling_count: Optional[int] = None
 ) -> GachaSet:
     """Create a new gacha set with draw mode and probability mode."""
     gacha_set = GachaSet(
@@ -85,6 +87,8 @@ async def create_gacha_set(
         probability_mode=probability_mode,
         pity_enabled=pity_enabled,
         pity_count=pity_count if pity_enabled else None,
+        point_ceiling_enabled=point_ceiling_enabled,
+        point_ceiling_count=point_ceiling_count if point_ceiling_enabled else None,
         status=GachaSetStatus.DRAFT.value
     )
 
@@ -120,6 +124,8 @@ async def copy_gacha_set(
         source_set_id=source_set.id,
         pity_enabled=source_set.pity_enabled,
         pity_count=source_set.pity_count,
+        point_ceiling_enabled=source_set.point_ceiling_enabled,
+        point_ceiling_count=source_set.point_ceiling_count,
         status=GachaSetStatus.DRAFT.value
     )
 
@@ -136,7 +142,8 @@ async def copy_gacha_set(
             description=prize.description,
             weight=prize.weight,
             is_lose=prize.is_lose,
-            lose_message=prize.lose_message
+            lose_message=prize.lose_message,
+            point_value=prize.point_value
         )
         db.add(new_prize)
 
@@ -154,7 +161,9 @@ async def update_gacha_set(
     draw_mode: Optional[str] = None,
     probability_mode: Optional[str] = None,
     pity_enabled: Optional[bool] = None,
-    pity_count: Optional[int] = None
+    pity_count: Optional[int] = None,
+    point_ceiling_enabled: Optional[bool] = None,
+    point_ceiling_count: Optional[int] = None
 ) -> GachaSet:
     """Update a gacha set. Only allowed if no rolls exist."""
     gacha_set = await get_gacha_set_by_id(db, gacha_set_id)
@@ -186,6 +195,12 @@ async def update_gacha_set(
         gacha_set.pity_count = None
     if probability_mode is not None:
         gacha_set.probability_mode = probability_mode
+    if point_ceiling_enabled is not None:
+        gacha_set.point_ceiling_enabled = point_ceiling_enabled
+    if point_ceiling_count is not None:
+        gacha_set.point_ceiling_count = point_ceiling_count
+    if point_ceiling_enabled is False:
+        gacha_set.point_ceiling_count = None
 
     await db.commit()
     await db.refresh(gacha_set, attribute_names=["prizes", "rolls"])
@@ -202,7 +217,8 @@ async def add_gacha_prize(
     description: Optional[str] = None,
     is_lose: bool = False,
     lose_message: Optional[str] = None,
-    tag_id: Optional[int] = None
+    tag_id: Optional[int] = None,
+    point_value: int = 0
 ) -> GachaPrize:
     """Add a prize to a gacha set."""
     gacha_set = await get_gacha_set_by_id(db, gacha_set_id)
@@ -247,7 +263,8 @@ async def add_gacha_prize(
         description=description,
         weight=weight,
         is_lose=is_lose,
-        lose_message=lose_message
+        lose_message=lose_message,
+        point_value=point_value
     )
 
     db.add(prize)
@@ -431,7 +448,8 @@ async def roll_gacha(
     gacha_set_id: int,
     target_id: int,
     count: int,
-    is_test: bool = False
+    is_test: bool = False,
+    is_free_draw: bool = False
 ) -> dict:
     """
     Roll gacha for a target.
@@ -606,6 +624,17 @@ async def roll_gacha(
     )
     already_owned_prize_ids = set(row[0] for row in existing_prize_ids_result.fetchall())
 
+    current_points = await db.scalar(
+        select(func.coalesce(func.sum(GachaPrize.point_value), 0))
+        .join(GachaRoll, GachaRoll.gacha_prize_id == GachaPrize.id)
+        .where(
+            GachaRoll.gacha_set_id == gacha_set_id,
+            GachaRoll.target_id == target_id,
+            GachaRoll.is_pity == False,
+            GachaRoll.is_free_draw == False,
+        )
+    ) or 0
+
     # For exhaustible mode: get already drawn prizes based on exhaust scope
     won_prize_ids = []
     if gacha_set.is_exhaustible_set:
@@ -625,6 +654,8 @@ async def roll_gacha(
         rolls_after = current_count + count
         if rolls_after >= gacha_set.pity_count:
             pity_triggered = True
+
+    point_ceiling_triggered = False
 
     if gacha_set.is_exhaustible and not pity_triggered and count > len(available_prizes):
         scope_label = "セット" if gacha_set.is_exhaustible_set else "対象者"
@@ -668,6 +699,7 @@ async def roll_gacha(
     won_files = []
     lose_count = 0
     actual_rolls = 0
+    request_points = 0
     new_file_ids_this_session = set()  # Track files won in this roll session
     new_prize_ids_this_session = set()  # Track file-less prizes won in this roll session
 
@@ -702,6 +734,8 @@ async def roll_gacha(
             gacha_set, list(gacha_set.prizes), tags_dict, available_ids
         )
         selected_prize = weighted_random_select(current_available, probabilities)
+        if not is_free_draw:
+            request_points += selected_prize.point_value
 
         # Record roll (skip if test mode)
         if not is_test:
@@ -710,7 +744,8 @@ async def roll_gacha(
                 target_id=target_id,
                 gacha_prize_id=selected_prize.id,
                 roll_number=roll_number,
-                is_pity=False
+                is_pity=False,
+                is_free_draw=is_free_draw,
             )
             db.add(roll)
 
@@ -761,7 +796,12 @@ async def roll_gacha(
             won_files.append(selected_prize.file_id)
         _consume_stock(selected_prize)
 
+    if gacha_set.point_ceiling_enabled and gacha_set.point_ceiling_count:
+        if current_points + (0 if is_free_draw else request_points) >= gacha_set.point_ceiling_count:
+            point_ceiling_triggered = True
+
     # Handle pity (天井): give all remaining un-won non-lose prizes
+    pity_triggered = pity_triggered or point_ceiling_triggered
     if pity_triggered and not is_test:
         # Get all file IDs already won by this target
         target_won_file_result = await db.execute(
@@ -872,6 +912,7 @@ async def roll_gacha(
         "total_rolls": actual_rolls,
         "wins": actual_rolls - lose_count,
         "loses": lose_count,
+        "point_total": current_points + (0 if is_free_draw else request_points),
         "unique_files": len(set(won_files)),
         "file_ids": list(set(won_files))
     }
