@@ -17,6 +17,8 @@ from app.models.target import Target
 from app.models.file import File
 from app.models.distribution import Distribution
 from app.models.prize_tag import PrizeTag
+from app.config import settings
+from app.schemas.project import LocalImportPayload
 
 
 async def get_project_by_id(db: AsyncSession, project_id: int) -> Optional[Project]:
@@ -150,6 +152,71 @@ async def create_project(
     await db.refresh(project)
 
     return project
+
+
+async def import_local_payload(
+    db: AsyncSession,
+    user_id: int,
+    project_id: int,
+    payload: LocalImportPayload,
+) -> dict:
+    await verify_project_access(db, user_id, project_id)
+
+    if len(payload.gachas) > settings.IMPORT_MAX_GACHAS:
+        raise HTTPException(status_code=422, detail="ガチャ数が上限を超えています")
+    if len(payload.listeners) > settings.IMPORT_MAX_LISTENERS:
+        raise HTTPException(status_code=422, detail="リスナー数が上限を超えています")
+
+    prizes = [prize for gacha in payload.gachas for prize in gacha.prizes]
+    if len(prizes) > settings.IMPORT_MAX_PRIZES:
+        raise HTTPException(status_code=422, detail="賞品数が上限を超えています")
+
+    file_ids = {prize.file_id for prize in prizes}
+    if file_ids:
+        files_result = await db.execute(
+            select(File.id).where(File.project_id == project_id, File.id.in_(file_ids))
+        )
+        missing_file_ids = file_ids - set(files_result.scalars().all())
+        if missing_file_ids:
+            raise HTTPException(status_code=422, detail="存在しないファイル参照があります")
+
+    for listener_data in payload.listeners:
+        db.add(
+            Target(
+                project_id=project_id,
+                name=listener_data.name,
+                dl_token=Target.generate_dl_token(),
+            )
+        )
+
+    for gacha_data in payload.gachas:
+        gacha_set = GachaSet(
+            project_id=project_id,
+            name=gacha_data.name,
+            draw_mode=gacha_data.draw_mode,
+            probability_mode=gacha_data.probability_mode,
+            pity_enabled=gacha_data.pity_enabled,
+            pity_count=gacha_data.pity_count,
+        )
+        db.add(gacha_set)
+        await db.flush()
+        for prize_data in gacha_data.prizes:
+            db.add(
+                GachaPrize(
+                    gacha_set_id=gacha_set.id,
+                    file_id=prize_data.file_id,
+                    name=prize_data.name,
+                    weight=prize_data.weight,
+                    is_lose=prize_data.is_lose,
+                )
+            )
+
+    await db.commit()
+    return {
+        "gachas": len(payload.gachas),
+        "prizes": len(prizes),
+        "listeners": len(payload.listeners),
+    }
 
 
 async def get_user_projects(

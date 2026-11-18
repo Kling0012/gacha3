@@ -3,8 +3,9 @@ Project-related Pydantic schemas.
 Simplified: Owner-based access control.
 """
 from datetime import datetime
-from typing import Optional, List
-from pydantic import BaseModel, Field
+from typing import Optional, List, Literal
+
+from pydantic import BaseModel, Field, model_validator
 
 
 # ============== Project Schemas ==============
@@ -55,3 +56,48 @@ class ProjectListResponse(BaseModel):
     page: int
     page_size: int
     pages: int
+
+
+class LocalImportListener(BaseModel):
+    name: str = Field(..., min_length=1, max_length=255)
+
+    class Config:
+        extra = "forbid"
+
+
+class LocalImportPrize(BaseModel):
+    name: str = Field(..., min_length=1, max_length=255)
+    weight: int = Field(..., gt=0)
+    is_lose: bool
+    file_id: int = Field(..., gt=0)
+
+    class Config:
+        extra = "forbid"
+
+
+class LocalImportGacha(BaseModel):
+    name: str = Field(..., min_length=1, max_length=255)
+    draw_mode: Literal["exhaustible", "exhaustible_set", "exhaustible_target", "repeatable"]
+    probability_mode: Literal["weight", "fixed"]
+    pity_enabled: bool
+    pity_count: Optional[int] = None
+    prizes: List[LocalImportPrize] = Field(..., min_length=1)
+
+    @model_validator(mode="after")
+    def validate_pity_settings(self) -> "LocalImportGacha":
+        if self.pity_enabled and (self.pity_count is None or self.pity_count <= 0):
+            raise ValueError("pity_count must be positive when pity is enabled")
+        return self
+
+    class Config:
+        extra = "forbid"
+
+
+class LocalImportPayload(BaseModel):
+    format: Literal["gacha3-local"]
+    version: Literal[1]
+    listeners: List[LocalImportListener] = Field(..., min_length=1)
+    gachas: List[LocalImportGacha] = Field(..., min_length=1)
+
+    class Config:
+        extra = "forbid"
