@@ -1,5 +1,5 @@
 """
-Gacha-related models: GachaSet, GachaPrize, GachaRoll.
+Gacha-related models: GachaSet, GachaPrize, GachaDraw, GachaRoll.
 """
 from sqlalchemy import Column, Integer, String, DateTime, Boolean, Text, ForeignKey, Numeric
 from sqlalchemy.orm import relationship
@@ -131,6 +131,22 @@ def __repr__(self):
           return f"<GachaPrize(id={self.id}, name={self.name}, weight={self.weight})>"
 
 
+class GachaDraw(Base):
+    """Single draw request containing multiple gacha rolls."""
+
+    __tablename__ = "gacha_draws"
+
+    id = Column(Integer, primary_key=True, index=True)
+    gacha_set_id = Column(Integer, ForeignKey("gacha_sets.id"), nullable=False, index=True)
+    target_id = Column(Integer, ForeignKey("targets.id"), nullable=False, index=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+    rolls = relationship("GachaRoll", back_populates="draw", lazy="raise")
+
+    def __repr__(self):
+        return f"<GachaDraw(id={self.id}, gacha_set_id={self.gacha_set_id}, target_id={self.target_id})>"
+
+
 class GachaRoll(Base):
     """Individual gacha roll record."""
 
@@ -144,12 +160,14 @@ class GachaRoll(Base):
     is_pity = Column(Boolean, default=False, nullable=False)  # True if triggered by pity (天井)
     is_free_draw = Column(Boolean, default=False, nullable=False)
     pt_spent = Column(Integer, default=0, nullable=False, server_default="0")
+    draw_id = Column(Integer, ForeignKey("gacha_draws.id"), nullable=True, index=True)
     rolled_at = Column(DateTime(timezone=True), server_default=func.now())
 
     # Relationships
     gacha_set = relationship("GachaSet", back_populates="rolls", lazy="raise")
     target = relationship("Target", back_populates="gacha_rolls", lazy="selectin")
     prize = relationship("GachaPrize", back_populates="rolls", lazy="selectin")
+    draw = relationship("GachaDraw", back_populates="rolls", lazy="raise")
 
     def __repr__(self):
         return f"<GachaRoll(id={self.id}, target_id={self.target_id}, prize_id={self.gacha_prize_id})>"
