@@ -1,162 +1,649 @@
-// サーバーの代わり（デモ用）。中身は localStorage の 'gachabox-demo:server' に置く。
-// 本物のサーバーの DB には何も送らない。
-import type { Workspace } from '../domain/types.ts'
-import { ApiError, type Api, type AuthUser, type MyLink, type ReceiveInfo, type ReceivePrize } from './types.ts'
+// サーバーの代わり（デモ用）。中身は localStorage の 'gachabox-demo:server:v2' に置き、本物のサーバーには何も送らない。
+// 決まりは gacha3 master の backend と docs/spec-p0.md に合わせてある（抽選は src/domain/draw.ts をそのまま使う）。
+// 見本: demo@example.com / password1234（プロジェクト・ガチャ・リスナー・履歴入り）、受け取り /#/dl/demo、招待 /#/invite?token=demo、再設定の認証コード 123456。
+import type { Draw, Gacha, PityRule, Prize, Tag, Workspace } from '../domain/types.ts'
+import { exhaustibleLeft, roll as rollLocal, RollError, toDraw, type RollRequest } from '../domain/draw.ts'
+import { LOSE_TAG_ID, tagsForServer } from '../domain/tags.ts'
+import {
+  ApiError, type Api, type AuthUser, type DLFile, type DLHistorySet, type DLPage, type DLText, type FileItem, type GachaPrize, type GachaSet,
+  type HistoryItem, type MyLink, type PrizeTag, type Project, type RollBody, type RollResponse, type ServerPityRule, type Target,
+} from './types.ts'
 
-interface ServerState {
+interface DBDraw { id: number; gacha_set_id: number; target_id: number; kind: Draw['kind']; pt_spent: number; paid_rolls: number; haipos_rolls: number; created_at: string; results: { prize_id: number | null; is_pity: boolean; pity_rule_index: number | null }[] }
+interface DBTarget { id: number; project_id: number; name: string; dl_token: string; is_archived: boolean; archived_at: string | null; archived_name: string | null; created_at: string; updated_at: string | null; receive_last_opened_at: string | null; common: { file_id: number; added_at: string }[] }
+type DBSet = Omit<GachaSet, 'prizes' | 'roll_count' | 'has_rolls' | 'can_edit'>
+interface LocalReceive { listener_local_id: string; opened_at: string | null; project_name: string; streamer_name: string | null; target_name: string; items: { id: number; name: string; tag: string | null; color: string | null; set: string; set_id: number; at: string; lose: boolean; pity: boolean }[] }
+interface DB {
+  v: 2; seq: number; session: number | null
   users: { id: number; email: string; password: string; username: string | null }[]
-  session: number | null
-  receives: Record<string, { info: ReceiveInfo; listener_local_id: string; opened_at: string | null }>
+  projects: { id: number; owner: number; name: string; description: string | null; status: string; created_at: string }[]
+  files: FileItem[]; tags: PrizeTag[]; sets: DBSet[]; prizes: GachaPrize[]; targets: DBTarget[]; draws: DBDraw[]
+  resets: { email: string; code: string; tries: number }[]
+  invites: { token: string; email: string | null; expires_at: string; used: boolean }[]
   links: (MyLink & { user_id: number; token: string })[]
-  seq: number
+  local: Record<string, LocalReceive>
 }
 
-const KEY = 'gachabox-demo:server'
-const wait = (ms = 180) => new Promise((r) => setTimeout(r, ms)).then(() => { state = load() })
-
-function load(): ServerState {
-  try {
-    const s = localStorage.getItem(KEY)
-    if (s) return JSON.parse(s)
-  } catch { /* 保存できない端末はメモリだけ */ }
-  return { users: [], session: null, receives: {}, links: [], seq: 1 }
+const KEY = 'gachabox-demo:server:v2'
+const now = () => new Date().toISOString()
+let db: DB = load()
+function load(): DB {
+  try { const s = localStorage.getItem(KEY); if (s) { const d = JSON.parse(s); if (d?.v === 2) return d } } catch { /* 保存できない端末はメモリだけ */ }
+  return seed()
 }
-let state = load()
-function save() {
-  try { localStorage.setItem(KEY, JSON.stringify(state)) } catch { /* 無視 */ }
+function save() { try { localStorage.setItem(KEY, JSON.stringify(db)) } catch { /* 無視 */ } }
+const wait = (ms = 140) => new Promise((r) => setTimeout(r, ms)).then(() => { db = load() })
+const nid = () => db.seq++
+const token = () => [...crypto.getRandomValues(new Uint8Array(12))].map((b) => b.toString(16).padStart(2, '0')).join('')
+const dlUrl = (t: string) => `${location.origin}${location.pathname}#/dl/${t}`
+
+function me(): AuthUser {
+  const u = db.users.find((x) => x.id === db.session)
+  if (!u) throw new ApiError(401, 'ログインしてください')
+  return { id: u.id, email: u.email, username: u.username }
+}
+function owned(pid: number) {
+  const u = me()
+  const p = db.projects.find((x) => x.id === pid)
+  if (!p) throw new ApiError(404, 'プロジェクトが見つかりません')
+  if (p.owner !== u.id) throw new ApiError(403, 'この操作にはプロジェクトオーナー権限が必要です')
+  return p
+}
+function setOf(pid: number, sid: number) {
+  owned(pid)
+  const s = db.sets.find((x) => x.id === sid && x.project_id === pid)
+  if (!s) throw new ApiError(404, 'ガチャセットが見つかりません')
+  return s
+}
+function targetOf(pid: number, tid: number) {
+  owned(pid)
+  const t = db.targets.find((x) => x.id === tid && x.project_id === pid)
+  if (!t) throw new ApiError(404, '対象者が見つかりません')
+  return t
 }
 
-const KINDS: ReceivePrize['kind'][] = ['voice', 'image', 'image', 'text']
-function sample(): ReceiveInfo {
-  const names = ['おはようボイス', 'ロック画面', 'サイン入り壁紙', 'アイコン', '限定ボイス', 'スタンプ', '待ち受け', 'おやすみボイス']
-  const tags: [string, string][] = [['SSR', '#d97706'], ['SR', '#7c3aed'], ['R', '#2563eb'], ['N', '#64748b']]
-  const prizes: ReceivePrize[] = Array.from({ length: 30 }, (_, i) => {
-    const t = tags[[3, 2, 2, 1, 0, 3, 2, 3][i % 8]]
-    return { id: `s${i}`, name: `${names[i % names.length]}${i >= 8 ? ` ${Math.floor(i / 8) + 1}` : ''}`, tag: t[0], color: t[1], kind: KINDS[i % 4] }
+// ---- 応答の形を作る
+function projectOut(p: DB['projects'][number]): Project {
+  return { id: p.id, name: p.name, description: p.description, status: p.status, created_at: p.created_at,
+    target_count: db.targets.filter((t) => t.project_id === p.id && !t.is_archived).length,
+    file_count: db.files.filter((f) => f.project_id === p.id).length,
+    gacha_set_count: db.sets.filter((s) => s.project_id === p.id).length }
+}
+function setOut(s: DBSet): GachaSet {
+  const prizes = db.prizes.filter((p) => p.gacha_set_id === s.id)
+  const total = prizes.reduce((a, p) => a + p.weight, 0)
+  const rolls = db.draws.filter((d) => d.gacha_set_id === s.id).reduce((a, d) => a + d.results.length, 0)
+  return { ...structuredClone(s), prizes: prizes.map((p) => ({ ...p, calculated_probability: total ? Math.round((p.weight / total) * 10000) / 100 : 0 })), roll_count: rolls, has_rolls: rolls > 0, can_edit: true }
+}
+function targetOut(t: DBTarget): Target {
+  const ds = db.draws.filter((d) => d.target_id === t.id)
+  const won = ds.flatMap((d) => d.results).map((r) => db.prizes.find((p) => p.id === r.prize_id)).filter((p) => p && !p.is_lose)
+  const { common: _c, ...rest } = t
+  return { ...rest, dl_url: t.is_archived ? null : dlUrl(t.dl_token), prize_count: won.length,
+    file_count: new Set([...won.map((p) => p!.file_id).filter(Boolean), ...t.common.map((c) => c.file_id)]).size,
+    total_pt_spent: ds.reduce((a, d) => a + d.pt_spent, 0) }
+}
+
+// ---- サーバーのガチャ → ローカルの形（抽選をローカルと同じ決まりで回すため）
+const tl = (id: number) => `t${id}`, pl = (id: number) => `p${id}`, ll = (id: number) => `l${id}`
+function toLocal(s: DBSet): { ws: Workspace; g: Gacha } {
+  const tags: Tag[] = db.tags.filter((t) => t.project_id === s.project_id).map((t) => ({ local_id: tl(t.id), name: t.name, color: t.color ?? '#64748b', probability: t.probability ?? 0, sort_order: t.sort_order }))
+  tags.push({ local_id: LOSE_TAG_ID, name: 'ハズレ', color: '#9ca3af', probability: 0, sort_order: 0 })
+  const prizes: Prize[] = db.prizes.filter((p) => p.gacha_set_id === s.id).map((p) => ({
+    local_id: pl(p.id), name: p.name, tag_local_id: p.is_lose ? LOSE_TAG_ID : p.tag_id ? tl(p.tag_id) : null, weight: p.weight, is_lose: p.is_lose, lose_message: p.lose_message,
+    stock_quantity: p.file_id ? db.files.find((f) => f.id === p.file_id)?.stock_quantity ?? null : null,
+  }))
+  const pity_rules: PityRule[] = s.pity_rules.map((r) => ({ type: r.type, n: r.n, quantity: r.quantity,
+    reward: r.reward.kind === 'tag_at_least' ? { kind: 'tag_at_least', tag_local_id: tl(r.reward.tag_id) } : r.reward.kind === 'prize' ? { kind: 'prize', prize_local_id: pl(r.reward.prize_id) } : { kind: 'choice' } }))
+  const g: Gacha = { local_id: `g${s.id}`, name: s.name, draw_mode: s.draw_mode, probability_mode: s.probability_mode, pity_count: s.pity_enabled ? s.pity_count : null, pity_rules,
+    pt: { pt_per_roll: s.pt_per_roll, bundles: s.bundles, comp_pt: s.comp_pt, haipos_free_rolls: s.haipos_free_rolls }, prizes }
+  const draws: Draw[] = db.draws.filter((d) => d.gacha_set_id === s.id).map((d) => ({ local_id: `d${d.id}`, gacha_local_id: g.local_id, listener_local_id: ll(d.target_id), kind: d.kind, pt_spent: d.pt_spent, paid_rolls: d.paid_rolls, haipos_rolls: d.haipos_rolls, at: d.created_at,
+    results: d.results.map((r) => ({ prize_local_id: r.prize_id ? pl(r.prize_id) : null, is_pity: r.is_pity, pity_rule_index: r.pity_rule_index ?? undefined })) }))
+  const listeners = db.targets.filter((t) => t.project_id === s.project_id).map((t) => ({ local_id: ll(t.id), name: t.name }))
+  return { ws: { format: 'gacha3-local', version: 1, exported_at: now(), name: '', tags, gachas: [g], listeners, draws }, g }
+}
+
+function doRoll(pid: number, sid: number, body: RollBody, write: boolean): RollResponse {
+  const s = setOf(pid, sid)
+  const t = targetOf(pid, body.target_id)
+  if (t.is_archived) throw new ApiError(400, 'アーカイブされた対象者では回せません')
+  const { ws, g } = toLocal(s)
+  if (!g.prizes.length) throw new ApiError(400, '景品がありません')
+  let req: RollRequest
+  if ('comp' in body) req = { mode: 'comp' }
+  else if ('pt' in body) req = { mode: 'pt', pt: body.pt, haipos: body.haipos }
+  else if ('count' in body) {
+    if (body.count < 1 || body.count > 1000) throw new ApiError(422, '回数は 1〜1000 です')
+    req = { mode: 'count', count: body.count, haipos: body.haipos }
+  } else req = { mode: 'haipos' }
+  const left = exhaustibleLeft(ws, g, ll(t.id))
+  let o
+  try { o = rollLocal(ws, g, ll(t.id), req) } catch (e) {
+    if (e instanceof RollError) throw new ApiError(e.message.includes('使用済み') ? 409 : 422, e.message)
+    throw e
+  }
+  const paid = o.paid_rolls + o.haipos_rolls
+  if (left != null && req.mode !== 'comp' && paid > left && !o.results.some((r) => r.is_pity)) {
+    throw new ApiError(400, `引切型（${s.draw_mode === 'exhaustible_set' ? 'セット' : '対象者'}ベース）の残り抽選可能回数は ${left} 回です`)
+  }
+  const before = db.draws.filter((d) => d.gacha_set_id === s.id && d.target_id === t.id).reduce((a, d) => a + d.results.length, 0)
+  const results = o.results.map((r, i) => {
+    const p = r.prize_local_id ? db.prizes.find((x) => pl(x.id) === r.prize_local_id) : undefined
+    const tag = p?.tag_id ? db.tags.find((x) => x.id === p.tag_id) : undefined
+    return { roll_number: before + i + 1, prize_id: p?.id ?? null, prize_name: p?.name ?? '好きな物と交換', is_lose: !!p?.is_lose, file_id: p?.file_id ?? null, lose_message: p?.lose_message ?? null,
+      is_pity: r.is_pity, pity_rule_index: r.pity_rule_index ?? null, tag: tag ? { id: tag.id, name: tag.name, color: tag.color } : null }
   })
-  return { project_name: '11月の配信', streamer_name: 'みお', target_name: 'リスナーA', prizes }
+  let draw_id: number | null = null
+  if (write) {
+    const d = toDraw(o, g.local_id, ll(t.id), 'x')
+    draw_id = nid()
+    db.draws.push({ id: draw_id, gacha_set_id: s.id, target_id: t.id, kind: d.kind, pt_spent: d.pt_spent, paid_rolls: d.paid_rolls, haipos_rolls: d.haipos_rolls, created_at: d.at,
+      results: results.map((r) => ({ prize_id: r.prize_id, is_pity: r.is_pity, pity_rule_index: r.pity_rule_index })) })
+    if (s.status === 'draft') s.status = 'active'
+    save()
+  }
+  const after = write ? exhaustibleLeft(toLocal(s).ws, g, ll(t.id)) : left
+  return { target_id: t.id, target_name: t.name, gacha_set_id: s.id, gacha_set_name: s.name, draw_mode: s.draw_mode, total_rolls: results.length,
+    remaining_rolls: after, exhausted: after === 0, results, stock_out_prize_names: o.stock_out_prize_names,
+    draw_id, pt_spent: o.pt_spent, pt_leftover: o.pt_leftover, paid_rolls: o.paid_rolls, haipos_rolls: o.haipos_rolls, dl_url: write ? dlUrl(t.dl_token) : null }
 }
 
-function token(): string {
-  const a = crypto.getRandomValues(new Uint8Array(12))
-  return [...a].map((b) => b.toString(16).padStart(2, '0')).join('')
+function historyRows(pid: number): HistoryItem[] {
+  const sets = new Map(db.sets.filter((s) => s.project_id === pid).map((s) => [s.id, s]))
+  const rows: HistoryItem[] = []
+  const counter = new Map<string, number>()
+  for (const d of [...db.draws].sort((a, b) => a.created_at.localeCompare(b.created_at) || a.id - b.id)) {
+    const s = sets.get(d.gacha_set_id)
+    if (!s) continue
+    const t = db.targets.find((x) => x.id === d.target_id)
+    d.results.forEach((r, i) => {
+      const k = `${s.id}:${d.target_id}`
+      const n = (counter.get(k) ?? 0) + 1
+      counter.set(k, n)
+      const p = r.prize_id ? db.prizes.find((x) => x.id === r.prize_id) : undefined
+      rows.push({ id: d.id * 1000 + i, target_id: d.target_id, target_name: t ? (t.is_archived ? t.archived_name : t.name) : null, gacha_set_id: s.id, gacha_set_name: s.name,
+        prize_id: p?.id ?? null, prize_name: p?.name ?? '好きな物と交換', is_lose: !!p?.is_lose, is_pity: r.is_pity, file_id: p && !p.is_lose ? p.file_id : null, roll_number: n, rolled_at: d.created_at })
+    })
+  }
+  return rows.reverse()
 }
 
-function current(): AuthUser | null {
-  state = load()
-  const u = state.users.find((x) => x.id === state.session)
-  return u ? { id: u.id, email: u.email, username: u.username } : null
+function dlFrom(t: DBTarget): DLPage {
+  const files: DLFile[] = [], texts: DLText[] = [], seen = new Set<string>()
+  for (const d of db.draws.filter((x) => x.target_id === t.id).sort((a, b) => a.created_at.localeCompare(b.created_at))) {
+    const s = db.sets.find((x) => x.id === d.gacha_set_id)
+    for (const r of d.results) {
+      const p = r.prize_id ? db.prizes.find((x) => x.id === r.prize_id) : undefined
+      if (!p || p.is_lose || !p.file_id) continue
+      const k = `${d.gacha_set_id}:${p.file_id}`
+      if (seen.has(k)) continue
+      seen.add(k)
+      const f = db.files.find((x) => x.id === p.file_id)
+      if (!f) continue
+      const tag = p.tag_id ? db.tags.find((x) => x.id === p.tag_id) : undefined
+      const base = { id: f.id, original_name: f.original_name, won_at: d.created_at, gacha_set_name: s?.name ?? null, gacha_set_id: s?.id ?? null, tag_id: tag?.id ?? null, tag_name: tag?.name ?? null, is_common: false, added_at: null }
+      if (f.file_type === 'text') texts.push({ ...base, text_content: f.text_content ?? '' })
+      else files.push({ ...base, file_size: f.file_size, mime_type: f.mime_type })
+    }
+  }
+  const cf: DLFile[] = [], ct: DLText[] = []
+  for (const c of t.common) {
+    const f = db.files.find((x) => x.id === c.file_id)
+    if (!f) continue
+    const base = { id: f.id, original_name: f.original_name, won_at: null, gacha_set_name: null, gacha_set_id: null, tag_id: null, tag_name: null, is_common: true, added_at: c.added_at }
+    if (f.file_type === 'text') ct.push({ ...base, text_content: f.text_content ?? '' })
+    else cf.push({ ...base, file_size: f.file_size, mime_type: f.mime_type })
+  }
+  const all = [...files, ...cf]
+  return { target_name: t.name, is_archived: false, files, text_entries: texts, common_files: cf, common_text_entries: ct, total_files: all.length, total_size: all.reduce((a, f) => a + f.file_size, 0) }
 }
+function localDl(r: LocalReceive): DLPage {
+  const files: DLFile[] = r.items.filter((x) => !x.lose).map((x) => ({ id: x.id, original_name: x.name, file_size: 0, mime_type: null, won_at: x.at, gacha_set_name: x.set, gacha_set_id: x.set_id, tag_id: null, tag_name: x.tag, is_common: false, added_at: null }))
+  return { target_name: r.target_name, is_archived: false, files, text_entries: [], common_files: [], common_text_entries: [], total_files: files.length, total_size: 0 }
+}
+const findTarget = (tok: string) => db.targets.find((t) => t.dl_token === tok)
+function noLink(): never { throw new ApiError(404, '無効なダウンロードリンクです') }
 
-function parseToken(link: string): string {
-  const m = link.trim().match(/dl\/([A-Za-z0-9_-]+)/)
-  return m ? m[1] : link.trim()
+function seed(): DB {
+  const d: DB = { v: 2, seq: 100, session: null, users: [], projects: [], files: [], tags: [], sets: [], prizes: [], targets: [], draws: [], resets: [], invites: [], links: [], local: {} }
+  const at = (daysAgo: number, h = 21) => { const x = new Date(); x.setDate(x.getDate() - daysAgo); x.setHours(h, 12, 0, 0); return x.toISOString() }
+  d.users.push({ id: 1, email: 'demo@example.com', password: 'password1234', username: 'みお' })
+  d.projects.push({ id: 10, owner: 1, name: '11月の配信', description: null, status: 'active', created_at: at(30) })
+  const T = [['N', '#64748b', 0], ['R', '#2563eb', 1], ['SR', '#7c3aed', 2], ['SSR', '#d97706', 3]] as const
+  T.forEach(([name, color, so], i) => d.tags.push({ id: 20 + i, project_id: 10, name, color, probability: null, sort_order: so, created_at: at(30) }))
+  const F: [string, string, number, number][] = [['ボイス「ただいま」.mp3', 'audio/mpeg', 812_000, 23], ['ロック画面.png', 'image/png', 2_410_000, 22], ['アイコン.png', 'image/png', 340_000, 22],
+    ['壁紙 A.jpg', 'image/jpeg', 1_820_000, 21], ['壁紙 B.jpg', 'image/jpeg', 1_790_000, 21], ['スタンプ.png', 'image/png', 120_000, 20], ['おやすみボイス.mp3', 'audio/mpeg', 1_050_000, 21], ['お礼の動画.mp4', 'video/mp4', 24_500_000, 0]]
+  F.forEach(([n, m, sz], i) => d.files.push({ id: 30 + i, project_id: 10, filename: `f${30 + i}`, original_name: n, file_size: sz, mime_type: m, uploaded_by: 1, file_type: 'file', text_content: null, stock_quantity: null, created_at: at(29) }))
+  d.files.push({ id: 40, project_id: 10, filename: 't40', original_name: 'サイン入りチェキ（郵送）', file_size: 0, mime_type: null, uploaded_by: 1, file_type: 'text', text_content: '住所はDMで送ってください', stock_quantity: 3, created_at: at(29) })
+  d.files.push({ id: 41, project_id: 10, filename: 't41', original_name: '高画質版（Google Drive）', file_size: 0, mime_type: null, uploaded_by: 1, file_type: 'text', text_content: 'https://drive.google.com/drive/folders/demo', stock_quantity: null, created_at: at(29) })
+  const base = { description: null, probability_mode: 'weight' as const, source_set_id: null, pity_enabled: false, pity_count: null, comp_pt: null, haipos_free_rolls: null, pity_rules: [] as ServerPityRule[] }
+  d.sets.push({ ...base, id: 50, project_id: 10, name: 'デジタルガチャ', draw_mode: 'repeatable', status: 'active', created_at: at(28), pt_per_roll: 300, bundles: [{ pt: 3000, rolls: 11 }], comp_pt: 30000, haipos_free_rolls: 1,
+    pity_rules: [{ type: 'per_draw', n: 11, quantity: 1, reward: { kind: 'tag_at_least', tag_id: 22 } }], pity_enabled: true, pity_count: 50 })
+  d.sets.push({ ...base, id: 51, project_id: 10, name: 'リアグガチャ', draw_mode: 'exhaustible_set', status: 'active', created_at: at(10), pt_per_roll: 500, bundles: [] })
+  const P: [number, string, number, number, number | null, boolean][] = [
+    [60, 'ボイス「ただいま」', 50, 3, 30, false], [61, 'ロック画面', 50, 6, 31, false], [62, 'アイコン', 50, 6, 32, false], [63, '壁紙 A', 50, 17, 33, false], [64, '壁紙 B', 50, 17, 34, false], [65, 'スタンプ', 50, 41, 35, false], [66, 'ハズレ', 50, 10, null, true],
+    [67, 'サイン入りチェキ', 51, 1, 40, false], [68, 'おやすみボイス', 51, 4, 36, false], [69, '高画質版', 51, 5, 41, false]]
+  const tagOf: Record<number, number> = { 60: 23, 61: 22, 62: 22, 63: 21, 64: 21, 65: 20, 67: 23, 68: 22, 69: 21 }
+  for (const [id, name, sid, w, fid, lose] of P) d.prizes.push({ id, gacha_set_id: sid, name, description: null, weight: w, is_lose: lose, lose_message: lose ? '残念…また来てね' : null, file_id: fid, tag_id: tagOf[id] ?? null, created_at: at(28), calculated_probability: null })
+  const L: [number, string, string][] = [[70, 'リスナーA', 'demo'], [71, 'リスナーB', token()], [72, 'リスナーC', token()]]
+  for (const [id, name, tok] of L) d.targets.push({ id, project_id: 10, name, dl_token: tok, is_archived: false, archived_at: null, archived_name: null, created_at: at(28), updated_at: null, receive_last_opened_at: id === 70 ? at(1, 22) : null, common: [] })
+  d.targets.push({ id: 73, project_id: 10, name: '（アーカイブ）', dl_token: token(), is_archived: true, archived_at: at(5), archived_name: '前のリスナー', created_at: at(28), updated_at: null, receive_last_opened_at: null, common: [] })
+  d.targets[0].common.push({ file_id: 37, added_at: at(0, 20) })
+  const draw = (id: number, sid: number, tid: number, daysAgo: number, kind: Draw['kind'], pt: number, paid: number, haipos: number, prizes: number[], pity: number[] = []) =>
+    d.draws.push({ id, gacha_set_id: sid, target_id: tid, kind, pt_spent: pt, paid_rolls: paid, haipos_rolls: haipos, created_at: at(daysAgo, 21 + (id % 3)), results: prizes.map((p, i) => ({ prize_id: p, is_pity: pity.includes(i), pity_rule_index: pity.includes(i) ? 0 : null })) })
+  draw(80, 50, 70, 20, 'pt', 3000, 11, 1, [65, 63, 65, 66, 64, 65, 61, 65, 63, 66, 65, 62], [11])
+  draw(81, 50, 71, 20, 'pt', 900, 3, 0, [65, 66, 63])
+  draw(82, 50, 70, 6, 'pt', 3000, 11, 0, [65, 64, 66, 65, 63, 60, 65, 66, 65, 64, 61])
+  draw(83, 51, 70, 3, 'count', 0, 2, 0, [68, 69])
+  draw(84, 51, 72, 2, 'count', 0, 1, 0, [67])
+  draw(85, 50, 72, 1, 'pt', 300, 1, 0, [65])
+  d.invites.push({ token: 'demo', email: null, expires_at: at(-7), used: false })
+  return d
 }
 
 export const api: Api = {
-  async registration() { await wait(60); return { open: true } },
+  // ---- アカウント
+  async registration() { await wait(40); return { open: true } },
   async register({ email, password, username }) {
     await wait()
     if (password.length < 8 || password.length > 100) throw new ApiError(400, 'パスワードは 8〜100 文字です')
-    if (state.users.some((u) => u.email === email)) throw new ApiError(400, 'このメールアドレスは既に使用されています')
-    const u = { id: state.seq++, email, password, username: username || null }
-    state.users.push(u)
-    state.session = u.id
-    save()
+    if (db.users.some((u) => u.email === email)) throw new ApiError(400, 'このメールアドレスは既に使用されています')
+    const u = { id: nid(), email, password, username: username || null }
+    db.users.push(u); db.session = u.id; save()
     return { id: u.id, email, username: u.username }
   },
   async login({ email, password }) {
     await wait()
-    const u = state.users.find((x) => x.email === email && x.password === password)
+    const u = db.users.find((x) => x.email === email && x.password === password)
     if (!u) throw new ApiError(401, 'メールアドレスかパスワードが違います')
-    state.session = u.id
-    save()
+    db.session = u.id; save()
     return { id: u.id, email, username: u.username }
   },
-  async logout() { state.session = null; save() },
-  async me() { return current() },
-  async importLocal(ws) {
-    await wait(400)
-    if (!current()) throw new ApiError(401, 'ログインしてください')
-    const gacha_set_ids: Record<string, number> = {}
-    const target_ids: Record<string, number> = {}
-    ws.gachas.forEach((g) => (gacha_set_ids[g.local_id] = state.seq++))
-    ws.listeners.forEach((l) => (target_ids[l.local_id] = state.seq++))
-    const project_id = state.seq++
+  async logout() { db.session = null; save() },
+  async me() { db = load(); try { return me() } catch { return null } },
+  async forgotPassword({ email }) {
+    await wait()
+    db.resets = db.resets.filter((r) => r.email !== email)
+    if (db.users.some((u) => u.email === email)) db.resets.push({ email, code: '123456', tries: 0 })
     save()
-    return { project_id, gacha_set_ids, target_ids }
+    return { message: 'パスワードリセット用の認証コードを送信しました（メールアドレスが登録されている場合）' }
   },
-  async publishDraw(ws: Workspace, gachaId, listenerId) {
+  async resetPassword({ email, code, new_password }) {
+    await wait()
+    const r = db.resets.find((x) => x.email === email)
+    if (!r) throw new ApiError(400, '無効な認証コードです')
+    if (r.code !== code) { r.tries++; save(); throw new ApiError(400, r.tries >= 5 ? '認証コードの試行回数が上限に達しました。もう一度リセットを申し込んでください' : '無効な認証コードです') }
+    if (new_password.length < 8) throw new ApiError(400, 'パスワードは 8 文字以上です')
+    const u = db.users.find((x) => x.email === email)!
+    u.password = new_password; db.session = u.id
+    db.resets = db.resets.filter((x) => x !== r); save()
+    return { id: u.id, email: u.email, username: u.username }
+  },
+  async inviteValidate(tok) {
+    await wait()
+    const i = db.invites.find((x) => x.token === tok)
+    if (!i || i.used || i.expires_at < now()) return { valid: false, site_role: 'user', expires_at: i?.expires_at ?? now(), invite_email: null, has_email: false, message: !i ? '招待が見つかりません' : i.used ? 'この招待は使用済みです' : '招待の有効期限が切れています' }
+    return { valid: true, site_role: 'user', expires_at: i.expires_at, invite_email: i.email ? i.email.replace(/^(.).*@/, '$1***@') : null, has_email: !!i.email, message: null }
+  },
+  async inviteRegister({ token: tok, password, email, username }) {
+    await wait()
+    const i = db.invites.find((x) => x.token === tok && !x.used && x.expires_at >= now())
+    if (!i) throw new ApiError(400, '招待が無効です')
+    const mail = i.email ?? email
+    if (!mail) throw new ApiError(422, 'メールアドレスを入れてください')
+    const u = await api.register({ email: mail, password, username })
+    if (tok !== 'demo') i.used = true
+    save()
+    return u
+  },
+
+  // ---- プロジェクト
+  async myProjects() { await wait(); const u = me(); return db.projects.filter((p) => p.owner === u.id).map(projectOut) },
+  async createProject({ name, description }) {
+    await wait()
+    const u = me()
+    if (!name.trim()) throw new ApiError(422, '名前を入れてください')
+    const p = { id: nid(), owner: u.id, name: name.trim(), description: description ?? null, status: 'active', created_at: now() }
+    db.projects.push(p)
+    // init-defaults と同じ既定のタグ（N=0…LR=5 のうち 4 つ）
+    ;[['N', '#64748b'], ['R', '#2563eb'], ['SR', '#7c3aed'], ['SSR', '#d97706']].forEach(([n, c], i) => db.tags.push({ id: nid(), project_id: p.id, name: n, color: c, probability: null, sort_order: i, created_at: now() }))
+    save()
+    return projectOut(p)
+  },
+  async getProject(pid) { await wait(60); return projectOut(owned(pid)) },
+  async updateProject(pid, body) {
+    await wait()
+    const p = owned(pid)
+    if (body.name != null) { if (!body.name.trim()) throw new ApiError(422, '名前を入れてください'); p.name = body.name.trim() }
+    if (body.description !== undefined) p.description = body.description
+    save(); return projectOut(p)
+  },
+  async deleteProject(pid) {
+    await wait()
+    owned(pid)
+    const sids = new Set(db.sets.filter((s) => s.project_id === pid).map((s) => s.id))
+    db.projects = db.projects.filter((p) => p.id !== pid)
+    db.files = db.files.filter((f) => f.project_id !== pid); db.tags = db.tags.filter((t) => t.project_id !== pid)
+    db.prizes = db.prizes.filter((p) => !sids.has(p.gacha_set_id)); db.sets = db.sets.filter((s) => !sids.has(s.id))
+    db.draws = db.draws.filter((d) => !sids.has(d.gacha_set_id)); db.targets = db.targets.filter((t) => t.project_id !== pid)
+    save()
+  },
+  async importLocal(ws) {
+    await wait(300)
+    const p = await api.createProject({ name: ws.name || '端末のガチャ' })
+    db = load()
+    db.tags = db.tags.filter((t) => t.project_id !== p.id)
+    const tagIds: Record<string, number> = {}
+    for (const t of tagsForServer(ws)) { const id = nid(); tagIds[t.local_id] = id; db.tags.push({ id, project_id: p.id, name: t.name, color: t.color, probability: t.probability, sort_order: t.sort_order, created_at: now() }) }
+    const gacha_set_ids: Record<string, number> = {}, target_ids: Record<string, number> = {}
+    for (const g of ws.gachas) {
+      const sid = nid(); gacha_set_ids[g.local_id] = sid
+      const prizeIds: Record<string, number> = {}
+      g.prizes.forEach((x) => (prizeIds[x.local_id] = nid()))
+      db.sets.push({ id: sid, project_id: p.id, name: g.name, description: null, draw_mode: g.draw_mode, probability_mode: g.probability_mode, status: 'draft', source_set_id: null,
+        pity_enabled: g.pity_count != null, pity_count: g.pity_count, created_at: now(), pt_per_roll: g.pt.pt_per_roll, bundles: g.pt.bundles, comp_pt: g.pt.comp_pt, haipos_free_rolls: g.pt.haipos_free_rolls,
+        pity_rules: g.pity_rules.map((r) => ({ type: r.type, n: r.n, quantity: r.quantity, reward: r.reward.kind === 'tag_at_least' ? { kind: 'tag_at_least', tag_id: tagIds[r.reward.tag_local_id] } : r.reward.kind === 'prize' ? { kind: 'prize', prize_id: prizeIds[r.reward.prize_local_id] } : { kind: 'choice' } })) })
+      for (const x of g.prizes) db.prizes.push({ id: prizeIds[x.local_id], gacha_set_id: sid, name: x.name, description: null, weight: Math.max(1, Math.round(x.weight * 100)), is_lose: x.is_lose, lose_message: x.lose_message, file_id: null, tag_id: x.tag_local_id ? tagIds[x.tag_local_id] ?? null : null, created_at: now(), calculated_probability: null })
+    }
+    for (const l of ws.listeners) { const id = nid(); target_ids[l.local_id] = id; db.targets.push({ id, project_id: p.id, name: l.name, dl_token: token(), is_archived: false, archived_at: null, archived_name: null, created_at: now(), updated_at: null, receive_last_opened_at: null, common: [] }) }
+    save()
+    return { project_id: p.id, gacha_set_ids, target_ids }
+  },
+
+  // ---- 景品のファイル
+  async listFiles(pid, q = {}) {
+    await wait(); owned(pid)
+    let items = db.files.filter((f) => f.project_id === pid)
+    const all = items
+    if (q.search) items = items.filter((f) => f.original_name.toLowerCase().includes(q.search!.toLowerCase()))
+    if (q.file_type) items = items.filter((f) => f.file_type === q.file_type)
+    items = [...items].sort((a, b) => b.created_at.localeCompare(a.created_at) || b.id - a.id)
+    const page = q.page ?? 1, size = q.page_size ?? 50
+    const summary = { total_files: all.length, uploaded_file_count: all.filter((f) => f.file_type === 'file').length, text_entry_count: all.filter((f) => f.file_type === 'text').length,
+      total_bytes: all.reduce((a, f) => a + f.file_size, 0), unlimited_stock_count: all.filter((f) => f.stock_quantity == null).length, out_of_stock_count: all.filter((f) => f.stock_quantity === 0).length }
+    return { items: items.slice((page - 1) * size, page * size), total: items.length, page, page_size: size, pages: Math.ceil(items.length / size), summary }
+  },
+  async uploadFile(pid, file, stock_quantity = null) {
+    await wait(400); const u = me(); owned(pid)
+    if (file.size > 500 * 1024 * 1024) throw new ApiError(413, 'ファイルが大きすぎます（500MB まで）')
+    const f: FileItem = { id: nid(), project_id: pid, filename: `f${db.seq}`, original_name: file.name, file_size: file.size, mime_type: file.type || null, uploaded_by: u.id, file_type: 'file', text_content: null, stock_quantity, created_at: now() }
+    db.files.push(f); save(); return f
+  },
+  async createTextFile(pid, { label, content, stock_quantity = null }) {
+    await wait(); const u = me(); owned(pid)
+    if (!label.trim() || !content.trim()) throw new ApiError(422, '名前と中身を入れてください')
+    const f: FileItem = { id: nid(), project_id: pid, filename: `t${db.seq}`, original_name: label.trim(), file_size: 0, mime_type: null, uploaded_by: u.id, file_type: 'text', text_content: content.trim(), stock_quantity, created_at: now() }
+    db.files.push(f); save(); return f
+  },
+  async renameFile(pid, fid, name) {
+    await wait(); owned(pid)
+    const f = db.files.find((x) => x.id === fid && x.project_id === pid)
+    if (!f) throw new ApiError(404, 'ファイルが見つかりません')
+    if (!name.trim()) throw new ApiError(422, '名前を入れてください')
+    f.original_name = name.trim(); save(); return f
+  },
+  async updateFileStock(pid, fid, stock) {
+    await wait(); owned(pid)
+    const f = db.files.find((x) => x.id === fid && x.project_id === pid)
+    if (!f) throw new ApiError(404, 'ファイルが見つかりません')
+    f.stock_quantity = stock; save(); return f
+  },
+  async deleteFile(pid, fid) {
+    await wait(); owned(pid)
+    if (db.prizes.some((p) => p.file_id === fid)) throw new ApiError(400, 'ガチャの景品に使われているので消せません。先に景品から外してください')
+    db.files = db.files.filter((f) => !(f.id === fid && f.project_id === pid))
+    for (const t of db.targets) t.common = t.common.filter((c) => c.file_id !== fid)
+    save()
+  },
+
+  // ---- レアリティ
+  async listTags(pid) { await wait(60); owned(pid); return db.tags.filter((t) => t.project_id === pid).sort((a, b) => b.sort_order - a.sort_order) },
+  async createTag(pid, body) {
+    await wait(); owned(pid)
+    if (!body.name.trim()) throw new ApiError(422, '名前を入れてください')
+    const t: PrizeTag = { id: nid(), project_id: pid, name: body.name.trim(), color: body.color ?? null, probability: body.probability ?? null, sort_order: Math.max(0, body.sort_order), created_at: now() }
+    db.tags.push(t); save(); return t
+  },
+  async updateTag(pid, tid, body) {
+    await wait(); owned(pid)
+    const t = db.tags.find((x) => x.id === tid && x.project_id === pid)
+    if (!t) throw new ApiError(404, 'タグが見つかりません')
+    Object.assign(t, body); save(); return t
+  },
+  async deleteTag(pid, tid) {
+    await wait(); owned(pid)
+    db.tags = db.tags.filter((t) => !(t.id === tid && t.project_id === pid))
+    for (const p of db.prizes) if (p.tag_id === tid) p.tag_id = null
+    save()
+  },
+
+  // ---- ガチャ
+  async listSets(pid) { await wait(); owned(pid); return db.sets.filter((s) => s.project_id === pid).sort((a, b) => b.created_at.localeCompare(a.created_at)).map(setOut) },
+  async getSet(pid, sid) { await wait(60); return setOut(setOf(pid, sid)) },
+  async createSet(pid, body) {
+    await wait(); owned(pid)
+    const s: DBSet = { id: nid(), project_id: pid, description: null, draw_mode: 'repeatable', probability_mode: 'weight', status: 'draft', source_set_id: null,
+      pity_enabled: false, pity_count: null, created_at: now(), pt_per_roll: 300, bundles: [], comp_pt: null, haipos_free_rolls: null, pity_rules: [], ...body, name: body.name || '新しいガチャ' }
+    db.sets.push(s); save(); return setOut(s)
+  },
+  async updateSet(pid, sid, body) {
+    await wait(80)
+    const s = setOf(pid, sid)
+    if (body.name != null && !body.name.trim()) throw new ApiError(422, '名前を入れてください')
+    if (body.bundles) for (const b of body.bundles) {
+      const per = body.pt_per_roll !== undefined ? body.pt_per_roll : s.pt_per_roll
+      if (per == null) throw new ApiError(422, '1 回の pt が無いのにまとめ買いがあります')
+      if (b.rolls < 2 || b.pt < 1 || b.pt >= b.rolls * per) throw new ApiError(422, 'まとめ買いは 2 連以上で、1 回ずつより安くしてください')
+    }
+    Object.assign(s, body)
+    if (body.pity_enabled === false) s.pity_count = null
+    save(); return setOut(s)
+  },
+  async copySet(pid, sid) {
+    await wait()
+    const s = setOf(pid, sid)
+    const c: DBSet = { ...structuredClone(s), id: nid(), name: `${s.name}（コピー）`, status: 'draft', source_set_id: s.id, created_at: now() }
+    db.sets.push(c)
+    for (const p of db.prizes.filter((x) => x.gacha_set_id === s.id)) db.prizes.push({ ...p, id: nid(), gacha_set_id: c.id, created_at: now() })
+    save(); return setOut(c)
+  },
+  async deleteSet(pid, sid) {
+    await wait(); setOf(pid, sid)
+    db.sets = db.sets.filter((s) => s.id !== sid); db.prizes = db.prizes.filter((p) => p.gacha_set_id !== sid); db.draws = db.draws.filter((d) => d.gacha_set_id !== sid)
+    save()
+  },
+  async addPrize(pid, sid, body) {
+    await wait(80); setOf(pid, sid)
+    const f = body.file_id ? db.files.find((x) => x.id === body.file_id && x.project_id === pid) : undefined
+    if (body.file_id && !f) throw new ApiError(404, 'ファイルが見つかりません')
+    const name = body.name?.trim() || f?.original_name.replace(/\.[^.]+$/, '') || (body.is_lose ? 'ハズレ' : '')
+    if (!name) throw new ApiError(422, '景品の名前かファイルを入れてください')
+    const p: GachaPrize = { id: nid(), gacha_set_id: sid, name, description: null, weight: Math.max(1, Math.round(body.weight)), is_lose: !!body.is_lose, lose_message: body.lose_message ?? null,
+      file_id: body.is_lose ? null : body.file_id ?? null, tag_id: body.tag_id ?? null, created_at: now(), calculated_probability: null }
+    db.prizes.push(p); save(); return p
+  },
+  async updatePrize(pid, sid, prid, body) {
+    await wait(60); setOf(pid, sid)
+    const p = db.prizes.find((x) => x.id === prid && x.gacha_set_id === sid)
+    if (!p) throw new ApiError(404, '景品が見つかりません')
+    if (body.weight != null) body.weight = Math.max(1, Math.round(body.weight))
+    Object.assign(p, body)
+    if (p.is_lose) p.file_id = null
+    save(); return p
+  },
+  async removePrize(pid, sid, prid) { await wait(60); setOf(pid, sid); db.prizes = db.prizes.filter((p) => !(p.id === prid && p.gacha_set_id === sid)); save() },
+  async roll(pid, sid, body) { await wait(160); return doRoll(pid, sid, body, true) },
+  async testRoll(pid, sid, body) { await wait(160); return doRoll(pid, sid, body, false) },
+
+  // ---- リスナー
+  async listTargets(pid, include_archived = false) {
+    await wait(); owned(pid)
+    return db.targets.filter((t) => t.project_id === pid && (include_archived || !t.is_archived)).sort((a, b) => b.created_at.localeCompare(a.created_at) || b.id - a.id).map(targetOut)
+  },
+  async createTarget(pid, name) {
+    await wait(); owned(pid)
+    const n = name.trim()
+    if (!n) throw new ApiError(422, '名前を入れてください')
+    if (db.targets.some((t) => t.project_id === pid && !t.is_archived && t.name === n)) throw new ApiError(400, '同じ名前の対象者がいます')
+    const t: DBTarget = { id: nid(), project_id: pid, name: n, dl_token: token(), is_archived: false, archived_at: null, archived_name: null, created_at: now(), updated_at: null, receive_last_opened_at: null, common: [] }
+    db.targets.push(t); save(); return targetOut(t)
+  },
+  async renameTarget(pid, tid, name) {
+    await wait()
+    const t = targetOf(pid, tid)
+    if (!name.trim()) throw new ApiError(422, '名前を入れてください')
+    t.name = name.trim(); t.updated_at = now(); save(); return targetOut(t)
+  },
+  async archiveTarget(pid, tid) {
+    await wait()
+    const t = targetOf(pid, tid)
+    t.is_archived = true; t.archived_at = now(); t.archived_name = t.name; save()
+  },
+  async rotateToken(pid, tid) { await wait(); const t = targetOf(pid, tid); t.dl_token = token(); t.updated_at = now(); save(); return targetOut(t) },
+  async addCommonFile(pid, tid, file_id) {
+    await wait()
+    const t = targetOf(pid, tid)
+    if (!db.files.some((f) => f.id === file_id && f.project_id === pid)) throw new ApiError(404, 'ファイルが見つかりません')
+    if (!t.common.some((c) => c.file_id === file_id)) t.common.push({ file_id, added_at: now() })
+    save(); return targetOut(t)
+  },
+  async removeCommonFile(pid, tid, file_id) { await wait(); const t = targetOf(pid, tid); t.common = t.common.filter((c) => c.file_id !== file_id); save(); return targetOut(t) },
+
+  // ---- 履歴
+  async history(pid, q = {}) {
+    await wait(); owned(pid)
+    let rows = historyRows(pid)
+    if (q.target_id) rows = rows.filter((r) => r.target_id === q.target_id)
+    if (q.gacha_set_id) rows = rows.filter((r) => r.gacha_set_id === q.gacha_set_id)
+    if (q.target_name) rows = rows.filter((r) => (r.target_name ?? '').toLowerCase().includes(q.target_name!.toLowerCase()))
+    const page = q.page ?? 1, size = Math.min(200, q.page_size ?? 50)
+    return { items: rows.slice((page - 1) * size, page * size), total: rows.length, page, page_size: size, pages: rows.length ? Math.ceil(rows.length / size) : 0 }
+  },
+
+  // ---- 受け取り
+  async dlPage(tok) {
+    await wait(260)
+    const t = findTarget(tok)
+    if (t) return t.is_archived ? { target_name: t.archived_name ?? '', is_archived: true, files: [], text_entries: [], common_files: [], common_text_entries: [], total_files: 0, total_size: 0 } : dlFrom(t)
+    const l = db.local[tok]
+    if (l) return localDl(l)
+    noLink()
+  },
+  async downloadInfo(tok) {
     await wait(120)
-    const me = current()
-    if (!me) throw new ApiError(401, 'ログインしてください')
+    const t = findTarget(tok)
+    if (t) {
+      const p = db.projects.find((x) => x.id === t.project_id)
+      const owner = db.users.find((u) => u.id === p?.owner)
+      if (t.is_archived) return { target_name: t.archived_name ?? '', is_archived: true, message: 'このリンクは無効化されています', project_name: null, streamer_name: null }
+      t.receive_last_opened_at = now(); save()
+      return { target_name: t.name, is_archived: false, project_name: p?.name ?? null, streamer_name: owner?.username ?? null, file_count: dlFrom(t).total_files }
+    }
+    const l = db.local[tok]
+    if (l) { l.opened_at = now(); save(); return { target_name: l.target_name, is_archived: false, project_name: l.project_name, streamer_name: l.streamer_name } }
+    noLink()
+  },
+  async dlHistory(tok) {
+    await wait(160)
+    const t = findTarget(tok)
+    if (t) {
+      if (t.is_archived) return { target_name: t.archived_name ?? '', is_archived: true, sets: [] }
+      const m = new Map<number, DLHistorySet>()
+      for (const r of historyRows(t.project_id).filter((x) => x.target_id === t.id).reverse()) {
+        const s = m.get(r.gacha_set_id) ?? { gacha_set_id: r.gacha_set_id, gacha_set_name: r.gacha_set_name ?? '', total_rolls: 0, wins: 0, loses: 0, pity_count: 0, rolls: [] }
+        s.total_rolls++; if (r.is_lose) s.loses++; else s.wins++; if (r.is_pity) s.pity_count++
+        s.rolls.push({ roll_number: r.roll_number, prize_name: r.prize_name ?? '', is_lose: r.is_lose, is_pity: r.is_pity, rolled_at: r.rolled_at })
+        m.set(r.gacha_set_id, s)
+      }
+      return { target_name: t.name, is_archived: false, sets: [...m.values()] }
+    }
+    const l = db.local[tok]
+    if (!l) noLink()
+    const m = new Map<number, DLHistorySet>()
+    l.items.forEach((x, i) => {
+      const s = m.get(x.set_id) ?? { gacha_set_id: x.set_id, gacha_set_name: x.set, total_rolls: 0, wins: 0, loses: 0, pity_count: 0, rolls: [] }
+      s.total_rolls++; if (x.lose) s.loses++; else s.wins++; if (x.pity) s.pity_count++
+      s.rolls.push({ roll_number: i + 1, prize_name: x.name, is_lose: x.lose, is_pity: x.pity, rolled_at: x.at })
+      m.set(x.set_id, s)
+    })
+    return { target_name: l.target_name, is_archived: false, sets: [...m.values()] }
+  },
+  async downloadZip(tok, gacha_set_id) {
+    const page = await api.dlPage(tok)
+    const fs = page.files.concat(page.common_files).filter((f) => gacha_set_id == null || f.gacha_set_id === gacha_set_id)
+    const name = gacha_set_id != null ? fs[0]?.gacha_set_name ?? 'gacha' : page.target_name
+    return { blob: new Blob([`（デモ: 本物はファイルの ZIP）\n${fs.map((f) => f.original_name).join('\n')}\n`], { type: 'text/plain' }), filename: `${name}.txt` }
+  },
+  async downloadFile(tok, fid) {
+    const page = await api.dlPage(tok)
+    const f = page.files.concat(page.common_files).find((x) => x.id === fid)
+    if (!f) noLink()
+    return { blob: new Blob([`${f.original_name}\n（デモ: 本物では景品のファイルそのもの）\n`], { type: 'text/plain' }), filename: `${f.original_name}.txt` }
+  },
+  tagColors(tok) {
+    const t = findTarget(tok)
+    if (t) return Object.fromEntries(db.tags.filter((x) => x.project_id === t.project_id).map((x) => [x.name, x.color ?? '#64748b']))
+    const l = db.local[tok]
+    return l ? Object.fromEntries(l.items.filter((x) => x.tag).map((x) => [x.tag!, x.color ?? '#64748b'])) : {}
+  },
+
+  // ---- 自分の景品
+  async addMyLink(link) {
+    await wait()
+    const u = me()
+    const m = link.trim().match(/dl\/([A-Za-z0-9_-]+)/)
+    const tok = m ? m[1] : link.trim()
+    const t = findTarget(tok), l = db.local[tok]
+    if ((!t || t.is_archived) && !l) throw new ApiError(404, 'このリンクは見つかりません')
+    const dup = db.links.find((x) => x.user_id === u.id && x.token === tok)
+    if (dup) return dup
+    const info = await api.downloadInfo(tok)
+    const page = await api.dlPage(tok)
+    const row = { id: nid(), user_id: u.id, token: tok, project_name: info.project_name ?? '', streamer_name: info.streamer_name, target_name: info.target_name, file_count: page.total_files + page.text_entries.length + page.common_text_entries.length, dl_url: `#/dl/${tok}`, status: 'ok' as const }
+    db.links.unshift(row); save(); return row
+  },
+  async myLinks() {
+    await wait(100)
+    const u = me()
+    return db.links.filter((x) => x.user_id === u.id).map((x) => {
+      const t = findTarget(x.token)
+      const status: MyLink['status'] = t ? (t.is_archived ? 'archived' : 'ok') : db.local[x.token] ? 'ok' : 'rotated'
+      return { ...x, status, dl_url: status === 'ok' ? x.dl_url : null }
+    })
+  },
+  async removeMyLink(id) {
+    const u = me()
+    const i = db.links.findIndex((x) => x.id === id && x.user_id === u.id)
+    if (i < 0) throw new ApiError(404, '見つかりません')
+    db.links.splice(i, 1); save()
+  },
+
+  // ---- ローカルモードの受け取りリンク
+  async publishDraw(ws, gachaId, listenerId) {
+    await wait(120)
+    const u = me()
     const listener = ws.listeners.find((l) => l.local_id === listenerId)
     const tagOf = new Map(ws.tags.map((t) => [t.local_id, t]))
-    const prizes: ReceivePrize[] = []
+    const items: LocalReceive['items'] = []
+    const setIds = new Map<string, number>()
     for (const d of ws.draws) {
       if (d.listener_local_id !== listenerId) continue
       const g = ws.gachas.find((x) => x.local_id === d.gacha_local_id)
-      d.results.forEach((r, i) => {
+      if (!setIds.has(d.gacha_local_id)) setIds.set(d.gacha_local_id, setIds.size + 1)
+      d.results.forEach((r) => {
         const p = g?.prizes.find((x) => x.local_id === r.prize_local_id)
-        if (!p || p.is_lose) return
+        if (!p) return
         const t = p.tag_local_id ? tagOf.get(p.tag_local_id) : undefined
-        prizes.push({ id: `${d.local_id}-${i}`, name: p.name, tag: t?.name ?? null, color: t?.color ?? null })
+        items.push({ id: items.length + 1, name: p.name, tag: p.is_lose ? null : t?.name ?? null, color: t?.color ?? null, set: g?.name ?? '', set_id: setIds.get(d.gacha_local_id)!, at: d.at, lose: p.is_lose, pity: r.is_pity })
       })
     }
-    let tok = Object.keys(state.receives).find((k) => state.receives[k].listener_local_id === listenerId)
-    if (!tok) tok = token()
-    const prev = state.receives[tok]
-    state.receives[tok] = {
-      listener_local_id: listenerId,
-      opened_at: prev?.opened_at ?? null,
-      info: { project_name: ws.gachas.find((g) => g.local_id === gachaId)?.name ?? '', streamer_name: me.username, target_name: listener?.name ?? '', prizes },
-    }
+    let tok = Object.keys(db.local).find((k) => db.local[k].listener_local_id === listenerId) ?? token()
+    db.local[tok] = { listener_local_id: listenerId, opened_at: db.local[tok]?.opened_at ?? null, project_name: ws.gachas.find((g) => g.local_id === gachaId)?.name ?? '', streamer_name: u.username, target_name: listener?.name ?? '', items }
     save()
-    return { token: tok, dl_url: `${location.origin}${location.pathname}#/dl/${tok}` }
-  },
-  async downloadInfo(tok) {
-    await wait(350)
-    if (tok === 'demo') return sample()
-    state = load()
-    const r = state.receives[tok]
-    if (!r) throw new ApiError(404, 'このリンクは無効です')
-    r.opened_at = new Date().toISOString()
-    save()
-    return r.info
+    return { token: tok, dl_url: dlUrl(tok) }
   },
   openedAt(listenerId) {
-    state = load()
-    const r = Object.values(state.receives).find((x) => x.listener_local_id === listenerId)
-    return r?.opened_at ?? null
-  },
-  async addMyLink(link) {
-    await wait()
-    const me = current()
-    if (!me) throw new ApiError(401, 'ログインしてください')
-    const tok = parseToken(link)
-    const info = tok === 'demo' ? sample() : state.receives[tok]?.info
-    if (!info) throw new ApiError(404, 'このリンクは見つかりません')
-    const dup = state.links.find((l) => l.user_id === me.id && l.token === tok)
-    if (dup) return dup
-    const row = {
-      id: state.seq++, user_id: me.id, token: tok, project_name: info.project_name, streamer_name: info.streamer_name,
-      target_name: info.target_name, file_count: info.prizes.length, dl_url: `#/dl/${tok}`, status: 'ok' as const,
-    }
-    state.links.unshift(row)
-    save()
-    return row
-  },
-  async myLinks() {
-    await wait(120)
-    const me = current()
-    if (!me) throw new ApiError(401, 'ログインしてください')
-    return state.links.filter((l) => l.user_id === me.id)
-  },
-  async removeMyLink(id) {
-    const me = current()
-    const i = state.links.findIndex((l) => l.id === id && l.user_id === me?.id)
-    if (i < 0) throw new ApiError(404, '見つかりません')
-    state.links.splice(i, 1)
-    save()
+    db = load()
+    return Object.values(db.local).find((x) => x.listener_local_id === listenerId)?.opened_at ?? null
   },
 }

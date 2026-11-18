@@ -2,16 +2,33 @@ import { createRouter, createWebHashHistory } from 'vue-router'
 import Top from './views/Top.vue'
 import Receive from './views/Receive.vue'
 
+const num = (k: string) => (r: { params: Record<string, string | string[]> }) => ({ [k]: Number(r.params[k]) })
+const nums = (...ks: string[]) => (r: { params: Record<string, string | string[]> }) => Object.fromEntries(ks.map((k) => [k, Number(r.params[k])]))
+
 export const router = createRouter({
   // デモは静的なファイルで配るのでハッシュ。本物では createWebHistory に替える（パスは同じ）。
   history: createWebHashHistory(),
   routes: [
     { path: '/', component: Top, meta: { title: 'ガチャボックス' } },
+    // アカウント
     { path: '/signup', component: () => import('./views/Auth.vue'), props: { mode: 'signup' }, meta: { title: 'はじめる' } },
     { path: '/login', component: () => import('./views/Auth.vue'), props: { mode: 'login' }, meta: { title: 'ログイン' } },
+    { path: '/forgot', component: () => import('./views/auth/Forgot.vue'), meta: { title: 'パスワードを忘れた' } },
+    { path: '/reset', component: () => import('./views/auth/Reset.vue'), meta: { title: 'パスワードの再設定' } },
+    { path: '/invite', component: () => import('./views/auth/Invite.vue'), meta: { title: '招待' } },
+    { path: '/privacy', component: () => import('./views/Privacy.vue'), meta: { title: 'プライバシーポリシー' } },
+    // ローカルモード（登録なし）
     { path: '/local', component: () => import('./views/LocalList.vue'), meta: { title: 'ガチャ' } },
+    { path: '/local/history', component: () => import('./views/LocalHistory.vue'), meta: { title: '履歴' } },
     { path: '/local/g/:id', component: () => import('./views/GachaEdit.vue'), props: true, meta: { title: 'ガチャの中身' } },
     { path: '/local/g/:id/run', component: () => import('./views/GachaRun.vue'), props: true, meta: { title: '回す' } },
+    // ログインした配信者（サーバー）
+    { path: '/p', component: () => import('./views/account/ProjectList.vue'), meta: { title: 'プロジェクト' } },
+    { path: '/p/:pid', component: () => import('./views/account/ProjectHome.vue'), props: num('pid'), meta: { title: 'プロジェクト' } },
+    { path: '/p/:pid/g/:sid', component: () => import('./views/account/SetEdit.vue'), props: nums('pid', 'sid'), meta: { title: 'ガチャの中身' } },
+    { path: '/p/:pid/g/:sid/run', component: () => import('./views/account/SetRun.vue'), props: nums('pid', 'sid'), meta: { title: '回す' } },
+    { path: '/p/:pid/t/:tid', component: () => import('./views/account/TargetDetail.vue'), props: nums('pid', 'tid'), meta: { title: 'リスナー' } },
+    // リスナー・視聴者
     { path: '/dl/:token', component: Receive, props: true, meta: { title: '受け取り' } },
     { path: '/me', component: () => import('./views/MyPrizes.vue'), meta: { title: '自分の景品' } },
     { path: '/:rest(.*)*', redirect: '/' },

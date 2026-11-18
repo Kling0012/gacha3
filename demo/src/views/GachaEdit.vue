@@ -2,6 +2,7 @@
 import { computed, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import BackLink from '../components/BackLink.vue'
+import { isLoseTag, LOSE_TAG_ID, sortTags } from '../domain/tags.ts'
 import Icon from '../components/Icon.vue'
 import Rarity from '../components/Rarity.vue'
 import { bundleProblem } from '../domain/pt.ts'
@@ -16,7 +17,7 @@ const router = useRouter()
 const g = computed(() => findGacha(props.id))
 
 const tagMap = computed(() => new Map(ws.tags.map((t) => [t.local_id, t])))
-const sortedTags = computed(() => [...ws.tags].sort((a, b) => a.sort_order - b.sort_order))
+const sortedTags = computed(() => sortTags(ws.tags))
 const rates = computed(() => (g.value ? prizeRates(g.value) : new Map<string, number>()))
 const fmtRate = (n: number) => (n >= 10 ? n.toFixed(0) : n >= 1 ? n.toFixed(1) : n.toFixed(2)).replace(/\.0+$/, '')
 
@@ -51,7 +52,7 @@ function addPrize() {
   const weight = same.length ? same.reduce((s, p) => s + p.weight, 0) / same.length : Math.max(1, tag?.probability ?? 10)
   g.value.prizes.push({
     local_id: uid('p'), name: newName.value.trim(), tag_local_id: newTag.value, weight,
-    is_lose: tag?.name === 'ハズレ', lose_message: null, stock_quantity: null,
+    is_lose: !!tag && isLoseTag(tag), lose_message: null, stock_quantity: null,
   })
   newName.value = ''
   nameInput.value?.focus()
@@ -67,7 +68,7 @@ function removePrize(p: Prize) {
 }
 function setTag(p: Prize, tagId: string) {
   p.tag_local_id = tagId
-  p.is_lose = tagMap.value.get(tagId)?.name === 'ハズレ'
+  p.is_lose = tagId === LOSE_TAG_ID
 }
 
 // 数の欄（空 = 使わない）
@@ -236,7 +237,7 @@ function del() {
                 <span class="unit grow"><input class="pt" inputmode="numeric" :value="r.n" :aria-label="`天井 ${i + 1} の n`" :aria-invalid="!!pityProblem(r)"
                   @change="r.n = Math.floor(Number(($event.target as HTMLInputElement).value) || 0)" /><span>{{ r.type === 'total_pt' ? 'pt' : '連' }}</span></span>
                 <select class="grow" :value="rewardValue(r)" :aria-label="`天井 ${i + 1} で出す物`" @change="setReward(r, ($event.target as HTMLSelectElement).value)">
-                  <option v-for="t in sortedTags.filter((t) => t.name !== 'ハズレ')" :key="t.local_id" :value="`t:${t.local_id}`">{{ t.name }} 以上</option>
+                  <option v-for="t in sortedTags.filter((t) => !isLoseTag(t))" :key="t.local_id" :value="`t:${t.local_id}`">{{ t.name }} 以上</option>
                   <option v-for="p in g.prizes.filter((p) => !p.is_lose)" :key="p.local_id" :value="`p:${p.local_id}`">{{ p.name }}</option>
                   <option value="choice" :disabled="r.type === 'per_draw'">好きな物と交換</option>
                 </select>

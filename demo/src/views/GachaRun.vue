@@ -7,6 +7,7 @@ import { api, ApiError } from '../api/index.ts'
 import { convertPtToRolls, PtError } from '../domain/pt.ts'
 import { listenerState, roll, RollError, shareText, toDraw, type RollOutcome, type RollRequest } from '../domain/draw.ts'
 import { uid } from '../domain/templates.ts'
+import { rank } from '../domain/tags.ts'
 import type { Draw } from '../domain/types.ts'
 import { addDraw, findGacha, listenerByName, ready, snapshot, ws } from '../store/workspace.ts'
 import { user } from '../store/session.ts'
@@ -101,7 +102,7 @@ const grouped = computed(() => {
     const p = g.value.prizes.find((x) => x.local_id === r.prize_local_id)
     const key = p ? p.local_id : 'choice'
     const t = p?.tag_local_id ? tagMap.value.get(p.tag_local_id) : undefined
-    const cur = m.get(key) ?? { key, name: p ? p.name : '好きな物と交換', tag: t, n: 0, pity: false, isNew: !!p && !p.is_lose && !owned.has(p.local_id), sort: t?.sort_order ?? (p ? 99 : -1), lose: !!p?.is_lose }
+    const cur = m.get(key) ?? { key, name: p ? p.name : '好きな物と交換', tag: t, n: 0, pity: false, isNew: !!p && !p.is_lose && !owned.has(p.local_id), sort: p ? (p.is_lose ? 99 : -rank(t)) : -99, lose: !!p?.is_lose }
     cur.n++
     cur.pity ||= r.is_pity
     m.set(key, cur)

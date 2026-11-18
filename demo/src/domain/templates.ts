@@ -5,12 +5,13 @@ export function uid(prefix: string): string {
   return `${prefix}${r[0].toString(36)}${r[1].toString(36)}`.slice(0, 12)
 }
 
+// sort_order は大きいほど上（サーバーの既定と同じ）。ハズレは並びの外（tags.ts の rank で常に一番下）。
 export const DEFAULT_TAGS: Tag[] = [
-  { local_id: 't-ssr', name: 'SSR', color: '#d97706', probability: 3, sort_order: 0 },
-  { local_id: 't-sr', name: 'SR', color: '#7c3aed', probability: 12, sort_order: 1 },
-  { local_id: 't-r', name: 'R', color: '#2563eb', probability: 35, sort_order: 2 },
-  { local_id: 't-n', name: 'N', color: '#64748b', probability: 50, sort_order: 3 },
-  { local_id: 't-lose', name: 'ハズレ', color: '#9ca3af', probability: 0, sort_order: 9 },
+  { local_id: 't-ssr', name: 'SSR', color: '#d97706', probability: 3, sort_order: 3 },
+  { local_id: 't-sr', name: 'SR', color: '#7c3aed', probability: 12, sort_order: 2 },
+  { local_id: 't-r', name: 'R', color: '#2563eb', probability: 35, sort_order: 1 },
+  { local_id: 't-n', name: 'N', color: '#64748b', probability: 50, sort_order: 0 },
+  { local_id: 't-lose', name: 'ハズレ', color: '#9ca3af', probability: 0, sort_order: 0 },
 ]
 
 export function emptyWorkspace(): Workspace {

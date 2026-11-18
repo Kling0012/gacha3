@@ -1,6 +1,7 @@
 import type { Draw, DrawKind, DrawResult, Gacha, PityReward, Prize, Tag, Workspace } from './types.ts'
 import { MAX_ROLLS } from './types.ts'
 import { convertPtToRolls, PtError } from './pt.ts'
+import { rank } from './tags.ts'
 
 export type Rng = () => number
 
@@ -48,6 +49,27 @@ function drawnCounts(ws: Workspace, gachaId: string, listenerId: string | null) 
   return m
 }
 
+/** 次の天井までの残り（回す画面の 1 行）。累計で数える形だけ。 */
+export function nextPities(ws: Workspace, g: Gacha, listenerId: string | null): { label: string; left: number; unit: '連' | 'pt' }[] {
+  const st = listenerId ? listenerState(ws, g.local_id, listenerId) : { rolls: 0, pt: 0 }
+  const out: { label: string; left: number; unit: '連' | 'pt' }[] = []
+  if (g.pity_count) { const left = g.pity_count - st.rolls; if (left > 0) out.push({ label: '残り全部確定', left, unit: '連' }) }
+  for (const r of g.pity_rules) {
+    if (r.n < 1) continue
+    if (r.type === 'total_count' && st.rolls < r.n) out.push({ label: '回数天井', left: r.n - st.rolls, unit: '連' })
+    else if (r.type === 'every_n') out.push({ label: `${r.n}連ごと`, left: r.n - (st.rolls % r.n), unit: '連' })
+    else if (r.type === 'total_pt' && st.pt < r.n) out.push({ label: 'pt 天井', left: r.n - st.pt, unit: 'pt' })
+  }
+  return out.sort((a, b) => a.left - b.left)
+}
+
+/** 引切型の残りの回数（重複ありは null）。 */
+export function exhaustibleLeft(ws: Workspace, g: Gacha, listenerId: string | null): number | null {
+  if (g.draw_mode === 'repeatable') return null
+  const counts = drawnCounts(ws, g.local_id, g.draw_mode === 'exhaustible_target' ? listenerId : null)
+  return g.prizes.filter((p) => (counts.get(p.local_id) ?? 0) < 1 && (p.stock_quantity == null || p.stock_quantity > 0)).length
+}
+
 /** 確率（%）。weight の相対比。 */
 export function prizeRates(g: Gacha): Map<string, number> {
   const total = g.prizes.reduce((s, p) => s + Math.max(0, p.weight), 0)
@@ -71,11 +93,12 @@ function pickWeighted(cands: Prize[], rng: Rng): Prize | null {
 export function rewardCandidates(g: Gacha, tags: Tag[], reward: PityReward, available: (p: Prize) => boolean): Prize[] {
   if (reward.kind === 'choice') return []
   if (reward.kind === 'prize') return g.prizes.filter((p) => p.local_id === reward.prize_local_id && !p.is_lose && available(p))
-  const order = new Map(tags.map((t) => [t.local_id, t.sort_order]))
-  const min = order.get(reward.tag_local_id)
-  if (min == null) return []
-  // sort_order が小さいほど上のレアリティ（SSR=0）。指定以上 = sort_order ≤ 指定。
-  return g.prizes.filter((p) => !p.is_lose && p.tag_local_id != null && (order.get(p.tag_local_id) ?? Infinity) <= min && available(p))
+  const byId = new Map(tags.map((t) => [t.local_id, t]))
+  const minTag = byId.get(reward.tag_local_id)
+  if (!minTag) return []
+  // sort_order が大きいほど上（サーバーの既定 N=0…LR=5）。指定以上 = rank ≥ 指定。
+  const min = rank(minTag)
+  return g.prizes.filter((p) => !p.is_lose && p.tag_local_id != null && rank(byId.get(p.tag_local_id)) >= min && available(p))
 }
 
 /**
@@ -185,6 +208,16 @@ export function roll(ws: Workspace, g: Gacha, listenerId: string, req: RollReque
       if (ptBefore < rule.n && ptAfter >= rule.n) grant(idx, rule.reward, rule.quantity)
     }
   })
+
+  // 既存の天井（サーバーの pity_count）: 累計が初めて n 連に届いた回に、まだ持っていない当たりを全部 1 個ずつ。
+  if (g.pity_count != null && g.pity_count >= 1 && before < g.pity_count && after >= g.pity_count) {
+    const have = new Set([...st.owned, ...results.map((r) => r.prize_local_id), ...added.map((r) => r.prize_local_id)])
+    for (const p of g.prizes) {
+      if (p.is_lose || have.has(p.local_id) || !available(p)) continue
+      take(p)
+      added.push({ prize_local_id: p.local_id, is_pity: true, pity_rule_index: -1 })
+    }
+  }
 
   return { kind, pt_spent: spent, pt_leftover: leftover, paid_rolls: paid, haipos_rolls: haipos, results: [...results, ...added], stock_out_prize_names: [] }
 }

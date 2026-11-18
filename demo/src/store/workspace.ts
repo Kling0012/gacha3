@@ -1,3 +1,4 @@
+import { normalizeTagOrder } from '../domain/tags.ts'
 import { reactive, ref, watch } from 'vue'
 import type { Draw, Gacha, Listener, Workspace } from '../domain/types.ts'
 import { MAX_DRAWS } from '../domain/types.ts'
@@ -17,7 +18,7 @@ export async function initWorkspace() {
   saveFn = s.save
   try {
     const saved = await s.load()
-    if (saved && saved.format === 'gacha3-local' && saved.version === 1) Object.assign(ws, saved)
+    if (saved && saved.format === 'gacha3-local' && saved.version === 1) { normalizeTagOrder(saved); Object.assign(ws, saved) }
   } catch {
     /* 壊れた保存は無視して空から */
   }
@@ -85,6 +86,7 @@ export function importJson(text: string): string | null {
   }
   if (data?.format !== 'gacha3-local' || data.version !== 1) return 'ガチャボックスの書き出しファイルではありません'
   if (!Array.isArray(data.gachas) || !Array.isArray(data.tags)) return 'ファイルの中身が足りません'
+  normalizeTagOrder(data)
   Object.assign(ws, data)
   return null
 }
