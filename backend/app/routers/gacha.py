@@ -121,6 +121,7 @@ def _build_set_response(gs, prizes_list=None, prizes_copied: int = None) -> Gach
         pity_count=gs.pity_count,
         point_ceiling_enabled=gs.point_ceiling_enabled,
         point_ceiling_count=gs.point_ceiling_count,
+        pity_rules=gs.pity_rules,
         distributed_at=gs.distributed_at,
         created_at=gs.created_at,
         prizes=prizes,
@@ -130,6 +131,12 @@ def _build_set_response(gs, prizes_list=None, prizes_copied: int = None) -> Gach
         can_edit=not has_rolls,
         prizes_copied=prizes_copied,
     )
+
+
+def _serialize_pity_rules(pity_rules):
+    if pity_rules is None:
+        return None
+    return [rule.model_dump() if hasattr(rule, "model_dump") else rule for rule in pity_rules]
 
 
 # ============== Gacha Set Endpoints ==============
@@ -160,7 +167,8 @@ async def create_new_gacha_set(
         pity_enabled=gacha_data.pity_enabled,
         pity_count=gacha_data.pity_count,
         point_ceiling_enabled=gacha_data.point_ceiling_enabled,
-        point_ceiling_count=gacha_data.point_ceiling_count
+        point_ceiling_count=gacha_data.point_ceiling_count,
+        pity_rules=_serialize_pity_rules(gacha_data.pity_rules)
     )
 
     return GachaSetResponse(
@@ -176,6 +184,7 @@ async def create_new_gacha_set(
         pity_count=gacha_set.pity_count,
         point_ceiling_enabled=gacha_set.point_ceiling_enabled,
         point_ceiling_count=gacha_set.point_ceiling_count,
+        pity_rules=gacha_set.pity_rules,
         distributed_at=gacha_set.distributed_at,
         created_at=gacha_set.created_at,
         prizes=[],
@@ -262,7 +271,8 @@ async def update_gacha_set_detail(
         pity_enabled=gacha_data.pity_enabled,
         pity_count=gacha_data.pity_count,
         point_ceiling_enabled=gacha_data.point_ceiling_enabled,
-        point_ceiling_count=gacha_data.point_ceiling_count
+        point_ceiling_count=gacha_data.point_ceiling_count,
+        pity_rules=_serialize_pity_rules(gacha_data.pity_rules)
     )
 
     return _build_set_response(gacha_set)

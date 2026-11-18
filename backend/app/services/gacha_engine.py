@@ -76,7 +76,8 @@ async def create_gacha_set(
     pity_enabled: bool = False,
     pity_count: Optional[int] = None,
     point_ceiling_enabled: bool = False,
-    point_ceiling_count: Optional[int] = None
+    point_ceiling_count: Optional[int] = None,
+    pity_rules: Optional[list[dict]] = None
 ) -> GachaSet:
     """Create a new gacha set with draw mode and probability mode."""
     gacha_set = GachaSet(
@@ -89,6 +90,7 @@ async def create_gacha_set(
         pity_count=pity_count if pity_enabled else None,
         point_ceiling_enabled=point_ceiling_enabled,
         point_ceiling_count=point_ceiling_count if point_ceiling_enabled else None,
+        pity_rules=pity_rules,
         status=GachaSetStatus.DRAFT.value
     )
 
@@ -163,7 +165,8 @@ async def update_gacha_set(
     pity_enabled: Optional[bool] = None,
     pity_count: Optional[int] = None,
     point_ceiling_enabled: Optional[bool] = None,
-    point_ceiling_count: Optional[int] = None
+    point_ceiling_count: Optional[int] = None,
+    pity_rules: Optional[list[dict]] = None
 ) -> GachaSet:
     """Update a gacha set. Only allowed if no rolls exist."""
     gacha_set = await get_gacha_set_by_id(db, gacha_set_id)
@@ -201,6 +204,8 @@ async def update_gacha_set(
         gacha_set.point_ceiling_count = point_ceiling_count
     if point_ceiling_enabled is False:
         gacha_set.point_ceiling_count = None
+    if pity_rules is not None:
+        gacha_set.pity_rules = pity_rules
 
     await db.commit()
     await db.refresh(gacha_set, attribute_names=["prizes", "rolls"])

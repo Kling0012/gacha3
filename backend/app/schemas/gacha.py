@@ -2,7 +2,7 @@
 Gacha-related Pydantic schemas.
 """
 from datetime import datetime
-from typing import Optional, List
+from typing import Annotated, List, Literal, Optional, Union
 from pydantic import BaseModel, Field, model_validator
 
 
@@ -70,12 +70,51 @@ class GachaSetBase(BaseModel):
     )
 
 
+class CountPityRule(BaseModel):
+    type: Literal["count"]
+    index: int = Field(..., ge=0)
+    count: int = Field(..., ge=1)
+
+
+class PointPityRule(BaseModel):
+    type: Literal["point"]
+    index: int = Field(..., ge=0)
+    point_threshold: int = Field(..., ge=1)
+
+
+class PerDrawPityRule(BaseModel):
+    type: Literal["per_draw"]
+    index: int = Field(..., ge=0)
+    draw_count: int = Field(..., ge=1)
+    minimum_count: int = Field(..., ge=1)
+    tag_ids: List[int]
+
+    @model_validator(mode="after")
+    def validate_minimum_count(self) -> "PerDrawPityRule":
+        if self.minimum_count > self.draw_count:
+            raise ValueError("minimum_count must not exceed draw_count")
+        return self
+
+
+class EveryNPityRule(BaseModel):
+    type: Literal["every_n"]
+    index: int = Field(..., ge=0)
+    every_n: int = Field(..., ge=1)
+
+
+PityRule = Annotated[
+    Union[CountPityRule, PointPityRule, PerDrawPityRule, EveryNPityRule],
+    Field(discriminator="type"),
+]
+
+
 class GachaSetCreate(GachaSetBase):
     """Schema for creating a gacha set."""
     pity_enabled: bool = False
     pity_count: Optional[int] = Field(None, ge=1, description="天井回数")
     point_ceiling_enabled: bool = False
     point_ceiling_count: Optional[int] = Field(None, ge=1)
+    pity_rules: Optional[List[PityRule]] = None
 
 
 class GachaSetUpdate(BaseModel):
@@ -96,6 +135,7 @@ class GachaSetUpdate(BaseModel):
     pity_count: Optional[int] = Field(None, ge=1)
     point_ceiling_enabled: Optional[bool] = None
     point_ceiling_count: Optional[int] = Field(None, ge=1)
+    pity_rules: Optional[List[PityRule]] = None
 
 
 class GachaSetResponse(GachaSetBase):
@@ -108,6 +148,7 @@ class GachaSetResponse(GachaSetBase):
     pity_count: Optional[int] = None
     point_ceiling_enabled: bool = False
     point_ceiling_count: Optional[int] = None
+    pity_rules: Optional[List[dict]] = None
     distributed_at: Optional[datetime] = None
     created_at: datetime
     prizes: List[GachaPrizeResponse] = []
