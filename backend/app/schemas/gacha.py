@@ -182,6 +182,7 @@ class GachaRollResponse(BaseModel):
     all_prizes_out_of_stock: bool = False  # 当たり景品がすべて在庫切れか
     results: List[GachaRollResult]
     summary: dict
+    draw_id: Optional[int] = None
 
 
 # ============== Distribution Schemas ==============
