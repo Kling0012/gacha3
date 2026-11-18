@@ -2,6 +2,7 @@
 import { computed, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import BackLink from '../components/BackLink.vue'
+import Icon from '../components/Icon.vue'
 import { TEMPLATES, type TemplateId } from '../domain/templates.ts'
 import { addGacha, exportJson, importJson, ready, storage, ws } from '../store/workspace.ts'
 import { user } from '../store/session.ts'
@@ -47,18 +48,18 @@ function price(g: (typeof ws.gachas)[number]) {
 </script>
 
 <template>
-  <main class="page">
+  <main id="main" class="page has-nav" tabindex="-1">
     <header class="bar">
       <BackLink to="/" label="トップへ" />
       <h1>ガチャ</h1>
-      <RouterLink v-if="!user" class="btn quiet" to="/signup">はじめる</RouterLink>
+      <RouterLink v-if="!user" class="btn quiet" to="/signup">アカウントを作る</RouterLink>
       <span v-else class="badge">{{ user.username ?? user.email }}</span>
     </header>
 
-    <p v-if="storage === 'memory'" class="warn small" role="status">この端末では保存できません</p>
+    <p v-if="storage === 'memory'" class="err" role="status"><Icon name="alert" size="sm" />この端末では保存できません。閉じると消えます</p>
 
-    <section v-if="ready && ws.gachas.length" class="section" aria-labelledby="mine">
-      <h2 id="mine">ガチャ</h2>
+    <section v-if="ready && ws.gachas.length" class="section first" aria-labelledby="mine">
+      <h2 id="mine">作ったガチャ</h2>
       <ul class="list">
         <li v-for="g in ws.gachas" :key="g.local_id" class="gacha">
           <RouterLink class="item grow" :to="`/local/g/${g.local_id}`">
@@ -67,38 +68,41 @@ function price(g: (typeof ws.gachas)[number]) {
               <span class="sub num">{{ price(g) }} · 景品 {{ g.prizes.length }}<template v-if="drawCount.get(g.local_id)"> · {{ drawCount.get(g.local_id)!.toLocaleString('ja-JP') }}回</template></span>
             </span>
           </RouterLink>
-          <RouterLink class="btn run" :to="`/local/g/${g.local_id}/run`" :aria-label="`${g.name} を回す`">回す</RouterLink>
+          <RouterLink class="btn primary run" :to="`/local/g/${g.local_id}/run`" :aria-label="`${g.name} を回す`"><Icon name="play" size="sm" />回す</RouterLink>
         </li>
       </ul>
     </section>
 
-    <section class="section" aria-labelledby="new">
+    <section class="section" :class="{ first: !(ready && ws.gachas.length) }" aria-labelledby="new">
       <h2 id="new">新しく作る</h2>
       <div class="templates">
         <button v-for="t in TEMPLATES" :key="t.id" class="tpl" type="button" @click="create(t.id)">
+          <Icon name="plus" class="tpl-i" />
           <span class="title">{{ t.name }}</span>
           <span v-if="t.price" class="sub num">{{ t.price }}</span>
         </button>
       </div>
     </section>
 
-    <footer class="tools row">
-      <button class="btn quiet" type="button" :disabled="!ws.gachas.length" @click="exportFile">書き出し</button>
-      <label class="btn quiet file">読み込み<input ref="fileInput" class="sr-only" type="file" accept="application/json,.json" @change="importFile" /></label>
+    <footer class="tools">
+      <button class="btn quiet" type="button" :disabled="!ws.gachas.length" @click="exportFile"><Icon name="download" size="sm" />書き出し</button>
+      <label class="btn quiet file"><Icon name="upload" size="sm" />読み込み<input ref="fileInput" class="sr-only" type="file" accept="application/json,.json" @change="importFile" /></label>
     </footer>
   </main>
 </template>
 
 <style scoped>
-.gacha { display: flex; align-items: center; padding-right: 12px; }
+.first { padding-top: 0; }
+.gacha { display: flex; align-items: center; gap: var(--space-2); padding-right: var(--space-3); }
 .gacha .item { min-width: 0; }
-.run { flex: none; min-height: 36px; padding: 0 14px; font-size: 14px; }
-.templates { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-.tpl { display: grid; gap: 2px; align-content: center; min-height: 72px; padding: 10px 12px; text-align: left; border: 1px solid var(--line); border-radius: var(--radius); background: var(--bg); color: var(--fg); font: inherit; cursor: pointer; }
-.tpl:hover { background: var(--soft); }
-.tpl .title { font-weight: 600; }
-.tpl .sub { font-size: 12px; color: var(--muted); }
-.tools { justify-content: center; padding-top: 24px; }
-.file:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
-.warn { padding: 8px 12px; border-radius: 10px; background: var(--soft); color: var(--danger); }
+.run { flex: none; padding: 0 var(--space-4); }
+.templates { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-2); }
+.tpl { display: grid; gap: var(--space-1); align-content: start; min-height: 96px; padding: var(--space-3) var(--space-4); text-align: left; border: 1px solid var(--color-border); border-radius: var(--radius-lg); background: var(--color-card); color: var(--color-foreground); font: inherit; transition: background-color var(--dur-press) linear, border-color var(--dur-press) linear; }
+.tpl:hover { border-color: var(--color-input); }
+.tpl:active { background: var(--color-muted); }
+.tpl-i { color: var(--color-primary-text); margin-bottom: var(--space-1); }
+.tpl .title { font-weight: 700; }
+.tpl .sub { font-size: var(--text-xs); color: var(--color-muted-foreground); }
+.tools { display: flex; justify-content: center; gap: var(--space-2); padding-top: var(--space-8); }
+.file:focus-within { outline: 3px solid var(--color-ring); outline-offset: 2px; }
 </style>

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue'
 import BackLink from '../components/BackLink.vue'
+import Icon from '../components/Icon.vue'
 import { api, ApiError, type MyLink } from '../api/index.ts'
 import { user } from '../store/session.ts'
 import { toast } from '../toast.ts'
@@ -39,7 +40,7 @@ async function logout() {
 </script>
 
 <template>
-  <main class="page">
+  <main id="main" class="page has-nav" tabindex="-1">
     <header class="bar">
       <BackLink to="/" label="トップへ" />
       <h1>自分の景品</h1>
@@ -47,6 +48,7 @@ async function logout() {
     </header>
 
     <div v-if="!user" class="empty">
+      <Icon name="gift" />
       <div class="grid2 w">
         <RouterLink class="btn primary" :to="{ path: '/login', query: { next: '/me' } }">ログイン</RouterLink>
         <RouterLink class="btn" :to="{ path: '/signup', query: { next: '/me' } }">アカウントを作る</RouterLink>
@@ -54,35 +56,36 @@ async function logout() {
     </div>
 
     <template v-else>
-      <form class="row add" @submit.prevent="add">
-        <label class="grow"><span class="sr-only">受け取りリンク</span>
-          <input v-model="input" placeholder="受け取りリンクを貼る…" inputmode="url" autocomplete="off" spellcheck="false" :aria-invalid="!!error" aria-describedby="add-err" />
-        </label>
-        <button class="btn primary" type="submit" :disabled="busy || !input.trim()">追加</button>
+      <form class="stack add" novalidate @submit.prevent="add">
+        <label class="field" for="dl-link">受け取りリンク</label>
+        <div class="row">
+          <input id="dl-link" v-model="input" class="grow" type="url" inputmode="url" placeholder="https://…/dl/…" autocomplete="off" spellcheck="false" :aria-invalid="!!error" aria-describedby="add-err" />
+          <button class="btn primary" type="submit" :disabled="busy || !input.trim()"><Icon name="plus" size="sm" />追加</button>
+        </div>
+        <p id="add-err" class="err" role="alert"><template v-if="error"><Icon name="alert" size="sm" />{{ error }}</template></p>
       </form>
-      <p id="add-err" class="err" role="alert">{{ error }}</p>
 
       <ul v-if="links.length" class="list">
         <li v-for="l in links" :key="l.id" class="mine">
           <a v-if="l.dl_url" class="item grow" :href="l.dl_url">
             <span class="grow"><span class="title">{{ l.streamer_name ?? '配信者' }}</span>
               <span class="sub num">{{ l.project_name }} · {{ l.target_name }} · {{ l.file_count }} 件</span></span>
+            <Icon name="chevron" class="chev" />
           </a>
           <span v-else class="item grow muted"><span class="grow"><span class="title">{{ l.streamer_name ?? '配信者' }}</span>
             <span class="sub">{{ l.status === 'rotated' ? 'リンクが新しくなりました' : '終了しました' }}</span></span></span>
-          <button class="btn quiet" type="button" :aria-label="`${l.streamer_name ?? '配信者'} の ${l.project_name} を外す`" @click="remove(l)">外す</button>
+          <button class="btn icon quiet danger" type="button" :aria-label="`${l.streamer_name ?? '配信者'} の ${l.project_name} を外す`" @click="remove(l)"><Icon name="x" /></button>
         </li>
       </ul>
-      <p v-else class="empty muted">まだありません</p>
+      <div v-else class="empty"><Icon name="inbox" /><p class="muted">まだありません</p></div>
     </template>
   </main>
 </template>
 
 <style scoped>
-.add { padding-top: 8px; }
+.add { gap: var(--space-1); }
 .w { width: 100%; }
-.mine { display: flex; align-items: center; padding-right: 8px; }
+.mine { display: flex; align-items: center; padding-right: var(--space-1); }
 .mine > .grow { flex: 1; min-width: 0; }
-.list { margin-top: 16px; }
-.err:empty { display: none; }
+.list { margin-top: var(--space-4); }
 </style>

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import AdSlot from '../components/AdSlot.vue'
+import Icon from '../components/Icon.vue'
 import Rarity from '../components/Rarity.vue'
 import { api, ApiError, type ReceiveInfo, type ReceivePrize } from '../api/index.ts'
 import { user } from '../store/session.ts'
@@ -63,21 +64,24 @@ async function addMine() {
 </script>
 
 <template>
-  <div class="page recv">
-    <main>
+  <div class="page recv" :class="{ 'has-action': info && info.prizes.length }">
+    <main id="main" tabindex="-1">
       <template v-if="loading">
         <div class="head" aria-busy="true">
+          <div class="sk sk-pre" />
           <div class="sk sk-title" />
           <div class="sk sk-sub" />
         </div>
+        <div class="list" aria-hidden="true"><div v-for="n in 4" :key="n" class="item"><div class="sk sk-tag" /><div class="sk sk-row" /></div></div>
         <p class="sr-only" role="status">読み込み中…</p>
         <AdSlot name="wait" />
       </template>
 
       <template v-else-if="error">
         <div class="empty">
+          <Icon name="link" />
           <h1>{{ error }}</h1>
-          <p class="muted small">配信者さんに新しいリンクをもらってください</p>
+          <p class="muted">配信者さんに新しいリンクをもらってください</p>
         </div>
         <AdSlot name="empty" />
       </template>
@@ -88,11 +92,11 @@ async function addMine() {
           <h1>{{ info.streamer_name ?? '配信者' }}</h1>
           <div class="row meta">
             <span class="grow muted small num">{{ info.target_name }} さん · {{ info.prizes.length }} 件</span>
-            <button v-if="user" class="btn quiet small-btn" type="button" :disabled="added" @click="addMine">{{ added ? '追加済み' : '自分の景品に追加' }}</button>
+            <button v-if="user" class="btn quiet" type="button" :disabled="added" @click="addMine"><Icon :name="added ? 'check' : 'plus'" size="sm" />{{ added ? '追加済み' : '自分の景品に追加' }}</button>
           </div>
         </header>
 
-        <div v-if="!info.prizes.length" class="empty"><p class="muted">まだ景品がありません</p></div>
+        <div v-if="!info.prizes.length" class="empty"><Icon name="inbox" /><p class="muted">まだ景品がありません</p></div>
         <AdSlot v-if="!info.prizes.length" name="empty" />
 
         <template v-for="(c, i) in chunks" :key="i">
@@ -100,7 +104,7 @@ async function addMine() {
             <li v-for="p in c" :key="p.id" class="item">
               <Rarity class="rar" :name="p.tag" :color="p.color" />
               <span class="grow"><span class="title">{{ p.name }}</span><span v-if="p.kind" class="sub">{{ KIND[p.kind] }}</span></span>
-              <button class="btn quiet" type="button" :aria-label="`${p.name} を保存`" @click="saveOne(p)">保存</button>
+              <button class="btn icon quiet" type="button" :aria-label="`${p.name} を保存`" @click="saveOne(p)"><Icon name="download" /></button>
             </li>
           </ul>
           <AdSlot v-if="adAfter(i)" :name="i === chunks.length - 1 ? 'end' : 'list'" :n="i + 1" />
@@ -110,26 +114,30 @@ async function addMine() {
 
     <footer class="foot small"><RouterLink to="/">ガチャボックスで作られています</RouterLink></footer>
 
-    <div v-if="info && info.prizes.length" class="savebar">
-      <button class="btn primary big" type="button" @click="saveAll">まとめて保存</button>
+    <div v-if="info && info.prizes.length" class="actionbar">
+      <div class="inner">
+        <button class="btn primary big" type="button" @click="saveAll"><Icon name="download" />まとめて保存<span class="num cnt">{{ info.prizes.length }}</span></button>
+      </div>
     </div>
   </div>
 </template>
 
 <style scoped>
-.recv { padding-bottom: calc(112px + env(safe-area-inset-bottom)); }
-main { display: grid; gap: 16px; }
-.head { display: grid; gap: 2px; padding: max(24px, env(safe-area-inset-top)) 0 8px; }
-.head h1 { font-size: 24px; }
-.meta { min-height: 40px; }
-.small-btn { min-height: 36px; font-size: 14px; }
+.recv.has-action { padding-bottom: calc(96px + env(safe-area-inset-bottom)); }
+main { display: grid; gap: var(--space-4); }
+main:focus { outline: none; }
+.head { display: grid; gap: var(--space-1); padding: max(var(--space-8), env(safe-area-inset-top)) var(--space-1) var(--space-2); }
+.head h1 { font-size: var(--text-2xl); }
+.meta { min-height: var(--tap); }
 .rar { width: 56px; flex: none; }
-.spaced { margin-top: max(0px, calc(100lvh - 12 * 57px - 24px)); }
-.foot { text-align: center; padding: 24px 0; color: var(--muted); }
-.foot a { color: var(--muted); }
-.savebar { position: fixed; left: 0; right: 0; bottom: 0; padding: 12px 16px calc(12px + env(safe-area-inset-bottom)); background: color-mix(in srgb, var(--bg) 92%, transparent); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); border-top: 1px solid var(--line); }
-.savebar .btn { max-width: 528px; margin: 0 auto; display: flex; }
-.sk { background: var(--soft); border-radius: 8px; }
-.sk-title { width: 40%; height: 28px; }
-.sk-sub { width: 60%; height: 16px; margin-top: 6px; }
+.item { padding-right: var(--space-1); }
+.spaced { margin-top: max(0px, calc(100lvh - 12 * 61px - 24px)); }
+.foot { text-align: center; padding: var(--space-6) 0; }
+.foot a { color: var(--color-muted-foreground); }
+.cnt { margin-left: var(--space-1); padding: 0 var(--space-2); border-radius: var(--radius-sm); border: 1px solid currentColor; font-size: var(--text-sm); }
+.sk-pre { width: 30%; height: 16px; }
+.sk-title { width: 50%; height: 34px; margin-top: var(--space-1); }
+.sk-sub { width: 60%; height: 16px; margin-top: var(--space-2); }
+.sk-tag { width: 44px; height: 16px; flex: none; }
+.sk-row { flex: 1; height: 16px; }
 </style>

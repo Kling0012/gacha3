@@ -2,6 +2,7 @@
 import { computed, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import BackLink from '../components/BackLink.vue'
+import Icon from '../components/Icon.vue'
 import Rarity from '../components/Rarity.vue'
 import { bundleProblem } from '../domain/pt.ts'
 import { prizeRates } from '../domain/draw.ts'
@@ -121,14 +122,14 @@ function del() {
 </script>
 
 <template>
-  <main class="page">
+  <main id="main" class="page" tabindex="-1">
     <header class="bar">
       <BackLink to="/local" label="ガチャ一覧へ" />
       <h1>{{ g?.name || 'ガチャ' }}</h1>
-      <RouterLink v-if="g" class="btn primary" :to="`/local/g/${g.local_id}/run`">回す</RouterLink>
+      <RouterLink v-if="g" class="btn primary" :to="`/local/g/${g.local_id}/run`"><Icon name="play" size="sm" />回す</RouterLink>
     </header>
 
-    <p v-if="ready && !g" class="empty muted">このガチャはありません <RouterLink to="/local">一覧へ</RouterLink></p>
+    <div v-if="ready && !g" class="empty"><Icon name="box" /><p>このガチャはありません</p><RouterLink class="btn" to="/local">一覧へ</RouterLink></div>
 
     <div v-if="g" class="stack">
       <div class="grid2 head">
@@ -152,7 +153,7 @@ function del() {
             <input v-model.lazy="p.name" class="inline grow" maxlength="80" :aria-label="'景品の名前'" />
             <span class="rate muted num small">{{ fmtRate(rates.get(p.local_id) ?? 0) }}%</span>
             <button class="btn icon quiet" type="button" :aria-label="`${p.name} を消す`" @click="removePrize(p)">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
+              <Icon name="x" />
             </button>
           </li>
           <li>
@@ -194,7 +195,7 @@ function del() {
                 <span class="unit grow"><input class="pt" inputmode="numeric" :value="b.pt" :aria-label="`まとめ買い ${i + 1} の pt`" :aria-invalid="!!bundleProblem(b, g.pt.pt_per_roll)"
                   @change="b.pt = Math.floor(Number(($event.target as HTMLInputElement).value) || 0)" /><span>pt</span></span>
                 <button class="btn icon quiet" type="button" :aria-label="`まとめ買い ${i + 1} を消す`" @click="g.pt.bundles.splice(i, 1)">
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
+                  <Icon name="x" />
                 </button>
               </div>
               <p v-if="bundleProblem(b, g.pt.pt_per_roll)" class="err">{{ bundleProblem(b, g.pt.pt_per_roll) }}</p>
@@ -243,7 +244,7 @@ function del() {
                   <option v-for="q in 10" :key="q" :value="q">×{{ q }}</option>
                 </select>
                 <button class="btn icon quiet" type="button" :aria-label="`天井 ${i + 1} を消す`" @click="g.pity_rules.splice(i, 1)">
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
+                  <Icon name="x" />
                 </button>
               </div>
               <p v-if="pityProblem(r)" class="err">{{ pityProblem(r) }}</p>
@@ -271,26 +272,26 @@ function del() {
         </details>
       </div>
 
-      <button class="btn quiet danger del" type="button" @click="del">このガチャを消す</button>
+      <button class="btn quiet danger del" type="button" @click="del"><Icon name="trash" size="sm" />このガチャを消す</button>
     </div>
   </main>
 </template>
 
 <style scoped>
 .head { grid-template-columns: 1fr 120px; padding-top: 8px; }
-.prize { display: flex; align-items: center; gap: 4px; min-height: 52px; padding: 4px 4px 4px 8px; }
+.prize { display: flex; align-items: center; gap: var(--space-1); min-height: 56px; padding: 4px 4px 4px 8px; }
 .prize .grow { flex: 1; min-width: 0; }
-.tag { width: 88px; flex: none; min-height: 36px; padding: 0 6px 0 22px; font-size: 13px; font-weight: 600; border-color: transparent; background: radial-gradient(circle at 11px 50%, var(--c, var(--muted)) 4px, transparent 4.5px) var(--soft); }
+.tag { width: 88px; flex: none; min-height: 40px; padding: 0 6px 0 22px; font-size: 13px; font-weight: 600; border-color: transparent; background: radial-gradient(circle at 11px 50%, var(--c, var(--color-muted-foreground)) 4px, transparent 4.5px) var(--color-muted); }
 .rate { width: 44px; text-align: right; flex: none; }
 .rate-in { width: 104px; }
-.rate-in input, .stock input { min-height: 36px; }
+.rate-in input, .stock input { min-height: 40px; }
 .stock { width: 120px; }
 .total { min-height: 44px; font-weight: 600; }
-.add { background: var(--soft); }
-.add .tag { background-color: var(--bg); }
-.add input::placeholder { color: var(--muted); }
+.add { background: var(--color-muted); }
+.add .tag { background-color: var(--color-card); }
+.add input::placeholder { color: var(--color-muted-foreground); }
 .bundle { display: grid; gap: 4px; }
-.pity { display: grid; gap: 8px; margin: 0; padding: 10px; border: 1px solid var(--line); border-radius: 10px; }
+.pity { display: grid; gap: 8px; margin: 0; padding: 10px; border: 1px solid var(--color-border); border-radius: 10px; }
 .pity .qty { width: 72px; flex: none; }
 .add-btn { justify-self: start; }
 .del { justify-self: center; margin-top: 16px; }

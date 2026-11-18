@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue'
 import BackLink from '../components/BackLink.vue'
+import Icon from '../components/Icon.vue'
 import Rarity from '../components/Rarity.vue'
 import { api, ApiError } from '../api/index.ts'
 import { convertPtToRolls, PtError } from '../domain/pt.ts'
@@ -23,6 +24,7 @@ const count = ref<number | null>(null)
 const haipos = ref(false)
 const trial = ref(false)
 const error = ref('')
+const nameError = ref('')
 const resultEl = ref<HTMLElement>()
 const nameEl = ref<HTMLInputElement>()
 
@@ -64,8 +66,9 @@ const link = ref<string | null>(null)
 
 function draw() {
   error.value = ''
+  nameError.value = ''
   if (!g.value) return
-  if (!name.value.trim()) { error.value = 'リスナーの名前を入れてください'; nameEl.value?.focus(); return }
+  if (!name.value.trim()) { nameError.value = 'リスナーの名前を入れてください'; nameEl.value?.focus(); return }
   if (!canDraw.value) { error.value = mode.value === 'pt' ? 'pt を入れてください' : '連数を入れてください'; return }
   let req: RollRequest
   if (mode.value === 'comp') req = { mode: 'comp' }
@@ -136,19 +139,21 @@ const names = computed(() => [...ws.listeners].reverse().slice(0, 50))
 </script>
 
 <template>
-  <main class="page">
+  <main id="main" class="page has-action" tabindex="-1">
     <header class="bar">
       <BackLink :to="`/local/g/${id}`" label="ガチャの中身へ" />
       <h1>{{ g?.name ?? '回す' }}</h1>
     </header>
 
-    <p v-if="ready && !g" class="empty muted">このガチャはありません <RouterLink to="/local">一覧へ</RouterLink></p>
-    <p v-else-if="g && !g.prizes.length" class="empty muted">景品がありません <RouterLink :to="`/local/g/${id}`">景品を足す</RouterLink></p>
+    <div v-if="ready && !g" class="empty"><Icon name="box" /><p>このガチャはありません</p><RouterLink class="btn" to="/local">一覧へ</RouterLink></div>
+    <div v-else-if="g && !g.prizes.length" class="empty"><Icon name="gift" /><p>景品がありません</p><RouterLink class="btn primary" :to="`/local/g/${id}`">景品を足す</RouterLink></div>
 
-    <form v-if="g && g.prizes.length" class="stack" novalidate @submit.prevent="draw">
+    <form v-if="g && g.prizes.length" id="draw-form" class="stack" novalidate @submit.prevent="draw">
       <label class="field">リスナー
-        <input ref="nameEl" v-model="name" name="listener" list="listeners" autocomplete="off" maxlength="40" enterkeyhint="next" required />
+        <input ref="nameEl" v-model="name" name="listener" list="listeners" autocomplete="off" maxlength="40" enterkeyhint="next" required
+          :aria-invalid="!!nameError" aria-describedby="name-err" @input="nameError = ''" />
         <datalist id="listeners"><option v-for="l in names" :key="l.local_id" :value="l.name" /></datalist>
+        <span id="name-err" class="err" role="alert"><template v-if="nameError"><Icon name="alert" size="sm" />{{ nameError }}</template></span>
       </label>
 
       <fieldset class="seg" aria-label="引き方">
@@ -161,35 +166,26 @@ const names = computed(() => [...ws.listeners].reverse().slice(0, 50))
         <span class="unit"><input v-model.number="pt" class="pt big-in" type="number" inputmode="numeric" min="0" step="1" aria-label="pt" aria-describedby="conv" /><span>pt</span></span>
         <div class="quick" role="group" aria-label="pt を足す">
           <button v-for="b in ptButtons" :key="b.label" class="btn" type="button" @click="pt = (pt ?? 0) + b.pt">
-            {{ b.label }}<span class="muted num small">{{ b.pt.toLocaleString('ja-JP') }}</span>
+            <span>+{{ b.label }}</span><span class="muted num small">{{ b.pt.toLocaleString('ja-JP') }}</span>
           </button>
           <button class="btn quiet" type="button" :disabled="!pt" @click="pt = null">クリア</button>
         </div>
-        <p id="conv" class="conv num" aria-live="polite">
-          <template v-if="preview && typeof preview === 'object'"><strong>{{ preview.rolls }}連</strong><span class="muted"> · {{ preview.spent.toLocaleString('ja-JP') }}pt<template v-if="preview.leftover"> · 余り {{ preview.leftover.toLocaleString('ja-JP') }}pt</template></span></template>
-          <span v-else-if="typeof preview === 'string'" class="err">{{ preview }}</span>
-        </p>
       </div>
 
       <div v-else-if="mode === 'count'" class="amount">
         <span class="unit"><input v-model.number="count" class="pt big-in" type="number" inputmode="numeric" min="1" max="1000" step="1" aria-label="連数" /><span>連</span></span>
         <div class="quick" role="group" aria-label="連数">
-          <button v-for="n in [1, 10, 11]" :key="n" class="btn" type="button" @click="count = n">{{ n }}連</button>
+          <button v-for="n in [1, 10, 11]" :key="n" class="btn" type="button" :aria-pressed="count === n" @click="count = n">{{ n }}連</button>
         </div>
       </div>
-
-      <p v-else class="conv num"><strong>当たり {{ g.prizes.filter((p) => !p.is_lose).length }} 個</strong><span class="muted"> · {{ g.pt.comp_pt?.toLocaleString('ja-JP') }}pt</span></p>
 
       <div class="opts">
         <label v-if="g.pt.haipos_free_rolls && mode !== 'comp'" class="check" :class="{ off: haiposUsed }">
           <input v-model="haipos" type="checkbox" :disabled="haiposUsed" />
-          配ポス特典 +{{ g.pt.haipos_free_rolls }}回<span v-if="haiposUsed" class="muted small">使用済み</span>
+          <span class="grow">配ポス特典 +{{ g.pt.haipos_free_rolls }}回</span><span v-if="haiposUsed" class="badge">使用済み</span>
         </label>
-        <label class="check"><input v-model="trial" type="checkbox" />試し（記録しない）</label>
+        <label class="check"><input v-model="trial" type="checkbox" /><span class="grow">試し（記録しない）</span></label>
       </div>
-
-      <p v-if="error" class="err" role="alert">{{ error }}</p>
-      <button class="btn primary big" type="submit">引く</button>
     </form>
 
     <section v-if="shown && g" class="result section" aria-labelledby="res-h">
@@ -197,22 +193,22 @@ const names = computed(() => [...ws.listeners].reverse().slice(0, 50))
         <h2 id="res-h" ref="resultEl" class="res-title" tabindex="-1">{{ shown.listenerName }}<span class="muted num"> · {{ rollsOf(shown.outcome) }}{{ shown.outcome.kind === 'comp' ? '個' : '連' }}<template v-if="shown.outcome.pt_spent"> · {{ shown.outcome.pt_spent.toLocaleString('ja-JP') }}pt</template></span></h2>
         <span v-if="shown.trial" class="badge">試し</span>
       </div>
-      <ul class="list">
-        <li v-for="x in grouped" :key="x.key" class="item res" :class="{ lose: x.lose }">
+      <ul :key="shown.at" class="list">
+        <li v-for="(x, i) in grouped" :key="x.key" class="item res reveal" :class="{ lose: x.lose }" :style="{ '--i': Math.min(i, 10) }">
           <Rarity class="rar" :name="x.tag?.name" :color="x.tag?.color" />
           <span class="grow title">{{ x.name }}</span>
           <span v-if="x.pity" class="badge">天井</span>
           <span v-if="x.isNew" class="badge accent">NEW</span>
-          <span v-if="x.n > 1" class="muted num">×{{ x.n }}</span>
+          <span v-if="x.n > 1" class="num cnt">×{{ x.n }}</span>
         </li>
       </ul>
       <p v-if="shown.outcome.stock_out_prize_names.length" class="small muted">在庫切れ: {{ shown.outcome.stock_out_prize_names.join('、') }}</p>
 
       <div v-if="!shown.trial" class="share" :class="{ grid2: user }">
-        <button v-if="user" class="btn primary" type="button" @click="copyLink">受け取りリンクをコピー</button>
-        <button class="btn" type="button" @click="copyShare">X 用にコピー</button>
+        <button v-if="user" class="btn primary" type="button" @click="copyLink"><Icon name="link" size="sm" />受け取りリンク</button>
+        <button class="btn" type="button" @click="copyShare"><Icon name="copy" size="sm" />X 用にコピー</button>
       </div>
-      <p v-if="!shown.trial && !user" class="small muted">受け取りリンクを出すには<RouterLink to="/signup">アカウントを作る</RouterLink>（このガチャはそのまま引き継げます）</p>
+      <p v-if="!shown.trial && !user" class="small muted">受け取りリンクは<RouterLink to="/signup">アカウントを作る</RouterLink>と出せます（このガチャはそのまま引き継げます）</p>
       <p v-if="link" class="small muted link"><a :href="link" target="_blank" rel="noopener">{{ link }}</a></p>
     </section>
 
@@ -227,28 +223,44 @@ const names = computed(() => [...ws.listeners].reverse().slice(0, 50))
         </li>
       </ul>
     </section>
+
+    <div v-if="g && g.prizes.length" class="actionbar">
+      <div class="inner">
+        <p id="conv" class="conv num" aria-live="polite">
+          <template v-if="mode === 'comp'"><strong>当たり {{ g.prizes.filter((p) => !p.is_lose).length }} 個</strong><span class="muted"> · {{ g.pt.comp_pt?.toLocaleString('ja-JP') }}pt</span></template>
+          <template v-else-if="mode === 'pt' && preview && typeof preview === 'object'"><strong>{{ preview.rolls }}連</strong><span class="muted"> · {{ preview.spent.toLocaleString('ja-JP') }}pt<template v-if="preview.leftover"> · 余り {{ preview.leftover.toLocaleString('ja-JP') }}pt</template></span></template>
+          <span v-else-if="mode === 'pt' && typeof preview === 'string'" class="err">{{ preview }}</span>
+          <template v-else-if="mode === 'count' && count"><strong>{{ count }}連</strong></template>
+          <span v-else class="muted">{{ mode === 'pt' ? 'pt を入れる' : '連数を入れる' }}</span>
+          <template v-if="haipos && mode !== 'comp'"><span class="muted"> + 配ポス {{ g.pt.haipos_free_rolls }}回</span></template>
+        </p>
+        <p v-if="error" class="err" role="alert"><Icon name="alert" size="sm" />{{ error }}</p>
+        <button class="btn primary big" type="submit" form="draw-form">引く</button>
+      </div>
+    </div>
   </main>
 </template>
 
 <style scoped>
-.amount { display: grid; gap: 8px; }
-.big-in { min-height: 56px; font-size: 24px; font-weight: 600; padding-right: 48px; }
-.quick { display: flex; flex-wrap: wrap; gap: 8px; }
-.quick .btn { flex: 1 1 0; min-width: 72px; flex-direction: column; gap: 0; min-height: 52px; line-height: 1.2; }
+.amount { display: grid; gap: var(--space-2); }
+.big-in { min-height: 64px; font-size: var(--text-2xl); font-weight: 700; padding-right: 56px; }
+.quick { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.quick .btn { flex: 1 1 0; min-width: 76px; flex-direction: column; gap: 0; min-height: 56px; }
+.quick .btn[aria-pressed="true"] { border-color: var(--color-primary); box-shadow: inset 0 0 0 1px var(--color-primary); }
 .quick .btn.quiet { flex: 0 0 auto; }
-.conv { min-height: 24px; }
-.opts { display: grid; gap: 4px; }
-.check { display: flex; align-items: center; gap: 10px; min-height: var(--tap); font-weight: 550; cursor: pointer; }
-.check input { width: 20px; height: 20px; min-height: 0; accent-color: var(--accent); }
-.check.off { color: var(--muted); }
-.result { padding-top: 24px; }
-.res-title { scroll-margin-top: 72px; }
-.res-head { display: flex; align-items: center; justify-content: space-between; }
-.res-title { font-size: 17px; color: var(--fg); }
+.conv { min-height: 26px; font-size: var(--text-md); }
+.conv strong { font-size: var(--text-lg); }
+.opts { display: grid; background: var(--color-card); border: 1px solid var(--color-border); border-radius: var(--radius-lg); }
+.opts > * + * { border-top: 1px solid var(--color-border); }
+.check { display: flex; align-items: center; gap: var(--space-3); min-height: 52px; padding: 0 var(--space-4); font-weight: 600; }
+.check input { width: 22px; height: 22px; min-height: 0; accent-color: var(--color-primary); flex: none; }
+.check .grow { flex: 1; }
+.check.off { color: var(--color-muted-foreground); }
+.res-head { display: flex; align-items: center; justify-content: space-between; padding: 0 var(--space-1); }
+.res-title { font-size: var(--text-lg); color: var(--color-foreground); scroll-margin-top: 72px; scroll-margin-bottom: 160px; }
 .res .rar { width: 64px; flex: none; }
-.lose { color: var(--muted); }
-.share { display: grid; margin-top: 4px; }
-.share.grid2 { grid-template-columns: 3fr 2fr; }
-.share .btn { white-space: nowrap; padding: 0 12px; }
+.cnt { font-weight: 700; }
+.lose { color: var(--color-muted-foreground); }
+.share { display: grid; margin-top: var(--space-1); gap: var(--space-2); }
 .link { overflow-wrap: anywhere; }
 </style>

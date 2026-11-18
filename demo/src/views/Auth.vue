@@ -2,6 +2,7 @@
 import { computed, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import BackLink from '../components/BackLink.vue'
+import Icon from '../components/Icon.vue'
 import { api, ApiError } from '../api/index.ts'
 import { user } from '../store/session.ts'
 import { ws, ready, snapshot } from '../store/workspace.ts'
@@ -17,6 +18,7 @@ const password = ref('')
 const username = ref('')
 const error = ref('')
 const busy = ref(false)
+const showPw = ref(false)
 const step = ref<'form' | 'import'>('form')
 
 async function submit() {
@@ -50,7 +52,7 @@ async function doImport() {
 </script>
 
 <template>
-  <main class="page">
+  <main id="main" class="page" tabindex="-1">
     <header class="bar">
       <BackLink to="/" label="トップへ" />
       <h1>{{ mode === 'signup' ? 'はじめる' : 'ログイン' }}</h1>
@@ -64,12 +66,15 @@ async function doImport() {
         <input v-model="email" name="email" type="email" inputmode="email" autocomplete="email" spellcheck="false" required />
       </label>
       <label class="field">パスワード
-        <input v-model="password" name="password" type="password" minlength="8" maxlength="100" required
-          :autocomplete="mode === 'signup' ? 'new-password' : 'current-password'"
-          :aria-describedby="mode === 'signup' ? 'pw-rule' : undefined" />
-        <span v-if="mode === 'signup'" id="pw-rule" class="small muted">8 文字以上</span>
+        <span class="pw">
+          <input v-model="password" name="password" :type="showPw ? 'text' : 'password'" minlength="8" maxlength="100" required
+            :autocomplete="mode === 'signup' ? 'new-password' : 'current-password'"
+            :aria-describedby="mode === 'signup' ? 'pw-rule' : undefined" />
+          <button class="btn icon quiet eye" type="button" :aria-label="showPw ? 'パスワードを隠す' : 'パスワードを表示'" :aria-pressed="showPw" @click="showPw = !showPw"><Icon :name="showPw ? 'eyeOff' : 'eye'" /></button>
+        </span>
+        <span v-if="mode === 'signup'" id="pw-rule" class="hint">8 文字以上</span>
       </label>
-      <p v-if="error" class="err" role="alert">{{ error }}</p>
+      <p v-if="error" class="err" role="alert"><Icon name="alert" size="sm" />{{ error }}</p>
       <button class="btn primary big" type="submit" :disabled="busy">{{ mode === 'signup' ? '登録する' : 'ログイン' }}</button>
       <p class="small muted center">
         <RouterLink v-if="mode === 'signup'" :to="{ path: '/login', query: route.query }">アカウントがある</RouterLink>
@@ -82,7 +87,7 @@ async function doImport() {
       <ul class="list">
         <li v-for="g in ws.gachas" :key="g.local_id" class="item"><span class="grow title">{{ g.name }}</span><span class="sub num">景品 {{ g.prizes.length }}</span></li>
       </ul>
-      <p v-if="error" class="err" role="alert">{{ error }}</p>
+      <p v-if="error" class="err" role="alert"><Icon name="alert" size="sm" />{{ error }}</p>
       <button class="btn primary big" type="button" :disabled="busy" @click="doImport">取り込む</button>
       <RouterLink class="btn block" to="/local" replace>あとで</RouterLink>
     </section>
@@ -91,6 +96,9 @@ async function doImport() {
 
 <style scoped>
 .center { text-align: center; }
-.q { font-size: 17px; color: var(--fg); }
+.q { font-size: var(--text-lg); color: var(--color-foreground); }
+.pw { position: relative; display: block; }
+.pw input { padding-right: 52px; }
+.eye { position: absolute; right: 0; top: 0; color: var(--color-muted-foreground); }
 .import { padding-top: 8px; }
 </style>
