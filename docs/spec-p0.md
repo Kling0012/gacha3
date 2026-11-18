@@ -214,7 +214,7 @@ IRIAM のガチャ枠でよく使われる形（shimmy3 の「n 連以上で 1 �
 | `prize` | 景品指定 | `prize_id` の 1 つ |
 | `choice` | 好きな物と交換 | 配信者があとで選ぶ（`per_draw` では使えない） |
 
-- `quantity` は 1〜10。累計はコンプを除く。天井で出た結果は `is_pity = true`、`pity_rule_index` を付ける。
+- `quantity` は 1〜10。累計はコンプを除き、天井で足した結果も数えない。天井で出た結果は `is_pity = true`、`pity_rule_index` を付ける。
 - 在庫切れ・引切型で出し切った景品は候補から外す。候補が 0 なら、その天井は**持ち越し**（`gacha_pity_grants` に `pending` で残し、次にそのリスナーが引いたとき最初に出す）。
 - `choice` は `pending` で残り、`POST .../gacha-sets/{sid}/pity-grants/{gid}/choose {prize_id}` で配信者が景品を決める（決めた景品は受け取りに入る）。
 - 検査: `n` ≥ 1、`tag_id`・`prize_id` がそのガチャ・プロジェクトの物、`total_pt` は `pt_per_roll` が null なら不可、`per_draw` で `choice` は不可 → どれも 422。
@@ -280,18 +280,18 @@ IRIAM のガチャ枠でよく使われる形（shimmy3 の「n 連以上で 1 �
 
 | メソッド・パス | 使う画面 | 中身 |
 |---|---|---|
-| `GET /api/auth/registration` | `/`・`/signup` | `{open}` |
-| `POST /api/auth/register` | `/signup` | `{email, password, username?}` → `AuthResponse` |
-| `POST /api/projects/import-local` | `/signup` のあと・プロジェクト一覧 | ローカルの形 v1 → `{project_id, gacha_set_ids, target_ids}` |
-| `POST/PATCH /api/projects/{pid}/gacha-sets[/{sid}]` | ガチャの中身 | `pt_per_roll`・`bundles`・`comp_pt`・`haipos_free_rolls` を足す |
+| `GET /api/auth/registration` | `/`・`/signup` | `{open}`（#6） |
+| `POST /api/auth/register` | `/signup` | `{email, password, username?}` → `AuthResponse`（#3・#4・#5） |
+| `POST /api/projects/import-local` | `/signup` のあと・プロジェクト一覧 | ローカルの形 v1 → `{project_id, gacha_set_ids, target_ids}`（#31・#32） |
+| `POST/PATCH /api/projects/{pid}/gacha-sets[/{sid}]` | ガチャの中身 | `pt_per_roll`・`bundles`・`comp_pt`・`haipos_free_rolls` を足す（#7・#8） |
 | `GET /api/projects/{pid}/gacha-sets[/{sid}]` | ガチャ一覧・中身・回す | 同じ 4 項目を返す |
-| `POST /api/projects/{pid}/gacha-sets/{sid}/roll` | 回す | `count`/`pt`/`haipos`/`comp` → `draw_id`・`pt_spent`・`pt_leftover`・`paid_rolls`・`haipos_rolls`・`dl_url` |
-| `POST /api/projects/{pid}/gacha-sets/{sid}/test-roll` | 回す（試し） | roll と同じ本文、何も書かない |
-| `GET /api/projects/{pid}/targets` | 回す（名前の候補）・リスナー一覧 | 各行に `total_pt_spent`・`receive_last_opened_at` |
-| `GET /api/download/{token}/info` | 受け取りページ | `project_name`・`streamer_name` を足す |
-| `PATCH /api/projects/{pid}/gacha-sets/{sid}`（`pity_rules`） | ガチャの中身（天井） | 3.1 の形 |
-| `POST /api/projects/{pid}/gacha-sets/{sid}/pity-grants/{gid}/choose` | 回す（交換の天井） | `{prize_id}` |
-| `POST/GET /api/me/receive-links`、`DELETE /api/me/receive-links/{id}` | 自分の景品 | 4 章 |
+| `POST /api/projects/{pid}/gacha-sets/{sid}/roll` | 回す | `count`/`pt`/`haipos`/`comp` → `draw_id`・`pt_spent`・`pt_leftover`・`paid_rolls`・`haipos_rolls`・`dl_url`（#10・#11・#12・#13・#14・#15・#25） |
+| `POST /api/projects/{pid}/gacha-sets/{sid}/test-roll` | 回す（試し） | roll と同じ本文、何も書かない（#16） |
+| `GET /api/projects/{pid}/targets` | 回す（名前の候補）・リスナー一覧 | 各行に `total_pt_spent`・`receive_last_opened_at`（#17・#27） |
+| `GET /api/download/{token}/info` | 受け取りページ | `project_name`・`streamer_name` を足す（#26・#27） |
+| `PATCH /api/projects/{pid}/gacha-sets/{sid}`（`pity_rules`） | ガチャの中身（天井） | 3.1 の形（#18・#19・#20・#21・#22・#23） |
+| `POST /api/projects/{pid}/gacha-sets/{sid}/pity-grants/{gid}/choose`、`GET …/pity-grants?status=pending` | 回す（交換の天井） | `{prize_id}`（#24） |
+| `POST/GET /api/me/receive-links`、`DELETE /api/me/receive-links/{id}` | 自分の景品 | 4 章（#28・#29・#30） |
 
 **今のまま使う物**
 
@@ -311,9 +311,40 @@ IRIAM のガチャ枠でよく使われる形（shimmy3 の「n 連以上で 1 �
 
 ## issue（バックエンド、1 issue = 1 受け入れ条件）
 
-番号は起票のあとに埋める。依存は「先に要る issue」。
+依存は「先に要る」の列。依存の無い物（#3・#7・#9・#10・#25・#26・#27）から並べて進められる。
 
-ISSUE_TABLE_PLACEHOLDER
+| issue | 章 | 中身 | 先に要る |
+|---|---|---|---|
+| #3 | 1 | 招待なしで登録できる POST /api/auth/register | なし |
+| #4 | 1 | 登録の回数制限（1 分に REGISTER_RATE_LIMIT_PER_MINUTE 回） | #3 |
+| #5 | 1 | OPEN_REGISTRATION=false で招待なしの登録を閉じる | #3 |
+| #6 | 1 | 登録が開いているかを返す GET /api/auth/registration | #5 |
+| #7 | 3 | ガチャに pt の設定を足す（pt_per_roll・bundles・comp_pt・haipos_free_rolls） | なし |
+| #8 | 3 | 損になるまとめ買い（バンドル）を弾く | #7 |
+| #9 | 3 | pt を連数に換える関数 convert_pt_to_rolls | なし |
+| #10 | 3 | 1 回の「引く」を記録する表 gacha_draws | なし |
+| #11 | 3 | pt を指定して回す（POST .../roll に pt） | #7、#9、#10 |
+| #12 | 3 | 配ポス特典の無料分を足して回す（haipos） | #11 |
+| #13 | 3 | 配ポス特典は 1 人 1 ガチャ 1 回まで | #12 |
+| #14 | 3 | コンプ（全部の当たりを 1 個ずつ）で回す | #10 |
+| #15 | 3 | コンプで出た分を天井の回数に数えない | #14 |
+| #16 | 3 | 試し回し（test-roll）でも pt・配ポス・コンプを使える | #11、#12、#14 |
+| #17 | 3 | リスナーの一覧に使った pt の合計（total_pt_spent） | #11、#14 |
+| #18 | 3.1 | 天井の決まり pity_rules を保存・検査する | #7 |
+| #19 | 3.1 | 確定枠（per_draw）: n 連以上の引きで ◯◯以上を確定 | #18、#10 |
+| #20 | 3.1 | n 連ごと（every_n）の天井 | #18、#15 |
+| #21 | 3.1 | 回数天井（total_count）: 累計 n 連で 1 回だけ | #18、#15 |
+| #22 | 3.1 | pt 天井（total_pt）: 累計 n pt で 1 回だけ | #18、#11 |
+| #23 | 3.1 | 天井の候補が無いときは持ち越す（gacha_pity_grants） | #20 |
+| #24 | 3.1 | 好きな物と交換（choice）の天井を配信者が選ぶ | #23 |
+| #25 | 4 | 回した応答に受け取りリンク dl_url を付ける | なし |
+| #26 | 4 | 受け取りページに配信者名とプロジェクト名（download/info） | なし |
+| #27 | 4 | リスナーが受け取りリンクを開いた時刻 receive_last_opened_at | なし |
+| #28 | 4 | ログインした視聴者が受け取りリンクを「自分の景品」に足す | #26 |
+| #29 | 4 | 「自分の景品」の一覧 GET /api/me/receive-links | #28 |
+| #30 | 4 | 「自分の景品」から外す DELETE /api/me/receive-links/{id} | #28 |
+| #31 | 2 | ローカルのガチャを取り込む POST /api/projects/import-local | #7、#18 |
+| #32 | 2 | ローカルの取り込みの形が正しくないときは何も書かない | #31 |
 
 ---
 
