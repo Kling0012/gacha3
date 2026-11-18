@@ -487,10 +487,11 @@ async def roll_gacha(
     db: AsyncSession,
     gacha_set_id: int,
     target_id: int,
-    count: int,
+    count: Optional[int],
     is_test: bool = False,
     is_free_draw: bool = False,
     pt_spent: int = 0,
+    is_complete_draw: bool = False,
 ) -> dict:
     """
     Roll gacha for a target.
@@ -689,6 +690,112 @@ async def roll_gacha(
         if p.id not in won_prize_ids and _has_available_stock(p)
     ]
 
+    def _tag_dict(prize):
+        if prize.tag:
+            return {"id": prize.tag.id, "name": prize.tag.name, "color": prize.tag.color}
+        return None
+
+    if is_complete_draw:
+        complete_prizes = [
+            prize for prize in available_prizes
+            if not prize.is_lose
+        ]
+        results = []
+        won_files = []
+        new_file_ids_this_session = set()
+        new_prize_ids_this_session = set()
+
+        for offset, prize in enumerate(complete_prizes):
+            roll_number = current_count + offset + 1
+            if not is_test:
+                db.add(GachaRoll(
+                    gacha_set_id=gacha_set_id,
+                    target_id=target_id,
+                    gacha_prize_id=prize.id,
+                    roll_number=roll_number,
+                    is_pity=False,
+                    is_free_draw=is_free_draw,
+                    pt_spent=0,
+                    draw_type="complete",
+                ))
+
+            if gacha_set.is_exhaustible:
+                won_prize_ids.append(prize.id)
+
+            if prize.file_id:
+                is_new = (
+                    prize.file_id not in already_owned_file_ids
+                    and prize.file_id not in new_file_ids_this_session
+                )
+                new_file_ids_this_session.add(prize.file_id)
+                won_files.append(prize.file_id)
+            else:
+                is_new = (
+                    prize.id not in already_owned_prize_ids
+                    and prize.id not in new_prize_ids_this_session
+                )
+                new_prize_ids_this_session.add(prize.id)
+
+            results.append({
+                "roll_number": roll_number,
+                "prize_id": prize.id,
+                "prize_name": prize.name,
+                "is_lose": False,
+                "is_pity": False,
+                "is_new": is_new,
+                "file_id": prize.file_id,
+                "lose_message": None,
+                "tag": _tag_dict(prize),
+                "prize": {
+                    "id": prize.id,
+                    "name": prize.name,
+                    "is_lose": False,
+                    "lose_message": None,
+                },
+            })
+            _consume_stock(prize)
+
+        if not is_test:
+            for file_id, remaining_stock in remaining_stock_by_file_id.items():
+                file = locked_stock_files[file_id]
+                if file.stock_quantity is not None:
+                    file.stock_quantity = remaining_stock
+            await db.commit()
+
+        remaining_rolls = None
+        exhausted = False
+        if gacha_set.is_exhaustible:
+            remaining_prizes = [
+                prize for prize in gacha_set.prizes
+                if prize.id not in won_prize_ids and _has_available_stock(prize)
+            ]
+            remaining_rolls = len(remaining_prizes)
+            exhausted = remaining_rolls == 0
+
+        return {
+            "target_id": target_id,
+            "target_name": target.name,
+            "gacha_set_id": gacha_set_id,
+            "gacha_set_name": gacha_set.name,
+            "draw_mode": gacha_set.draw_mode,
+            "total_rolls": len(results),
+            "remaining_rolls": remaining_rolls,
+            "exhausted": exhausted,
+            "is_pity": False,
+            "pt_spent": 0,
+            "stock_out_prize_names": _get_stock_out_prize_names(),
+            "all_prizes_out_of_stock": _are_all_winning_prizes_out_of_stock(),
+            "results": results,
+            "summary": {
+                "total_rolls": len(results),
+                "wins": len(results),
+                "loses": 0,
+                "point_total": current_points,
+                "unique_files": len(set(won_files)),
+                "file_ids": list(set(won_files)),
+            },
+        }
+
     # Check pity (天井)
     pity_triggered = False
     if gacha_set.pity_enabled and gacha_set.pity_count:
@@ -729,12 +836,6 @@ async def roll_gacha(
                 "file_ids": []
             }
         }
-
-    # Helper to build tag dict
-    def _tag_dict(prize):
-        if prize.tag:
-            return {"id": prize.tag.id, "name": prize.tag.name, "color": prize.tag.color}
-        return None
 
     # Roll!
     results = []

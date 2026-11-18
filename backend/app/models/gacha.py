@@ -144,6 +144,7 @@ class GachaRoll(Base):
     is_pity = Column(Boolean, default=False, nullable=False)  # True if triggered by pity (天井)
     is_free_draw = Column(Boolean, default=False, nullable=False)
     pt_spent = Column(Integer, default=0, nullable=False, server_default="0")
+    draw_type = Column(String(20), default="normal", nullable=False, server_default="normal")
     rolled_at = Column(DateTime(timezone=True), server_default=func.now())
 
     # Relationships

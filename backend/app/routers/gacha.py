@@ -601,6 +601,7 @@ async def roll_gacha_for_target(
         count=roll_data.pt if roll_data.pt is not None else roll_data.count,
         is_free_draw=roll_data.is_free_draw,
         pt_spent=roll_data.pt or 0,
+        is_complete_draw=roll_data.is_complete_draw,
     )
 
     # Sync distribution if there are won files
@@ -641,6 +642,7 @@ async def test_roll_gacha(
         is_test=True,
         is_free_draw=roll_data.is_free_draw,
         pt_spent=roll_data.pt or 0,
+        is_complete_draw=roll_data.is_complete_draw,
     )
 
     return GachaRollResponse(draw_id=None, **result)
