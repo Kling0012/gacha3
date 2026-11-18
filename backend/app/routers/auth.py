@@ -31,6 +31,7 @@ from app.services.auth import (
 )
 from app.utils.security import decode_access_token, decode_refresh_token, create_refresh_token, hash_password
 from app.services.email import send_password_reset_email, send_invitation_email
+from app.middleware.rate_limit import check_rate_limit
 
 
 router = APIRouter()
@@ -663,12 +664,15 @@ async def validate_invitation(
 async def register_with_invitation(
     response: Response,
     data: InviteRegisterRequest,
+    request: Request,
     db: AsyncSession = Depends(get_db)
 ):
     """
     Register a new user using an invitation token.
     The user can choose their own email and password.
     """
+    await check_rate_limit(request, settings.REGISTER_RATE_LIMIT_PER_MINUTE, "register")
+
     # Validate invitation token
     result = await db.execute(
         select(InvitationToken).where(InvitationToken.token == data.token)
