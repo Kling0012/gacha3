@@ -21,6 +21,7 @@ from app.schemas.target import (
 )
 from app.services.target import (
     get_project_targets,
+    get_project_targets_with_stats,
     get_target_by_id,
     create_target,
     update_target_name,
@@ -89,17 +90,22 @@ async def list_targets(
     """
     List all targets for a project.
     """
-    if not await is_project_owner(db, current_user.id, project_id):
+    target_rows = await get_project_targets_with_stats(
+        db,
+        project_id,
+        current_user.id,
+        include_archived
+    )
+    if not target_rows:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="この操作にはプロジェクトオーナー権限が必要です"
         )
 
-    targets = await get_project_targets(db, project_id, include_archived)
-
     items = []
-    for t in targets:
-        stats = await get_target_prize_stats(db, t.id)
+    for t, stats in target_rows:
+        if t is None:
+            continue
         dl_url = f"/dl/{t.dl_token}" if not t.is_archived else None
 
         items.append(TargetResponse(
@@ -114,7 +120,8 @@ async def list_targets(
             created_at=t.created_at,
             updated_at=t.updated_at,
             prize_count=stats["prize_count"],
-            file_count=stats["file_count"]
+            file_count=stats["file_count"],
+            total_pt_spent=stats["total_pt_spent"]
         ))
 
     return TargetListResponse(items=items, total=len(items))

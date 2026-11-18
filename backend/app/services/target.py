@@ -3,11 +3,12 @@ Target service for managing gacha recipients.
 """
 from datetime import datetime, timezone
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select, func, or_
+from sqlalchemy import and_, case, distinct, func, or_, select
 from sqlalchemy.orm import selectinload
 from typing import Optional, List
 from fastapi import HTTPException, status
 
+from app.models.project import Project
 from app.models.target import Target
 from app.models.gacha import GachaRoll, GachaPrize
 from app.models.distribution import Distribution
@@ -54,6 +55,79 @@ async def get_project_targets(
     query = query.order_by(Target.created_at)
     result = await db.execute(query)
     return list(result.scalars().all())
+
+
+async def get_project_targets_with_stats(
+    db: AsyncSession,
+    project_id: int,
+    owner_user_id: int,
+    include_archived: bool = False
+) -> List[tuple[Target, dict]]:
+    """Get project targets and their gacha statistics with one aggregation query."""
+    target_join_condition = Target.project_id == Project.id
+    if not include_archived:
+        target_join_condition &= Target.is_archived.is_(False)
+
+    query = (
+        select(
+            Target,
+            func.count(distinct(GachaRoll.id)).label("prize_count"),
+            func.count(
+                distinct(
+                    case(
+                        (GachaPrize.is_lose.is_(False), GachaPrize.file_id),
+                        else_=None,
+                    )
+                )
+            ).label("file_count"),
+            func.coalesce(
+                func.sum(
+                    GachaRoll.pt_spent
+                    + case(
+                        (
+                            and_(
+                                GachaRoll.pt_spent == 0,
+                                GachaRoll.roll_number > 1,
+                            ),
+                            5,
+                        ),
+                        else_=0,
+                    )
+                ),
+                0,
+            ).label("total_pt_spent"),
+        )
+        .join_from(
+            Project,
+            Target,
+            target_join_condition,
+            isouter=True,
+        )
+        .outerjoin(GachaRoll, GachaRoll.target_id == Target.id)
+        .outerjoin(GachaPrize, GachaPrize.id == GachaRoll.gacha_prize_id)
+        .where(
+            Project.id == project_id,
+            Project.created_by == owner_user_id,
+        )
+        .group_by(Target)
+        .order_by(Target.created_at)
+    )
+
+    if not include_archived:
+        query = query.where(Target.is_archived == False)
+
+    result = await db.execute(query)
+    return [
+        (
+            row.Target,
+            {
+                "prize_count": row.prize_count,
+                "file_count": row.file_count,
+                "total_pt_spent": row.total_pt_spent,
+            },
+        )
+        for row in result.all()
+    ]
 
 
 async def create_target(
