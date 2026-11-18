@@ -70,12 +70,20 @@ class GachaSetBase(BaseModel):
     )
 
 
+class GachaPurchaseBundle(BaseModel):
+    """Schema for a discounted gacha purchase bundle."""
+    rolls: int
+    pt: int
+
+
 class GachaSetCreate(GachaSetBase):
     """Schema for creating a gacha set."""
     pity_enabled: bool = False
     pity_count: Optional[int] = Field(None, ge=1, description="天井回数")
     point_ceiling_enabled: bool = False
     point_ceiling_count: Optional[int] = Field(None, ge=1)
+    pt_per_roll: Optional[int] = Field(None, ge=1)
+    bundles: List[GachaPurchaseBundle] = []
 
 
 class GachaSetUpdate(BaseModel):
@@ -96,6 +104,8 @@ class GachaSetUpdate(BaseModel):
     pity_count: Optional[int] = Field(None, ge=1)
     point_ceiling_enabled: Optional[bool] = None
     point_ceiling_count: Optional[int] = Field(None, ge=1)
+    pt_per_roll: Optional[int] = Field(None, ge=1)
+    bundles: Optional[List[GachaPurchaseBundle]] = None
 
 
 class GachaSetResponse(GachaSetBase):
@@ -108,6 +118,8 @@ class GachaSetResponse(GachaSetBase):
     pity_count: Optional[int] = None
     point_ceiling_enabled: bool = False
     point_ceiling_count: Optional[int] = None
+    pt_per_roll: Optional[int] = None
+    bundles: List[GachaPurchaseBundle] = []
     distributed_at: Optional[datetime] = None
     created_at: datetime
     prizes: List[GachaPrizeResponse] = []

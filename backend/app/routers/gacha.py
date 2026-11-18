@@ -121,6 +121,8 @@ def _build_set_response(gs, prizes_list=None, prizes_copied: int = None) -> Gach
         pity_count=gs.pity_count,
         point_ceiling_enabled=gs.point_ceiling_enabled,
         point_ceiling_count=gs.point_ceiling_count,
+        pt_per_roll=gs.pt_per_roll,
+        bundles=gs.bundles or [],
         distributed_at=gs.distributed_at,
         created_at=gs.created_at,
         prizes=prizes,
@@ -160,7 +162,9 @@ async def create_new_gacha_set(
         pity_enabled=gacha_data.pity_enabled,
         pity_count=gacha_data.pity_count,
         point_ceiling_enabled=gacha_data.point_ceiling_enabled,
-        point_ceiling_count=gacha_data.point_ceiling_count
+        point_ceiling_count=gacha_data.point_ceiling_count,
+        pt_per_roll=gacha_data.pt_per_roll,
+        bundles=[bundle.model_dump() for bundle in gacha_data.bundles]
     )
 
     return GachaSetResponse(
@@ -176,6 +180,8 @@ async def create_new_gacha_set(
         pity_count=gacha_set.pity_count,
         point_ceiling_enabled=gacha_set.point_ceiling_enabled,
         point_ceiling_count=gacha_set.point_ceiling_count,
+        pt_per_roll=gacha_set.pt_per_roll,
+        bundles=gacha_set.bundles or [],
         distributed_at=gacha_set.distributed_at,
         created_at=gacha_set.created_at,
         prizes=[],
@@ -262,7 +268,13 @@ async def update_gacha_set_detail(
         pity_enabled=gacha_data.pity_enabled,
         pity_count=gacha_data.pity_count,
         point_ceiling_enabled=gacha_data.point_ceiling_enabled,
-        point_ceiling_count=gacha_data.point_ceiling_count
+        point_ceiling_count=gacha_data.point_ceiling_count,
+        pt_per_roll=gacha_data.pt_per_roll,
+        bundles=(
+            [bundle.model_dump() for bundle in gacha_data.bundles]
+            if gacha_data.bundles is not None
+            else None
+        )
     )
 
     return _build_set_response(gacha_set)
