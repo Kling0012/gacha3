@@ -1,0 +1,96 @@
+<script setup lang="ts">
+import { computed, ref } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import BackLink from '../components/BackLink.vue'
+import { api, ApiError } from '../api/index.ts'
+import { user } from '../store/session.ts'
+import { ws, ready, snapshot } from '../store/workspace.ts'
+import { toast } from '../toast.ts'
+
+const props = defineProps<{ mode: 'signup' | 'login' }>()
+const route = useRoute()
+const router = useRouter()
+const next = computed(() => (typeof route.query.next === 'string' && route.query.next.startsWith('/') ? route.query.next : '/local'))
+
+const email = ref('')
+const password = ref('')
+const username = ref('')
+const error = ref('')
+const busy = ref(false)
+const step = ref<'form' | 'import'>('form')
+
+async function submit() {
+  error.value = ''
+  busy.value = true
+  try {
+    user.value = props.mode === 'signup'
+      ? await api.register({ email: email.value, password: password.value, username: username.value || undefined })
+      : await api.login({ email: email.value, password: password.value })
+    if (props.mode === 'signup' && ready.value && ws.gachas.length > 0 && next.value === '/local') step.value = 'import'
+    else router.replace(next.value)
+  } catch (e) {
+    error.value = e instanceof ApiError ? e.message : '通信できませんでした'
+  } finally {
+    busy.value = false
+  }
+}
+
+async function doImport() {
+  busy.value = true
+  try {
+    const r = await api.importLocal(snapshot())
+    toast(`${Object.keys(r.gacha_set_ids).length} 個のガチャを取り込みました`)
+    router.replace('/local')
+  } catch (e) {
+    error.value = e instanceof ApiError ? e.message : '取り込めませんでした'
+  } finally {
+    busy.value = false
+  }
+}
+</script>
+
+<template>
+  <main class="page">
+    <header class="bar">
+      <BackLink to="/" label="トップへ" />
+      <h1>{{ mode === 'signup' ? 'はじめる' : 'ログイン' }}</h1>
+    </header>
+
+    <form v-if="step === 'form'" class="stack" novalidate @submit.prevent="submit">
+      <label v-if="mode === 'signup'" class="field">配信者名
+        <input v-model="username" name="username" autocomplete="nickname" maxlength="40" />
+      </label>
+      <label class="field">メールアドレス
+        <input v-model="email" name="email" type="email" inputmode="email" autocomplete="email" spellcheck="false" required />
+      </label>
+      <label class="field">パスワード
+        <input v-model="password" name="password" type="password" minlength="8" maxlength="100" required
+          :autocomplete="mode === 'signup' ? 'new-password' : 'current-password'"
+          :aria-describedby="mode === 'signup' ? 'pw-rule' : undefined" />
+        <span v-if="mode === 'signup'" id="pw-rule" class="small muted">8 文字以上</span>
+      </label>
+      <p v-if="error" class="err" role="alert">{{ error }}</p>
+      <button class="btn primary big" type="submit" :disabled="busy">{{ mode === 'signup' ? '登録する' : 'ログイン' }}</button>
+      <p class="small muted center">
+        <RouterLink v-if="mode === 'signup'" :to="{ path: '/login', query: route.query }">アカウントがある</RouterLink>
+        <RouterLink v-else :to="{ path: '/signup', query: route.query }">アカウントを作る</RouterLink>
+      </p>
+    </form>
+
+    <section v-else class="stack import" aria-labelledby="imp">
+      <h2 id="imp" class="q">この端末のガチャ {{ ws.gachas.length }} 個を取り込みますか</h2>
+      <ul class="list">
+        <li v-for="g in ws.gachas" :key="g.local_id" class="item"><span class="grow title">{{ g.name }}</span><span class="sub num">景品 {{ g.prizes.length }}</span></li>
+      </ul>
+      <p v-if="error" class="err" role="alert">{{ error }}</p>
+      <button class="btn primary big" type="button" :disabled="busy" @click="doImport">取り込む</button>
+      <RouterLink class="btn block" to="/local" replace>あとで</RouterLink>
+    </section>
+  </main>
+</template>
+
+<style scoped>
+.center { text-align: center; }
+.q { font-size: 17px; color: var(--fg); }
+.import { padding-top: 8px; }
+</style>
