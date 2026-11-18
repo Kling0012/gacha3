@@ -25,6 +25,7 @@ from app.services.target import (
     create_target,
     update_target_name,
     archive_target,
+    delete_receive_link,
     rotate_target_dl_token,
     get_target_prize_stats,
     get_target_dl_page_data,
@@ -34,6 +35,20 @@ from app.services.target import (
 from app.services.project import is_project_owner
 
 router = APIRouter()
+
+
+async def delete_receive_link_endpoint(
+    receive_link_id: int,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db)
+):
+    """Delete the current user's receive link."""
+    deleted = await delete_receive_link(db, receive_link_id, current_user.id)
+    if not deleted:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="受取リンクが見つかりません"
+        )
 
 
 # ============== Target CRUD Endpoints ==============

@@ -8,6 +8,7 @@ from sqlalchemy.orm import selectinload
 from typing import Optional, List
 from fastapi import HTTPException, status
 
+from app.models.project import Project
 from app.models.target import Target
 from app.models.gacha import GachaRoll, GachaPrize
 from app.models.distribution import Distribution
@@ -38,6 +39,30 @@ async def get_target_by_token(
         select(Target).where(Target.dl_token == dl_token)
     )
     return result.scalar_one_or_none()
+
+
+async def delete_receive_link(
+    db: AsyncSession,
+    receive_link_id: int,
+    user_id: int
+) -> bool:
+    """Delete a receive link only when it belongs to the requesting user."""
+    result = await db.execute(
+        select(Target)
+        .join(Project, Project.id == Target.project_id)
+        .where(
+            Target.id == receive_link_id,
+            Project.created_by == user_id
+        )
+    )
+    target = result.scalar_one_or_none()
+
+    if target is None:
+        return False
+
+    await db.delete(target)
+    await db.commit()
+    return True
 
 
 async def get_project_targets(

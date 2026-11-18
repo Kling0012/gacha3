@@ -161,6 +161,15 @@ async def health_check():
 # Include routers
 from app.routers import auth, projects, files, gacha, download, targets, tags, admin
 from app.routers.auth import get_current_super_admin
+from app.routers.targets import delete_receive_link_endpoint
+
+app.add_api_route(
+    "/api/receive-links/{receive_link_id}",
+    delete_receive_link_endpoint,
+    methods=["DELETE"],
+    status_code=status.HTTP_204_NO_CONTENT,
+    tags=["receive-links"],
+)
 
 app.include_router(auth.router, prefix="/api/auth", tags=["auth"])
 app.include_router(projects.router, prefix="/api/projects", tags=["projects"])
