@@ -119,6 +119,8 @@ def _build_set_response(gs, prizes_list=None, prizes_copied: int = None) -> Gach
         status=gs.status,
         pity_enabled=gs.pity_enabled,
         pity_count=gs.pity_count,
+        point_ceiling_enabled=gs.point_ceiling_enabled,
+        point_ceiling_count=gs.point_ceiling_count,
         distributed_at=gs.distributed_at,
         created_at=gs.created_at,
         prizes=prizes,
@@ -156,7 +158,9 @@ async def create_new_gacha_set(
         draw_mode=gacha_data.draw_mode,
         probability_mode=gacha_data.probability_mode,
         pity_enabled=gacha_data.pity_enabled,
-        pity_count=gacha_data.pity_count
+        pity_count=gacha_data.pity_count,
+        point_ceiling_enabled=gacha_data.point_ceiling_enabled,
+        point_ceiling_count=gacha_data.point_ceiling_count
     )
 
     return GachaSetResponse(
@@ -170,6 +174,8 @@ async def create_new_gacha_set(
         status=gacha_set.status,
         pity_enabled=gacha_set.pity_enabled,
         pity_count=gacha_set.pity_count,
+        point_ceiling_enabled=gacha_set.point_ceiling_enabled,
+        point_ceiling_count=gacha_set.point_ceiling_count,
         distributed_at=gacha_set.distributed_at,
         created_at=gacha_set.created_at,
         prizes=[],
@@ -254,7 +260,9 @@ async def update_gacha_set_detail(
         draw_mode=gacha_data.draw_mode,
         probability_mode=gacha_data.probability_mode,
         pity_enabled=gacha_data.pity_enabled,
-        pity_count=gacha_data.pity_count
+        pity_count=gacha_data.pity_count,
+        point_ceiling_enabled=gacha_data.point_ceiling_enabled,
+        point_ceiling_count=gacha_data.point_ceiling_count
     )
 
     return _build_set_response(gacha_set)
@@ -447,6 +455,7 @@ async def add_prize(
         is_lose=prize_data.is_lose,
         lose_message=prize_data.lose_message,
         tag_id=prize_data.tag_id,
+        point_value=prize_data.point_value,
     )
 
     return _build_prize_response(prize)
@@ -519,6 +528,8 @@ async def update_prize(
         prize.is_lose = prize_data.is_lose
     if prize_data.lose_message is not None:
         prize.lose_message = prize_data.lose_message
+    if prize_data.point_value is not None:
+        prize.point_value = prize_data.point_value
     if prize_data.file_id is not None:
         prize.file_id = prize_data.file_id
     if prize_data.tag_id is not None:
@@ -587,7 +598,8 @@ async def roll_gacha_for_target(
         db=db,
         gacha_set_id=gacha_set_id,
         target_id=roll_data.target_id,
-        count=roll_data.count
+        count=roll_data.count,
+        is_free_draw=roll_data.is_free_draw
     )
 
     # Sync distribution if there are won files
@@ -625,7 +637,8 @@ async def test_roll_gacha(
         gacha_set_id=gacha_set_id,
         target_id=roll_data.target_id,
         count=roll_data.count,
-        is_test=True
+        is_test=True,
+        is_free_draw=roll_data.is_free_draw
     )
 
     return GachaRollResponse(**result)

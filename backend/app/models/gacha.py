@@ -56,6 +56,8 @@ class GachaSet(Base):
     )
     pity_enabled = Column(Boolean, default=False, nullable=False)  # 天井機能ON/OFF
     pity_count = Column(Integer, nullable=True)  # 天井回数
+    point_ceiling_enabled = Column(Boolean, default=False, nullable=False)
+    point_ceiling_count = Column(Integer, nullable=True)
     distributed_at = Column(DateTime(timezone=True), nullable=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     updated_at = Column(DateTime(timezone=True), onupdate=func.now())
@@ -111,6 +113,7 @@ class GachaPrize(Base):
 
     is_lose = Column(Boolean, default=False, nullable=False)
     lose_message = Column(Text, nullable=True)  # Message shown when losing
+    point_value = Column(Integer, default=0, nullable=False)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
 
     # Relationships
@@ -139,6 +142,7 @@ class GachaRoll(Base):
     gacha_prize_id = Column(Integer, ForeignKey("gacha_prizes.id"), nullable=False)
     roll_number = Column(Integer, nullable=False)  # Roll number within the set for this target
     is_pity = Column(Boolean, default=False, nullable=False)  # True if triggered by pity (天井)
+    is_free_draw = Column(Boolean, default=False, nullable=False)
     rolled_at = Column(DateTime(timezone=True), server_default=func.now())
 
     # Relationships
