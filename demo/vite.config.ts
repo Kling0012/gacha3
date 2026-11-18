@@ -4,5 +4,5 @@ import vue from '@vitejs/plugin-vue'
 export default defineConfig({
   base: './',
   plugins: [vue()],
-  build: { target: 'es2020', cssCodeSplit: false },
+  build: { target: 'es2020', cssCodeSplit: true },
 })
