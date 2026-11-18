@@ -8,9 +8,11 @@ from fastapi.responses import JSONResponse
 from fastapi.exceptions import RequestValidationError
 from starlette.middleware.base import BaseHTTPMiddleware
 from contextlib import asynccontextmanager
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
-from app.database import init_db
+from app.database import get_db, init_db
 from app.middleware.rate_limit import RateLimitMiddleware  # Login rate limiting
 
 # Configure logging
@@ -149,12 +151,19 @@ async def global_exception_handler(request: Request, exc: Exception):
 
 # Health check endpoint
 @app.get("/api/health")
-async def health_check():
+async def health_check(db: AsyncSession = Depends(get_db)):
     """Health check endpoint."""
+    database_status = "ok"
+    try:
+        await db.execute(text("SELECT 1"))
+    except Exception:
+        database_status = "unavailable"
+
     return {
         "status": "healthy",
         "app": settings.APP_NAME,
         "version": settings.APP_VERSION,
+        "database": database_status,
     }
 
 
