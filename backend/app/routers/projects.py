@@ -21,6 +21,7 @@ from app.schemas.project import (
     ProjectUpdate,
 )
 from app.schemas.project import LocalImportPayload
+from app.schemas.project import LocalProjectImportPayload
 from app.services.project import (
     create_project,
     get_project_by_id,
@@ -32,6 +33,7 @@ from app.services.project import (
     archive_project,
     delete_project,
     import_local_payload,
+    import_local_project,
 )
 
 
@@ -254,6 +256,15 @@ async def archive_project_endpoint(
     )
 
     return {"message": "プロジェクトをアーカイブしました", "status": project.status}
+
+
+@router.post("/import/local", status_code=status.HTTP_201_CREATED)
+async def import_local_project_document(
+    payload: LocalProjectImportPayload,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    return await import_local_project(db, current_user.id, payload)
 
 
 @router.post("/{project_id}/import/local", status_code=status.HTTP_201_CREATED)
