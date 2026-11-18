@@ -13,7 +13,7 @@ from sqlalchemy.orm import selectinload
 from typing import Optional, List, Dict
 from fastapi import HTTPException, status
 
-from app.models.gacha import GachaSet, GachaPrize, GachaRoll, GachaSetStatus, DrawMode, ProbabilityMode
+from app.models.gacha import GachaSet, GachaPrize, GachaRoll, GachaMilestoneReward, GachaSetStatus, DrawMode, ProbabilityMode
 from app.models.target import Target
 from app.models.distribution import Distribution
 from app.models.file import File
@@ -74,7 +74,10 @@ async def create_gacha_set(
     probability_mode: str = ProbabilityMode.WEIGHT.value,
     description: Optional[str] = None,
     pity_enabled: bool = False,
-    pity_count: Optional[int] = None
+    pity_count: Optional[int] = None,
+    milestone_enabled: bool = False,
+    milestone_count: Optional[int] = None,
+    milestone_reward_file_id: Optional[int] = None
 ) -> GachaSet:
     """Create a new gacha set with draw mode and probability mode."""
     gacha_set = GachaSet(
@@ -85,6 +88,9 @@ async def create_gacha_set(
         probability_mode=probability_mode,
         pity_enabled=pity_enabled,
         pity_count=pity_count if pity_enabled else None,
+        milestone_enabled=milestone_enabled,
+        milestone_count=milestone_count if milestone_enabled else None,
+        milestone_reward_file_id=milestone_reward_file_id if milestone_enabled else None,
         status=GachaSetStatus.DRAFT.value
     )
 
@@ -120,6 +126,9 @@ async def copy_gacha_set(
         source_set_id=source_set.id,
         pity_enabled=source_set.pity_enabled,
         pity_count=source_set.pity_count,
+        milestone_enabled=source_set.milestone_enabled,
+        milestone_count=source_set.milestone_count,
+        milestone_reward_file_id=source_set.milestone_reward_file_id,
         status=GachaSetStatus.DRAFT.value
     )
 
@@ -154,7 +163,10 @@ async def update_gacha_set(
     draw_mode: Optional[str] = None,
     probability_mode: Optional[str] = None,
     pity_enabled: Optional[bool] = None,
-    pity_count: Optional[int] = None
+    pity_count: Optional[int] = None,
+    milestone_enabled: Optional[bool] = None,
+    milestone_count: Optional[int] = None,
+    milestone_reward_file_id: Optional[int] = None
 ) -> GachaSet:
     """Update a gacha set. Only allowed if no rolls exist."""
     gacha_set = await get_gacha_set_by_id(db, gacha_set_id)
@@ -184,6 +196,15 @@ async def update_gacha_set(
         gacha_set.pity_count = pity_count
     if pity_enabled is False:
         gacha_set.pity_count = None
+    if milestone_enabled is not None:
+        gacha_set.milestone_enabled = milestone_enabled
+    if milestone_count is not None:
+        gacha_set.milestone_count = milestone_count
+    if milestone_reward_file_id is not None:
+        gacha_set.milestone_reward_file_id = milestone_reward_file_id
+    if milestone_enabled is False:
+        gacha_set.milestone_count = None
+        gacha_set.milestone_reward_file_id = None
     if probability_mode is not None:
         gacha_set.probability_mode = probability_mode
 
@@ -580,6 +601,12 @@ async def roll_gacha(
             GachaRoll.target_id == target_id
         )
     ) or 0
+    milestone_already_granted = await db.scalar(
+        select(func.count(GachaMilestoneReward.id)).where(
+            GachaMilestoneReward.gacha_set_id == gacha_set_id,
+            GachaMilestoneReward.target_id == target_id
+        )
+    ) or 0
 
     # Get file_ids the target already owns in this gacha set for is_new check
     existing_file_ids_result = await db.execute(
@@ -702,6 +729,13 @@ async def roll_gacha(
             gacha_set, list(gacha_set.prizes), tags_dict, available_ids
         )
         selected_prize = weighted_random_select(current_available, probabilities)
+        is_pity_roll = (
+            pity_triggered
+            and gacha_set.draw_mode == DrawMode.REPEATABLE.value
+            and gacha_set.pity_count is not None
+            and roll_number == gacha_set.pity_count
+            and not selected_prize.is_lose
+        )
 
         # Record roll (skip if test mode)
         if not is_test:
@@ -710,7 +744,7 @@ async def roll_gacha(
                 target_id=target_id,
                 gacha_prize_id=selected_prize.id,
                 roll_number=roll_number,
-                is_pity=False
+                is_pity=is_pity_roll
             )
             db.add(roll)
 
@@ -740,7 +774,7 @@ async def roll_gacha(
             "prize_id": selected_prize.id,
             "prize_name": selected_prize.name,
             "is_lose": selected_prize.is_lose,
-            "is_pity": False,
+            "is_pity": is_pity_roll,
             "is_new": is_new,
             "file_id": selected_prize.file_id if not selected_prize.is_lose else None,
             "lose_message": selected_prize.lose_message if selected_prize.is_lose else None,
@@ -849,6 +883,34 @@ async def roll_gacha(
             pity_roll_number += 1
             actual_rolls += 1
 
+    milestone_file_ids: List[int] = []
+    if (
+        gacha_set.milestone_enabled
+        and gacha_set.milestone_count
+        and gacha_set.milestone_reward_file_id
+        and not milestone_already_granted
+        and current_count < gacha_set.milestone_count <= current_count + actual_rolls
+    ):
+        milestone_reward_file_id = gacha_set.milestone_reward_file_id
+        if not is_test:
+            db.add(GachaMilestoneReward(
+                gacha_set_id=gacha_set_id,
+                target_id=target_id,
+                reward_file_id=milestone_reward_file_id,
+                reached_roll_number=gacha_set.milestone_count
+            ))
+        milestone_result = results[gacha_set.milestone_count - current_count - 1]
+        if milestone_result["file_id"] is not None:
+            won_files.remove(milestone_result["file_id"])
+        milestone_result.update({
+            "is_milestone": True,
+            "file_id": milestone_reward_file_id,
+            "is_lose": False,
+            "lose_message": None,
+        })
+        won_files.append(milestone_reward_file_id)
+        milestone_file_ids.append(milestone_reward_file_id)
+
     if not is_test:
         for file_id, remaining_stock in remaining_stock_by_file_id.items():
             file = locked_stock_files[file_id]
@@ -886,6 +948,10 @@ async def roll_gacha(
         "remaining_rolls": remaining_rolls,
         "exhausted": exhausted,
         "is_pity": pity_triggered,
+        "milestone_enabled": gacha_set.milestone_enabled,
+        "milestone_count": gacha_set.milestone_count,
+        "milestone_reward_file_id": gacha_set.milestone_reward_file_id,
+        "milestone_file_ids": milestone_file_ids,
         "stock_out_prize_names": _get_stock_out_prize_names(),
         "all_prizes_out_of_stock": _are_all_winning_prizes_out_of_stock(),
         "results": results,

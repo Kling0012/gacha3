@@ -119,6 +119,9 @@ def _build_set_response(gs, prizes_list=None, prizes_copied: int = None) -> Gach
         status=gs.status,
         pity_enabled=gs.pity_enabled,
         pity_count=gs.pity_count,
+        milestone_enabled=gs.milestone_enabled,
+        milestone_count=gs.milestone_count,
+        milestone_reward_file_id=gs.milestone_reward_file_id,
         distributed_at=gs.distributed_at,
         created_at=gs.created_at,
         prizes=prizes,
@@ -156,7 +159,10 @@ async def create_new_gacha_set(
         draw_mode=gacha_data.draw_mode,
         probability_mode=gacha_data.probability_mode,
         pity_enabled=gacha_data.pity_enabled,
-        pity_count=gacha_data.pity_count
+        pity_count=gacha_data.pity_count,
+        milestone_enabled=gacha_data.milestone_enabled,
+        milestone_count=gacha_data.milestone_count,
+        milestone_reward_file_id=gacha_data.milestone_reward_file_id
     )
 
     return GachaSetResponse(
@@ -170,6 +176,9 @@ async def create_new_gacha_set(
         status=gacha_set.status,
         pity_enabled=gacha_set.pity_enabled,
         pity_count=gacha_set.pity_count,
+        milestone_enabled=gacha_set.milestone_enabled,
+        milestone_count=gacha_set.milestone_count,
+        milestone_reward_file_id=gacha_set.milestone_reward_file_id,
         distributed_at=gacha_set.distributed_at,
         created_at=gacha_set.created_at,
         prizes=[],
@@ -254,7 +263,10 @@ async def update_gacha_set_detail(
         draw_mode=gacha_data.draw_mode,
         probability_mode=gacha_data.probability_mode,
         pity_enabled=gacha_data.pity_enabled,
-        pity_count=gacha_data.pity_count
+        pity_count=gacha_data.pity_count,
+        milestone_enabled=gacha_data.milestone_enabled,
+        milestone_count=gacha_data.milestone_count,
+        milestone_reward_file_id=gacha_data.milestone_reward_file_id
     )
 
     return _build_set_response(gacha_set)

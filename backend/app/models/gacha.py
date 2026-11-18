@@ -1,7 +1,7 @@
 """
 Gacha-related models: GachaSet, GachaPrize, GachaRoll.
 """
-from sqlalchemy import Column, Integer, String, DateTime, Boolean, Text, ForeignKey, Numeric
+from sqlalchemy import Column, Integer, String, DateTime, Boolean, Text, ForeignKey, Numeric, UniqueConstraint
 from sqlalchemy.orm import relationship
 from sqlalchemy.sql import func
 from app.database import Base
@@ -56,6 +56,9 @@ class GachaSet(Base):
     )
     pity_enabled = Column(Boolean, default=False, nullable=False)  # 天井機能ON/OFF
     pity_count = Column(Integer, nullable=True)  # 天井回数
+    milestone_enabled = Column(Boolean, default=False, nullable=False)
+    milestone_count = Column(Integer, nullable=True)
+    milestone_reward_file_id = Column(Integer, ForeignKey("files.id"), nullable=True)
     distributed_at = Column(DateTime(timezone=True), nullable=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     updated_at = Column(DateTime(timezone=True), onupdate=func.now())
@@ -148,3 +151,23 @@ class GachaRoll(Base):
 
     def __repr__(self):
         return f"<GachaRoll(id={self.id}, target_id={self.target_id}, prize_id={self.gacha_prize_id})>"
+
+
+class GachaMilestoneReward(Base):
+    """One-time milestone reward granted to a target in a gacha set."""
+
+    __tablename__ = "gacha_milestone_rewards"
+    __table_args__ = (
+        UniqueConstraint(
+            "gacha_set_id",
+            "target_id",
+            name="uix_gacha_milestone_rewards_set_target",
+        ),
+    )
+
+    id = Column(Integer, primary_key=True, index=True)
+    gacha_set_id = Column(Integer, ForeignKey("gacha_sets.id"), nullable=False, index=True)
+    target_id = Column(Integer, ForeignKey("targets.id"), nullable=False, index=True)
+    reward_file_id = Column(Integer, ForeignKey("files.id"), nullable=False)
+    reached_roll_number = Column(Integer, nullable=False)
+    granted_at = Column(DateTime(timezone=True), server_default=func.now())

@@ -3,7 +3,7 @@ Gacha-related Pydantic schemas.
 """
 from datetime import datetime
 from typing import Optional, List
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 
 # ============== Gacha Prize Schemas ==============
@@ -72,6 +72,17 @@ class GachaSetCreate(GachaSetBase):
     """Schema for creating a gacha set."""
     pity_enabled: bool = False
     pity_count: Optional[int] = Field(None, ge=1, description="天井回数")
+    milestone_enabled: bool = False
+    milestone_count: Optional[int] = Field(None, ge=1)
+    milestone_reward_file_id: Optional[int] = None
+
+    @model_validator(mode="after")
+    def validate_milestone_settings(self) -> "GachaSetCreate":
+        if self.milestone_enabled and (
+            self.milestone_count is None or self.milestone_reward_file_id is None
+        ):
+            raise ValueError("milestone_count and milestone_reward_file_id are required when milestone is enabled")
+        return self
 
 
 class GachaSetUpdate(BaseModel):
@@ -90,6 +101,17 @@ class GachaSetUpdate(BaseModel):
     )
     pity_enabled: Optional[bool] = None
     pity_count: Optional[int] = Field(None, ge=1)
+    milestone_enabled: Optional[bool] = None
+    milestone_count: Optional[int] = Field(None, ge=1)
+    milestone_reward_file_id: Optional[int] = None
+
+    @model_validator(mode="after")
+    def validate_milestone_settings(self) -> "GachaSetUpdate":
+        if self.milestone_enabled and (
+            self.milestone_count is None or self.milestone_reward_file_id is None
+        ):
+            raise ValueError("milestone_count and milestone_reward_file_id are required when milestone is enabled")
+        return self
 
 
 class GachaSetResponse(GachaSetBase):
@@ -100,6 +122,9 @@ class GachaSetResponse(GachaSetBase):
     status: str
     pity_enabled: bool = False
     pity_count: Optional[int] = None
+    milestone_enabled: bool = False
+    milestone_count: Optional[int] = None
+    milestone_reward_file_id: Optional[int] = None
     distributed_at: Optional[datetime] = None
     created_at: datetime
     prizes: List[GachaPrizeResponse] = []
@@ -151,6 +176,7 @@ class GachaRollResult(BaseModel):
     prize_name: str
     is_lose: bool
     is_pity: bool = False
+    is_milestone: bool = False
     is_new: bool = True  # Whether this is a newly won prize (not already owned)
     file_id: Optional[int] = None
     lose_message: Optional[str] = None
@@ -169,6 +195,10 @@ class GachaRollResponse(BaseModel):
     remaining_rolls: Optional[int] = None  # For exhaustible mode: remaining unique prizes
     exhausted: bool = False  # True if all prizes exhausted (exhaustible mode)
     is_pity: bool = False  # True if pity was triggered
+    milestone_enabled: bool = False
+    milestone_count: Optional[int] = None
+    milestone_reward_file_id: Optional[int] = None
+    milestone_file_ids: List[int] = []
     stock_out_prize_names: List[str] = []  # 在庫切れで候補外になった景品名
     all_prizes_out_of_stock: bool = False  # 当たり景品がすべて在庫切れか
     results: List[GachaRollResult]
