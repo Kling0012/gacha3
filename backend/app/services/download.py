@@ -9,6 +9,8 @@ from sqlalchemy.orm import selectinload
 from typing import Optional, List, Iterator
 
 from app.models.target import Target
+from app.models.project import Project
+from app.models.user import User
 from app.models.distribution import Distribution
 from app.models.file import File
 from app.utils.zip_generator import generate_zip_stream, get_zip_filename
@@ -21,9 +23,43 @@ async def get_target_by_dl_token(
     """Get a target by download token."""
     result = await db.execute(
         select(Target)
+        .options(
+            selectinload(Target.project).selectinload(Project.owner)
+        )
         .where(Target.dl_token == dl_token)
     )
     return result.scalar_one_or_none()
+
+
+def build_download_info_response(
+    target: Target,
+    project: Project,
+    streamer: User,
+    files: list[File],
+) -> dict:
+    """Build download info without private streamer details."""
+    if target.is_archived:
+        return {
+            "target_name": target.archived_name,
+            "is_archived": True,
+            "message": "このリンクは無効化されています",
+        }
+
+    return {
+        "target_name": target.name,
+        "project_name": project.name,
+        "streamer_name": streamer.username,
+        "is_archived": False,
+        "file_count": len(files),
+        "files": [
+            {
+                "id": file.id,
+                "original_name": file.original_name,
+                "file_size": file.file_size,
+            }
+            for file in files
+        ],
+    }
 
 
 async def get_distribution_by_target(
