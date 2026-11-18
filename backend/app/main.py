@@ -168,7 +168,7 @@ async def health_check(db: AsyncSession = Depends(get_db)):
 
 
 # Include routers
-from app.routers import auth, projects, files, gacha, download, targets, tags, admin
+from app.routers import auth, projects, files, gacha, download, targets, tags, admin, my_links
 from app.routers.auth import get_current_super_admin
 
 app.include_router(auth.router, prefix="/api/auth", tags=["auth"])
@@ -178,6 +178,7 @@ app.include_router(gacha.router, prefix="/api", tags=["gacha"])
 app.include_router(tags.router, prefix="/api", tags=["tags"])
 app.include_router(targets.router, prefix="/api", tags=["targets"])
 app.include_router(download.router, prefix="/api/download", tags=["download"])
+app.include_router(my_links.router, prefix="/api/my-links", tags=["my-links"])
 # サイトユーザー管理: cookie認証（super_admin 必須）
 app.include_router(
     admin.router,
