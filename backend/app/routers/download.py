@@ -5,6 +5,7 @@ Target-based download system.
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from fastapi.responses import StreamingResponse
 from sqlalchemy.ext.asyncio import AsyncSession
+from datetime import datetime, timezone
 import urllib.parse
 from typing import Optional
 
@@ -82,6 +83,9 @@ async def get_download_info(
             "is_archived": True,
             "message": "このリンクは無効化されています"
         }
+
+    target.receive_last_opened_at = datetime.now(timezone.utc)
+    await db.commit()
 
     from app.services.download import get_files_for_target
 

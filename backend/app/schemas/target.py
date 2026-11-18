@@ -28,6 +28,7 @@ class TargetResponse(BaseModel):
     is_archived: bool
     archived_at: Optional[datetime] = None
     archived_name: Optional[str] = None
+    receive_last_opened_at: Optional[datetime] = None
     created_at: datetime
     updated_at: Optional[datetime] = None
     prize_count: int = 0  # Number of prizes won
