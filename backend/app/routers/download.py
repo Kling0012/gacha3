@@ -15,6 +15,7 @@ from app.services.download import (
     build_download_info_response,
     get_files_for_target,
     get_target_by_dl_token,
+    mark_target_info_opened,
     prepare_target_download,
 )
 from app.services.gacha_engine import get_all_gacha_history_for_target
@@ -83,12 +84,15 @@ async def get_download_info(
 
     files = await get_files_for_target(db, target.id)
 
-    return build_download_info_response(
+    response = build_download_info_response(
         target=target,
         project=target.project,
         streamer=target.project.owner,
         files=files,
     )
+    if not target.is_archived:
+        await mark_target_info_opened(db, target)
+    return response
 
 
 @router.get("/{dl_token}/gacha-history")

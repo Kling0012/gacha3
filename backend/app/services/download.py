@@ -136,6 +136,16 @@ async def get_files_for_target(
     return list(files_result.scalars().all())
 
 
+async def mark_target_info_opened(
+    db: AsyncSession,
+    target: Target,
+) -> None:
+    """Record the first successful download-info open for an active target."""
+    if target.receive_last_opened_at is None:
+        target.receive_last_opened_at = datetime.now(timezone.utc)
+        await db.commit()
+
+
 async def mark_distribution_downloaded(
     db: AsyncSession,
     distribution: Distribution

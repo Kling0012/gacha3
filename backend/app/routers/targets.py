@@ -111,6 +111,7 @@ async def list_targets(
             is_archived=t.is_archived,
             archived_at=t.archived_at,
             archived_name=t.archived_name,
+            receive_last_opened_at=t.receive_last_opened_at,
             created_at=t.created_at,
             updated_at=t.updated_at,
             prize_count=stats["prize_count"],

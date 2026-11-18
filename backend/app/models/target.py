@@ -20,6 +20,7 @@ class Target(Base):
     is_archived = Column(Boolean, default=False, nullable=False)
     archived_at = Column(DateTime(timezone=True), nullable=True)
     archived_name = Column(String(255), nullable=True)  # Original name when archived (with date suffix)
+    receive_last_opened_at = Column(DateTime(timezone=True), nullable=True)
     common_files = Column(JSON, nullable=True, default=list)  # List of file IDs added as "common files" (not from gacha)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     updated_at = Column(DateTime(timezone=True), onupdate=func.now())
