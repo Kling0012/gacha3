@@ -3,7 +3,7 @@ Gacha-related Pydantic schemas.
 """
 from datetime import datetime
 from typing import Optional, List
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 
 # ============== Gacha Prize Schemas ==============
@@ -149,8 +149,15 @@ class GachaSetCopyResponse(BaseModel):
 class GachaRollRequest(BaseModel):
     """Schema for gacha roll request."""
     target_id: int = Field(..., description="対象者ID")
-    count: int = Field(..., ge=1, le=1000, description="ガチャを回す回数（1〜1000）")
+    count: Optional[int] = Field(None, ge=1, le=1000, description="ガチャを回す回数（1〜1000）")
+    pt: Optional[int] = Field(None, ge=1, le=1000, description="消費ptで指定するガチャ回数（1〜1000）")
     is_free_draw: bool = False
+
+    @model_validator(mode="after")
+    def validate_roll_quantity(self) -> "GachaRollRequest":
+        if (self.count is None) == (self.pt is None):
+            raise ValueError("count または pt のどちらか一方を指定してください")
+        return self
 
 
 class GachaRollResult(BaseModel):
@@ -175,6 +182,7 @@ class GachaRollResponse(BaseModel):
     gacha_set_name: str
     draw_mode: str
     total_rolls: int
+    pt_spent: int = 0
     remaining_rolls: Optional[int] = None  # For exhaustible mode: remaining unique prizes
     exhausted: bool = False  # True if all prizes exhausted (exhaustible mode)
     is_pity: bool = False  # True if pity was triggered

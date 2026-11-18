@@ -449,7 +449,8 @@ async def roll_gacha(
     target_id: int,
     count: int,
     is_test: bool = False,
-    is_free_draw: bool = False
+    is_free_draw: bool = False,
+    pt_spent: int = 0,
 ) -> dict:
     """
     Roll gacha for a target.
@@ -678,6 +679,7 @@ async def roll_gacha(
             "is_pity": False,
             "stock_out_prize_names": _get_stock_out_prize_names(),
             "all_prizes_out_of_stock": _are_all_winning_prizes_out_of_stock(),
+            "pt_spent": 0,
             "results": [],
             "summary": {
                 "total_rolls": 0,
@@ -746,6 +748,7 @@ async def roll_gacha(
                 roll_number=roll_number,
                 is_pity=False,
                 is_free_draw=is_free_draw,
+                pt_spent=1 if pt_spent else 0,
             )
             db.add(roll)
 
@@ -927,6 +930,7 @@ async def roll_gacha(
         "remaining_rolls": remaining_rolls,
         "exhausted": exhausted,
         "is_pity": pity_triggered,
+        "pt_spent": pt_spent,
         "stock_out_prize_names": _get_stock_out_prize_names(),
         "all_prizes_out_of_stock": _are_all_winning_prizes_out_of_stock(),
         "results": results,
