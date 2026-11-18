@@ -26,7 +26,6 @@ interface DB {
 
 const KEY = 'gachabox-demo:server:v2'
 const now = () => new Date().toISOString()
-let db: DB = load()
 function load(): DB {
   try { const s = localStorage.getItem(KEY); if (s) { const d = JSON.parse(s); if (d?.v === 2) return d } } catch { /* 保存できない端末はメモリだけ */ }
   return seed()
@@ -36,6 +35,8 @@ const wait = (ms = 140) => new Promise((r) => setTimeout(r, ms)).then(() => { db
 const nid = () => db.seq++
 const token = () => [...crypto.getRandomValues(new Uint8Array(12))].map((b) => b.toString(16).padStart(2, '0')).join('')
 const dlUrl = (t: string) => `${location.origin}${location.pathname}#/dl/${t}`
+// 初期データ（seed）が token() を使うので、ここより後で読み込む
+let db: DB = load()
 
 function me(): AuthUser {
   const u = db.users.find((x) => x.id === db.session)

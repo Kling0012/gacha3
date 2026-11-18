@@ -5,7 +5,7 @@ import Icon from '../components/Icon.vue'
 import Rarity from '../components/Rarity.vue'
 import { api, ApiError } from '../api/index.ts'
 import { convertPtToRolls, PtError } from '../domain/pt.ts'
-import { listenerState, roll, RollError, shareText, toDraw, type RollOutcome, type RollRequest } from '../domain/draw.ts'
+import { exhaustibleLeft, listenerState, nextPities, roll, RollError, shareText, toDraw, type RollOutcome, type RollRequest } from '../domain/draw.ts'
 import { uid } from '../domain/templates.ts'
 import { rank } from '../domain/tags.ts'
 import type { Draw } from '../domain/types.ts'
@@ -33,6 +33,13 @@ watch(g, (v) => { if (v && v.pt.pt_per_roll == null && mode.value === 'pt') mode
 
 const listener = computed(() => ws.listeners.find((l) => l.name === name.value.trim()))
 const state = computed(() => (g.value && listener.value ? listenerState(ws, g.value.local_id, listener.value.local_id) : null))
+const left = computed(() => {
+  if (!g.value) return ''
+  const id = listener.value?.local_id ?? null
+  const ex = exhaustibleLeft(ws, g.value, id)
+  const next = id ? nextPities(ws, g.value, id)[0] : undefined
+  return [ex != null ? `残り ${ex.toLocaleString('ja-JP')} 回` : '', next ? `${next.label} まであと ${next.left.toLocaleString('ja-JP')} ${next.unit}` : ''].filter(Boolean).join(' · ')
+})
 const haiposUsed = computed(() => state.value?.haiposUsed ?? false)
 watch(haiposUsed, (u) => { if (u) haipos.value = false })
 
@@ -97,12 +104,12 @@ const grouped = computed(() => {
     if (!shown.value.trial && d.at >= shown.value.at) continue
     for (const r of d.results) if (r.prize_local_id) owned.add(r.prize_local_id)
   }
-  const m = new Map<string, { key: string; name: string; tag?: { name: string; color: string }; n: number; pity: boolean; isNew: boolean; sort: number; lose: boolean }>()
+  const m = new Map<string, { key: string; name: string; tag?: { name: string; color: string }; n: number; pity: boolean; isNew: boolean; sort: number; lose: boolean; msg: string | null }>()
   for (const r of shown.value.outcome.results) {
     const p = g.value.prizes.find((x) => x.local_id === r.prize_local_id)
     const key = p ? p.local_id : 'choice'
     const t = p?.tag_local_id ? tagMap.value.get(p.tag_local_id) : undefined
-    const cur = m.get(key) ?? { key, name: p ? p.name : '好きな物と交換', tag: t, n: 0, pity: false, isNew: !!p && !p.is_lose && !owned.has(p.local_id), sort: p ? (p.is_lose ? 99 : -rank(t)) : -99, lose: !!p?.is_lose }
+    const cur = m.get(key) ?? { key, name: p ? p.name : '好きな物と交換', tag: t, n: 0, pity: false, isNew: !!p && !p.is_lose && !owned.has(p.local_id), sort: p ? (p.is_lose ? 99 : -rank(t)) : -99, lose: !!p?.is_lose, msg: p?.is_lose ? p.lose_message : null }
     cur.n++
     cur.pity ||= r.is_pity
     m.set(key, cur)
@@ -154,6 +161,7 @@ const names = computed(() => [...ws.listeners].reverse().slice(0, 50))
         <input ref="nameEl" v-model="name" name="listener" list="listeners" autocomplete="off" maxlength="40" enterkeyhint="next" required
           :aria-invalid="!!nameError" aria-describedby="name-err" @input="nameError = ''" />
         <datalist id="listeners"><option v-for="l in names" :key="l.local_id" :value="l.name" /></datalist>
+        <span v-if="left" class="hint num">{{ left }}</span>
         <span id="name-err" class="err" role="alert"><template v-if="nameError"><Icon name="alert" size="sm" />{{ nameError }}</template></span>
       </label>
 
@@ -197,7 +205,7 @@ const names = computed(() => [...ws.listeners].reverse().slice(0, 50))
       <ul :key="shown.at" class="list">
         <li v-for="(x, i) in grouped" :key="x.key" class="item res reveal" :class="{ lose: x.lose }" :style="{ '--i': Math.min(i, 10) }">
           <Rarity class="rar" :name="x.tag?.name" :color="x.tag?.color" />
-          <span class="grow title">{{ x.name }}</span>
+          <span class="grow"><span class="title">{{ x.name }}</span><span v-if="x.msg" class="sub">{{ x.msg }}</span></span>
           <span v-if="x.pity" class="badge">天井</span>
           <span v-if="x.isNew" class="badge accent">NEW</span>
           <span v-if="x.n > 1" class="num cnt">×{{ x.n }}</span>

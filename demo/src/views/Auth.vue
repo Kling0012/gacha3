@@ -11,9 +11,9 @@ import { toast } from '../toast.ts'
 const props = defineProps<{ mode: 'signup' | 'login' }>()
 const route = useRoute()
 const router = useRouter()
-const next = computed(() => (typeof route.query.next === 'string' && route.query.next.startsWith('/') ? route.query.next : '/local'))
+const next = computed(() => (typeof route.query.next === 'string' && route.query.next.startsWith('/') ? route.query.next : '/p'))
 
-const email = ref('')
+const email = ref(typeof route.query.email === 'string' ? route.query.email : '')
 const password = ref('')
 const username = ref('')
 const error = ref('')
@@ -28,7 +28,7 @@ async function submit() {
     user.value = props.mode === 'signup'
       ? await api.register({ email: email.value, password: password.value, username: username.value || undefined })
       : await api.login({ email: email.value, password: password.value })
-    if (props.mode === 'signup' && ready.value && ws.gachas.length > 0 && next.value === '/local') step.value = 'import'
+    if (props.mode === 'signup' && ready.value && ws.gachas.length > 0 && !route.query.next) step.value = 'import'
     else router.replace(next.value)
   } catch (e) {
     error.value = e instanceof ApiError ? e.message : '通信できませんでした'
@@ -42,7 +42,7 @@ async function doImport() {
   try {
     const r = await api.importLocal(snapshot())
     toast(`${Object.keys(r.gacha_set_ids).length} 個のガチャを取り込みました`)
-    router.replace('/local')
+    router.replace(`/p/${r.project_id}`)
   } catch (e) {
     error.value = e instanceof ApiError ? e.message : '取り込めませんでした'
   } finally {
@@ -74,8 +74,10 @@ async function doImport() {
         </span>
         <span v-if="mode === 'signup'" id="pw-rule" class="hint">8 文字以上</span>
       </label>
+      <RouterLink v-if="mode === 'login'" class="btn quiet forgot" :to="{ path: '/forgot', query: email ? { email } : {} }">パスワードを忘れた</RouterLink>
       <p v-if="error" class="err" role="alert"><Icon name="alert" size="sm" />{{ error }}</p>
       <button class="btn primary big" type="submit" :disabled="busy">{{ mode === 'signup' ? '登録する' : 'ログイン' }}</button>
+      <p v-if="mode === 'signup'" class="small muted center">登録すると<RouterLink to="/privacy">プライバシーポリシー</RouterLink>に同意したことになります</p>
       <p class="small muted center">
         <RouterLink v-if="mode === 'signup'" :to="{ path: '/login', query: route.query }">アカウントがある</RouterLink>
         <RouterLink v-else :to="{ path: '/signup', query: route.query }">アカウントを作る</RouterLink>
@@ -87,9 +89,10 @@ async function doImport() {
       <ul class="list">
         <li v-for="g in ws.gachas" :key="g.local_id" class="item"><span class="grow title">{{ g.name }}</span><span class="sub num">景品 {{ g.prizes.length }}</span></li>
       </ul>
+      <p class="small muted">引いた記録は取り込まれません</p>
       <p v-if="error" class="err" role="alert"><Icon name="alert" size="sm" />{{ error }}</p>
       <button class="btn primary big" type="button" :disabled="busy" @click="doImport">取り込む</button>
-      <RouterLink class="btn block" to="/local" replace>あとで</RouterLink>
+      <RouterLink class="btn block" to="/p" replace>あとで</RouterLink>
     </section>
   </main>
 </template>
@@ -101,4 +104,5 @@ async function doImport() {
 .pw input { padding-right: 52px; }
 .eye { position: absolute; right: 0; top: 0; color: var(--color-muted-foreground); }
 .import { padding-top: 8px; }
+.forgot { justify-self: end; margin-top: calc(-1 * var(--space-2)); }
 </style>

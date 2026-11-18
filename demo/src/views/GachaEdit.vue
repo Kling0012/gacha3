@@ -1,14 +1,14 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import BackLink from '../components/BackLink.vue'
-import { isLoseTag, LOSE_TAG_ID, sortTags } from '../domain/tags.ts'
+import { isLoseTag, LOSE_TAG_ID, nextTopOrder, RARITY_PRESETS, sortTags } from '../domain/tags.ts'
 import Icon from '../components/Icon.vue'
 import Rarity from '../components/Rarity.vue'
 import { bundleProblem } from '../domain/pt.ts'
 import { prizeRates } from '../domain/draw.ts'
 import { uid } from '../domain/templates.ts'
-import type { PityRule, PityType, Prize } from '../domain/types.ts'
+import type { Gacha, PityRule, PityType, Prize, Tag } from '../domain/types.ts'
 import { findGacha, ready, removeGacha, ws } from '../store/workspace.ts'
 import { toast } from '../toast.ts'
 
@@ -45,6 +45,7 @@ function setRarityRate(tagId: string, v: number) {
 const newName = ref('')
 const newTag = ref('t-r')
 const nameInput = ref<HTMLInputElement>()
+watch(sortedTags, (ts) => { if (!ts.some((t) => t.local_id === newTag.value)) newTag.value = ts[0]?.local_id ?? LOSE_TAG_ID }, { immediate: true })
 function addPrize() {
   if (!g.value || !newName.value.trim()) return
   const same = g.value.prizes.filter((p) => p.tag_local_id === newTag.value)
@@ -85,7 +86,9 @@ function addBundle() {
 }
 
 // 天井
-const PITY_TYPES: { v: PityType; label: string }[] = [
+// 'all' = サーバーの既存の天井（g.pity_count。累計 n 連で、持っていない当たりを全部）。1 つまで。
+const PITY_TYPES: { v: PityType | 'all'; label: string }[] = [
+  { v: 'all', label: '残り全部確定（累計 n 連）' },
   { v: 'per_draw', label: '確定枠（1 回で n 連以上）' },
   { v: 'every_n', label: 'n 連ごと' },
   { v: 'total_count', label: '回数天井（累計 n 連）' },
@@ -93,8 +96,23 @@ const PITY_TYPES: { v: PityType; label: string }[] = [
 ]
 function addPity() {
   if (!g.value || g.value.pity_rules.length >= 5) return
+  g.value.pity_rules.push({ type: 'total_count', n: 100, quantity: 1, reward: topReward() })
+}
+function topReward(): PityRule['reward'] {
   const top = sortedTags.value.find((t) => g.value!.prizes.some((p) => p.tag_local_id === t.local_id && !p.is_lose))
-  g.value.pity_rules.push({ type: 'total_count', n: 100, quantity: 1, reward: top ? { kind: 'tag_at_least', tag_local_id: top.local_id } : { kind: 'choice' } })
+  return top ? { kind: 'tag_at_least', tag_local_id: top.local_id } : { kind: 'choice' }
+}
+function setRuleType(i: number, v: string) {
+  const gacha = g.value!
+  if (v !== 'all') { gacha.pity_rules[i].type = v as PityType; return }
+  gacha.pity_count = gacha.pity_rules[i].n
+  gacha.pity_rules.splice(i, 1)
+}
+function setCountType(v: string) {
+  const gacha = g.value!
+  if (v === 'all') return
+  gacha.pity_rules.unshift({ type: v as PityType, n: gacha.pity_count ?? 100, quantity: 1, reward: topReward() })
+  gacha.pity_count = null
 }
 function rewardValue(r: PityRule) {
   return r.reward.kind === 'choice' ? 'choice' : r.reward.kind === 'prize' ? `p:${r.reward.prize_local_id}` : `t:${r.reward.tag_local_id}`
@@ -111,9 +129,56 @@ function pityProblem(r: PityRule): string | null {
   return null
 }
 const pitySummary = computed(() => {
-  const n = g.value?.pity_rules.length ?? 0
+  const n = (g.value?.pity_rules.length ?? 0) + (g.value?.pity_count != null ? 1 : 0)
   return n ? `${n} 件` : 'なし'
 })
+
+// レアリティ（ws.tags は端末の全部のガチャで共通）
+const rarities = computed(() => sortedTags.value.filter((t) => !isLoseTag(t)))
+const usedBy = (t: Tag) => ws.gachas.reduce((n, x) => n + x.prizes.filter((p) => p.tag_local_id === t.local_id).length, 0)
+const presetsLeft = computed(() => RARITY_PRESETS.filter((p) => !ws.tags.some((t) => t.name === p.name)))
+const newRarity = ref('')
+const newColor = ref('#64748b')
+watch(newRarity, (n) => { const p = RARITY_PRESETS.find((x) => x.name === n.trim()); if (p) newColor.value = p.color })
+function addRarity() {
+  const name = newRarity.value.trim()
+  if (!name) return
+  if (ws.tags.some((t) => t.name === name)) { toast(`「${name}」はもうあります`); return }
+  const probs = rarities.value.map((t) => t.probability)
+  // probability は上ほど小さく保つ（normalizeTagOrder が古い向きと見分けるのに使う）
+  ws.tags.push({ local_id: uid('t'), name, color: newColor.value, probability: probs.length ? Math.min(...probs) : 1, sort_order: nextTopOrder(ws.tags) })
+  newRarity.value = ''
+}
+function moveRarity(i: number, d: -1 | 1) {
+  const a = rarities.value[i], b = rarities.value[i + d]
+  if (!a || !b) return
+  ;[a.sort_order, b.sort_order] = [b.sort_order, a.sort_order]
+  ;[a.probability, b.probability] = [b.probability, a.probability]
+}
+function removeRarity(t: Tag) {
+  const list = rarities.value
+  const i = list.indexOf(t)
+  const to = list[i + 1] ?? list[i - 1]
+  if (!to) return
+  const before = JSON.parse(JSON.stringify({ tags: ws.tags, gachas: ws.gachas })) as { tags: Tag[]; gachas: Gacha[] }
+  for (const x of ws.gachas) {
+    for (const p of x.prizes) if (p.tag_local_id === t.local_id) p.tag_local_id = to.local_id
+    for (const r of x.pity_rules) if (r.reward.kind === 'tag_at_least' && r.reward.tag_local_id === t.local_id) r.reward.tag_local_id = to.local_id
+  }
+  ws.tags = ws.tags.filter((x) => x !== t)
+  toast(`「${t.name}」を消しました（景品は ${to.name} へ）`, { label: '元に戻す', run: () => { ws.tags = before.tags; ws.gachas = before.gachas } })
+}
+const loses = computed(() => g.value?.prizes.filter((p) => p.is_lose) ?? [])
+
+function duplicate() {
+  if (!g.value) return
+  const c = JSON.parse(JSON.stringify(g.value)) as Gacha
+  c.local_id = uid('g')
+  c.name = `${g.value.name}（コピー）`
+  ws.gachas.push(c)
+  toast('複製しました')
+  router.push(`/local/g/${c.local_id}`)
+}
 
 function del() {
   if (!g.value || !confirm(`「${g.value.name}」と引いた記録を消します`)) return
@@ -187,6 +252,40 @@ function del() {
 
       <div class="folds">
         <details class="fold">
+          <summary>レアリティ<span class="val">{{ rarities.map((t) => t.name).join('・') }}</span></summary>
+          <div class="body">
+            <ul class="list">
+              <li v-for="(t, i) in rarities" :key="t.local_id" class="rty">
+                <input v-model="t.color" class="swatch" type="color" :aria-label="`${t.name} の色`" />
+                <input v-model.lazy="t.name" class="inline grow" maxlength="20" :aria-label="`${t.name} の名前`" @change="t.name = t.name.trim() || 'レアリティ'" />
+                <span class="muted small num">{{ usedBy(t) }}</span>
+                <button class="btn icon quiet" type="button" :aria-label="`${t.name} を上へ`" :disabled="i === 0" @click="moveRarity(i, -1)"><Icon name="arrowUp" /></button>
+                <button class="btn icon quiet" type="button" :aria-label="`${t.name} を下へ`" :disabled="i === rarities.length - 1" @click="moveRarity(i, 1)"><Icon name="arrowDown" /></button>
+                <button class="btn icon quiet" type="button" :aria-label="`${t.name} を消す`" :disabled="rarities.length < 2" @click="removeRarity(t)"><Icon name="x" /></button>
+              </li>
+              <li>
+                <form class="rty add" @submit.prevent="addRarity">
+                  <input v-model="newColor" class="swatch" type="color" aria-label="追加するレアリティの色" />
+                  <input v-model="newRarity" class="inline grow" maxlength="20" list="rarity-presets" placeholder="レアリティを追加…" aria-label="追加するレアリティの名前" enterkeyhint="done" />
+                  <datalist id="rarity-presets"><option v-for="p in presetsLeft" :key="p.name" :value="p.name" /></datalist>
+                  <button class="btn quiet" type="submit" :disabled="!newRarity.trim()">追加</button>
+                </form>
+              </li>
+            </ul>
+          </div>
+        </details>
+
+        <details v-if="loses.length" class="fold">
+          <summary>ハズレ<span class="val">{{ loses.length }} 個</span></summary>
+          <div class="body">
+            <label v-for="p in loses" :key="p.local_id" class="field">{{ p.name }} のメッセージ
+              <input :value="p.lose_message ?? ''" maxlength="100" placeholder="なし" autocomplete="off"
+                @change="p.lose_message = ($event.target as HTMLInputElement).value.trim() || null" />
+            </label>
+          </div>
+        </details>
+
+        <details class="fold">
           <summary>まとめ買い<span class="val num">{{ g.pt.bundles.map((b) => `${b.rolls}連 ${b.pt.toLocaleString('ja-JP')}pt`).join('、') || 'なし' }}</span></summary>
           <div class="body">
             <div v-for="(b, i) in g.pt.bundles" :key="i" class="bundle">
@@ -228,10 +327,25 @@ function del() {
         <details class="fold">
           <summary>天井<span class="val">{{ pitySummary }}</span></summary>
           <div class="body">
+            <fieldset v-if="g.pity_count != null" class="pity">
+              <legend class="sr-only">残り全部確定</legend>
+              <select :value="'all'" aria-label="残り全部確定 の形" @change="setCountType(($event.target as HTMLSelectElement).value)">
+                <option v-for="t in PITY_TYPES" :key="t.v" :value="t.v">{{ t.label }}</option>
+              </select>
+              <div class="row">
+                <span class="unit grow"><input class="pt" inputmode="numeric" :value="g.pity_count" aria-label="残り全部確定 の n" :aria-invalid="g.pity_count < 1"
+                  @change="g.pity_count = Math.floor(Number(($event.target as HTMLInputElement).value) || 0)" /><span>連</span></span>
+                <span class="grow muted small">持っていない当たりを全部</span>
+                <button class="btn icon quiet" type="button" aria-label="残り全部確定 を消す" @click="g.pity_count = null">
+                  <Icon name="x" />
+                </button>
+              </div>
+              <p v-if="g.pity_count < 1" class="err">n は 1 以上</p>
+            </fieldset>
             <fieldset v-for="(r, i) in g.pity_rules" :key="i" class="pity">
               <legend class="sr-only">天井 {{ i + 1 }}</legend>
-              <select v-model="r.type" :aria-label="`天井 ${i + 1} の形`">
-                <option v-for="t in PITY_TYPES" :key="t.v" :value="t.v">{{ t.label }}</option>
+              <select :value="r.type" :aria-label="`天井 ${i + 1} の形`" @change="setRuleType(i, ($event.target as HTMLSelectElement).value)">
+                <option v-for="t in PITY_TYPES" :key="t.v" :value="t.v" :disabled="t.v === 'all' && g.pity_count != null">{{ t.label }}</option>
               </select>
               <div class="row">
                 <span class="unit grow"><input class="pt" inputmode="numeric" :value="r.n" :aria-label="`天井 ${i + 1} の n`" :aria-invalid="!!pityProblem(r)"
@@ -273,7 +387,10 @@ function del() {
         </details>
       </div>
 
-      <button class="btn quiet danger del" type="button" @click="del"><Icon name="trash" size="sm" />このガチャを消す</button>
+      <div class="row ends">
+        <button class="btn quiet" type="button" @click="duplicate"><Icon name="copy" size="sm" />複製</button>
+        <button class="btn quiet danger" type="button" @click="del"><Icon name="trash" size="sm" />このガチャを消す</button>
+      </div>
     </div>
   </main>
 </template>
@@ -295,5 +412,8 @@ function del() {
 .pity { display: grid; gap: 8px; margin: 0; padding: 10px; border: 1px solid var(--color-border); border-radius: 10px; }
 .pity .qty { width: 72px; flex: none; }
 .add-btn { justify-self: start; }
-.del { justify-self: center; margin-top: 16px; }
+.ends { justify-content: center; margin-top: 16px; }
+.rty { display: flex; align-items: center; gap: var(--space-1); min-height: 56px; padding: 4px 4px 4px 8px; }
+.rty .grow { flex: 1; min-width: 0; }
+.swatch { width: 44px; min-height: 44px; padding: 4px; flex: none; }
 </style>

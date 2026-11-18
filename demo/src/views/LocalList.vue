@@ -85,6 +85,7 @@ function price(g: (typeof ws.gachas)[number]) {
     </section>
 
     <footer class="tools">
+      <RouterLink v-if="ws.draws.length" class="btn quiet" to="/local/history"><Icon name="history" size="sm" />履歴</RouterLink>
       <button class="btn quiet" type="button" :disabled="!ws.gachas.length" @click="exportFile"><Icon name="download" size="sm" />書き出し</button>
       <label class="btn quiet file"><Icon name="upload" size="sm" />読み込み<input ref="fileInput" class="sr-only" type="file" accept="application/json,.json" @change="importFile" /></label>
     </footer>

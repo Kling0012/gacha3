@@ -1,8 +1,229 @@
 <script setup lang="ts">
-// 作りかけ（受け取り）
-defineProps<{ token: string }>()
+import { computed, nextTick, ref, watch } from 'vue'
+import AdSlot from '../components/AdSlot.vue'
+import Icon from '../components/Icon.vue'
+import Rarity from '../components/Rarity.vue'
+import { api, ApiError, type DLHistorySet, type DLPage, type DLTagColor, type DownloadInfo } from '../api/index.ts'
+import { fmtSize, groupItems, isUrl, kindIcon, layout, saveBlob, type RecvRow } from '../domain/receive.ts'
+import { user } from '../store/session.ts'
+import { copyText, toast } from '../toast.ts'
+
+const props = defineProps<{ token: string }>()
+const info = ref<DownloadInfo | null>(null)
+const page = ref<DLPage | null>(null)
+const colors = ref<DLTagColor>({})
+const error = ref('')
+const loading = ref(true)
+const added = ref(false)
+const q = ref('')
+const hist = ref<DLHistorySet[] | null>(null)
+const histTab = ref<'all' | 'win' | 'lose' | 'pity'>('all')
+
+watch(() => props.token, async (t) => {
+  loading.value = true
+  error.value = ''
+  info.value = page.value = hist.value = null
+  try {
+    const [i, p] = await Promise.all([api.downloadInfo(t), api.dlPage(t)])
+    info.value = i
+    page.value = p
+    colors.value = api.tagColors(t)
+  } catch (e) {
+    error.value = e instanceof ApiError ? e.message : '読み込めませんでした'
+  } finally {
+    loading.value = false
+  }
+}, { immediate: true })
+
+const archived = computed(() => !!info.value?.is_archived)
+const groups = computed(() => (page.value ? groupItems(page.value) : []))
+const total = computed(() => groups.value.reduce((s, g) => s + g.rows.length, 0))
+const shown = computed(() => {
+  const s = q.value.trim().toLowerCase()
+  return s ? groups.value.map((g) => ({ ...g, rows: g.rows.filter((r) => r.name.toLowerCase().includes(s)) })).filter((g) => g.rows.length) : groups.value
+})
+const blocks = computed(() => layout(shown.value))
+const anchor = (key: string) => `grp-${key}`
+const date = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString('ja-JP', { month: 'numeric', day: 'numeric' }) : '')
+const time = (iso: string) => new Date(iso).toLocaleString('ja-JP', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })
+
+async function jump(key: string) {
+  await nextTick()
+  const h = document.getElementById(anchor(key))
+  h?.scrollIntoView({ block: 'start' })
+  h?.focus({ preventScroll: true })
+}
+
+async function save(fn: () => Promise<{ blob: Blob; filename: string }>) {
+  try {
+    saveBlob(await fn())
+  } catch (e) {
+    toast(e instanceof ApiError ? e.message : '保存できませんでした')
+  }
+}
+async function copy(r: RecvRow) {
+  toast((await copyText(r.text ?? '')) ? 'コピーしました' : 'コピーできませんでした')
+}
+async function addMine() {
+  try {
+    await api.addMyLink(props.token)
+    added.value = true
+    toast('自分の景品に追加しました')
+  } catch (e) {
+    toast(e instanceof ApiError ? e.message : '追加できませんでした')
+  }
+}
+
+async function openHist(e: Event) {
+  if (!(e.target as HTMLDetailsElement).open || hist.value) return
+  try {
+    hist.value = (await api.dlHistory(props.token)).sets
+  } catch {
+    hist.value = []
+  }
+}
+const histRolls = (s: DLHistorySet) => s.rolls.filter((r) =>
+  histTab.value === 'all' || (histTab.value === 'win' ? !r.is_lose : histTab.value === 'lose' ? r.is_lose : r.is_pity))
+const histTotal = computed(() => hist.value?.reduce((a, s) => a + s.total_rolls, 0) ?? null)
 </script>
 
 <template>
-  <main id="main" class="page" tabindex="-1"><h1>受け取り</h1></main>
+  <main id="main" class="page recv" :class="{ 'has-action': page && total }" tabindex="-1">
+    <template v-if="loading">
+      <div class="head" aria-busy="true">
+        <div class="sk sk-pre" />
+        <h1 class="sk sk-title"><span class="sr-only">読み込み中</span></h1>
+        <div class="sk sk-sub" />
+      </div>
+      <div class="list" aria-hidden="true"><div v-for="i in 3" :key="i" class="item"><span class="sk sk-row" /></div></div>
+      <AdSlot name="wait" />
+    </template>
+
+    <template v-else-if="error || archived">
+      <div class="empty">
+        <Icon name="alert" />
+        <h1>{{ error || info?.message || 'このリンクは無効化されています' }}</h1>
+        <p class="muted small">配信者さんに新しいリンクをもらってください</p>
+      </div>
+      <AdSlot name="empty" />
+    </template>
+
+    <template v-else-if="info && page">
+      <header class="head">
+        <p v-if="info.project_name" class="muted small">{{ info.project_name }}</p>
+        <h1>{{ info.streamer_name ?? '配信者' }}</h1>
+        <div class="row meta">
+          <span class="grow muted small num">{{ info.target_name }} さん · {{ total.toLocaleString('ja-JP') }} 件<template v-if="page.total_size"> · {{ fmtSize(page.total_size) }}</template></span>
+          <button v-if="user" class="btn quiet" type="button" :disabled="added" @click="addMine">{{ added ? '追加済み' : '自分の景品に追加' }}</button>
+        </div>
+      </header>
+
+      <template v-if="!total">
+        <div class="empty"><Icon name="inbox" /><p class="muted">まだ景品がありません</p></div>
+        <AdSlot name="empty" />
+      </template>
+
+      <template v-else>
+        <nav v-if="groups.length >= 2" class="toc" aria-label="ガチャ">
+          <a v-for="g in groups" :key="g.key" class="chip toc-a" :href="`#${anchor(g.key)}`" @click.prevent="jump(g.key)">{{ g.name }}<span class="muted num">{{ g.rows.length }}</span></a>
+        </nav>
+
+        <label v-if="total > 20" class="field search">景品を探す
+          <input v-model="q" type="search" autocomplete="off" enterkeyhint="search" />
+        </label>
+        <p v-if="!shown.length" class="muted small">見つかりません</p>
+
+        <section v-for="(g, gi) in shown" :key="g.key" class="section grp" :class="{ spaced: blocks[gi][0]?.spaced }" :aria-labelledby="anchor(g.key)">
+          <div class="row ghead">
+            <h2 :id="anchor(g.key)" class="grow gname" tabindex="-1">{{ g.name }}<span class="muted num small"> · {{ g.rows.length }} 件<template v-if="g.at"> · {{ date(g.at) }}</template></span></h2>
+            <button v-if="g.set_id != null" class="btn quiet" type="button" :aria-label="`このガチャを保存（${g.name}）`" @click="save(() => api.downloadZip(token, g.set_id!))">このガチャを保存</button>
+          </div>
+          <template v-for="(b, bi) in blocks[gi]" :key="bi">
+            <ul class="list" :class="{ spaced: b.spaced && !b.first }">
+              <li v-for="r in b.rows" :key="r.key" class="item">
+                <Rarity class="rar" :name="r.tag" :color="r.tag ? colors[r.tag] : null" />
+                <Icon :name="r.text == null ? kindIcon(r.mime) : isUrl(r.text) ? 'link' : 'text'" class="kind" />
+                <span class="grow">
+                  <span class="title">{{ r.name }}</span>
+                  <span v-if="r.text != null && !isUrl(r.text)" class="sub txt">{{ r.text }}</span>
+                  <span v-else-if="r.size" class="sub num">{{ fmtSize(r.size) }}</span>
+                </span>
+                <a v-if="r.text != null && isUrl(r.text)" class="btn quiet" :href="r.text" target="_blank" rel="noopener" :aria-label="`${r.name} を開く`"><Icon name="external" size="sm" />開く</a>
+                <button v-else-if="r.text != null" class="btn quiet" type="button" :aria-label="`${r.name} をコピー`" @click="copy(r)"><Icon name="copy" size="sm" />コピー</button>
+                <button v-else class="btn icon quiet" type="button" :aria-label="`${r.name} を保存`" @click="save(() => api.downloadFile(token, r.id))"><Icon name="download" /></button>
+              </li>
+            </ul>
+            <AdSlot v-if="b.ad" :name="gi === shown.length - 1 && bi === blocks[gi].length - 1 ? 'end' : 'list'" :n="b.ad" />
+          </template>
+        </section>
+      </template>
+
+      <details class="fold hist" @toggle="openHist">
+        <summary>引いた記録<span class="val num">{{ histTotal != null ? `${histTotal.toLocaleString('ja-JP')} 回` : '' }}</span></summary>
+        <div class="body">
+          <div v-if="!hist" class="sk sk-row" aria-busy="true"><span class="sr-only">読み込み中</span></div>
+          <p v-else-if="!hist.length" class="muted small">まだありません</p>
+          <template v-else>
+            <fieldset class="seg">
+              <legend class="sr-only">表示する記録</legend>
+              <label><input v-model="histTab" type="radio" name="hist-tab" value="all" />全部</label>
+              <label><input v-model="histTab" type="radio" name="hist-tab" value="win" />当たり</label>
+              <label><input v-model="histTab" type="radio" name="hist-tab" value="lose" />ハズレ</label>
+              <label><input v-model="histTab" type="radio" name="hist-tab" value="pity" />天井</label>
+            </fieldset>
+            <section v-for="s in hist" :key="s.gacha_set_id" class="hset" :aria-labelledby="`hs-${s.gacha_set_id}`">
+              <h3 :id="`hs-${s.gacha_set_id}`" class="hname">{{ s.gacha_set_name }}</h3>
+              <p class="muted small num">{{ s.total_rolls.toLocaleString('ja-JP') }} 回 · 当たり {{ s.wins.toLocaleString('ja-JP') }} · ハズレ {{ s.loses.toLocaleString('ja-JP') }} · 天井 {{ s.pity_count.toLocaleString('ja-JP') }}</p>
+              <ul v-if="histRolls(s).length" class="list">
+                <li v-for="r in histRolls(s)" :key="r.roll_number + r.rolled_at" class="item roll">
+                  <time class="muted small num" :datetime="r.rolled_at">{{ time(r.rolled_at) }}</time>
+                  <span class="grow title" :class="{ muted: r.is_lose }">{{ r.prize_name }}</span>
+                  <span v-if="r.is_lose" class="badge">ハズレ</span>
+                  <span v-if="r.is_pity" class="badge accent">天井</span>
+                </li>
+              </ul>
+              <p v-else class="muted small">ありません</p>
+            </section>
+          </template>
+        </div>
+      </details>
+
+      <div v-if="total" class="actionbar">
+        <div class="inner">
+          <button class="btn primary big" type="button" @click="save(() => api.downloadZip(token))"><Icon name="download" />まとめて保存<span class="num">{{ page.total_files.toLocaleString('ja-JP') }}</span></button>
+        </div>
+      </div>
+    </template>
+
+    <footer class="foot small"><RouterLink to="/">ガチャボックスで作られています</RouterLink></footer>
+  </main>
 </template>
+
+<style scoped>
+.recv { display: grid; gap: var(--space-4); align-content: start; }
+.head { display: grid; gap: 2px; padding: max(var(--space-6), env(safe-area-inset-top)) 0 0; }
+.meta { min-height: var(--tap); }
+.sk-pre { width: 30%; height: 16px; }
+.sk-title { width: 45%; height: 32px; margin: 4px 0; }
+.sk-sub { width: 65%; height: 16px; }
+.sk-row { display: block; width: 100%; height: 20px; }
+.toc { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.toc-a { min-height: 44px; padding: 0 var(--space-3); border: 1px solid var(--color-input); border-radius: var(--radius-md); background: var(--color-card); color: var(--color-foreground); text-decoration: none; }
+.toc-a:hover { background: var(--color-muted); }
+.search { font-weight: 600; }
+.grp { padding-top: var(--space-2); }
+.ghead { min-height: var(--tap); }
+.gname { font-size: var(--text-md); color: var(--color-foreground); scroll-margin-top: var(--space-4); }
+.gname:focus { outline: none; }
+.rar { width: 52px; flex: none; }
+.kind { color: var(--color-muted-foreground); }
+.txt { overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.spaced { margin-top: max(0px, calc(100lvh - 12 * 61px - 24px)); }
+.hist { border-radius: var(--radius-lg); }
+.hset { display: grid; gap: var(--space-2); }
+.hname { font-size: var(--text-md); }
+.roll { min-height: 48px; }
+.roll time { flex: none; width: 88px; }
+.foot { text-align: center; padding: var(--space-6) 0; }
+.foot a { color: var(--color-muted-foreground); display: inline-flex; align-items: center; min-height: 44px; }
+</style>

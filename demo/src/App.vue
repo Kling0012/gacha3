@@ -6,7 +6,7 @@ import { runToastAction, toastAction, toastText } from './toast.ts'
 
 const route = useRoute()
 // 下のタブは上の階層の画面だけ（深い画面は戻るで上がる。回す画面は「引く」の帯を優先）
-const showTabs = computed(() => ['/local', '/me'].includes(route.path))
+const showTabs = computed(() => ['/local', '/me', '/p', '/local/history'].includes(route.path))
 function skip() { document.getElementById('main')?.focus() }
 
 // 画面が変わったら、読み上げの位置を新しい画面の見出しへ（最初の表示は除く）

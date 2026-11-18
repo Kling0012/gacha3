@@ -20,13 +20,15 @@ import { registrationOpen, user } from '../store/session.ts'
     </div>
 
     <nav class="actions" aria-label="はじめかた">
-      <RouterLink class="btn primary big" to="/local">登録なしで試す<Icon name="chevron" /></RouterLink>
+      <RouterLink v-if="user" class="btn primary big" to="/p">{{ user.username ?? user.email }} のガチャ<Icon name="chevron" /></RouterLink>
+      <RouterLink v-else class="btn primary big" to="/local">登録なしで試す<Icon name="chevron" /></RouterLink>
       <div class="sub">
         <RouterLink v-if="registrationOpen && !user" class="btn quiet" to="/signup">アカウントを作る</RouterLink>
         <RouterLink v-if="!user" class="btn quiet" to="/login">ログイン</RouterLink>
-        <RouterLink v-else class="btn quiet" to="/local">{{ user.username ?? user.email }} のガチャ</RouterLink>
+        <RouterLink v-else class="btn quiet" to="/local">この端末のガチャ</RouterLink>
         <RouterLink class="btn quiet" to="/dl/demo">受け取りページの見本</RouterLink>
       </div>
+      <p class="foot small"><RouterLink to="/privacy">プライバシーポリシー</RouterLink></p>
     </nav>
   </main>
 </template>
@@ -42,5 +44,7 @@ import { registrationOpen, user } from '../store/session.ts'
 .pv-row { display: grid; grid-template-columns: 56px 1fr auto; align-items: center; gap: var(--space-2); }
 .actions { display: grid; gap: var(--space-2); padding-bottom: var(--space-2); }
 .actions .big { justify-content: space-between; padding: 0 var(--space-6); }
+.foot { text-align: center; }
+.foot a { display: inline-flex; align-items: center; min-height: 44px; color: var(--color-muted-foreground); }
 .sub { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--space-2); }
 </style>
