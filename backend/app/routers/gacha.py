@@ -641,7 +641,7 @@ async def test_roll_gacha(
         is_free_draw=roll_data.is_free_draw
     )
 
-    return GachaRollResponse(**result)
+    return GachaRollResponse(draw_id=None, **result)
 
 
 # ============== Target Gacha History Endpoints ==============
