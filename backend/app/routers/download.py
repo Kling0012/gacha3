@@ -11,7 +11,12 @@ from typing import Optional
 from app.database import get_db
 from app.middleware.rate_limit import check_rate_limit
 from app.config import settings
-from app.services.download import prepare_target_download, get_target_by_dl_token, get_files_for_target
+from app.services.download import (
+    build_download_info_response,
+    get_files_for_target,
+    get_target_by_dl_token,
+    prepare_target_download,
+)
 from app.services.gacha_engine import get_all_gacha_history_for_target
 
 
@@ -76,30 +81,14 @@ async def get_download_info(
             detail="無効なダウンロードリンクです"
         )
 
-    if target.is_archived:
-        return {
-            "target_name": target.archived_name,
-            "is_archived": True,
-            "message": "このリンクは無効化されています"
-        }
-
-    from app.services.download import get_files_for_target
-
     files = await get_files_for_target(db, target.id)
 
-    return {
-        "target_name": target.name,
-        "is_archived": False,
-        "file_count": len(files),
-        "files": [
-            {
-                "id": f.id,
-                "original_name": f.original_name,
-                "file_size": f.file_size,
-            }
-            for f in files
-        ]
-    }
+    return build_download_info_response(
+        target=target,
+        project=target.project,
+        streamer=target.project.owner,
+        files=files,
+    )
 
 
 @router.get("/{dl_token}/gacha-history")
