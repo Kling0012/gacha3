@@ -21,6 +21,9 @@ from app.schemas.gacha import (
     GachaRollResponse,
     DistributionBonusRequest,
     FinalizeResponse,
+    ChoosePityPrizeRequest,
+    GachaPityGrantResponse,
+    GachaPityGrantListResponse,
 )
 from app.services.gacha_engine import (
     create_gacha_set,
@@ -35,6 +38,8 @@ from app.services.gacha_engine import (
     roll_gacha,
     get_target_gacha_summary,
     sync_target_distribution,
+    list_pending_pity_grants,
+    choose_pending_pity_prize,
     _load_tags_for_set,
     use_distribution_bonus,
 )
@@ -121,6 +126,7 @@ def _build_set_response(gs, prizes_list=None, prizes_copied: int = None) -> Gach
         status=gs.status,
         pity_enabled=gs.pity_enabled,
         pity_count=gs.pity_count,
+        pity_grant_type=gs.pity_grant_type,
         point_ceiling_enabled=gs.point_ceiling_enabled,
         point_ceiling_count=gs.point_ceiling_count,
         pt_per_roll=gs.pt_per_roll,
@@ -165,6 +171,7 @@ async def create_new_gacha_set(
         probability_mode=gacha_data.probability_mode,
         pity_enabled=gacha_data.pity_enabled,
         pity_count=gacha_data.pity_count,
+        pity_grant_type=gacha_data.pity_grant_type,
         point_ceiling_enabled=gacha_data.point_ceiling_enabled,
         point_ceiling_count=gacha_data.point_ceiling_count,
         pt_per_roll=gacha_data.pt_per_roll,
@@ -184,6 +191,7 @@ async def create_new_gacha_set(
         status=gacha_set.status,
         pity_enabled=gacha_set.pity_enabled,
         pity_count=gacha_set.pity_count,
+        pity_grant_type=gacha_set.pity_grant_type,
         point_ceiling_enabled=gacha_set.point_ceiling_enabled,
         point_ceiling_count=gacha_set.point_ceiling_count,
         pt_per_roll=gacha_set.pt_per_roll,
@@ -275,6 +283,7 @@ async def update_gacha_set_detail(
         probability_mode=gacha_data.probability_mode,
         pity_enabled=gacha_data.pity_enabled,
         pity_count=gacha_data.pity_count,
+        pity_grant_type=gacha_data.pity_grant_type,
         point_ceiling_enabled=gacha_data.point_ceiling_enabled,
         point_ceiling_count=gacha_data.point_ceiling_count,
         pt_per_roll=gacha_data.pt_per_roll,
@@ -591,6 +600,64 @@ async def validate_probability_config(
     tags_dict = await _load_tags_for_set(db, gacha_set)
     validation = validate_gacha_set_probability(gacha_set, list(gacha_set.prizes), tags_dict)
     return validation.to_dict()
+
+
+# ============== Choice Pity Grant Endpoints ==============
+
+
+@router.get(
+    "/projects/{project_id}/pity-grants",
+    response_model=GachaPityGrantListResponse,
+)
+async def list_project_pity_grants(
+    project_id: int,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """List pending choice-based pity grants (Project Owner only)."""
+    if not await is_project_owner(db, current_user.id, project_id):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="この操作にはプロジェクトオーナー権限が必要です",
+        )
+
+    grants = await list_pending_pity_grants(db, project_id)
+    return GachaPityGrantListResponse(
+        items=[GachaPityGrantResponse.model_validate(grant) for grant in grants],
+    )
+
+
+@router.post(
+    "/projects/{project_id}/gacha-sets/{gacha_set_id}/pity-grants/{grant_id}/choose",
+    response_model=GachaPityGrantResponse,
+)
+async def choose_pity_prize(
+    project_id: int,
+    gacha_set_id: int,
+    grant_id: int,
+    choice_data: ChoosePityPrizeRequest,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Choose and grant one pending pity prize (Project Owner only)."""
+    if not await is_project_owner(db, current_user.id, project_id):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="この操作にはプロジェクトオーナー権限が必要です",
+        )
+
+    gacha_set = await get_gacha_set_by_id(db, gacha_set_id, project_id)
+    if not gacha_set:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="ガチャセットが見つかりません")
+
+    grant = await choose_pending_pity_prize(
+        db=db,
+        project_id=project_id,
+        gacha_set_id=gacha_set_id,
+        grant_id=grant_id,
+        prize_id=choice_data.prize_id,
+    )
+    return GachaPityGrantResponse.model_validate(grant)
 
 
 # ============== Gacha Roll Endpoints ==============

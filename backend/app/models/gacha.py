@@ -1,7 +1,7 @@
 """
 Gacha-related models: GachaSet, GachaPrize, GachaDraw, GachaRoll.
 """
-from sqlalchemy import Column, Integer, String, DateTime, Boolean, Text, ForeignKey, Numeric
+from sqlalchemy import Column, Integer, String, DateTime, Boolean, Text, ForeignKey, Numeric, JSON
 from sqlalchemy.orm import relationship
 from sqlalchemy.sql import func
 from app.database import Base
@@ -27,6 +27,13 @@ class ProbabilityMode(str, enum.Enum):
     """Probability calculation mode."""
     WEIGHT = "weight"  # Weightを使用した相対確率
     FIXED = "fixed"  # タグ確率・個別固定確率を使用した絶対確率
+
+
+class PityGrantType(str, enum.Enum):
+    """Pity grant strategy."""
+
+    ALL = "all"
+    CHOICE = "choice"
 
 
 class GachaSet(Base):
@@ -56,6 +63,12 @@ class GachaSet(Base):
     )
     pity_enabled = Column(Boolean, default=False, nullable=False)  # 天井機能ON/OFF
     pity_count = Column(Integer, nullable=True)  # 天井回数
+    pity_grant_type = Column(
+        String(20),
+        default=PityGrantType.ALL.value,
+        server_default=PityGrantType.ALL.value,
+        nullable=False,
+    )
     point_ceiling_enabled = Column(Boolean, default=False, nullable=False)
     point_ceiling_count = Column(Integer, nullable=True)
     pt_per_roll = Column(Integer, nullable=True)
@@ -175,3 +188,22 @@ class GachaRoll(Base):
 
     def __repr__(self):
         return f"<GachaRoll(id={self.id}, target_id={self.target_id}, prize_id={self.gacha_prize_id})>"
+
+
+class GachaPityGrant(Base):
+    """Pending choice-based pity grant."""
+
+    __tablename__ = "gacha_pity_grants"
+
+    id = Column(Integer, primary_key=True, index=True)
+    gacha_set_id = Column(Integer, ForeignKey("gacha_sets.id"), nullable=False, index=True)
+    target_id = Column(Integer, ForeignKey("targets.id"), nullable=False, index=True)
+    candidate_prize_ids = Column(JSON, nullable=False, default=list)
+    selected_prize_id = Column(Integer, ForeignKey("gacha_prizes.id"), nullable=True)
+    status = Column(String(20), default="pending", nullable=False, index=True)
+    chosen_at = Column(DateTime(timezone=True), nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+    gacha_set = relationship("GachaSet", lazy="raise")
+    target = relationship("Target", lazy="raise")
+    selected_prize = relationship("GachaPrize", lazy="raise")

@@ -74,6 +74,7 @@ class GachaSetCreate(GachaSetBase):
     """Schema for creating a gacha set."""
     pity_enabled: bool = False
     pity_count: Optional[int] = Field(None, ge=1, description="天井回数")
+    pity_grant_type: str = Field(default="all", pattern="^(all|choice)$")
     point_ceiling_enabled: bool = False
     point_ceiling_count: Optional[int] = Field(None, ge=1)
     pt_per_roll: Optional[int] = Field(None, ge=1)
@@ -98,6 +99,7 @@ class GachaSetUpdate(BaseModel):
     )
     pity_enabled: Optional[bool] = None
     pity_count: Optional[int] = Field(None, ge=1)
+    pity_grant_type: Optional[str] = Field(None, pattern="^(all|choice)$")
     point_ceiling_enabled: Optional[bool] = None
     point_ceiling_count: Optional[int] = Field(None, ge=1)
     pt_per_roll: Optional[int] = Field(None, ge=1)
@@ -114,6 +116,7 @@ class GachaSetResponse(GachaSetBase):
     status: str
     pity_enabled: bool = False
     pity_count: Optional[int] = None
+    pity_grant_type: str = "all"
     point_ceiling_enabled: bool = False
     point_ceiling_count: Optional[int] = None
     pt_per_roll: Optional[int] = None
@@ -177,6 +180,34 @@ class DistributionBonusRequest(BaseModel):
     """Schema for using a distribution boss bonus."""
 
     target_id: int = Field(..., description="対象者ID")
+
+
+class ChoosePityPrizeRequest(BaseModel):
+    """Schema for choosing a pending pity prize."""
+
+    prize_id: int
+
+
+class GachaPityGrantResponse(BaseModel):
+    """Schema for a choice-based pity grant."""
+
+    id: int
+    gacha_set_id: int
+    target_id: int
+    candidate_prize_ids: List[int]
+    selected_prize_id: Optional[int] = None
+    status: str
+    chosen_at: Optional[datetime] = None
+    created_at: datetime
+
+    class Config:
+        from_attributes = True
+
+
+class GachaPityGrantListResponse(BaseModel):
+    """Schema for pending choice-based pity grants."""
+
+    items: List[GachaPityGrantResponse]
 
 
 class GachaRollResult(BaseModel):
