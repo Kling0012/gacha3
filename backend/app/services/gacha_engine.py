@@ -27,6 +27,53 @@ from app.services.probability_service import (
 )
 
 
+def _validate_bundle_settings(
+    pt_per_roll: Optional[int],
+    bundle_count: Optional[int],
+    bundle_price: Optional[int],
+) -> None:
+    if bundle_price is None:
+        return
+
+    bundle = {
+        "pt_per_roll": pt_per_roll,
+        "bundle_count": bundle_count,
+        "bundle_price": bundle_price,
+    }
+    if bundle_count is None or pt_per_roll is None:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail={
+                "bundle": bundle,
+                "reason": "Bundle price requires points per roll and bundle count",
+            },
+        )
+    if bundle_count < 2:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail={
+                "bundle": bundle,
+                "reason": "Bundle must contain at least 2 rolls",
+            },
+        )
+    if bundle_price <= 0:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail={
+                "bundle": bundle,
+                "reason": "Bundle price must be positive",
+            },
+        )
+    if bundle_price >= pt_per_roll * bundle_count:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail={
+                "bundle": bundle,
+                "reason": "Bundle price must be lower than the individual roll total",
+            },
+        )
+
+
 async def get_gacha_set_by_id(
     db: AsyncSession,
     gacha_set_id: int,
@@ -81,10 +128,12 @@ async def create_gacha_set(
     point_ceiling_count: Optional[int] = None,
     pt_per_roll: Optional[int] = None,
     bundle_count: Optional[int] = None,
+    bundle_price: Optional[int] = None,
     completion_pt: Optional[int] = None,
     free_roll_count: Optional[int] = None
 ) -> GachaSet:
     """Create a new gacha set with draw mode and probability mode."""
+    _validate_bundle_settings(pt_per_roll, bundle_count, bundle_price)
     gacha_set = GachaSet(
         project_id=project_id,
         name=name,
@@ -97,6 +146,7 @@ async def create_gacha_set(
         point_ceiling_count=point_ceiling_count if point_ceiling_enabled else None,
         pt_per_roll=pt_per_roll,
         bundle_count=bundle_count,
+        bundle_price=bundle_price,
         completion_pt=completion_pt,
         free_roll_count=free_roll_count or 0,
         status=GachaSetStatus.DRAFT.value
@@ -136,6 +186,9 @@ async def copy_gacha_set(
         pity_count=source_set.pity_count,
         point_ceiling_enabled=source_set.point_ceiling_enabled,
         point_ceiling_count=source_set.point_ceiling_count,
+        pt_per_roll=source_set.pt_per_roll,
+        bundle_count=source_set.bundle_count,
+        bundle_price=source_set.bundle_price,
         status=GachaSetStatus.DRAFT.value
     )
 
@@ -176,6 +229,7 @@ async def update_gacha_set(
     point_ceiling_count: Optional[int] = None,
     pt_per_roll: Optional[int] = None,
     bundle_count: Optional[int] = None,
+    bundle_price: Optional[int] = None,
     completion_pt: Optional[int] = None,
     free_roll_count: Optional[int] = None
 ) -> GachaSet:
@@ -194,6 +248,12 @@ async def update_gacha_set(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="既にガチャ実行履歴があるため編集できません。複製して新しいセットを作成してください。"
         )
+
+    _validate_bundle_settings(
+        pt_per_roll if pt_per_roll is not None else gacha_set.pt_per_roll,
+        bundle_count if bundle_count is not None else gacha_set.bundle_count,
+        bundle_price if bundle_price is not None else gacha_set.bundle_price,
+    )
 
     if name is not None:
         gacha_set.name = name
@@ -219,6 +279,8 @@ async def update_gacha_set(
         gacha_set.pt_per_roll = pt_per_roll
     if bundle_count is not None:
         gacha_set.bundle_count = bundle_count
+    if bundle_price is not None:
+        gacha_set.bundle_price = bundle_price
     if completion_pt is not None:
         gacha_set.completion_pt = completion_pt
     if free_roll_count is not None:
