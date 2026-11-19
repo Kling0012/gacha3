@@ -1,6 +1,6 @@
 """Distribution service for owner-scoped link listings."""
 
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.distribution import Distribution
@@ -57,3 +57,19 @@ async def list_my_links(db: AsyncSession, user_id: int) -> list[MyLinkResponse]:
         )
 
     return items
+
+
+async def delete_my_link(db: AsyncSession, distribution_id: int, user_id: int) -> bool:
+    """Delete a distribution link for a project owned by the specified user."""
+    result = await db.execute(
+        delete(Distribution)
+        .where(
+            Distribution.id == distribution_id,
+            Distribution.project_id.in_(
+                select(Project.id).where(Project.created_by == user_id)
+            ),
+        )
+        .execution_options(synchronize_session=False)
+    )
+    await db.commit()
+    return result.rowcount > 0

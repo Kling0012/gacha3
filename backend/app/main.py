@@ -179,6 +179,12 @@ app.include_router(tags.router, prefix="/api", tags=["tags"])
 app.include_router(targets.router, prefix="/api", tags=["targets"])
 app.include_router(download.router, prefix="/api/download", tags=["download"])
 app.include_router(my_links.router, prefix="/api/my-links", tags=["my-links"])
+app.add_api_route(
+    "/api/my-links/{distribution_id}",
+    my_links.delete_my_link_route,
+    methods=["DELETE"],
+    status_code=status.HTTP_204_NO_CONTENT,
+)
 # サイトユーザー管理: cookie認証（super_admin 必須）
 app.include_router(
     admin.router,
