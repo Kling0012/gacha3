@@ -658,7 +658,7 @@ async def _get_roll_target(
     project_id: int,
     gacha_set_id: int,
     target_id: int,
-) -> Target:
+) -> Optional[Target]:
     """ガチャセットと対象者が要求元プロジェクトの物であることを確かめる。"""
     gacha_set_project_id = await db.scalar(
         select(GachaSet.project_id).where(GachaSet.id == gacha_set_id)
@@ -666,8 +666,7 @@ async def _get_roll_target(
     target = await db.get(Target, target_id)
     if (
         gacha_set_project_id != project_id
-        or target is None
-        or target.project_id != project_id
+        or (target is not None and target.project_id != project_id)
     ):
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
