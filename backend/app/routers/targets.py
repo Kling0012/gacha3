@@ -21,6 +21,7 @@ from app.schemas.target import (
 )
 from app.services.target import (
     get_project_targets,
+    get_project_targets_total_pt_spent,
     get_target_by_id,
     create_target,
     update_target_name,
@@ -96,6 +97,9 @@ async def list_targets(
         )
 
     targets = await get_project_targets(db, project_id, include_archived)
+    total_pt_spent_by_target = await get_project_targets_total_pt_spent(
+        db, project_id
+    )
 
     items = []
     for t in targets:
@@ -115,7 +119,8 @@ async def list_targets(
             created_at=t.created_at,
             updated_at=t.updated_at,
             prize_count=stats["prize_count"],
-            file_count=stats["file_count"]
+            file_count=stats["file_count"],
+            total_pt_spent=total_pt_spent_by_target.get(t.id, 0)
         ))
 
     return TargetListResponse(items=items, total=len(items))

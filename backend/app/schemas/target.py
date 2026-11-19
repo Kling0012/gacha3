@@ -33,6 +33,7 @@ class TargetResponse(BaseModel):
     updated_at: Optional[datetime] = None
     prize_count: int = 0  # Number of prizes won
     file_count: int = 0   # Number of unique files won
+    total_pt_spent: int = 0  # Total points spent across gacha rolls
 
     class Config:
         from_attributes = True
