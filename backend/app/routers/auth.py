@@ -199,6 +199,8 @@ class RegisterRequest(BaseModel):
     password: str
     username: Optional[str] = None
 
+    model_config = ConfigDict(extra="ignore")
+
 
 @router.get("/registration")
 async def get_registration_status():
@@ -210,6 +212,7 @@ async def get_registration_status():
 async def register(
     response: Response,
     data: RegisterRequest,
+    request: Request,
     db: AsyncSession = Depends(get_db)
 ):
     """
@@ -218,6 +221,8 @@ async def register(
     OPEN_REGISTRATION が false の間は 403 で拒否する。
     招待経由の登録 (/invite/register) はこの設定の影響を受けない。
     """
+    await check_rate_limit(request, settings.REGISTER_RATE_LIMIT_PER_MINUTE, "register")
+
     if not settings.OPEN_REGISTRATION:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
@@ -235,6 +240,12 @@ async def register(
             detail="パスワードは100文字以下で入力してください"
         )
 
+    if await get_user_by_email(db, str(data.email)):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="このメールアドレスは既に使用されています"
+        )
+
     user = await create_user(
         db=db,
         email=str(data.email),
@@ -243,9 +254,7 @@ async def register(
     )
 
     access_token = generate_auth_token(user)
-    refresh_token = create_refresh_token(user.id)
     set_auth_cookie(response, access_token)
-    set_refresh_cookie(response, refresh_token)
 
     return AuthResponse(
         access_token=access_token,
@@ -348,8 +357,10 @@ async def get_me(
     """
     Get the current authenticated user's info.
     """
+    user = UserResponse.model_validate(current_user)
     return {
-        "user": UserResponse.model_validate(current_user)
+        **user.model_dump(mode="json"),
+        "user": user,
     }
 
 
