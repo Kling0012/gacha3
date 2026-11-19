@@ -5,6 +5,7 @@ Supports weight and fixed probability modes.
 """
 import random
 import secrets
+import copy
 from decimal import Decimal
 from datetime import datetime, timezone
 from sqlalchemy.exc import IntegrityError
@@ -130,7 +131,8 @@ async def create_gacha_set(
     bundle_count: Optional[int] = None,
     bundle_price: Optional[int] = None,
     completion_pt: Optional[int] = None,
-    free_roll_count: Optional[int] = None
+    free_roll_count: Optional[int] = None,
+    pity_rules: Optional[List[Dict]] = None,
 ) -> GachaSet:
     """Create a new gacha set with draw mode and probability mode."""
     _validate_bundle_settings(pt_per_roll, bundle_count, bundle_price)
@@ -142,6 +144,7 @@ async def create_gacha_set(
         probability_mode=probability_mode,
         pity_enabled=pity_enabled,
         pity_count=pity_count if pity_enabled else None,
+        pity_rules=pity_rules,
         point_ceiling_enabled=point_ceiling_enabled,
         point_ceiling_count=point_ceiling_count if point_ceiling_enabled else None,
         pt_per_roll=pt_per_roll,
@@ -163,10 +166,11 @@ async def copy_gacha_set(
     db: AsyncSession,
     source_set_id: int,
     new_name: Optional[str] = None,
-    draw_mode: Optional[str] = None
+    draw_mode: Optional[str] = None,
+    project_id: Optional[int] = None,
 ) -> GachaSet:
     """Copy a gacha set with all its prizes."""
-    source_set = await get_gacha_set_by_id(db, source_set_id)
+    source_set = await get_gacha_set_by_id(db, source_set_id, project_id)
 
     if not source_set:
         raise HTTPException(
@@ -184,6 +188,7 @@ async def copy_gacha_set(
         source_set_id=source_set.id,
         pity_enabled=source_set.pity_enabled,
         pity_count=source_set.pity_count,
+        pity_rules=copy.deepcopy(source_set.pity_rules),
         point_ceiling_enabled=source_set.point_ceiling_enabled,
         point_ceiling_count=source_set.point_ceiling_count,
         pt_per_roll=source_set.pt_per_roll,
@@ -231,10 +236,12 @@ async def update_gacha_set(
     bundle_count: Optional[int] = None,
     bundle_price: Optional[int] = None,
     completion_pt: Optional[int] = None,
-    free_roll_count: Optional[int] = None
+    free_roll_count: Optional[int] = None,
+    pity_rules: Optional[List[Dict]] = None,
+    project_id: Optional[int] = None,
 ) -> GachaSet:
     """Update a gacha set. Only allowed if no rolls exist."""
-    gacha_set = await get_gacha_set_by_id(db, gacha_set_id)
+    gacha_set = await get_gacha_set_by_id(db, gacha_set_id, project_id)
 
     if not gacha_set:
         raise HTTPException(
@@ -265,6 +272,8 @@ async def update_gacha_set(
         gacha_set.pity_enabled = pity_enabled
     if pity_count is not None:
         gacha_set.pity_count = pity_count
+    if pity_rules is not None:
+        gacha_set.pity_rules = pity_rules
     if pity_enabled is False:
         gacha_set.pity_count = None
     if probability_mode is not None:

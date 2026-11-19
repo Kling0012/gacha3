@@ -2,8 +2,8 @@
 Gacha-related Pydantic schemas.
 """
 from datetime import datetime
-from typing import Optional, List
-from pydantic import BaseModel, Field, model_validator
+from typing import Any, Dict, Optional, List
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 
 # ============== Gacha Prize Schemas ==============
@@ -54,6 +54,41 @@ class GachaPrizeResponse(GachaPrizeBase):
 
 # ============== Gacha Set Schemas ==============
 
+PITY_RULE_TYPES = {"per_draw", "every_n", "total_count"}
+
+
+class PityRule(BaseModel):
+    """Validation schema for a single pity rule."""
+
+    type: str
+    index: int = Field(..., ge=0)
+    total_count: Optional[int] = Field(None, ge=1)
+    every_n: Optional[int] = Field(None, ge=1)
+    draw_count: Optional[int] = Field(None, ge=1)
+    minimum_count: Optional[int] = Field(None, ge=0)
+    prize_ids: Optional[List[int]] = None
+    tag_ids: Optional[List[int]] = None
+
+    @model_validator(mode="after")
+    def validate_rule(self) -> "PityRule":
+        if self.type not in PITY_RULE_TYPES:
+            raise ValueError(f"unknown pity rule type: {self.type}")
+        if self.type == "total_count" and self.total_count is None:
+            raise ValueError("total_count is required for total_count pity rule")
+        if self.type == "every_n" and self.every_n is None:
+            raise ValueError("every_n is required for every_n pity rule")
+        if self.type == "per_draw" and (self.draw_count is None or self.minimum_count is None):
+            raise ValueError("draw_count and minimum_count are required for per_draw pity rule")
+        return self
+
+
+def _validate_pity_rules(value):
+    if value is None:
+        return value
+    for rule in value:
+        PityRule.model_validate(rule)
+    return value
+
 class GachaSetBase(BaseModel):
     """Base gacha set schema."""
     name: str = Field(..., min_length=1, max_length=255)
@@ -74,6 +109,7 @@ class GachaSetCreate(GachaSetBase):
     """Schema for creating a gacha set."""
     pity_enabled: bool = False
     pity_count: Optional[int] = Field(None, ge=1, description="天井回数")
+    pity_rules: Optional[List[Dict[str, Any]]] = None
     point_ceiling_enabled: bool = False
     point_ceiling_count: Optional[int] = Field(None, ge=1)
     pt_per_roll: Optional[int] = Field(None, ge=1)
@@ -81,6 +117,11 @@ class GachaSetCreate(GachaSetBase):
     bundle_price: Optional[int] = None
     completion_pt: Optional[int] = Field(None, ge=1)
     free_roll_count: Optional[int] = Field(None, ge=1)
+
+    @field_validator("pity_rules")
+    @classmethod
+    def validate_pity_rules(cls, value):
+        return _validate_pity_rules(value)
 
 
 class GachaSetUpdate(BaseModel):
@@ -99,6 +140,7 @@ class GachaSetUpdate(BaseModel):
     )
     pity_enabled: Optional[bool] = None
     pity_count: Optional[int] = Field(None, ge=1)
+    pity_rules: Optional[List[Dict[str, Any]]] = None
     point_ceiling_enabled: Optional[bool] = None
     point_ceiling_count: Optional[int] = Field(None, ge=1)
     pt_per_roll: Optional[int] = Field(None, ge=1)
@@ -106,6 +148,11 @@ class GachaSetUpdate(BaseModel):
     bundle_price: Optional[int] = None
     completion_pt: Optional[int] = Field(None, ge=1)
     free_roll_count: Optional[int] = Field(None, ge=1)
+
+    @field_validator("pity_rules")
+    @classmethod
+    def validate_pity_rules(cls, value):
+        return _validate_pity_rules(value)
 
 
 class GachaSetResponse(GachaSetBase):
@@ -116,6 +163,7 @@ class GachaSetResponse(GachaSetBase):
     status: str
     pity_enabled: bool = False
     pity_count: Optional[int] = None
+    pity_rules: Optional[List[Dict[str, Any]]] = None
     point_ceiling_enabled: bool = False
     point_ceiling_count: Optional[int] = None
     pt_per_roll: Optional[int] = None
