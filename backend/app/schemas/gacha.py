@@ -164,6 +164,7 @@ class GachaRollRequest(BaseModel):
     count: Optional[int] = Field(None, ge=1, le=1000, description="ガチャを回す回数（1〜1000）")
     pt: Optional[int] = Field(None, ge=1, le=1000, description="消費ptで指定するガチャ回数（1〜1000）")
     is_free_draw: bool = False
+    haipos: bool = False
 
     @model_validator(mode="after")
     def validate_roll_quantity(self) -> "GachaRollRequest":
