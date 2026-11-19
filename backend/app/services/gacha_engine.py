@@ -13,7 +13,7 @@ from sqlalchemy.orm import selectinload
 from typing import Optional, List, Dict
 from fastapi import HTTPException, status
 
-from app.models.gacha import GachaSet, GachaPrize, GachaRoll, GachaSetStatus, DrawMode, ProbabilityMode
+from app.models.gacha import GachaSet, GachaPrize, GachaRoll, GachaSetStatus, DrawMode, ProbabilityMode, PityGrant, PityGrantStatus
 from app.models.target import Target
 from app.models.distribution import Distribution
 from app.models.file import File
@@ -701,6 +701,21 @@ async def roll_gacha(
     )
     already_owned_prize_ids = set(row[0] for row in existing_prize_ids_result.fetchall())
 
+    pending_pity_grants_result = await db.execute(
+        select(PityGrant)
+        .where(
+            PityGrant.gacha_set_id == gacha_set_id,
+            PityGrant.target_id == target_id,
+            PityGrant.status == PityGrantStatus.PENDING.value,
+        )
+        .order_by(PityGrant.id)
+    )
+    pending_pity_grants = (
+        []
+        if is_test
+        else list(pending_pity_grants_result.scalars().all())
+    )
+
     current_points = await db.scalar(
         select(func.coalesce(func.sum(GachaPrize.point_value), 0))
         .join(GachaRoll, GachaRoll.gacha_prize_id == GachaPrize.id)
@@ -781,8 +796,54 @@ async def roll_gacha(
     new_file_ids_this_session = set()  # Track files won in this roll session
     new_prize_ids_this_session = set()  # Track file-less prizes won in this roll session
 
-    for i in range(count):
-        roll_number = current_count + i + 1
+    delivered_pending_grants = 0
+    for grant in pending_pity_grants[:count]:
+        owned_file_ids = already_owned_file_ids | new_file_ids_this_session
+        prize_candidates = _collect_pity_prizes(owned_file_ids)
+        if not prize_candidates:
+            break
+        prize = prize_candidates[0]
+        roll_number = current_count + actual_rolls + 1
+        db.add(
+            GachaRoll(
+                gacha_set_id=gacha_set_id,
+                target_id=target_id,
+                gacha_prize_id=prize.id,
+                roll_number=roll_number,
+                is_pity=True,
+                is_free_draw=is_free_draw,
+                pt_spent=1 if pt_spent else 0,
+            )
+        )
+        grant.status = PityGrantStatus.GRANTED.value
+        grant.granted_at = datetime.now(timezone.utc)
+        new_file_ids_this_session.add(prize.file_id)
+        results.append(
+            {
+                "roll_number": roll_number,
+                "prize_id": prize.id,
+                "prize_name": prize.name,
+                "is_lose": False,
+                "is_pity": True,
+                "is_new": prize.file_id not in already_owned_file_ids,
+                "file_id": prize.file_id,
+                "lose_message": None,
+                "tag": _tag_dict(prize),
+                "prize": {
+                    "id": prize.id,
+                    "name": prize.name,
+                    "is_lose": False,
+                    "lose_message": None,
+                },
+            }
+        )
+        won_files.append(prize.file_id)
+        _consume_stock(prize)
+        actual_rolls += 1
+        delivered_pending_grants += 1
+
+    for _ in range(count - delivered_pending_grants):
+        roll_number = current_count + actual_rolls + 1
 
         # Check pity: if target reaches pity_count, give all remaining un-won prizes
         if gacha_set.pity_enabled and gacha_set.pity_count and roll_number >= gacha_set.pity_count and not pity_triggered:
@@ -899,6 +960,22 @@ async def roll_gacha(
 
         # Find un-won non-lose prizes in this set with stock remaining
         unwon_prizes = _collect_pity_prizes(target_won_files)
+
+        if not unwon_prizes and not pending_pity_grants:
+            has_unwon_prizes = any(
+                not prize.is_lose
+                and prize.file_id is not None
+                and prize.file_id not in target_won_files
+                for prize in gacha_set.prizes
+            )
+            if has_unwon_prizes:
+                db.add(
+                    PityGrant(
+                        gacha_set_id=gacha_set_id,
+                        target_id=target_id,
+                        status=PityGrantStatus.PENDING.value,
+                    )
+                )
 
         pity_roll_number = current_count + actual_rolls + 1
         for prize in unwon_prizes:
