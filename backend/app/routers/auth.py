@@ -190,12 +190,70 @@ async def get_current_super_admin(
     return current_user
 
 
-# ==================== Login/Logout ====================
+# ==================== Registration ====================
+
+class RegisterRequest(BaseModel):
+    """招待なしの一般登録リクエスト。"""
+    email: EmailStr
+    password: str
+    username: Optional[str] = None
+
 
 @router.get("/registration")
 async def get_registration_status():
     """Return whether registration is currently open."""
     return {"open": settings.OPEN_REGISTRATION}
+
+
+@router.post("/register", response_model=AuthResponse, status_code=status.HTTP_201_CREATED)
+async def register(
+    response: Response,
+    data: RegisterRequest,
+    db: AsyncSession = Depends(get_db)
+):
+    """
+    Register a new user without an invitation.
+
+    OPEN_REGISTRATION が false の間は 403 で拒否する。
+    招待経由の登録 (/invite/register) はこの設定の影響を受けない。
+    """
+    if not settings.OPEN_REGISTRATION:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="新規登録は受け付けていません"
+        )
+
+    if len(data.password) < 8:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="パスワードは8文字以上で入力してください"
+        )
+    if len(data.password) > 100:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="パスワードは100文字以下で入力してください"
+        )
+
+    user = await create_user(
+        db=db,
+        email=str(data.email),
+        password=data.password,
+        username=data.username
+    )
+
+    access_token = generate_auth_token(user)
+    refresh_token = create_refresh_token(user.id)
+    set_auth_cookie(response, access_token)
+    set_refresh_cookie(response, refresh_token)
+
+    return AuthResponse(
+        access_token=access_token,
+        token_type="bearer",
+        user=UserResponse.model_validate(user)
+    )
+
+
+# ==================== Login/Logout ====================
 
 @router.post("/login", response_model=AuthResponse)
 async def login(

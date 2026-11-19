@@ -238,7 +238,9 @@ tukuru/
 ## 📡 API エンドポイント
 
 ### 認証
-- `POST /api/auth/register` - ユーザー登録
+- `POST /api/auth/register` - ユーザー登録（`OPEN_REGISTRATION=false` の間は 403）
+- `GET /api/auth/registration` - 一般登録の開放状況（`{"open": bool}`）
+- `POST /api/auth/invite/register` - 招待トークンによる登録（`OPEN_REGISTRATION` の影響を受けない）
 - `POST /api/auth/login` - ログイン
 - `GET /api/auth/me` - 現在のユーザー情報
 
