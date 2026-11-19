@@ -19,6 +19,7 @@ from app.schemas.gacha import (
     GachaPrizeUpdate,
     GachaRollRequest,
     GachaRollResponse,
+    DistributionBonusRequest,
     FinalizeResponse,
 )
 from app.services.gacha_engine import (
@@ -35,6 +36,7 @@ from app.services.gacha_engine import (
     get_target_gacha_summary,
     sync_target_distribution,
     _load_tags_for_set,
+    use_distribution_bonus,
 )
 from app.services.probability_service import validate_gacha_set_probability
 from app.services.project import is_project_owner
@@ -662,6 +664,30 @@ async def test_roll_gacha(
     )
 
     return GachaRollResponse(**result)
+
+
+@router.post("/projects/{project_id}/gacha-sets/{gacha_set_id}/distribution-bonus")
+async def use_gacha_distribution_bonus(
+    project_id: int,
+    gacha_set_id: int,
+    roll_data: DistributionBonusRequest,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Use the distribution boss bonus (Project Owner only)."""
+    if not await is_project_owner(db, current_user.id, project_id):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="この操作にはプロジェクトオーナー権限が必要です",
+        )
+
+    await use_distribution_bonus(
+        db=db,
+        project_id=project_id,
+        gacha_set_id=gacha_set_id,
+        target_id=roll_data.target_id,
+    )
+    return {"used": True}
 
 
 # ============== Target Gacha History Endpoints ==============

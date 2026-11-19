@@ -172,6 +172,12 @@ class GachaRollRequest(BaseModel):
         return self
 
 
+class DistributionBonusRequest(BaseModel):
+    """Schema for using a distribution boss bonus."""
+
+    target_id: int = Field(..., description="対象者ID")
+
+
 class GachaRollResult(BaseModel):
     """Schema for single gacha roll result."""
     roll_number: int

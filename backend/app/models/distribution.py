@@ -5,6 +5,7 @@ from sqlalchemy import Column, Integer, String, DateTime, Boolean, ForeignKey, J
 from sqlalchemy.orm import relationship
 from sqlalchemy.sql import func
 from app.database import Base
+from sqlalchemy import UniqueConstraint
 
 
 class Distribution(Base):
@@ -36,3 +37,20 @@ class Distribution(Base):
 
     def __repr__(self):
         return f"<Distribution(id={self.id}, target_id={self.target_id}, file_count={len(self.file_ids)})>"
+
+
+class DistributionBonusUse(Base):
+    """Record of a distribution boss bonus used for one listener and gacha set."""
+
+    __tablename__ = "distribution_bonus_uses"
+    __table_args__ = (
+        UniqueConstraint("gacha_set_id", "target_id", name="uq_distribution_bonus_uses_gacha_target"),
+    )
+
+    id = Column(Integer, primary_key=True, index=True)
+    gacha_set_id = Column(Integer, ForeignKey("gacha_sets.id", ondelete="CASCADE"), nullable=False, index=True)
+    target_id = Column(Integer, ForeignKey("targets.id", ondelete="CASCADE"), nullable=False, index=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+    def __repr__(self):
+        return f"<DistributionBonusUse(id={self.id}, gacha_set_id={self.gacha_set_id}, target_id={self.target_id})>"
