@@ -124,6 +124,7 @@ def _build_set_response(gs, prizes_list=None, prizes_copied: int = None) -> Gach
         status=gs.status,
         pity_enabled=gs.pity_enabled,
         pity_count=gs.pity_count,
+        pity_rules=gs.pity_rules,
         point_ceiling_enabled=gs.point_ceiling_enabled,
         point_ceiling_count=gs.point_ceiling_count,
         pt_per_roll=gs.pt_per_roll,
@@ -169,6 +170,7 @@ async def create_new_gacha_set(
         probability_mode=gacha_data.probability_mode,
         pity_enabled=gacha_data.pity_enabled,
         pity_count=gacha_data.pity_count,
+        pity_rules=gacha_data.pity_rules,
         point_ceiling_enabled=gacha_data.point_ceiling_enabled,
         point_ceiling_count=gacha_data.point_ceiling_count,
         pt_per_roll=gacha_data.pt_per_roll,
@@ -189,6 +191,7 @@ async def create_new_gacha_set(
         status=gacha_set.status,
         pity_enabled=gacha_set.pity_enabled,
         pity_count=gacha_set.pity_count,
+        pity_rules=gacha_set.pity_rules,
         point_ceiling_enabled=gacha_set.point_ceiling_enabled,
         point_ceiling_count=gacha_set.point_ceiling_count,
         pt_per_roll=gacha_set.pt_per_roll,
@@ -275,12 +278,14 @@ async def update_gacha_set_detail(
     gacha_set = await update_gacha_set(
         db=db,
         gacha_set_id=gacha_set_id,
+        project_id=project_id,
         name=gacha_data.name,
         description=gacha_data.description,
         draw_mode=gacha_data.draw_mode,
         probability_mode=gacha_data.probability_mode,
         pity_enabled=gacha_data.pity_enabled,
         pity_count=gacha_data.pity_count,
+        pity_rules=gacha_data.pity_rules,
         point_ceiling_enabled=gacha_data.point_ceiling_enabled,
         point_ceiling_count=gacha_data.point_ceiling_count,
         pt_per_roll=gacha_data.pt_per_roll,
@@ -317,7 +322,8 @@ async def copy_gacha_set_endpoint(
         db=db,
         source_set_id=gacha_set_id,
         new_name=new_name,
-        draw_mode=draw_mode
+        draw_mode=draw_mode,
+        project_id=project_id,
     )
 
     return _build_set_response(new_set, prizes_copied=len(new_set.prizes) if new_set.prizes else 0)
