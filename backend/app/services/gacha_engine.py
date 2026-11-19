@@ -9,7 +9,7 @@ from decimal import Decimal
 from datetime import datetime, timezone
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select, func, text
+from sqlalchemy import select, func, or_, text
 from sqlalchemy.orm import selectinload
 from typing import Optional, List, Dict
 from fastapi import HTTPException, status
@@ -976,8 +976,10 @@ async def roll_gacha(
     current_count = await db.scalar(
         select(func.count(GachaRoll.id)).where(
             GachaRoll.gacha_set_id == gacha_set_id,
-            GachaRoll.target_id == target_id
+            GachaRoll.target_id == target_id,
         )
+        .join(GachaDraw, GachaRoll.draw_id == GachaDraw.id, isouter=True)
+        .where(or_(GachaDraw.id.is_(None), GachaDraw.kind != "comp"))
     ) or 0
 
     # Get file_ids the target already owns in this gacha set for is_new check
