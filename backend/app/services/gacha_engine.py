@@ -972,11 +972,15 @@ async def roll_gacha(
 
         return all((remaining_stock_by_file_id.get(file_id) or 0) <= 0 for file_id in winning_prize_file_ids)
 
-    # Get current roll count for target in this set
+    # Get current roll count for target in this set.
+    # Completed collection draws are not part of cumulative pity.
     current_count = await db.scalar(
-        select(func.count(GachaRoll.id)).where(
+        select(func.count(GachaRoll.id))
+        .outerjoin(GachaDraw, GachaRoll.draw_id == GachaDraw.id)
+        .where(
             GachaRoll.gacha_set_id == gacha_set_id,
-            GachaRoll.target_id == target_id
+            GachaRoll.target_id == target_id,
+            GachaDraw.id.is_(None) | (GachaDraw.kind != "comp"),
         )
     ) or 0
 
@@ -1087,7 +1091,7 @@ async def roll_gacha(
     draw_id = None
 
     if not is_test and create_draw:
-        draw = GachaDraw(gacha_set_id=gacha_set_id, target_id=target_id)
+        draw = GachaDraw(gacha_set_id=gacha_set_id, target_id=target_id, kind="normal")
         db.add(draw)
         await db.flush()
         draw_id = draw.id
