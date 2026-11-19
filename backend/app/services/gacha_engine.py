@@ -584,6 +584,7 @@ async def roll_gacha(
     count: int,
     is_test: bool = False,
     is_free_draw: bool = False,
+    haipos: bool = False,
     pt_spent: int = 0,
     create_draw: bool = False,
 ) -> dict:
@@ -621,6 +622,15 @@ async def roll_gacha(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="ガチャセットに景品が登録されていません"
         )
+
+    free_roll_count = gacha_set.free_roll_count if haipos else 0
+    if haipos and free_roll_count <= 0:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="このガチャセットではビラ配布の無料ガチャを使用できません"
+        )
+
+    total_count = count + free_roll_count
 
     # Advisory lock: serialize concurrent rolls on the same gacha set
     # Uses pg_advisory_xact_lock which auto-releases on commit/rollback
@@ -787,13 +797,13 @@ async def roll_gacha(
     # Check pity (天井)
     pity_triggered = False
     if gacha_set.pity_enabled and gacha_set.pity_count:
-        rolls_after = current_count + count
+        rolls_after = current_count + total_count
         if rolls_after >= gacha_set.pity_count:
             pity_triggered = True
 
     point_ceiling_triggered = False
 
-    if gacha_set.is_exhaustible and not pity_triggered and count > len(available_prizes):
+    if gacha_set.is_exhaustible and not pity_triggered and total_count > len(available_prizes):
         scope_label = "セット" if gacha_set.is_exhaustible_set else "対象者"
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -847,8 +857,9 @@ async def roll_gacha(
         await db.flush()
         draw_id = draw.id
 
-    for i in range(count):
+    for i in range(total_count):
         roll_number = current_count + i + 1
+        current_roll_is_free = is_free_draw or i >= count
 
         # Check pity: if target reaches pity_count, give all remaining un-won prizes
         if gacha_set.pity_enabled and gacha_set.pity_count and roll_number >= gacha_set.pity_count and not pity_triggered:
@@ -878,7 +889,7 @@ async def roll_gacha(
             gacha_set, list(gacha_set.prizes), tags_dict, available_ids
         )
         selected_prize = weighted_random_select(current_available, probabilities)
-        if not is_free_draw:
+        if not current_roll_is_free:
             request_points += selected_prize.point_value
 
         # Record roll (skip if test mode)
@@ -889,8 +900,8 @@ async def roll_gacha(
                 gacha_prize_id=selected_prize.id,
                 roll_number=roll_number,
                 is_pity=False,
-                is_free_draw=is_free_draw,
-                pt_spent=1 if pt_spent else 0,
+                is_free_draw=current_roll_is_free,
+                pt_spent=1 if pt_spent and not current_roll_is_free else 0,
                 draw_id=draw_id,
             )
             db.add(roll)
@@ -943,7 +954,7 @@ async def roll_gacha(
         _consume_stock(selected_prize)
 
     if gacha_set.point_ceiling_enabled and gacha_set.point_ceiling_count:
-        if current_points + (0 if is_free_draw else request_points) >= gacha_set.point_ceiling_count:
+        if current_points + request_points >= gacha_set.point_ceiling_count:
             point_ceiling_triggered = True
 
     # Handle pity (天井): give all remaining un-won non-lose prizes
@@ -1059,7 +1070,7 @@ async def roll_gacha(
         "total_rolls": actual_rolls,
         "wins": actual_rolls - lose_count,
         "loses": lose_count,
-        "point_total": current_points + (0 if is_free_draw else request_points),
+        "point_total": current_points + request_points,
         "unique_files": len(set(won_files)),
         "file_ids": list(set(won_files))
     }

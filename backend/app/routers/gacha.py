@@ -618,6 +618,7 @@ async def roll_gacha_for_target(
         target_id=roll_data.target_id,
         count=roll_data.pt if roll_data.pt is not None else roll_data.count,
         is_free_draw=roll_data.is_free_draw,
+        haipos=roll_data.haipos,
         pt_spent=roll_data.pt or 0,
         create_draw=roll_data.count is not None,
     )
@@ -659,6 +660,7 @@ async def test_roll_gacha(
         count=roll_data.pt if roll_data.pt is not None else roll_data.count,
         is_test=True,
         is_free_draw=roll_data.is_free_draw,
+        haipos=roll_data.haipos,
         pt_spent=roll_data.pt or 0,
         create_draw=False,
     )
