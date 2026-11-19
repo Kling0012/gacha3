@@ -75,6 +75,7 @@ async def create_gacha_set(
     description: Optional[str] = None,
     pity_enabled: bool = False,
     pity_count: Optional[int] = None,
+    pity_rules: Optional[list] = None,
     point_ceiling_enabled: bool = False,
     point_ceiling_count: Optional[int] = None,
     pt_per_roll: Optional[int] = None,
@@ -91,6 +92,7 @@ async def create_gacha_set(
         probability_mode=probability_mode,
         pity_enabled=pity_enabled,
         pity_count=pity_count if pity_enabled else None,
+        pity_rules=pity_rules,
         point_ceiling_enabled=point_ceiling_enabled,
         point_ceiling_count=point_ceiling_count if point_ceiling_enabled else None,
         pt_per_roll=pt_per_roll,
@@ -132,6 +134,7 @@ async def copy_gacha_set(
         source_set_id=source_set.id,
         pity_enabled=source_set.pity_enabled,
         pity_count=source_set.pity_count,
+        pity_rules=source_set.pity_rules,
         point_ceiling_enabled=source_set.point_ceiling_enabled,
         point_ceiling_count=source_set.point_ceiling_count,
         status=GachaSetStatus.DRAFT.value
@@ -170,6 +173,7 @@ async def update_gacha_set(
     probability_mode: Optional[str] = None,
     pity_enabled: Optional[bool] = None,
     pity_count: Optional[int] = None,
+    pity_rules: Optional[list] = None,
     point_ceiling_enabled: Optional[bool] = None,
     point_ceiling_count: Optional[int] = None,
     pt_per_roll: Optional[int] = None,
@@ -203,6 +207,8 @@ async def update_gacha_set(
         gacha_set.pity_enabled = pity_enabled
     if pity_count is not None:
         gacha_set.pity_count = pity_count
+    if pity_rules is not None:
+        gacha_set.pity_rules = pity_rules
     if pity_enabled is False:
         gacha_set.pity_count = None
     if probability_mode is not None:

@@ -2,7 +2,7 @@
 Gacha-related Pydantic schemas.
 """
 from datetime import datetime
-from typing import Optional, List
+from typing import Annotated, List, Literal, Optional, Union
 from pydantic import BaseModel, Field, model_validator
 
 
@@ -70,10 +70,37 @@ class GachaSetBase(BaseModel):
     )
 
 
+class PerDrawPityRule(BaseModel):
+    index: int = Field(..., ge=0)
+    type: Literal["per_draw"]
+    draw_count: int = Field(..., gt=0)
+    minimum_count: int = Field(..., gt=0)
+    tag_ids: List[int]
+
+
+class EveryNPityRule(BaseModel):
+    index: int = Field(..., ge=0)
+    type: Literal["every_n"]
+    every_n: int = Field(..., gt=0)
+
+
+class TotalCountPityRule(BaseModel):
+    index: int = Field(..., ge=0)
+    type: Literal["total_count"]
+    total_count: int = Field(..., gt=0)
+
+
+PityRule = Annotated[
+    Union[PerDrawPityRule, EveryNPityRule, TotalCountPityRule],
+    Field(discriminator="type"),
+]
+
+
 class GachaSetCreate(GachaSetBase):
     """Schema for creating a gacha set."""
     pity_enabled: bool = False
     pity_count: Optional[int] = Field(None, ge=1, description="天井回数")
+    pity_rules: Optional[List[PityRule]] = None
     point_ceiling_enabled: bool = False
     point_ceiling_count: Optional[int] = Field(None, ge=1)
     pt_per_roll: Optional[int] = Field(None, ge=1)
@@ -98,6 +125,7 @@ class GachaSetUpdate(BaseModel):
     )
     pity_enabled: Optional[bool] = None
     pity_count: Optional[int] = Field(None, ge=1)
+    pity_rules: Optional[List[PityRule]] = None
     point_ceiling_enabled: Optional[bool] = None
     point_ceiling_count: Optional[int] = Field(None, ge=1)
     pt_per_roll: Optional[int] = Field(None, ge=1)
@@ -114,6 +142,7 @@ class GachaSetResponse(GachaSetBase):
     status: str
     pity_enabled: bool = False
     pity_count: Optional[int] = None
+    pity_rules: Optional[List[PityRule]] = None
     point_ceiling_enabled: bool = False
     point_ceiling_count: Optional[int] = None
     pt_per_roll: Optional[int] = None
