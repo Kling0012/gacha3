@@ -29,6 +29,13 @@ class ProbabilityMode(str, enum.Enum):
     FIXED = "fixed"  # タグ確率・個別固定確率を使用した絶対確率
 
 
+class GachaPityGrantStatus(str, enum.Enum):
+    """Gacha pity grant status."""
+
+    PENDING = "pending"
+    SELECTED = "selected"
+
+
 class GachaSet(Base):
     """Gacha set containing prizes with weights."""
 
@@ -175,3 +182,26 @@ class GachaRoll(Base):
 
     def __repr__(self):
         return f"<GachaRoll(id={self.id}, target_id={self.target_id}, prize_id={self.gacha_prize_id})>"
+
+
+class GachaPityGrant(Base):
+    """Pity reward that waits for a prize selection."""
+
+    __tablename__ = "gacha_pity_grants"
+
+    id = Column(Integer, primary_key=True, index=True)
+    gacha_set_id = Column(Integer, ForeignKey("gacha_sets.id"), nullable=False, index=True)
+    target_id = Column(Integer, ForeignKey("targets.id"), nullable=False, index=True)
+    status = Column(
+        String(20),
+        default=GachaPityGrantStatus.PENDING.value,
+        server_default=GachaPityGrantStatus.PENDING.value,
+        nullable=False,
+        index=True,
+    )
+    selected_prize_id = Column(Integer, ForeignKey("gacha_prizes.id"), nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    selected_at = Column(DateTime(timezone=True), nullable=True)
+
+    def __repr__(self):
+        return f"<GachaPityGrant(id={self.id}, status={self.status})>"

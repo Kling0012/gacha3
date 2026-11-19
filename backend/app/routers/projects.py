@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException, status, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, and_
 from sqlalchemy.orm import selectinload
-from typing import Optional, List
+from typing import Literal, Optional, List
 import math
 
 from app.database import get_db
@@ -22,6 +22,11 @@ from app.schemas.project import (
 )
 from app.schemas.project import LocalImportPayload
 from app.schemas.project import LocalProjectImportPayload
+from app.schemas.gacha import (
+    GachaPityGrantChooseRequest,
+    GachaPityGrantListResponse,
+    GachaPityGrantResponse,
+)
 from app.services.project import (
     create_project,
     get_project_by_id,
@@ -35,6 +40,7 @@ from app.services.project import (
     import_local_payload,
     import_local_project,
 )
+from app.services.gacha_pity import choose_pity_grant, list_pending_pity_grants
 
 
 router = APIRouter()
@@ -492,3 +498,60 @@ async def get_project_targets_for_filter(
             for t in targets
         ]
     }
+
+
+@router.get(
+    "/{project_id}/pity-grants",
+    response_model=GachaPityGrantListResponse,
+)
+async def list_project_pity_grants(
+    project_id: int,
+    grant_status: Literal["pending"] = Query(default="pending", alias="status"),
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """List pending choice-type pity grants for a project owner."""
+    project = await get_project_by_id(db, project_id)
+    if project is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="プロジェクトが見つかりません",
+        )
+    if not await is_project_owner(db, current_user.id, project_id):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="このプロジェクトにアクセスする権限がありません",
+        )
+
+    grants = await list_pending_pity_grants(db, project_id)
+    return GachaPityGrantListResponse(
+        items=[GachaPityGrantResponse.model_validate(grant) for grant in grants]
+    )
+
+
+@router.post(
+    "/{project_id}/pity-grants/{grant_id}/choose",
+    response_model=GachaPityGrantResponse,
+)
+async def choose_project_pity_grant(
+    project_id: int,
+    grant_id: int,
+    request: GachaPityGrantChooseRequest,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Let a project owner choose the prize for a pending pity grant."""
+    project = await get_project_by_id(db, project_id)
+    if project is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="プロジェクトが見つかりません",
+        )
+    if not await is_project_owner(db, current_user.id, project_id):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="このプロジェクトにアクセスする権限がありません",
+        )
+
+    grant = await choose_pity_grant(db, project_id, grant_id, request.prize_id)
+    return GachaPityGrantResponse.model_validate(grant)

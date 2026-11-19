@@ -205,6 +205,35 @@ class GachaRollResponse(BaseModel):
     draw_id: Optional[int] = None
 
 
+# ============== Gacha Pity Grant Schemas ==============
+
+class GachaPityGrantChooseRequest(BaseModel):
+    """Request schema for choosing a pity grant prize."""
+
+    prize_id: int
+
+
+class GachaPityGrantResponse(BaseModel):
+    """Response schema for a gacha pity grant."""
+
+    id: int
+    gacha_set_id: int
+    target_id: int
+    status: str
+    selected_prize_id: Optional[int] = None
+    created_at: datetime
+    selected_at: Optional[datetime] = None
+
+    class Config:
+        from_attributes = True
+
+
+class GachaPityGrantListResponse(BaseModel):
+    """Response schema for gacha pity grants."""
+
+    items: List[GachaPityGrantResponse] = Field(default_factory=list)
+
+
 # ============== Distribution Schemas ==============
 
 class DistributionResponse(BaseModel):
