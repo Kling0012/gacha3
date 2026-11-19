@@ -678,6 +678,7 @@ async def roll_gacha_for_target(
         haipos=roll_data.haipos,
         pt_spent=roll_data.pt or 0,
         create_draw=roll_data.count is not None,
+        comp=roll_data.comp,
     )
 
     # Sync distribution if there are won files
@@ -720,6 +721,7 @@ async def test_roll_gacha(
         haipos=roll_data.haipos,
         pt_spent=roll_data.pt or 0,
         create_draw=False,
+        comp=roll_data.comp,
     )
 
     return GachaRollResponse(**result)

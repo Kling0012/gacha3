@@ -165,6 +165,7 @@ class GachaRoll(Base):
     roll_number = Column(Integer, nullable=False)  # Roll number within the set for this target
     is_pity = Column(Boolean, default=False, nullable=False)  # True if triggered by pity (天井)
     is_free_draw = Column(Boolean, default=False, nullable=False)
+    is_comp = Column(Boolean, default=False, nullable=False, server_default="0")  # コンプリートガチャ
     pt_spent = Column(Integer, default=0, nullable=False, server_default="0")
     draw_id = Column(Integer, ForeignKey("gacha_draws.id"), nullable=True, index=True)
     rolled_at = Column(DateTime(timezone=True), server_default=func.now())

@@ -168,9 +168,14 @@ class GachaRollRequest(BaseModel):
     pt: Optional[int] = Field(None, ge=1, le=1000, description="消費ptで指定するガチャ回数（1〜1000）")
     is_free_draw: bool = False
     haipos: bool = False
+    comp: bool = False
 
     @model_validator(mode="after")
     def validate_roll_quantity(self) -> "GachaRollRequest":
+        if self.comp:
+            if self.count is not None or self.pt is not None:
+                raise ValueError("comp 指定時は count と pt を指定できません")
+            return self
         if (self.count is None) == (self.pt is None):
             raise ValueError("count または pt のどちらか一方を指定してください")
         return self
