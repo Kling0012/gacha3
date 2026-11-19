@@ -1,7 +1,7 @@
 """
 Gacha-related models: GachaSet, GachaPrize, GachaDraw, GachaRoll.
 """
-from sqlalchemy import Column, Integer, String, DateTime, Boolean, Text, ForeignKey, Numeric
+from sqlalchemy import Column, Integer, String, DateTime, Boolean, Text, ForeignKey, Numeric, JSON
 from sqlalchemy.orm import relationship
 from sqlalchemy.sql import func
 from app.database import Base
@@ -60,6 +60,7 @@ class GachaSet(Base):
     point_ceiling_count = Column(Integer, nullable=True)
     pt_per_roll = Column(Integer, nullable=True)
     bundle_count = Column(Integer, nullable=True)
+    bundles = Column(JSON, nullable=False, default=list, server_default="[]")
     completion_pt = Column(Integer, nullable=True)
     free_roll_count = Column(Integer, default=0, nullable=False)
     distributed_at = Column(DateTime(timezone=True), nullable=True)

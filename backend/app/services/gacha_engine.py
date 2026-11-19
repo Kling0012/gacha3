@@ -25,6 +25,32 @@ from app.services.probability_service import (
 )
 
 
+def _validate_bundles(bundles: List[Dict[str, int]], pt_per_roll: Optional[int]) -> None:
+    if not bundles:
+        return
+    if pt_per_roll is None:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="bundles[0] requires pt_per_roll",
+        )
+    for index, bundle in enumerate(bundles):
+        if bundle["rolls"] < 2:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail=f"bundles[{index}] must contain at least 2 rolls",
+            )
+        if bundle["pt"] < 1:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail=f"bundles[{index}] must have a positive pt value",
+            )
+        if bundle["pt"] >= bundle["rolls"] * pt_per_roll:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail=f"bundles[{index}] must cost less than buying rolls individually",
+            )
+
+
 async def get_gacha_set_by_id(
     db: AsyncSession,
     gacha_set_id: int,
@@ -79,10 +105,12 @@ async def create_gacha_set(
     point_ceiling_count: Optional[int] = None,
     pt_per_roll: Optional[int] = None,
     bundle_count: Optional[int] = None,
+    bundles: Optional[List[Dict[str, int]]] = None,
     completion_pt: Optional[int] = None,
     free_roll_count: Optional[int] = None
 ) -> GachaSet:
     """Create a new gacha set with draw mode and probability mode."""
+    _validate_bundles(bundles or [], pt_per_roll)
     gacha_set = GachaSet(
         project_id=project_id,
         name=name,
@@ -95,6 +123,7 @@ async def create_gacha_set(
         point_ceiling_count=point_ceiling_count if point_ceiling_enabled else None,
         pt_per_roll=pt_per_roll,
         bundle_count=bundle_count,
+        bundles=bundles or [],
         completion_pt=completion_pt,
         free_roll_count=free_roll_count or 0,
         status=GachaSetStatus.DRAFT.value
@@ -134,6 +163,7 @@ async def copy_gacha_set(
         pity_count=source_set.pity_count,
         point_ceiling_enabled=source_set.point_ceiling_enabled,
         point_ceiling_count=source_set.point_ceiling_count,
+        bundles=source_set.bundles or [],
         status=GachaSetStatus.DRAFT.value
     )
 
@@ -174,6 +204,7 @@ async def update_gacha_set(
     point_ceiling_count: Optional[int] = None,
     pt_per_roll: Optional[int] = None,
     bundle_count: Optional[int] = None,
+    bundles: Optional[List[Dict[str, int]]] = None,
     completion_pt: Optional[int] = None,
     free_roll_count: Optional[int] = None
 ) -> GachaSet:
@@ -193,6 +224,9 @@ async def update_gacha_set(
             detail="既にガチャ実行履歴があるため編集できません。複製して新しいセットを作成してください。"
         )
 
+    effective_bundles = bundles if bundles is not None else (gacha_set.bundles or [])
+    effective_pt_per_roll = pt_per_roll if pt_per_roll is not None else gacha_set.pt_per_roll
+    _validate_bundles(effective_bundles, effective_pt_per_roll)
     if name is not None:
         gacha_set.name = name
     if description is not None:
@@ -217,6 +251,8 @@ async def update_gacha_set(
         gacha_set.pt_per_roll = pt_per_roll
     if bundle_count is not None:
         gacha_set.bundle_count = bundle_count
+    if bundles is not None:
+        gacha_set.bundles = bundles
     if completion_pt is not None:
         gacha_set.completion_pt = completion_pt
     if free_roll_count is not None:
