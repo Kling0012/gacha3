@@ -1,8 +1,9 @@
 """Distribution-related Pydantic schemas."""
 
+from datetime import datetime
 from typing import List, Literal, Optional
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class MyLinkResponse(BaseModel):
@@ -22,3 +23,20 @@ class MyLinkListResponse(BaseModel):
 
     items: List[MyLinkResponse]
     total: int
+
+
+class UserReceiveLinkClaimRequest(BaseModel):
+    """Request schema for claiming a receive link by URL or token."""
+
+    receive_link: str = Field(..., min_length=1, max_length=2048)
+
+
+class UserReceiveLinkResponse(BaseModel):
+    """Response schema for a claimed receive link."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    user_id: int
+    target_id: int
+    created_at: datetime
