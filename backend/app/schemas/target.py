@@ -127,3 +127,9 @@ class CommonFileAdd(BaseModel):
 class CommonFileRemove(BaseModel):
     """Schema for removing a common file from a target."""
     file_id: int = Field(..., description="削除するファイルID")
+
+
+class ReceiveLinkRegisterRequest(BaseModel):
+    """Schema for registering a receive link."""
+
+    receive_link: str = Field(..., min_length=1, description="受け取りURLまたはトークン")

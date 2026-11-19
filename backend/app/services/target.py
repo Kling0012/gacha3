@@ -6,12 +6,15 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func, or_
 from sqlalchemy.orm import selectinload
 from typing import Optional, List
+from urllib.parse import unquote, urlsplit
+
 from fastapi import HTTPException, status
 
 from app.models.target import Target
 from app.models.gacha import GachaRoll, GachaPrize
 from app.models.distribution import Distribution
 from app.models.file import File
+from app.models.viewer_receive_link import ViewerReceiveLink
 
 
 async def get_target_by_id(
@@ -38,6 +41,41 @@ async def get_target_by_token(
         select(Target).where(Target.dl_token == dl_token)
     )
     return result.scalar_one_or_none()
+
+
+def extract_dl_token(receive_link: str) -> str:
+    """Extract a download token from a token or receive URL."""
+    parsed = urlsplit(receive_link.strip())
+    path_token = unquote(parsed.path.rstrip("/").rsplit("/", 1)[-1])
+    return path_token or receive_link.strip()
+
+
+async def register_viewer_receive_link(
+    db: AsyncSession,
+    user_id: int,
+    receive_link: str,
+) -> bool:
+    """Register a receive link for a user. Return False for duplicates."""
+    dl_token = extract_dl_token(receive_link)
+    result = await db.execute(
+        select(Target).where(Target.dl_token == dl_token, Target.is_archived.is_(False))
+    )
+    target = result.scalar_one_or_none()
+    if target is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="受け取りリンクが見つかりません")
+
+    result = await db.execute(
+        select(ViewerReceiveLink).where(
+            ViewerReceiveLink.user_id == user_id,
+            ViewerReceiveLink.target_id == target.id,
+        )
+    )
+    if result.scalar_one_or_none() is not None:
+        return False
+
+    db.add(ViewerReceiveLink(user_id=user_id, target_id=target.id))
+    await db.commit()
+    return True
 
 
 async def get_project_targets(
