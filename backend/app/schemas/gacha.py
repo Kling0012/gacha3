@@ -54,6 +54,11 @@ class GachaPrizeResponse(GachaPrizeBase):
 
 # ============== Gacha Set Schemas ==============
 
+class GachaBundle(BaseModel):
+    """Bundle purchase option for a gacha set."""
+    rolls: int
+    pt: int
+
 class GachaSetBase(BaseModel):
     """Base gacha set schema."""
     name: str = Field(..., min_length=1, max_length=255)
@@ -78,6 +83,7 @@ class GachaSetCreate(GachaSetBase):
     point_ceiling_count: Optional[int] = Field(None, ge=1)
     pt_per_roll: Optional[int] = Field(None, ge=1)
     bundle_count: Optional[int] = Field(None, ge=1, le=5)
+    bundles: List[GachaBundle] = []
     completion_pt: Optional[int] = Field(None, ge=1)
     free_roll_count: Optional[int] = Field(None, ge=1)
 
@@ -102,6 +108,7 @@ class GachaSetUpdate(BaseModel):
     point_ceiling_count: Optional[int] = Field(None, ge=1)
     pt_per_roll: Optional[int] = Field(None, ge=1)
     bundle_count: Optional[int] = Field(None, ge=1, le=5)
+    bundles: Optional[List[GachaBundle]] = None
     completion_pt: Optional[int] = Field(None, ge=1)
     free_roll_count: Optional[int] = Field(None, ge=1)
 
@@ -118,6 +125,7 @@ class GachaSetResponse(GachaSetBase):
     point_ceiling_count: Optional[int] = None
     pt_per_roll: Optional[int] = None
     bundle_count: Optional[int] = None
+    bundles: List[GachaBundle] = []
     completion_pt: Optional[int] = None
     free_roll_count: int = 0
     distributed_at: Optional[datetime] = None
