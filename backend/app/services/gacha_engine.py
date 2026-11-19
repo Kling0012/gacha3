@@ -819,6 +819,7 @@ async def roll_gacha(
     haipos: bool = False,
     pt_spent: int = 0,
     create_draw: bool = False,
+    comp: bool = False,
 ) -> dict:
     """
     Roll gacha for a target.
@@ -862,7 +863,7 @@ async def roll_gacha(
             detail="このガチャセットではビラ配布の無料ガチャを使用できません"
         )
 
-    total_count = count + free_roll_count
+    total_count = 0 if comp else count + free_roll_count
 
     # Advisory lock: serialize concurrent rolls on the same gacha set
     # Uses pg_advisory_xact_lock which auto-releases on commit/rollback
@@ -1016,6 +1017,132 @@ async def roll_gacha(
         )
     ) or 0
 
+    # Helper to build tag dict
+    def _tag_dict(prize):
+        if prize.tag:
+            return {"id": prize.tag.id, "name": prize.tag.name, "color": prize.tag.color}
+        return None
+
+    if comp:
+        if not gacha_set.completion_pt:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="completion_pt が設定されていないガチャでは comp を指定できません",
+            )
+
+        already_won_prize_ids = set()
+        if gacha_set.is_exhaustible_set:
+            already_won_prize_ids = set(await get_set_drawn_prize_ids(db, gacha_set_id))
+        elif gacha_set.is_exhaustible_target:
+            already_won_prize_ids = set(
+                await get_target_won_prize_ids(db, gacha_set_id, target_id)
+            )
+
+        comp_prizes: List[GachaPrize] = []
+        seen_prize_ids = set()
+        for prize in gacha_set.prizes:
+            if prize.is_lose or prize.id in seen_prize_ids:
+                continue
+            if gacha_set.is_exhaustible and prize.id in already_won_prize_ids:
+                continue
+            if not _has_available_stock(prize):
+                continue
+            comp_prizes.append(prize)
+            seen_prize_ids.add(prize.id)
+            _consume_stock(prize)
+
+        comp_results = []
+        comp_file_ids = []
+        comp_draw_id = None
+        if not is_test and comp_prizes:
+            draw = GachaDraw(gacha_set_id=gacha_set_id, target_id=target_id)
+            db.add(draw)
+            await db.flush()
+            comp_draw_id = draw.id
+
+        for index, prize in enumerate(comp_prizes):
+            if not is_test:
+                roll = GachaRoll(
+                    gacha_set_id=gacha_set_id,
+                    target_id=target_id,
+                    gacha_prize_id=prize.id,
+                    roll_number=current_count + index + 1,
+                    is_pity=False,
+                    is_free_draw=False,
+                    is_comp=True,
+                    pt_spent=gacha_set.completion_pt if index == 0 else 0,
+                    draw_id=comp_draw_id,
+                )
+                db.add(roll)
+
+            if prize.file_id is not None:
+                is_new = prize.file_id not in already_owned_file_ids
+                comp_file_ids.append(prize.file_id)
+            else:
+                is_new = prize.id not in already_owned_prize_ids
+
+            comp_results.append({
+                "roll_number": current_count + index + 1,
+                "prize_id": prize.id,
+                "prize_name": prize.name,
+                "is_lose": False,
+                "is_pity": False,
+                "is_new": is_new,
+                "file_id": prize.file_id,
+                "lose_message": None,
+                "tag": _tag_dict(prize),
+                "prize": {
+                    "id": prize.id,
+                    "name": prize.name,
+                    "is_lose": False,
+                    "lose_message": None,
+                }
+            })
+
+        if not is_test:
+            for file_id, remaining_stock in remaining_stock_by_file_id.items():
+                file = locked_stock_files[file_id]
+                if file.stock_quantity is not None:
+                    file.stock_quantity = remaining_stock
+            await db.commit()
+
+        remaining_rolls = None
+        exhausted = False
+        if gacha_set.is_exhaustible:
+            remaining_available = [
+                p for p in gacha_set.prizes
+                if p.id not in seen_prize_ids
+                and p.id not in already_won_prize_ids
+                and _has_available_stock(p)
+            ]
+            remaining_rolls = len(remaining_available)
+            exhausted = remaining_rolls == 0
+
+        return {
+            "target_id": target_id,
+            "target_name": target.name,
+            "gacha_set_id": gacha_set_id,
+            "gacha_set_name": gacha_set.name,
+            "draw_mode": gacha_set.draw_mode,
+            "total_rolls": len(comp_results),
+            "remaining_rolls": remaining_rolls,
+            "exhausted": exhausted,
+            "is_pity": False,
+            "pt_spent": gacha_set.completion_pt,
+            "draw_id": comp_draw_id,
+            "stock_out_prize_names": _get_stock_out_prize_names(),
+            "all_prizes_out_of_stock": _are_all_winning_prizes_out_of_stock(),
+            "results": comp_results,
+            "summary": {
+                "total_rolls": len(comp_results),
+                "wins": len(comp_results),
+                "loses": 0,
+                "point_total": current_points + sum(p.point_value for p in comp_prizes),
+                "unique_files": len(set(comp_file_ids)),
+                "file_ids": list(set(comp_file_ids)),
+            },
+        }
+
     # For exhaustible mode: get already drawn prizes based on exhaust scope
     won_prize_ids = []
     if gacha_set.is_exhaustible_set:
@@ -1069,12 +1196,6 @@ async def roll_gacha(
                 "file_ids": []
             }
         }
-
-    # Helper to build tag dict
-    def _tag_dict(prize):
-        if prize.tag:
-            return {"id": prize.tag.id, "name": prize.tag.name, "color": prize.tag.color}
-        return None
 
     # Roll!
     results = []
