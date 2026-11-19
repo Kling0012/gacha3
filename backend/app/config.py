@@ -35,6 +35,7 @@ class Settings(BaseSettings):
     LOCKOUT_DURATION_MINUTES: int = 30  # Lockout duration in minutes
     LOGIN_RATE_LIMIT_PER_MINUTE: int = 10  # Max login attempts per IP per minute
     DOWNLOAD_RATE_LIMIT_PER_MINUTE: int = 20  # Max download attempts per IP per minute
+    REGISTER_RATE_LIMIT_PER_MINUTE: int = 5  # Max invitation registrations per IP per minute
     OPEN_REGISTRATION: bool = False
     IMPORT_MAX_GACHAS: int = 50
     IMPORT_MAX_PRIZES: int = 500
