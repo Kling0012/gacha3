@@ -15,7 +15,6 @@ revision: str = "add_gacha_pity_grants_001"
 down_revision: Union[str, Sequence[str], None] = (
     "add_gacha_draws_001",
     "add_gacha_point_settings_001",
-    "add_receive_last_opened_at_001",
 )
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
