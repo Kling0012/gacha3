@@ -7,6 +7,7 @@ import random
 import secrets
 from decimal import Decimal
 from datetime import datetime, timezone
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func, text
 from sqlalchemy.orm import selectinload
@@ -16,6 +17,7 @@ from fastapi import HTTPException, status
 from app.models.gacha import GachaSet, GachaPrize, GachaDraw, GachaRoll, GachaSetStatus, DrawMode, ProbabilityMode
 from app.models.target import Target
 from app.models.distribution import Distribution
+from app.models.distribution import DistributionBonusUse
 from app.models.file import File
 from app.models.prize_tag import PrizeTag
 from app.services.probability_service import (
@@ -1221,3 +1223,52 @@ async def sync_target_distribution(
     await db.refresh(distribution)
 
     return distribution
+
+
+async def use_distribution_bonus(
+    db: AsyncSession,
+    project_id: int,
+    gacha_set_id: int,
+    target_id: int,
+) -> None:
+    """Use the distribution boss bonus once for each listener and gacha set."""
+    gacha_set = await get_gacha_set_by_id(db, gacha_set_id, project_id)
+    if not gacha_set:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="ガチャセットが見つかりません",
+        )
+
+    target = await db.scalar(
+        select(Target).where(
+            Target.id == target_id,
+            Target.project_id == project_id,
+        )
+    )
+    if not target:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="対象者が見つかりません",
+        )
+
+    bonus_use = await db.scalar(
+        select(DistributionBonusUse).where(
+            DistributionBonusUse.gacha_set_id == gacha_set_id,
+            DistributionBonusUse.target_id == target_id,
+        )
+    )
+    if bonus_use:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="配布ボスボーナスは既に使用済みです",
+        )
+
+    db.add(DistributionBonusUse(gacha_set_id=gacha_set_id, target_id=target_id))
+    try:
+        await db.commit()
+    except IntegrityError:
+        await db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="配布ボスボーナスは既に使用済みです",
+        )
