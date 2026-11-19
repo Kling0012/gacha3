@@ -13,7 +13,10 @@ import sqlalchemy as sa
 
 # revision identifiers, used by Alembic.
 revision: str = "add_receive_last_opened_at_001"
-down_revision: Union[str, Sequence[str], None] = "add_gacha_roll_pt_spent_001"
+down_revision: Union[str, Sequence[str], None] = (
+    "add_gacha_bundles_001",
+    "add_gacha_draws_001",
+)
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 
