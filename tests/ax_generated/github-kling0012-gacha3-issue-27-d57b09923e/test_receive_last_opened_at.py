@@ -46,15 +46,15 @@ def test_target_model_receive_last_opened_at_is_nullable_timestamp():
     assert column.nullable is True
 
 
-def test_migration_head_adds_nullable_receive_last_opened_at(monkeypatch: pytest.MonkeyPatch):
+def test_migration_adds_nullable_receive_last_opened_at(monkeypatch: pytest.MonkeyPatch):
     alembic_config = Config(str(REPOSITORY_ROOT / "backend" / "alembic.ini"))
     alembic_config.set_main_option(
         "script_location",
         str(REPOSITORY_ROOT / "backend" / "alembic"),
     )
     script_directory = ScriptDirectory.from_config(alembic_config)
-    head_revision = script_directory.get_current_head()
-    revision = script_directory.revision_map.get_revision(head_revision)
+    # head ではなくリビジョン ID で引く（後ろに migration が足されても、この migration の中身だけを見る）
+    revision = script_directory.revision_map.get_revision("add_receive_last_opened_at_001")
     added_columns = []
 
     def record_add_column(table_name, column, **kwargs):
