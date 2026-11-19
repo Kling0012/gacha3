@@ -7,6 +7,7 @@ import random
 import secrets
 from decimal import Decimal
 from datetime import datetime, timezone
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func, text
 from sqlalchemy.orm import selectinload
@@ -16,6 +17,7 @@ from fastapi import HTTPException, status
 from app.models.gacha import GachaSet, GachaPrize, GachaDraw, GachaRoll, DeferredPityGrant, GachaSetStatus, DrawMode, ProbabilityMode
 from app.models.target import Target
 from app.models.distribution import Distribution
+from app.models.distribution import DistributionBonusUse
 from app.models.file import File
 from app.models.prize_tag import PrizeTag
 from app.services.probability_service import (
@@ -23,6 +25,53 @@ from app.services.probability_service import (
     weighted_random_select,
     validate_gacha_set_probability,
 )
+
+
+def _validate_bundle_settings(
+    pt_per_roll: Optional[int],
+    bundle_count: Optional[int],
+    bundle_price: Optional[int],
+) -> None:
+    if bundle_price is None:
+        return
+
+    bundle = {
+        "pt_per_roll": pt_per_roll,
+        "bundle_count": bundle_count,
+        "bundle_price": bundle_price,
+    }
+    if bundle_count is None or pt_per_roll is None:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail={
+                "bundle": bundle,
+                "reason": "Bundle price requires points per roll and bundle count",
+            },
+        )
+    if bundle_count < 2:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail={
+                "bundle": bundle,
+                "reason": "Bundle must contain at least 2 rolls",
+            },
+        )
+    if bundle_price <= 0:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail={
+                "bundle": bundle,
+                "reason": "Bundle price must be positive",
+            },
+        )
+    if bundle_price >= pt_per_roll * bundle_count:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail={
+                "bundle": bundle,
+                "reason": "Bundle price must be lower than the individual roll total",
+            },
+        )
 
 
 async def get_gacha_set_by_id(
@@ -79,10 +128,12 @@ async def create_gacha_set(
     point_ceiling_count: Optional[int] = None,
     pt_per_roll: Optional[int] = None,
     bundle_count: Optional[int] = None,
+    bundle_price: Optional[int] = None,
     completion_pt: Optional[int] = None,
     free_roll_count: Optional[int] = None
 ) -> GachaSet:
     """Create a new gacha set with draw mode and probability mode."""
+    _validate_bundle_settings(pt_per_roll, bundle_count, bundle_price)
     gacha_set = GachaSet(
         project_id=project_id,
         name=name,
@@ -95,6 +146,7 @@ async def create_gacha_set(
         point_ceiling_count=point_ceiling_count if point_ceiling_enabled else None,
         pt_per_roll=pt_per_roll,
         bundle_count=bundle_count,
+        bundle_price=bundle_price,
         completion_pt=completion_pt,
         free_roll_count=free_roll_count or 0,
         status=GachaSetStatus.DRAFT.value
@@ -134,6 +186,9 @@ async def copy_gacha_set(
         pity_count=source_set.pity_count,
         point_ceiling_enabled=source_set.point_ceiling_enabled,
         point_ceiling_count=source_set.point_ceiling_count,
+        pt_per_roll=source_set.pt_per_roll,
+        bundle_count=source_set.bundle_count,
+        bundle_price=source_set.bundle_price,
         status=GachaSetStatus.DRAFT.value
     )
 
@@ -174,6 +229,7 @@ async def update_gacha_set(
     point_ceiling_count: Optional[int] = None,
     pt_per_roll: Optional[int] = None,
     bundle_count: Optional[int] = None,
+    bundle_price: Optional[int] = None,
     completion_pt: Optional[int] = None,
     free_roll_count: Optional[int] = None
 ) -> GachaSet:
@@ -192,6 +248,12 @@ async def update_gacha_set(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="既にガチャ実行履歴があるため編集できません。複製して新しいセットを作成してください。"
         )
+
+    _validate_bundle_settings(
+        pt_per_roll if pt_per_roll is not None else gacha_set.pt_per_roll,
+        bundle_count if bundle_count is not None else gacha_set.bundle_count,
+        bundle_price if bundle_price is not None else gacha_set.bundle_price,
+    )
 
     if name is not None:
         gacha_set.name = name
@@ -217,6 +279,8 @@ async def update_gacha_set(
         gacha_set.pt_per_roll = pt_per_roll
     if bundle_count is not None:
         gacha_set.bundle_count = bundle_count
+    if bundle_price is not None:
+        gacha_set.bundle_price = bundle_price
     if completion_pt is not None:
         gacha_set.completion_pt = completion_pt
     if free_roll_count is not None:
@@ -752,6 +816,7 @@ async def roll_gacha(
     count: int,
     is_test: bool = False,
     is_free_draw: bool = False,
+    haipos: bool = False,
     pt_spent: int = 0,
     create_draw: bool = False,
 ) -> dict:
@@ -789,6 +854,15 @@ async def roll_gacha(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="ガチャセットに景品が登録されていません"
         )
+
+    free_roll_count = gacha_set.free_roll_count if haipos else 0
+    if haipos and free_roll_count <= 0:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="このガチャセットではビラ配布の無料ガチャを使用できません"
+        )
+
+    total_count = count + free_roll_count
 
     # Advisory lock: serialize concurrent rolls on the same gacha set
     # Uses pg_advisory_xact_lock which auto-releases on commit/rollback
@@ -958,13 +1032,13 @@ async def roll_gacha(
     # Check pity (天井)
     pity_triggered = False
     if gacha_set.pity_enabled and gacha_set.pity_count:
-        rolls_after = current_count + count
+        rolls_after = current_count + total_count
         if rolls_after >= gacha_set.pity_count:
             pity_triggered = True
 
     point_ceiling_triggered = False
 
-    if gacha_set.is_exhaustible and not pity_triggered and count > len(available_prizes):
+    if gacha_set.is_exhaustible and not pity_triggered and total_count > len(available_prizes):
         scope_label = "セット" if gacha_set.is_exhaustible_set else "対象者"
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -1018,8 +1092,9 @@ async def roll_gacha(
         await db.flush()
         draw_id = draw.id
 
-    for i in range(count):
+    for i in range(total_count):
         roll_number = current_count + i + 1
+        current_roll_is_free = is_free_draw or i >= count
 
         # Check pity: if target reaches pity_count, give all remaining un-won prizes
         if gacha_set.pity_enabled and gacha_set.pity_count and roll_number >= gacha_set.pity_count and not pity_triggered:
@@ -1049,7 +1124,7 @@ async def roll_gacha(
             gacha_set, list(gacha_set.prizes), tags_dict, available_ids
         )
         selected_prize = weighted_random_select(current_available, probabilities)
-        if not is_free_draw:
+        if not current_roll_is_free:
             request_points += selected_prize.point_value
 
         # Record roll (skip if test mode)
@@ -1060,8 +1135,8 @@ async def roll_gacha(
                 gacha_prize_id=selected_prize.id,
                 roll_number=roll_number,
                 is_pity=False,
-                is_free_draw=is_free_draw,
-                pt_spent=1 if pt_spent else 0,
+                is_free_draw=current_roll_is_free,
+                pt_spent=1 if pt_spent and not current_roll_is_free else 0,
                 draw_id=draw_id,
             )
             db.add(roll)
@@ -1114,7 +1189,7 @@ async def roll_gacha(
         _consume_stock(selected_prize)
 
     if gacha_set.point_ceiling_enabled and gacha_set.point_ceiling_count:
-        if current_points + (0 if is_free_draw else request_points) >= gacha_set.point_ceiling_count:
+        if current_points + request_points >= gacha_set.point_ceiling_count:
             point_ceiling_triggered = True
 
     # Handle pity (天井): give all remaining un-won non-lose prizes
@@ -1248,7 +1323,7 @@ async def roll_gacha(
         "total_rolls": actual_rolls,
         "wins": actual_rolls - lose_count,
         "loses": lose_count,
-        "point_total": current_points + (0 if is_free_draw else request_points),
+        "point_total": current_points + request_points,
         "unique_files": len(set(won_files)),
         "file_ids": list(set(won_files))
     }
@@ -1412,3 +1487,52 @@ async def sync_target_distribution(
     await db.refresh(distribution)
 
     return distribution
+
+
+async def use_distribution_bonus(
+    db: AsyncSession,
+    project_id: int,
+    gacha_set_id: int,
+    target_id: int,
+) -> None:
+    """Use the distribution boss bonus once for each listener and gacha set."""
+    gacha_set = await get_gacha_set_by_id(db, gacha_set_id, project_id)
+    if not gacha_set:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="ガチャセットが見つかりません",
+        )
+
+    target = await db.scalar(
+        select(Target).where(
+            Target.id == target_id,
+            Target.project_id == project_id,
+        )
+    )
+    if not target:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="対象者が見つかりません",
+        )
+
+    bonus_use = await db.scalar(
+        select(DistributionBonusUse).where(
+            DistributionBonusUse.gacha_set_id == gacha_set_id,
+            DistributionBonusUse.target_id == target_id,
+        )
+    )
+    if bonus_use:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="配布ボスボーナスは既に使用済みです",
+        )
+
+    db.add(DistributionBonusUse(gacha_set_id=gacha_set_id, target_id=target_id))
+    try:
+        await db.commit()
+    except IntegrityError:
+        await db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="配布ボスボーナスは既に使用済みです",
+        )

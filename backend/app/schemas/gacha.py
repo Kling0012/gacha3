@@ -78,6 +78,7 @@ class GachaSetCreate(GachaSetBase):
     point_ceiling_count: Optional[int] = Field(None, ge=1)
     pt_per_roll: Optional[int] = Field(None, ge=1)
     bundle_count: Optional[int] = Field(None, ge=1, le=5)
+    bundle_price: Optional[int] = None
     completion_pt: Optional[int] = Field(None, ge=1)
     free_roll_count: Optional[int] = Field(None, ge=1)
 
@@ -102,6 +103,7 @@ class GachaSetUpdate(BaseModel):
     point_ceiling_count: Optional[int] = Field(None, ge=1)
     pt_per_roll: Optional[int] = Field(None, ge=1)
     bundle_count: Optional[int] = Field(None, ge=1, le=5)
+    bundle_price: Optional[int] = None
     completion_pt: Optional[int] = Field(None, ge=1)
     free_roll_count: Optional[int] = Field(None, ge=1)
 
@@ -118,6 +120,7 @@ class GachaSetResponse(GachaSetBase):
     point_ceiling_count: Optional[int] = None
     pt_per_roll: Optional[int] = None
     bundle_count: Optional[int] = None
+    bundle_price: Optional[int] = None
     completion_pt: Optional[int] = None
     free_roll_count: int = 0
     distributed_at: Optional[datetime] = None
@@ -164,12 +167,19 @@ class GachaRollRequest(BaseModel):
     count: Optional[int] = Field(None, ge=1, le=1000, description="ガチャを回す回数（1〜1000）")
     pt: Optional[int] = Field(None, ge=1, le=1000, description="消費ptで指定するガチャ回数（1〜1000）")
     is_free_draw: bool = False
+    haipos: bool = False
 
     @model_validator(mode="after")
     def validate_roll_quantity(self) -> "GachaRollRequest":
         if (self.count is None) == (self.pt is None):
             raise ValueError("count または pt のどちらか一方を指定してください")
         return self
+
+
+class DistributionBonusRequest(BaseModel):
+    """Schema for using a distribution boss bonus."""
+
+    target_id: int = Field(..., description="対象者ID")
 
 
 class GachaRollResult(BaseModel):

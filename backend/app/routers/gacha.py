@@ -20,6 +20,7 @@ from app.schemas.gacha import (
     GachaPrizeUpdate,
     GachaRollRequest,
     GachaRollResponse,
+    DistributionBonusRequest,
     FinalizeResponse,
 )
 from app.services.gacha_engine import (
@@ -37,6 +38,7 @@ from app.services.gacha_engine import (
     get_target_gacha_summary,
     sync_target_distribution,
     _load_tags_for_set,
+    use_distribution_bonus,
 )
 from app.services.probability_service import validate_gacha_set_probability
 from app.services.project import is_project_owner
@@ -125,6 +127,7 @@ def _build_set_response(gs, prizes_list=None, prizes_copied: int = None) -> Gach
         point_ceiling_count=gs.point_ceiling_count,
         pt_per_roll=gs.pt_per_roll,
         bundle_count=gs.bundle_count,
+        bundle_price=gs.bundle_price,
         completion_pt=gs.completion_pt,
         free_roll_count=gs.free_roll_count,
         distributed_at=gs.distributed_at,
@@ -169,6 +172,7 @@ async def create_new_gacha_set(
         point_ceiling_count=gacha_data.point_ceiling_count,
         pt_per_roll=gacha_data.pt_per_roll,
         bundle_count=gacha_data.bundle_count,
+        bundle_price=gacha_data.bundle_price,
         completion_pt=gacha_data.completion_pt,
         free_roll_count=gacha_data.free_roll_count
     )
@@ -188,6 +192,7 @@ async def create_new_gacha_set(
         point_ceiling_count=gacha_set.point_ceiling_count,
         pt_per_roll=gacha_set.pt_per_roll,
         bundle_count=gacha_set.bundle_count,
+        bundle_price=gacha_set.bundle_price,
         completion_pt=gacha_set.completion_pt,
         free_roll_count=gacha_set.free_roll_count,
         distributed_at=gacha_set.distributed_at,
@@ -279,6 +284,7 @@ async def update_gacha_set_detail(
         point_ceiling_count=gacha_data.point_ceiling_count,
         pt_per_roll=gacha_data.pt_per_roll,
         bundle_count=gacha_data.bundle_count,
+        bundle_price=gacha_data.bundle_price,
         completion_pt=gacha_data.completion_pt,
         free_roll_count=gacha_data.free_roll_count
     )
@@ -669,6 +675,7 @@ async def roll_gacha_for_target(
         target_id=roll_data.target_id,
         count=roll_data.pt if roll_data.pt is not None else roll_data.count,
         is_free_draw=roll_data.is_free_draw,
+        haipos=roll_data.haipos,
         pt_spent=roll_data.pt or 0,
         create_draw=roll_data.count is not None,
     )
@@ -710,11 +717,36 @@ async def test_roll_gacha(
         count=roll_data.pt if roll_data.pt is not None else roll_data.count,
         is_test=True,
         is_free_draw=roll_data.is_free_draw,
+        haipos=roll_data.haipos,
         pt_spent=roll_data.pt or 0,
         create_draw=False,
     )
 
     return GachaRollResponse(**result)
+
+
+@router.post("/projects/{project_id}/gacha-sets/{gacha_set_id}/distribution-bonus")
+async def use_gacha_distribution_bonus(
+    project_id: int,
+    gacha_set_id: int,
+    roll_data: DistributionBonusRequest,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Use the distribution boss bonus (Project Owner only)."""
+    if not await is_project_owner(db, current_user.id, project_id):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="この操作にはプロジェクトオーナー権限が必要です",
+        )
+
+    await use_distribution_bonus(
+        db=db,
+        project_id=project_id,
+        gacha_set_id=gacha_set_id,
+        target_id=roll_data.target_id,
+    )
+    return {"used": True}
 
 
 # ============== Target Gacha History Endpoints ==============
