@@ -2,6 +2,7 @@
 Gacha router for gacha set management and rolling.
 """
 from fastapi import APIRouter, Depends, HTTPException, status
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from typing import List, Optional
 
@@ -33,6 +34,7 @@ from app.services.gacha_engine import (
     delete_gacha_set,
     update_gacha_set_status,
     roll_gacha,
+    process_deferred_pity_grants,
     get_target_gacha_summary,
     sync_target_distribution,
     _load_tags_for_set,
@@ -40,7 +42,7 @@ from app.services.gacha_engine import (
 )
 from app.services.probability_service import validate_gacha_set_probability
 from app.services.project import is_project_owner
-from app.models.gacha import GachaSetStatus
+from app.models.gacha import DeferredPityGrant, GachaSetStatus
 
 router = APIRouter()
 
@@ -598,6 +600,57 @@ async def validate_probability_config(
 
 
 # ============== Gacha Roll Endpoints ==============
+
+
+@router.post(
+    "/projects/{project_id}/gacha-sets/{gacha_set_id}/pity-grants/process"
+)
+async def process_pending_deferred_pity_grants(
+    project_id: int,
+    gacha_set_id: int,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db)
+):
+    if not await is_project_owner(db, current_user.id, project_id):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="この操作にはプロジェクトオーナー権限が必要です"
+        )
+
+    gacha_set = await get_gacha_set_by_id(db, gacha_set_id, project_id)
+    if not gacha_set:
+        raise HTTPException(status_code=404, detail="ガチャセットが見つかりません")
+
+    target_result = await db.execute(
+        select(DeferredPityGrant.target_id)
+        .where(
+            DeferredPityGrant.gacha_set_id == gacha_set_id,
+            DeferredPityGrant.status == "pending",
+        )
+        .distinct()
+    )
+    target_ids = [row[0] for row in target_result.fetchall()]
+    granted_count = 0
+    pending_count = 0
+
+    for target_id in target_ids:
+        result = await process_deferred_pity_grants(
+            db=db,
+            gacha_set_id=gacha_set_id,
+            target_id=target_id,
+        )
+        granted_count += result["granted_count"]
+        pending_count += result["pending_count"]
+        if result["granted_file_ids"]:
+            await sync_target_distribution(
+                db=db,
+                target_id=target_id,
+                project_id=project_id,
+                file_ids=result["granted_file_ids"],
+                gacha_set_id=gacha_set_id,
+            )
+
+    return {"granted_count": granted_count, "pending_count": pending_count}
 
 @router.post("/projects/{project_id}/gacha-sets/{gacha_set_id}/roll", response_model=GachaRollResponse)
 async def roll_gacha_for_target(

@@ -1,7 +1,7 @@
 """
 Gacha-related models: GachaSet, GachaPrize, GachaDraw, GachaRoll.
 """
-from sqlalchemy import Column, Integer, String, DateTime, Boolean, Text, ForeignKey, Numeric
+from sqlalchemy import Column, Integer, String, DateTime, Boolean, Text, ForeignKey, Numeric, UniqueConstraint
 from sqlalchemy.orm import relationship
 from sqlalchemy.sql import func
 from app.database import Base
@@ -176,3 +176,37 @@ class GachaRoll(Base):
 
     def __repr__(self):
         return f"<GachaRoll(id={self.id}, target_id={self.target_id}, prize_id={self.gacha_prize_id})>"
+
+
+class DeferredPityGrant(Base):
+    """Pity prize that could not be granted because its file was out of stock."""
+
+    __tablename__ = "deferred_pity_grants"
+    __table_args__ = (
+        UniqueConstraint(
+            "gacha_set_id",
+            "target_id",
+            "gacha_prize_id",
+            name="uq_deferred_pity_grants_target_prize",
+        ),
+    )
+
+    id = Column(Integer, primary_key=True, index=True)
+    gacha_set_id = Column(Integer, ForeignKey("gacha_sets.id"), nullable=False, index=True)
+    target_id = Column(Integer, ForeignKey("targets.id"), nullable=False, index=True)
+    gacha_prize_id = Column(Integer, ForeignKey("gacha_prizes.id"), nullable=False, index=True)
+    status = Column(String(20), default="pending", nullable=False, server_default="pending")
+    attempts = Column(Integer, default=0, nullable=False, server_default="0")
+    granted_at = Column(DateTime(timezone=True), nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    updated_at = Column(DateTime(timezone=True), onupdate=func.now(), nullable=True)
+
+    gacha_set = relationship("GachaSet", lazy="raise")
+    target = relationship("Target", lazy="raise")
+    prize = relationship("GachaPrize", lazy="selectin")
+
+    def __repr__(self):
+        return (
+            f"<DeferredPityGrant(id={self.id}, gacha_prize_id={self.gacha_prize_id}, "
+            f"status={self.status})>"
+        )

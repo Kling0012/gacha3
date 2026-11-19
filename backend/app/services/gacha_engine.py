@@ -14,7 +14,7 @@ from sqlalchemy.orm import selectinload
 from typing import Optional, List, Dict
 from fastapi import HTTPException, status
 
-from app.models.gacha import GachaSet, GachaPrize, GachaDraw, GachaRoll, GachaSetStatus, DrawMode, ProbabilityMode
+from app.models.gacha import GachaSet, GachaPrize, GachaDraw, GachaRoll, DeferredPityGrant, GachaSetStatus, DrawMode, ProbabilityMode
 from app.models.target import Target
 from app.models.distribution import Distribution
 from app.models.distribution import DistributionBonusUse
@@ -488,6 +488,176 @@ async def get_set_drawn_prize_ids(
     return [row[0] for row in result.fetchall()]
 
 
+async def _acquire_gacha_set_lock(db: AsyncSession, gacha_set_id: int) -> None:
+    if db.bind is not None and db.bind.dialect.name == "postgresql":
+        await db.execute(
+            text("SELECT pg_advisory_xact_lock(:ns, :id)"),
+            {"ns": 1, "id": gacha_set_id},
+        )
+
+
+async def _get_target_owned_pity_identifiers(
+    db: AsyncSession,
+    target_id: int,
+) -> tuple[set[int], set[int]]:
+    result = await db.execute(
+        select(GachaPrize.id, GachaPrize.file_id)
+        .join(GachaRoll, GachaRoll.gacha_prize_id == GachaPrize.id)
+        .where(
+            GachaRoll.target_id == target_id,
+            GachaPrize.is_lose == False,
+        )
+    )
+    prize_ids = set()
+    file_ids = set()
+    for prize_id, file_id in result.fetchall():
+        prize_ids.add(prize_id)
+        if file_id is not None:
+            file_ids.add(file_id)
+    return prize_ids, file_ids
+
+
+async def defer_pity_prizes(
+    db: AsyncSession,
+    gacha_set_id: int,
+    target_id: int,
+    prizes: List[GachaPrize],
+) -> List[DeferredPityGrant]:
+    await _acquire_gacha_set_lock(db, gacha_set_id)
+    owned_prize_ids, owned_file_ids = await _get_target_owned_pity_identifiers(db, target_id)
+    result = await db.execute(
+        select(DeferredPityGrant.gacha_prize_id).where(
+            DeferredPityGrant.gacha_set_id == gacha_set_id,
+            DeferredPityGrant.target_id == target_id,
+        )
+    )
+    existing_prize_ids = {row[0] for row in result.fetchall()}
+    grants: List[DeferredPityGrant] = []
+    seen_prize_ids = set()
+
+    for prize in prizes:
+        if prize.id in seen_prize_ids or prize.id in existing_prize_ids:
+            continue
+        if prize.id in owned_prize_ids or prize.file_id in owned_file_ids:
+            continue
+        seen_prize_ids.add(prize.id)
+        grant = DeferredPityGrant(
+            gacha_set_id=gacha_set_id,
+            target_id=target_id,
+            gacha_prize_id=prize.id,
+        )
+        db.add(grant)
+        grants.append(grant)
+
+    if grants:
+        await db.flush()
+    return grants
+
+
+async def process_deferred_pity_grants(
+    db: AsyncSession,
+    gacha_set_id: int,
+    target_id: int,
+) -> dict:
+    await _acquire_gacha_set_lock(db, gacha_set_id)
+    result = await db.execute(
+        select(DeferredPityGrant)
+        .where(
+            DeferredPityGrant.gacha_set_id == gacha_set_id,
+            DeferredPityGrant.target_id == target_id,
+            DeferredPityGrant.status == "pending",
+        )
+        .order_by(DeferredPityGrant.id)
+        .with_for_update()
+    )
+    grants = list(result.scalars().all())
+    if not grants:
+        return {"granted_count": 0, "pending_count": 0, "granted_file_ids": []}
+
+    prize_ids = [grant.gacha_prize_id for grant in grants]
+    prize_result = await db.execute(
+        select(GachaPrize).where(GachaPrize.id.in_(prize_ids))
+    )
+    prizes = {prize.id: prize for prize in prize_result.scalars().all()}
+    missing_prize_ids = set(prize_ids) - set(prizes)
+    if missing_prize_ids:
+        raise ValueError(f"Deferred pity prizes not found: {sorted(missing_prize_ids)}")
+
+    file_ids = sorted({
+        prize.file_id
+        for prize in prizes.values()
+        if prize.file_id is not None
+    })
+    files = {}
+    if file_ids:
+        file_result = await db.execute(
+            select(File).where(File.id.in_(file_ids)).with_for_update()
+        )
+        files = {file.id: file for file in file_result.scalars().all()}
+        missing_file_ids = set(file_ids) - set(files)
+        if missing_file_ids:
+            raise ValueError(f"Deferred pity files not found: {sorted(missing_file_ids)}")
+
+    owned_prize_ids, owned_file_ids = await _get_target_owned_pity_identifiers(db, target_id)
+    current_count = await db.scalar(
+        select(func.count(GachaRoll.id)).where(
+            GachaRoll.gacha_set_id == gacha_set_id,
+            GachaRoll.target_id == target_id,
+        )
+    ) or 0
+    next_roll_number = int(current_count) + 1
+    granted_file_ids: List[int] = []
+    now = datetime.now(timezone.utc)
+
+    for grant in grants:
+        grant.attempts = (grant.attempts or 0) + 1
+        prize = prizes[grant.gacha_prize_id]
+        already_owned = (
+            prize.id in owned_prize_ids
+            or (prize.file_id is not None and prize.file_id in owned_file_ids)
+        )
+        file = files.get(prize.file_id)
+        out_of_stock = (
+            prize.file_id is not None
+            and file is not None
+            and file.stock_quantity is not None
+            and file.stock_quantity <= 0
+        )
+
+        if already_owned:
+            grant.status = "granted"
+            grant.granted_at = now
+            continue
+        if out_of_stock:
+            continue
+
+        roll = GachaRoll(
+            gacha_set_id=gacha_set_id,
+            target_id=target_id,
+            gacha_prize_id=prize.id,
+            roll_number=next_roll_number,
+            is_pity=True,
+        )
+        db.add(roll)
+        next_roll_number += 1
+        grant.status = "granted"
+        grant.granted_at = now
+        if file is not None and file.stock_quantity is not None:
+            file.stock_quantity -= 1
+        if prize.file_id is not None:
+            granted_file_ids.append(prize.file_id)
+            owned_file_ids.add(prize.file_id)
+        owned_prize_ids.add(prize.id)
+
+    pending_count = sum(grant.status == "pending" for grant in grants)
+    await db.commit()
+    return {
+        "granted_count": len(grants) - pending_count,
+        "pending_count": pending_count,
+        "granted_file_ids": granted_file_ids,
+    }
+
+
 async def _load_tags_for_set(db: AsyncSession, gacha_set: GachaSet) -> Dict[int, PrizeTag]:
     """Load tags used by prizes in a gacha set as a dict {tag_id: PrizeTag}."""
     tag_ids = {p.tag_id for p in gacha_set.prizes if p.tag_id is not None}
@@ -756,7 +926,10 @@ async def roll_gacha(
             return
         remaining_stock_by_file_id[prize.file_id] = max(0, remaining_stock - 1)
 
-    def _collect_pity_prizes(target_won_files: set[int]) -> List[GachaPrize]:
+    def _collect_pity_prizes(
+        target_won_files: set[int],
+        require_stock: bool = True,
+    ) -> List[GachaPrize]:
         pity_prizes: List[GachaPrize] = []
         seen_file_ids = set(target_won_files)
         for prize in gacha_set.prizes:
@@ -764,7 +937,7 @@ async def roll_gacha(
                 continue
             if prize.file_id in seen_file_ids:
                 continue
-            if not _has_available_stock(prize):
+            if require_stock and not _has_available_stock(prize):
                 continue
             pity_prizes.append(prize)
             seen_file_ids.add(prize.file_id)
@@ -1038,7 +1211,25 @@ async def roll_gacha(
         target_won_files.update(new_file_ids_this_session)
 
         # Find un-won non-lose prizes in this set with stock remaining
-        unwon_prizes = _collect_pity_prizes(target_won_files)
+        unwon_prizes = _collect_pity_prizes(
+            target_won_files,
+            require_stock=False,
+        )
+        deferred_prizes = [
+            prize for prize in unwon_prizes
+            if not _has_available_stock(prize)
+        ]
+        if deferred_prizes:
+            await defer_pity_prizes(
+                db=db,
+                gacha_set_id=gacha_set_id,
+                target_id=target_id,
+                prizes=deferred_prizes,
+            )
+        unwon_prizes = [
+            prize for prize in unwon_prizes
+            if _has_available_stock(prize)
+        ]
 
         pity_roll_number = current_count + actual_rolls + 1
         for prize in unwon_prizes:
