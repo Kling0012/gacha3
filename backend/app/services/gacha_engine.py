@@ -546,6 +546,7 @@ async def roll_gacha(
     count: int,
     is_test: bool = False,
     is_free_draw: bool = False,
+    haipos: bool = False,
     pt_spent: int = 0,
     create_draw: bool = False,
 ) -> dict:
@@ -576,6 +577,12 @@ async def roll_gacha(
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="有効化されたガチャセットのみ実行できます"
+        )
+
+    if haipos and (gacha_set.free_roll_count is None or gacha_set.free_roll_count <= 0):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="ハイポス用の無料回数が設定されていません"
         )
 
     if not gacha_set.prizes:
@@ -746,16 +753,19 @@ async def roll_gacha(
         if p.id not in won_prize_ids and _has_available_stock(p)
     ]
 
+    free_roll_count = gacha_set.free_roll_count or 0
+    total_count = count + free_roll_count if haipos else count
+
     # Check pity (天井)
     pity_triggered = False
     if gacha_set.pity_enabled and gacha_set.pity_count:
-        rolls_after = current_count + count
+        rolls_after = current_count + total_count
         if rolls_after >= gacha_set.pity_count:
             pity_triggered = True
 
     point_ceiling_triggered = False
 
-    if gacha_set.is_exhaustible and not pity_triggered and count > len(available_prizes):
+    if gacha_set.is_exhaustible and not pity_triggered and total_count > len(available_prizes):
         scope_label = "セット" if gacha_set.is_exhaustible_set else "対象者"
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -809,8 +819,9 @@ async def roll_gacha(
         await db.flush()
         draw_id = draw.id
 
-    for i in range(count):
+    for i in range(total_count):
         roll_number = current_count + i + 1
+        roll_is_free_draw = is_free_draw or (haipos and i >= count)
 
         # Check pity: if target reaches pity_count, give all remaining un-won prizes
         if gacha_set.pity_enabled and gacha_set.pity_count and roll_number >= gacha_set.pity_count and not pity_triggered:
@@ -840,7 +851,7 @@ async def roll_gacha(
             gacha_set, list(gacha_set.prizes), tags_dict, available_ids
         )
         selected_prize = weighted_random_select(current_available, probabilities)
-        if not is_free_draw:
+        if not roll_is_free_draw:
             request_points += selected_prize.point_value
 
         # Record roll (skip if test mode)
@@ -851,8 +862,8 @@ async def roll_gacha(
                 gacha_prize_id=selected_prize.id,
                 roll_number=roll_number,
                 is_pity=False,
-                is_free_draw=is_free_draw,
-                pt_spent=1 if pt_spent else 0,
+                is_free_draw=roll_is_free_draw,
+                pt_spent=1 if pt_spent and not roll_is_free_draw else 0,
                 draw_id=draw_id,
             )
             db.add(roll)
