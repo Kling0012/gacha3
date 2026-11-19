@@ -539,6 +539,42 @@ def apply_every_n_pity(
     return results
 
 
+def apply_total_count_pity(
+    draws: List[Dict],
+    rules: List[Dict],
+    bonus_prizes: List[Dict],
+    cumulative_pull_count: int,
+) -> List[Dict]:
+    """Apply total-count pity rules: add one bonus once when the cumulative
+    pull count first reaches the rule's total_count threshold."""
+    results = [dict(draw) for draw in draws]
+    total_pull_count = cumulative_pull_count + len(draws)
+    last_roll_number = max(
+        (draw["roll_number"] for draw in draws),
+        default=cumulative_pull_count,
+    )
+    bonus_index = 0
+
+    for rule in sorted(rules, key=lambda item: item["index"]):
+        total_count = rule["total_count"]
+        if not total_count or total_count <= 0:
+            continue
+        if cumulative_pull_count >= total_count or total_pull_count < total_count:
+            continue
+        if bonus_index >= len(bonus_prizes):
+            break
+
+        bonus = dict(bonus_prizes[bonus_index])
+        bonus_index += 1
+        last_roll_number += 1
+        bonus["roll_number"] = last_roll_number
+        bonus["is_pity"] = True
+        bonus["pity_rule_index"] = rule["index"]
+        results.append(bonus)
+
+    return results
+
+
 async def roll_gacha(
     db: AsyncSession,
     gacha_set_id: int,
