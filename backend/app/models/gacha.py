@@ -60,6 +60,7 @@ class GachaSet(Base):
     point_ceiling_count = Column(Integer, nullable=True)
     pt_per_roll = Column(Integer, nullable=True)
     bundle_count = Column(Integer, nullable=True)
+    bundle_price = Column(Integer, nullable=True)
     completion_pt = Column(Integer, nullable=True)
     free_roll_count = Column(Integer, default=0, nullable=False)
     distributed_at = Column(DateTime(timezone=True), nullable=True)

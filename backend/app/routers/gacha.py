@@ -125,6 +125,7 @@ def _build_set_response(gs, prizes_list=None, prizes_copied: int = None) -> Gach
         point_ceiling_count=gs.point_ceiling_count,
         pt_per_roll=gs.pt_per_roll,
         bundle_count=gs.bundle_count,
+        bundle_price=gs.bundle_price,
         completion_pt=gs.completion_pt,
         free_roll_count=gs.free_roll_count,
         distributed_at=gs.distributed_at,
@@ -169,6 +170,7 @@ async def create_new_gacha_set(
         point_ceiling_count=gacha_data.point_ceiling_count,
         pt_per_roll=gacha_data.pt_per_roll,
         bundle_count=gacha_data.bundle_count,
+        bundle_price=gacha_data.bundle_price,
         completion_pt=gacha_data.completion_pt,
         free_roll_count=gacha_data.free_roll_count
     )
@@ -188,6 +190,7 @@ async def create_new_gacha_set(
         point_ceiling_count=gacha_set.point_ceiling_count,
         pt_per_roll=gacha_set.pt_per_roll,
         bundle_count=gacha_set.bundle_count,
+        bundle_price=gacha_set.bundle_price,
         completion_pt=gacha_set.completion_pt,
         free_roll_count=gacha_set.free_roll_count,
         distributed_at=gacha_set.distributed_at,
@@ -279,6 +282,7 @@ async def update_gacha_set_detail(
         point_ceiling_count=gacha_data.point_ceiling_count,
         pt_per_roll=gacha_data.pt_per_roll,
         bundle_count=gacha_data.bundle_count,
+        bundle_price=gacha_data.bundle_price,
         completion_pt=gacha_data.completion_pt,
         free_roll_count=gacha_data.free_roll_count
     )
