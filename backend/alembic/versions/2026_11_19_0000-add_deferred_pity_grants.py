@@ -1,7 +1,7 @@
 """Add deferred pity grants
 
 Revision ID: add_deferred_pity_grants_001
-Revises: add_receive_last_opened_at_001
+Revises: add_gacha_draws_001
 Create Date: 2026-11-19 00:00:00.000000
 
 """
@@ -13,7 +13,7 @@ import sqlalchemy as sa
 
 # revision identifiers, used by Alembic.
 revision: str = "add_deferred_pity_grants_001"
-down_revision: Union[str, Sequence[str], None] = "add_receive_last_opened_at_001"
+down_revision: Union[str, Sequence[str], None] = "add_gacha_draws_001"
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 
