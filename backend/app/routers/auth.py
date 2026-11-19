@@ -8,7 +8,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import selectinload
 from typing import Optional, List
 from datetime import datetime, timezone, timedelta
-from pydantic import BaseModel, EmailStr, ConfigDict
+from pydantic import BaseModel, EmailStr, ConfigDict, ValidationError
 import secrets
 
 from app.config import settings
@@ -17,6 +17,7 @@ from app.models.user import User
 from app.models.invitation import InvitationToken
 from app.models.password_reset import PasswordResetToken
 from app.schemas.user import (
+    UserPublicCreate,
     UserCreate,
     UserLogin,
     UserResponse,
@@ -282,16 +283,14 @@ async def logout(
     return {"message": "ログアウトしました"}
 
 
-@router.get("/me", response_model=dict)
+@router.get("/me", response_model=UserResponse)
 async def get_me(
     current_user: User = Depends(get_current_user)
 ):
     """
     Get the current authenticated user's info.
     """
-    return {
-        "user": UserResponse.model_validate(current_user)
-    }
+    return UserResponse.model_validate(current_user)
 
 
 # ==================== Invitation Registration ====================
@@ -743,6 +742,64 @@ async def register_with_invitation(
     await db.refresh(user)
 
     # Generate auth token and set cookie
+    access_token = generate_auth_token(user)
+    set_auth_cookie(response, access_token)
+
+    return AuthResponse(
+        access_token=access_token,
+        token_type="bearer",
+        user=UserResponse.model_validate(user)
+    )
+
+
+@router.post("/register", response_model=AuthResponse, status_code=status.HTTP_201_CREATED)
+async def register_publicly(
+    request: Request,
+    response: Response,
+    db: AsyncSession = Depends(get_db)
+):
+    """
+    Register a new user without an invitation.
+    """
+    try:
+        raw_data = await request.json()
+    except ValueError:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="リクエスト形式が不正です"
+        )
+    if not isinstance(raw_data, dict):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="リクエスト形式が不正です"
+        )
+
+    try:
+        data = UserPublicCreate.model_validate(raw_data)
+    except ValidationError as exc:
+        if raw_data.get("password") and len(raw_data.get("password", "")) > 100 and all(error["type"] == "string_too_long" for error in exc.errors()):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="パスワードは100文字以下で入力してください"
+            )
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="バリデーションエラーが発生しました"
+        )
+
+    if len(data.password) < 8:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="パスワードは8文字以上で入力してください"
+        )
+
+    user = await create_user(
+        db=db,
+        email=data.email,
+        password=data.password,
+        username=data.username
+    )
+
     access_token = generate_auth_token(user)
     set_auth_cookie(response, access_token)
 

@@ -7,8 +7,8 @@ export const authApi = {
     return response.data
   },
 
-  async getMe(): Promise<{ user: User }> {
-    const response = await apiClient.get<{ user: User }>('/auth/me')
+  async getMe(): Promise<User> {
+    const response = await apiClient.get<User>('/auth/me')
     return response.data
   },
 

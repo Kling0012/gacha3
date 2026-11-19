@@ -18,6 +18,13 @@ class UserCreate(UserBase):
     password: str = Field(..., min_length=6, max_length=100)
 
 
+class UserPublicCreate(UserBase):
+    """Schema for public user registration."""
+
+    email: EmailStr
+    password: str = Field(..., max_length=100)
+
+
 class UserLogin(BaseModel):
     """Schema for user login."""
     email: EmailStr

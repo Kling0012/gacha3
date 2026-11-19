@@ -81,8 +81,8 @@ export const useAuthStore = defineStore('auth', () => {
   async function fetchUser() {
     loading.value = true
     try {
-      const response = await apiClient.get<{ user: User }>('/auth/me')
-      user.value = response.data.user
+      const response = await apiClient.get<User>('/auth/me')
+      user.value = response.data
       return true
     } catch {
       logout()
