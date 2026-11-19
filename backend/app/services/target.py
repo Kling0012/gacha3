@@ -3,7 +3,7 @@ Target service for managing gacha recipients.
 """
 from datetime import datetime, timezone
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select, func, or_
+from sqlalchemy import select, func, or_, case
 from sqlalchemy.orm import selectinload
 from typing import Optional, List
 from fastapi import HTTPException, status
@@ -54,6 +54,42 @@ async def get_project_targets(
     query = query.order_by(Target.created_at)
     result = await db.execute(query)
     return list(result.scalars().all())
+
+
+async def get_target_stats_for_project(
+    db: AsyncSession,
+    target_ids: List[int],
+) -> dict[int, dict[str, int]]:
+    """Get roll statistics for multiple targets in one query."""
+    if not target_ids:
+        return {}
+
+    result = await db.execute(
+        select(
+            GachaRoll.target_id,
+            func.count(GachaRoll.id).label("prize_count"),
+            func.count(
+                func.distinct(
+                    case(
+                        (GachaPrize.is_lose.is_(False), GachaPrize.file_id),
+                    )
+                )
+            ).label("file_count"),
+            func.coalesce(func.sum(GachaRoll.pt_spent), 0).label("total_pt_spent"),
+        )
+        .outerjoin(GachaPrize, GachaRoll.gacha_prize_id == GachaPrize.id)
+        .where(GachaRoll.target_id.in_(target_ids))
+        .group_by(GachaRoll.target_id)
+    )
+
+    return {
+        row.target_id: {
+            "prize_count": row.prize_count,
+            "file_count": row.file_count,
+            "total_pt_spent": row.total_pt_spent,
+        }
+        for row in result.all()
+    }
 
 
 async def create_target(

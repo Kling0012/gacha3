@@ -21,6 +21,7 @@ from app.schemas.target import (
 )
 from app.services.target import (
     get_project_targets,
+    get_target_stats_for_project,
     get_target_by_id,
     create_target,
     update_target_name,
@@ -96,10 +97,17 @@ async def list_targets(
         )
 
     targets = await get_project_targets(db, project_id, include_archived)
+    stats_by_target = await get_target_stats_for_project(
+        db,
+        [target.id for target in targets],
+    )
 
     items = []
     for t in targets:
-        stats = await get_target_prize_stats(db, t.id)
+        stats = stats_by_target.get(
+            t.id,
+            {"prize_count": 0, "file_count": 0, "total_pt_spent": 0},
+        )
         dl_url = f"/dl/{t.dl_token}" if not t.is_archived else None
 
         items.append(TargetResponse(
@@ -115,7 +123,8 @@ async def list_targets(
             created_at=t.created_at,
             updated_at=t.updated_at,
             prize_count=stats["prize_count"],
-            file_count=stats["file_count"]
+            file_count=stats["file_count"],
+            total_pt_spent=stats["total_pt_spent"],
         ))
 
     return TargetListResponse(items=items, total=len(items))
