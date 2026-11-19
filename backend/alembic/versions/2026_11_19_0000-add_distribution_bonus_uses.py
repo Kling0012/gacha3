@@ -1,7 +1,7 @@
 """Add distribution bonus uses
 
 Revision ID: add_distribution_bonus_uses_001
-Revises: add_receive_last_opened_at_001
+Revises: add_gacha_draws_001
 Create Date: 2026-11-19 00:00:00.000000
 
 """
@@ -12,7 +12,7 @@ import sqlalchemy as sa
 
 
 revision: str = "add_distribution_bonus_uses_001"
-down_revision: Union[str, Sequence[str], None] = "add_receive_last_opened_at_001"
+down_revision: Union[str, Sequence[str], None] = "add_gacha_draws_001"
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 
@@ -24,8 +24,8 @@ def upgrade() -> None:
         sa.Column("gacha_set_id", sa.Integer(), nullable=False),
         sa.Column("target_id", sa.Integer(), nullable=False),
         sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False),
-        sa.ForeignKeyConstraint(["gacha_set_id"], ["gacha_sets.id"]),
-        sa.ForeignKeyConstraint(["target_id"], ["targets.id"]),
+        sa.ForeignKeyConstraint(["gacha_set_id"], ["gacha_sets.id"], ondelete="CASCADE"),
+        sa.ForeignKeyConstraint(["target_id"], ["targets.id"], ondelete="CASCADE"),
         sa.PrimaryKeyConstraint("id"),
         sa.UniqueConstraint("gacha_set_id", "target_id", name="uq_distribution_bonus_uses_gacha_target"),
     )
