@@ -42,7 +42,8 @@ from app.services.gacha_engine import (
 )
 from app.services.probability_service import validate_gacha_set_probability
 from app.services.project import is_project_owner
-from app.models.gacha import DeferredPityGrant, GachaSetStatus
+from app.models.gacha import DeferredPityGrant, GachaSet, GachaSetStatus
+from app.models.target import Target
 
 router = APIRouter()
 
@@ -652,6 +653,29 @@ async def process_pending_deferred_pity_grants(
 
     return {"granted_count": granted_count, "pending_count": pending_count}
 
+async def _get_roll_target(
+    db: AsyncSession,
+    project_id: int,
+    gacha_set_id: int,
+    target_id: int,
+) -> Target:
+    """ガチャセットと対象者が要求元プロジェクトの物であることを確かめる。"""
+    gacha_set_project_id = await db.scalar(
+        select(GachaSet.project_id).where(GachaSet.id == gacha_set_id)
+    )
+    target = await db.get(Target, target_id)
+    if (
+        gacha_set_project_id != project_id
+        or target is None
+        or target.project_id != project_id
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="ガチャセットまたは対象者が見つかりません",
+        )
+    return target
+
+
 @router.post("/projects/{project_id}/gacha-sets/{gacha_set_id}/roll", response_model=GachaRollResponse)
 async def roll_gacha_for_target(
     project_id: int,
@@ -668,6 +692,8 @@ async def roll_gacha_for_target(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="この操作にはプロジェクトオーナー権限が必要です"
         )
+
+    target = await _get_roll_target(db, project_id, gacha_set_id, roll_data.target_id)
 
     result = await roll_gacha(
         db=db,
@@ -690,6 +716,8 @@ async def roll_gacha_for_target(
             gacha_set_id=gacha_set_id
         )
 
+    result["dl_url"] = f"/dl/{target.dl_token}" if not target.is_archived else None
+
     return GachaRollResponse(**result)
 
 
@@ -710,6 +738,8 @@ async def test_roll_gacha(
             detail="この操作にはプロジェクトオーナー権限が必要です"
         )
 
+    await _get_roll_target(db, project_id, gacha_set_id, roll_data.target_id)
+
     result = await roll_gacha(
         db=db,
         gacha_set_id=gacha_set_id,
@@ -721,6 +751,8 @@ async def test_roll_gacha(
         pt_spent=roll_data.pt or 0,
         create_draw=False,
     )
+
+    result["dl_url"] = None
 
     return GachaRollResponse(**result)
 

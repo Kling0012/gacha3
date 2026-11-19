@@ -200,6 +200,7 @@ class GachaRollResponse(BaseModel):
     """Schema for gacha roll response."""
     target_id: int
     target_name: str
+    dl_url: Optional[str] = None  # 受け取りリンク（試し回し・アーカイブ済みは None）
     gacha_set_id: int
     gacha_set_name: str
     draw_mode: str
