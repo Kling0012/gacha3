@@ -74,6 +74,7 @@ class GachaSetCreate(GachaSetBase):
     """Schema for creating a gacha set."""
     pity_enabled: bool = False
     pity_count: Optional[int] = Field(None, ge=1, description="天井回数")
+    haipos_free_rolls: Optional[int] = Field(None, ge=1)
     point_ceiling_enabled: bool = False
     point_ceiling_count: Optional[int] = Field(None, ge=1)
 
@@ -106,6 +107,7 @@ class GachaSetResponse(GachaSetBase):
     status: str
     pity_enabled: bool = False
     pity_count: Optional[int] = None
+    haipos_free_rolls: Optional[int] = None
     point_ceiling_enabled: bool = False
     point_ceiling_count: Optional[int] = None
     distributed_at: Optional[datetime] = None
@@ -152,6 +154,7 @@ class GachaRollRequest(BaseModel):
     count: Optional[int] = Field(None, ge=1, le=1000, description="ガチャを回す回数（1〜1000）")
     pt: Optional[int] = Field(None, ge=1, le=1000, description="消費ptで指定するガチャ回数（1〜1000）")
     is_free_draw: bool = False
+    haipos: Optional[bool] = False
 
     @model_validator(mode="after")
     def validate_roll_quantity(self) -> "GachaRollRequest":
@@ -186,6 +189,7 @@ class GachaRollResponse(BaseModel):
     remaining_rolls: Optional[int] = None  # For exhaustible mode: remaining unique prizes
     exhausted: bool = False  # True if all prizes exhausted (exhaustible mode)
     is_pity: bool = False  # True if pity was triggered
+    haipos_rolls: int = 0
     stock_out_prize_names: List[str] = []  # 在庫切れで候補外になった景品名
     all_prizes_out_of_stock: bool = False  # 当たり景品がすべて在庫切れか
     results: List[GachaRollResult]

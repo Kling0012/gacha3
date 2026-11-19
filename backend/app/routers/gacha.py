@@ -159,6 +159,7 @@ async def create_new_gacha_set(
         probability_mode=gacha_data.probability_mode,
         pity_enabled=gacha_data.pity_enabled,
         pity_count=gacha_data.pity_count,
+        haipos_free_rolls=gacha_data.haipos_free_rolls,
         point_ceiling_enabled=gacha_data.point_ceiling_enabled,
         point_ceiling_count=gacha_data.point_ceiling_count
     )
@@ -174,6 +175,7 @@ async def create_new_gacha_set(
         status=gacha_set.status,
         pity_enabled=gacha_set.pity_enabled,
         pity_count=gacha_set.pity_count,
+        haipos_free_rolls=gacha_set.haipos_free_rolls,
         point_ceiling_enabled=gacha_set.point_ceiling_enabled,
         point_ceiling_count=gacha_set.point_ceiling_count,
         distributed_at=gacha_set.distributed_at,
@@ -601,6 +603,8 @@ async def roll_gacha_for_target(
         count=roll_data.pt if roll_data.pt is not None else roll_data.count,
         is_free_draw=roll_data.is_free_draw,
         pt_spent=roll_data.pt or 0,
+        haipos=roll_data.haipos,
+        haipos_specified="haipos" in roll_data.model_fields_set,
     )
 
     # Sync distribution if there are won files
@@ -641,6 +645,8 @@ async def test_roll_gacha(
         is_test=True,
         is_free_draw=roll_data.is_free_draw,
         pt_spent=roll_data.pt or 0,
+        haipos=roll_data.haipos,
+        haipos_specified="haipos" in roll_data.model_fields_set,
     )
 
     return GachaRollResponse(draw_id=None, **result)

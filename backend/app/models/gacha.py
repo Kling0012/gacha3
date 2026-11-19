@@ -56,6 +56,7 @@ class GachaSet(Base):
     )
     pity_enabled = Column(Boolean, default=False, nullable=False)  # 天井機能ON/OFF
     pity_count = Column(Integer, nullable=True)  # 天井回数
+    haipos_free_rolls = Column(Integer, nullable=True)
     point_ceiling_enabled = Column(Boolean, default=False, nullable=False)
     point_ceiling_count = Column(Integer, nullable=True)
     distributed_at = Column(DateTime(timezone=True), nullable=True)
@@ -143,6 +144,7 @@ class GachaRoll(Base):
     roll_number = Column(Integer, nullable=False)  # Roll number within the set for this target
     is_pity = Column(Boolean, default=False, nullable=False)  # True if triggered by pity (天井)
     is_free_draw = Column(Boolean, default=False, nullable=False)
+    is_haipos = Column(Boolean, default=False, nullable=False, server_default="false")
     pt_spent = Column(Integer, default=0, nullable=False, server_default="0")
     rolled_at = Column(DateTime(timezone=True), server_default=func.now())
 

@@ -75,6 +75,7 @@ async def create_gacha_set(
     description: Optional[str] = None,
     pity_enabled: bool = False,
     pity_count: Optional[int] = None,
+    haipos_free_rolls: Optional[int] = None,
     point_ceiling_enabled: bool = False,
     point_ceiling_count: Optional[int] = None
 ) -> GachaSet:
@@ -87,6 +88,7 @@ async def create_gacha_set(
         probability_mode=probability_mode,
         pity_enabled=pity_enabled,
         pity_count=pity_count if pity_enabled else None,
+        haipos_free_rolls=haipos_free_rolls,
         point_ceiling_enabled=point_ceiling_enabled,
         point_ceiling_count=point_ceiling_count if point_ceiling_enabled else None,
         status=GachaSetStatus.DRAFT.value
@@ -491,6 +493,8 @@ async def roll_gacha(
     is_test: bool = False,
     is_free_draw: bool = False,
     pt_spent: int = 0,
+    haipos: Optional[bool] = False,
+    haipos_specified: bool = False,
 ) -> dict:
     """
     Roll gacha for a target.
@@ -514,6 +518,14 @@ async def roll_gacha(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="ガチャセットが見つかりません"
         )
+
+    configured_haipos_free_rolls = gacha_set.haipos_free_rolls
+    if haipos_specified and haipos is None and configured_haipos_free_rolls is not None:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="haiposフラグは必須です"
+        )
+    haipos_free_rolls = configured_haipos_free_rolls or 0 if haipos else 0
 
     if gacha_set.status != GachaSetStatus.ACTIVE.value:
         raise HTTPException(
@@ -692,7 +704,7 @@ async def roll_gacha(
     # Check pity (天井)
     pity_triggered = False
     if gacha_set.pity_enabled and gacha_set.pity_count:
-        rolls_after = current_count + count
+        rolls_after = current_count + count + haipos_free_rolls
         if rolls_after >= gacha_set.pity_count:
             pity_triggered = True
 
@@ -741,11 +753,13 @@ async def roll_gacha(
     won_files = []
     lose_count = 0
     actual_rolls = 0
+    actual_haipos_rolls = 0
     request_points = 0
     new_file_ids_this_session = set()  # Track files won in this roll session
     new_prize_ids_this_session = set()  # Track file-less prizes won in this roll session
 
-    for i in range(count):
+    for i in range(count + haipos_free_rolls):
+        is_haipos_roll = i >= count
         roll_number = current_count + i + 1
 
         # Check pity: if target reaches pity_count, give all remaining un-won prizes
@@ -776,7 +790,7 @@ async def roll_gacha(
             gacha_set, list(gacha_set.prizes), tags_dict, available_ids
         )
         selected_prize = weighted_random_select(current_available, probabilities)
-        if not is_free_draw:
+        if not is_free_draw and not is_haipos_roll:
             request_points += selected_prize.point_value
 
         # Record roll (skip if test mode)
@@ -787,8 +801,9 @@ async def roll_gacha(
                 gacha_prize_id=selected_prize.id,
                 roll_number=roll_number,
                 is_pity=False,
-                is_free_draw=is_free_draw,
-                pt_spent=1 if pt_spent else 0,
+                is_free_draw=is_free_draw or is_haipos_roll,
+                is_haipos=is_haipos_roll,
+                pt_spent=1 if pt_spent and not is_haipos_roll else 0,
             )
             db.add(roll)
 
@@ -832,6 +847,8 @@ async def roll_gacha(
         }
         results.append(result)
         actual_rolls += 1
+        if is_haipos_roll:
+            actual_haipos_rolls += 1
 
         if selected_prize.is_lose:
             lose_count += 1
@@ -970,6 +987,7 @@ async def roll_gacha(
         "remaining_rolls": remaining_rolls,
         "exhausted": exhausted,
         "is_pity": pity_triggered,
+        "haipos_rolls": actual_haipos_rolls,
         "pt_spent": pt_spent,
         "stock_out_prize_names": _get_stock_out_prize_names(),
         "all_prizes_out_of_stock": _are_all_winning_prizes_out_of_stock(),
