@@ -56,6 +56,21 @@ async def get_gacha_set_by_id(
     return result.scalar_one_or_none()
 
 
+async def _has_pending_pity_grants(
+    db: AsyncSession,
+    gacha_set_id: int,
+) -> bool:
+    grant_id = await db.scalar(
+        select(GachaPityGrant.id)
+        .where(
+            GachaPityGrant.gacha_set_id == gacha_set_id,
+            GachaPityGrant.status == "pending",
+        )
+        .limit(1)
+    )
+    return grant_id is not None
+
+
 async def get_project_gacha_sets(
     db: AsyncSession,
     project_id: int,
@@ -208,6 +223,11 @@ async def update_gacha_set(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="既にガチャ実行履歴があるため編集できません。複製して新しいセットを作成してください。"
         )
+    if await _has_pending_pity_grants(db, gacha_set_id):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="未選択の天井付与があるため編集できません。"
+        )
 
     if name is not None:
         gacha_set.name = name
@@ -332,6 +352,11 @@ async def delete_gacha_prize(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="既にガチャ実行履歴があるため景品を削除できません"
         )
+    if await _has_pending_pity_grants(db, gacha_set_id):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="未選択の天井付与があるため景品を削除できません。"
+        )
 
     prize = await db.get(GachaPrize, prize_id)
     if not prize or prize.gacha_set_id != gacha_set_id:
@@ -364,6 +389,11 @@ async def delete_gacha_set(
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="既にガチャ実行履歴があるため削除できません"
+        )
+    if await _has_pending_pity_grants(db, gacha_set_id):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="未選択の天井付与があるため削除できません。"
         )
 
     # Delete all prizes first
@@ -930,14 +960,15 @@ async def roll_gacha(
 
     if (pity_triggered or point_ceiling_triggered) and gacha_set.pity_grant_type == PityGrantType.CHOICE.value:
         candidate_prizes = _collect_pity_prizes(already_owned_file_ids)
-        if candidate_prizes:
+        if candidate_prizes and not is_test:
             await create_pending_pity_grant(
                 db=db,
                 gacha_set_id=gacha_set_id,
                 target_id=target_id,
                 candidate_prize_ids=[prize.id for prize in candidate_prizes],
             )
-        await db.commit()
+        if not is_test:
+            await db.commit()
         return {
             "target_id": target_id,
             "target_name": target.name,
