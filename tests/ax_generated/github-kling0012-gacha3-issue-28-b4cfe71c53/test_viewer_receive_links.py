@@ -107,7 +107,9 @@ def test_migration_creates_viewer_receive_links_with_composite_unique(monkeypatc
 
     revision = None
     for candidate in script_directory.walk_revisions():
-        if TABLE_NAME in Path(candidate.path).read_text(encoding="utf-8"):
+        # 名前を down_revision に持つだけの merge の migration（merge_receive_pity_001）は表を作らないので飛ばす
+        text = Path(candidate.path).read_text(encoding="utf-8")
+        if "create_table" in text and TABLE_NAME in text:
             revision = candidate
             break
     if revision is None:
