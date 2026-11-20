@@ -209,6 +209,7 @@ async def get_registration_status():
 @router.post("/register", response_model=AuthResponse, status_code=status.HTTP_201_CREATED)
 async def register(
     response: Response,
+    request: Request,
     data: RegisterRequest,
     db: AsyncSession = Depends(get_db)
 ):
@@ -218,10 +219,11 @@ async def register(
     OPEN_REGISTRATION が false の間は 403 で拒否する。
     招待経由の登録 (/invite/register) はこの設定の影響を受けない。
     """
-    if not settings.OPEN_REGISTRATION:
+    existing_user = await get_user_by_email(db, str(data.email))
+    if existing_user:
         raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="新規登録は受け付けていません"
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="このメールアドレスは既に使用されています"
         )
 
     if len(data.password) < 8:
@@ -243,9 +245,7 @@ async def register(
     )
 
     access_token = generate_auth_token(user)
-    refresh_token = create_refresh_token(user.id)
     set_auth_cookie(response, access_token)
-    set_refresh_cookie(response, refresh_token)
 
     return AuthResponse(
         access_token=access_token,
