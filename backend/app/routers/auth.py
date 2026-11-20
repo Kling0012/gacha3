@@ -235,6 +235,13 @@ async def register(
             detail="パスワードは100文字以下で入力してください"
         )
 
+    existing_user = await get_user_by_email(db, str(data.email))
+    if existing_user:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="このメールアドレスは既に使用されています"
+        )
+
     user = await create_user(
         db=db,
         email=str(data.email),
@@ -806,7 +813,9 @@ async def register_with_invitation(
 
     # Generate auth token and set cookie
     access_token = generate_auth_token(user)
+    refresh_token = create_refresh_token(user.id)
     set_auth_cookie(response, access_token)
+    set_refresh_cookie(response, refresh_token)
 
     return AuthResponse(
         access_token=access_token,
