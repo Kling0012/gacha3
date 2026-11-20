@@ -9,7 +9,8 @@ from app.models.project import Project
 from app.models.receive_link import ViewerReceiveLink
 from app.models.target import Target
 from app.models.user import User
-from app.schemas.receive_link import ReceiveLinkResponse
+from app.schemas.receive_link import ReceiveLinkListItem, ReceiveLinkResponse
+from app.services.target import get_target_dl_page_data
 
 
 async def claim_receive_link(
@@ -64,3 +65,63 @@ async def claim_receive_link(
         target_name=target_name,
     )
     return response, created
+
+
+async def list_viewer_receive_links(
+    db: AsyncSession,
+    user_id: int,
+) -> list[ReceiveLinkListItem]:
+    """List receive links saved by the specified user, newest first."""
+    result = await db.execute(
+        select(
+            ViewerReceiveLink.id,
+            ViewerReceiveLink.dl_token,
+            Target.name,
+            Target.archived_name,
+            Target.dl_token.label("target_dl_token"),
+            Target.is_archived,
+            Project.name.label("project_name"),
+            User.username.label("streamer_name"),
+        )
+        .join(Target, ViewerReceiveLink.target_id == Target.id)
+        .join(Project, Target.project_id == Project.id)
+        .join(User, Project.created_by == User.id)
+        .where(ViewerReceiveLink.user_id == user_id)
+        .order_by(ViewerReceiveLink.added_at.desc(), ViewerReceiveLink.id.desc())
+    )
+
+    items = []
+    for row in result.all():
+        if row.is_archived:
+            link_status = "archived"
+        elif row.dl_token != row.target_dl_token:
+            link_status = "rotated"
+        else:
+            link_status = "ok"
+
+        display_name = (
+            row.archived_name
+            if row.is_archived and row.archived_name
+            else row.name
+        )
+        if link_status == "ok":
+            page = await get_target_dl_page_data(db, row.dl_token)
+            file_count = page["total_files"]
+            dl_url = f"/dl/{row.dl_token}"
+        else:
+            file_count = None
+            dl_url = None
+
+        items.append(
+            ReceiveLinkListItem(
+                id=row.id,
+                project_name=row.project_name,
+                streamer_name=row.streamer_name,
+                target_name=display_name,
+                file_count=file_count,
+                dl_url=dl_url,
+                status=link_status,
+            )
+        )
+
+    return items
