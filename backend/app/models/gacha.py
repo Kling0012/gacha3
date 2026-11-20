@@ -213,3 +213,35 @@ class DeferredPityGrant(Base):
             f"<DeferredPityGrant(id={self.id}, gacha_prize_id={self.gacha_prize_id}, "
             f"status={self.status})>"
         )
+
+
+class GachaPityGrant(Base):
+    """Pity reward waiting for the project owner to choose a prize."""
+
+    __tablename__ = "gacha_pity_grants"
+    __table_args__ = (
+        UniqueConstraint(
+            "gacha_set_id",
+            "target_id",
+            "gacha_prize_id",
+            name="uq_gacha_pity_grants_target_prize",
+        ),
+    )
+
+    id = Column(Integer, primary_key=True, index=True)
+    gacha_set_id = Column(Integer, ForeignKey("gacha_sets.id"), nullable=False, index=True)
+    target_id = Column(Integer, ForeignKey("targets.id"), nullable=False, index=True)
+    gacha_prize_id = Column(Integer, ForeignKey("gacha_prizes.id"), nullable=False, index=True)
+    status = Column(String(20), default="pending", nullable=False, server_default="pending")
+    granted_at = Column(DateTime(timezone=True), nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=True)
+
+    gacha_set = relationship("GachaSet", lazy="raise")
+    target = relationship("Target", lazy="raise")
+    prize = relationship("GachaPrize", lazy="selectin")
+
+    def __repr__(self):
+        return (
+            f"<GachaPityGrant(id={self.id}, gacha_prize_id={self.gacha_prize_id}, "
+            f"status={self.status})>"
+        )

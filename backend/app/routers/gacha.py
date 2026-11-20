@@ -1,10 +1,11 @@
 """
 Gacha router for gacha set management and rolling.
 """
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Query as FastAPIQuery, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from typing import List, Optional
+from sqlalchemy.orm import selectinload
 
 from app.database import get_db
 from app.models.user import User
@@ -22,6 +23,10 @@ from app.schemas.gacha import (
     GachaRollResponse,
     DistributionBonusRequest,
     FinalizeResponse,
+    GachaPityGrantChooseRequest,
+    GachaPityGrantChooseResponse,
+    GachaPityGrantListResponse,
+    GachaPityGrantResponse,
 )
 from app.services.gacha_engine import (
     create_gacha_set,
@@ -35,6 +40,7 @@ from app.services.gacha_engine import (
     update_gacha_set_status,
     roll_gacha,
     process_deferred_pity_grants,
+    choose_pity_grant,
     get_target_gacha_summary,
     sync_target_distribution,
     _load_tags_for_set,
@@ -42,7 +48,7 @@ from app.services.gacha_engine import (
 )
 from app.services.probability_service import validate_gacha_set_probability
 from app.services.project import is_project_owner
-from app.models.gacha import DeferredPityGrant, GachaSet, GachaSetStatus
+from app.models.gacha import DeferredPityGrant, GachaPityGrant, GachaSet, GachaSetStatus
 from app.models.target import Target
 
 router = APIRouter()
@@ -786,6 +792,95 @@ async def use_gacha_distribution_bonus(
         target_id=roll_data.target_id,
     )
     return {"used": True}
+
+
+# ============== Pity Grant Endpoints ==============
+
+@router.get(
+    "/projects/{project_id}/gacha-sets/{gacha_set_id}/pity-grants",
+    response_model=GachaPityGrantListResponse,
+)
+async def list_gacha_pity_grants(
+    project_id: int,
+    gacha_set_id: int,
+    status_filter: str = FastAPIQuery(None, alias="status"),
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    if not await is_project_owner(db, current_user.id, project_id):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="この操作にはプロジェクトオーナー権限が必要です")
+
+    gacha_set = await get_gacha_set_by_id(db, gacha_set_id)
+    if gacha_set is None or gacha_set.project_id != project_id:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="ガチャセットが見つかりません")
+
+    query = (
+        select(GachaPityGrant)
+        .options(selectinload(GachaPityGrant.prize))
+        .where(
+            GachaPityGrant.gacha_set_id == gacha_set_id,
+            GachaPityGrant.status == "pending" if status_filter == "pending" else GachaPityGrant.status.isnot(None),
+        )
+        .order_by(GachaPityGrant.id)
+    )
+    result = await db.execute(query)
+    grants = list(result.scalars().all())
+    items = [
+        GachaPityGrantResponse(
+            id=grant.id,
+            gacha_set_id=grant.gacha_set_id,
+            target_id=grant.target_id,
+            gacha_prize_id=grant.gacha_prize_id,
+            status=grant.status,
+            granted_at=grant.granted_at,
+            created_at=grant.created_at,
+        )
+        for grant in grants
+    ]
+    return GachaPityGrantListResponse(items=items, total=len(items))
+
+
+@router.post(
+    "/projects/{project_id}/gacha-sets/{gacha_set_id}/pity-grants/{grant_id}/choose",
+    response_model=GachaPityGrantChooseResponse,
+)
+async def choose_gacha_pity_grant(
+    project_id: int,
+    gacha_set_id: int,
+    grant_id: int,
+    choose_data: GachaPityGrantChooseRequest,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    if not await is_project_owner(db, current_user.id, project_id):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="この操作にはプロジェクトオーナー権限が必要です")
+
+    gacha_set = await get_gacha_set_by_id(db, gacha_set_id)
+    if gacha_set is None or gacha_set.project_id != project_id:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="ガチャセットが見つかりません")
+
+    grant = await choose_pity_grant(
+        db=db,
+        project_id=project_id,
+        gacha_set_id=gacha_set_id,
+        grant_id=grant_id,
+        prize_id=choose_data.prize_id,
+    )
+    await sync_target_distribution(
+        db=db,
+        target_id=grant.target_id,
+        project_id=project_id,
+        file_ids=[grant.prize.file_id],
+        gacha_set_id=gacha_set_id,
+    )
+    return GachaPityGrantChooseResponse(
+        id=grant.id,
+        gacha_set_id=grant.gacha_set_id,
+        target_id=grant.target_id,
+        gacha_prize_id=grant.gacha_prize_id,
+        status=grant.status,
+        granted_at=grant.granted_at,
+    )
 
 
 # ============== Target Gacha History Endpoints ==============

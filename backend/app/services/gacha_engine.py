@@ -15,7 +15,7 @@ from sqlalchemy.orm import selectinload
 from typing import Optional, List, Dict
 from fastapi import HTTPException, status
 
-from app.models.gacha import GachaSet, GachaPrize, GachaDraw, GachaRoll, DeferredPityGrant, GachaSetStatus, DrawMode, ProbabilityMode
+from app.models.gacha import GachaSet, GachaPrize, GachaDraw, GachaRoll, DeferredPityGrant, GachaPityGrant, GachaSetStatus, DrawMode, ProbabilityMode
 from app.models.target import Target
 from app.models.distribution import Distribution
 from app.models.distribution import DistributionBonusUse
@@ -524,6 +524,119 @@ async def _get_target_owned_pity_identifiers(
         if file_id is not None:
             file_ids.add(file_id)
     return prize_ids, file_ids
+
+
+def _get_choice_pity_rule(gacha_set: GachaSet, current_count: int, total_count: int) -> Optional[Dict]:
+    if not gacha_set.pity_enabled or not gacha_set.pity_rules:
+        return None
+    for rule in sorted(gacha_set.pity_rules, key=lambda item: item.get("index", 0)):
+        threshold = rule.get("n") or rule.get("total_count")
+        if rule.get("type") == "total_count" and rule.get("reward") == "choice" and threshold:
+            if current_count < threshold <= current_count + total_count:
+                return rule
+    return None
+
+
+async def create_choice_pity_grant(
+    db: AsyncSession,
+    gacha_set: GachaSet,
+    target_id: int,
+) -> Optional[GachaPityGrant]:
+    await _acquire_gacha_set_lock(db, gacha_set.id)
+    existing = await db.scalar(
+        select(func.count(GachaPityGrant.id)).where(
+            GachaPityGrant.gacha_set_id == gacha_set.id,
+            GachaPityGrant.target_id == target_id,
+        )
+    )
+    if existing:
+        return None
+
+    prize = next(
+        (
+            prize for prize in gacha_set.prizes
+            if not prize.is_lose and prize.file_id is not None
+            and (prize.file is None or prize.file.stock_quantity is None or prize.file.stock_quantity > 0)
+        ),
+        None,
+    )
+    if prize is None:
+        return None
+
+    grant = GachaPityGrant(
+        gacha_set_id=gacha_set.id,
+        target_id=target_id,
+        gacha_prize_id=prize.id,
+    )
+    db.add(grant)
+    await db.flush()
+    return grant
+
+
+async def count_pending_choice_pity_grants(
+    db: AsyncSession,
+    gacha_set_id: int,
+    target_id: int,
+) -> int:
+    return await db.scalar(
+        select(func.count(GachaPityGrant.id)).where(
+            GachaPityGrant.gacha_set_id == gacha_set_id,
+            GachaPityGrant.target_id == target_id,
+            GachaPityGrant.status == "pending",
+        )
+    ) or 0
+
+
+async def choose_pity_grant(
+    db: AsyncSession,
+    project_id: int,
+    gacha_set_id: int,
+    grant_id: int,
+    prize_id: int,
+) -> GachaPityGrant:
+    await _acquire_gacha_set_lock(db, gacha_set_id)
+    grant_result = await db.execute(
+        select(GachaPityGrant)
+        .where(GachaPityGrant.id == grant_id)
+        .with_for_update()
+    )
+    grant = grant_result.scalar_one_or_none()
+    if grant is None or grant.gacha_set_id != gacha_set_id:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="天井付与が見つかりません")
+    if grant.status != "pending":
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="この天井付与は既に決定済みです")
+
+    prize_result = await db.execute(
+        select(GachaPrize)
+        .options(selectinload(GachaPrize.file))
+        .where(GachaPrize.id == prize_id)
+    )
+    prize = prize_result.scalar_one_or_none()
+    if (
+        prize is None
+        or prize.gacha_set_id != gacha_set_id
+        or prize.is_lose
+        or prize.file_id is None
+        or prize.file is None
+        or prize.file.project_id != project_id
+    ):
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="選択できない景品です")
+
+    file_result = await db.execute(
+        select(File).where(File.id == prize.file_id).with_for_update()
+    )
+    selected_file = file_result.scalar_one_or_none()
+    if selected_file is None or selected_file.stock_quantity is not None and selected_file.stock_quantity <= 0:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="景品の在庫がありません")
+    if selected_file.stock_quantity is not None:
+        selected_file.stock_quantity -= 1
+
+    grant.gacha_prize_id = prize_id
+    grant.status = "granted"
+    grant.granted_at = datetime.now(timezone.utc)
+    await db.flush()
+    await db.refresh(grant)
+    return grant
 
 
 async def defer_pity_prizes(
@@ -1326,6 +1439,13 @@ async def roll_gacha(
         if current_points + request_points >= gacha_set.point_ceiling_count:
             point_ceiling_triggered = True
 
+    choice_pity_rule = _get_choice_pity_rule(gacha_set, current_count, total_count)
+    pity_pending = 0
+    if choice_pity_rule:
+        choice_grant = await create_choice_pity_grant(db, gacha_set, target_id)
+        if choice_grant:
+            pity_pending = await count_pending_choice_pity_grants(db, gacha_set_id, target_id)
+
     # Handle pity (天井): give all remaining un-won non-lose prizes
     pity_triggered = pity_triggered or point_ceiling_triggered
     if pity_triggered and not is_test:
@@ -1472,6 +1592,7 @@ async def roll_gacha(
         "remaining_rolls": remaining_rolls,
         "exhausted": exhausted,
         "is_pity": pity_triggered,
+        "pity_pending": pity_pending,
         "pt_spent": pt_spent,
         "draw_id": draw_id,
         "stock_out_prize_names": _get_stock_out_prize_names(),
