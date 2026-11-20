@@ -1,4 +1,5 @@
-FROM node:20-alpine AS builder
+# alpine（musl）だと rollup が「Code is nested too deeply」で落ちるので glibc の土台で組む
+FROM node:22-slim AS builder
 
 WORKDIR /app
 
