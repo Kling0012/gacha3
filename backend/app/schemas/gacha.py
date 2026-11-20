@@ -54,7 +54,13 @@ class GachaPrizeResponse(GachaPrizeBase):
 
 # ============== Gacha Set Schemas ==============
 
-PITY_RULE_TYPES = {"per_draw", "every_n", "total_count"}
+class Bundle(BaseModel):
+    """まとめ買い: pt で rolls 連。"""
+    pt: int = Field(..., ge=1)
+    rolls: int = Field(..., ge=2, le=1000)
+
+
+PITY_RULE_TYPES = {"per_draw", "every_n", "total_count", "total_pt"}
 
 
 class PityRule(BaseModel):
@@ -79,6 +85,10 @@ class PityRule(BaseModel):
             raise ValueError("total_count is required for total_count pity rule")
         if self.reward is not None and self.reward != "choice":
             raise ValueError("only choice reward pity rules are supported")
+        if self.type == "total_pt" and self.n is None:
+            raise ValueError("n is required for total_pt pity rule")
+        if self.reward == "choice" and self.type != "total_count":
+            raise ValueError("choice reward is only supported for total_count")
         if self.type == "every_n" and self.every_n is None:
             raise ValueError("every_n is required for every_n pity rule")
         if self.type == "per_draw" and (self.draw_count is None or self.minimum_count is None):
@@ -119,6 +129,7 @@ class GachaSetCreate(GachaSetBase):
     pt_per_roll: Optional[int] = Field(None, ge=1)
     bundle_count: Optional[int] = Field(None, ge=1, le=5)
     bundle_price: Optional[int] = None
+    bundles: Optional[List[Bundle]] = Field(None, max_length=5)
     completion_pt: Optional[int] = Field(None, ge=1)
     free_roll_count: Optional[int] = Field(None, ge=1)
 
@@ -150,6 +161,7 @@ class GachaSetUpdate(BaseModel):
     pt_per_roll: Optional[int] = Field(None, ge=1)
     bundle_count: Optional[int] = Field(None, ge=1, le=5)
     bundle_price: Optional[int] = None
+    bundles: Optional[List[Bundle]] = Field(None, max_length=5)
     completion_pt: Optional[int] = Field(None, ge=1)
     free_roll_count: Optional[int] = Field(None, ge=1)
 
@@ -173,6 +185,7 @@ class GachaSetResponse(GachaSetBase):
     pt_per_roll: Optional[int] = None
     bundle_count: Optional[int] = None
     bundle_price: Optional[int] = None
+    bundles: List[Dict[str, int]] = []
     completion_pt: Optional[int] = None
     free_roll_count: int = 0
     distributed_at: Optional[datetime] = None
@@ -217,7 +230,7 @@ class GachaRollRequest(BaseModel):
     """Schema for gacha roll request."""
     target_id: int = Field(..., description="対象者ID")
     count: Optional[int] = Field(None, ge=1, le=1000, description="ガチャを回す回数（1〜1000）")
-    pt: Optional[int] = Field(None, ge=1, le=1000, description="消費ptで指定するガチャ回数（1〜1000）")
+    pt: Optional[int] = Field(None, ge=1, le=10_000_000, description="消費pt（pt_per_roll があれば連数に換算、無ければ 1pt=1連で 1〜1000）")
     is_free_draw: bool = False
     haipos: bool = False
     comp: bool = False
@@ -228,6 +241,8 @@ class GachaRollRequest(BaseModel):
             if self.count is not None or self.pt is not None:
                 raise ValueError("comp 指定時は count と pt を指定できません")
             return self
+        if self.haipos and self.count is None and self.pt is None:
+            return self  # 配ポスの無料分だけ回す
         if (self.count is None) == (self.pt is None):
             raise ValueError("count または pt のどちらか一方を指定してください")
         return self
@@ -251,6 +266,7 @@ class GachaRollResult(BaseModel):
     lose_message: Optional[str] = None
     tag: Optional[dict] = None  # {id, name, color}
     prize: Optional[dict] = None  # {id, name, is_lose, lose_message}
+    pity_rule_index: Optional[int] = None
 
 
 class GachaPityGrantResponse(BaseModel):
@@ -299,6 +315,9 @@ class GachaRollResponse(BaseModel):
     draw_mode: str
     total_rolls: int
     pt_spent: int = 0
+    pt_leftover: Optional[int] = None  # pt で回した時の余り
+    paid_rolls: int = 0
+    haipos_rolls: int = 0
     remaining_rolls: Optional[int] = None  # For exhaustible mode: remaining unique prizes
     exhausted: bool = False  # True if all prizes exhausted (exhaustible mode)
     is_pity: bool = False  # True if pity was triggered

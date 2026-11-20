@@ -47,6 +47,8 @@ from app.services.gacha_engine import (
     use_distribution_bonus,
 )
 from app.services.probability_service import validate_gacha_set_probability
+from app.services.pt import convert_pt_to_rolls
+from app.services.gacha_engine import effective_bundles
 from app.services.project import is_project_owner
 from app.models.gacha import DeferredPityGrant, GachaPityGrant, GachaSet, GachaSetStatus
 from app.models.target import Target
@@ -136,6 +138,7 @@ def _build_set_response(gs, prizes_list=None, prizes_copied: int = None) -> Gach
         pt_per_roll=gs.pt_per_roll,
         bundle_count=gs.bundle_count,
         bundle_price=gs.bundle_price,
+        bundles=effective_bundles(gs),
         completion_pt=gs.completion_pt,
         free_roll_count=gs.free_roll_count,
         distributed_at=gs.distributed_at,
@@ -183,7 +186,8 @@ async def create_new_gacha_set(
         bundle_count=gacha_data.bundle_count,
         bundle_price=gacha_data.bundle_price,
         completion_pt=gacha_data.completion_pt,
-        free_roll_count=gacha_data.free_roll_count
+        free_roll_count=gacha_data.free_roll_count,
+        bundles=gacha_data.bundles,
     )
 
     return GachaSetResponse(
@@ -203,6 +207,7 @@ async def create_new_gacha_set(
         pt_per_roll=gacha_set.pt_per_roll,
         bundle_count=gacha_set.bundle_count,
         bundle_price=gacha_set.bundle_price,
+        bundles=effective_bundles(gacha_set),
         completion_pt=gacha_set.completion_pt,
         free_roll_count=gacha_set.free_roll_count,
         distributed_at=gacha_set.distributed_at,
@@ -298,7 +303,8 @@ async def update_gacha_set_detail(
         bundle_count=gacha_data.bundle_count,
         bundle_price=gacha_data.bundle_price,
         completion_pt=gacha_data.completion_pt,
-        free_roll_count=gacha_data.free_roll_count
+        free_roll_count=gacha_data.free_roll_count,
+        bundles=gacha_data.bundles,
     )
 
     return _build_set_response(gacha_set)
@@ -687,6 +693,29 @@ async def _get_roll_target(
     return target
 
 
+async def _resolve_roll_quantity(db: AsyncSession, gacha_set_id: int, roll_data: GachaRollRequest) -> dict:
+    """pt で回すとき、pt_per_roll があれば連数に換算する（無ければ従来の 1pt=1 連）。"""
+    if roll_data.pt is None:
+        return {"count": roll_data.count or 0, "pt_spent": 0, "pt_on_first_roll": False,
+                "pt_leftover": None, "draw_kind": "comp" if roll_data.comp else "count"}
+    gacha_set = await db.get(GachaSet, gacha_set_id)
+    if gacha_set is None or not gacha_set.pt_per_roll:
+        if roll_data.pt > 1000:
+            raise HTTPException(status_code=422, detail="回数は 1〜1000 です")
+        return {"count": roll_data.pt, "pt_spent": roll_data.pt, "pt_on_first_roll": False,
+                "pt_leftover": None, "draw_kind": "pt", "legacy": True}
+    bundles = [{"bundle_count": b["rolls"], "bundle_price": b["pt"]} for b in effective_bundles(gacha_set)]
+    try:
+        rolls, spent, leftover = convert_pt_to_rolls(roll_data.pt, gacha_set.pt_per_roll, bundles)
+    except ValueError:
+        raise HTTPException(
+            status_code=422,
+            detail=f"pt が足りないか、1000 連を超えます（1 連 {gacha_set.pt_per_roll} pt）",
+        )
+    return {"count": rolls, "pt_spent": spent, "pt_on_first_roll": True,
+            "pt_leftover": leftover, "draw_kind": "pt"}
+
+
 @router.post("/projects/{project_id}/gacha-sets/{gacha_set_id}/roll", response_model=GachaRollResponse)
 async def roll_gacha_for_target(
     project_id: int,
@@ -706,16 +735,20 @@ async def roll_gacha_for_target(
 
     target = await _get_roll_target(db, project_id, gacha_set_id, roll_data.target_id)
 
+    q = await _resolve_roll_quantity(db, gacha_set_id, roll_data)
     result = await roll_gacha(
         db=db,
         gacha_set_id=gacha_set_id,
         target_id=roll_data.target_id,
-        count=roll_data.pt if roll_data.pt is not None else roll_data.count,
+        count=q["count"],
         is_free_draw=roll_data.is_free_draw,
         haipos=roll_data.haipos,
-        pt_spent=roll_data.pt or 0,
-        create_draw=roll_data.count is not None,
+        pt_spent=q["pt_spent"],
+        create_draw=not q.get("legacy"),
         comp=roll_data.comp,
+        pt_on_first_roll=q["pt_on_first_roll"],
+        draw_kind=q["draw_kind"],
+        pt_leftover=q["pt_leftover"],
     )
 
     # Sync distribution if there are won files
@@ -752,17 +785,19 @@ async def test_roll_gacha(
 
     await _get_roll_target(db, project_id, gacha_set_id, roll_data.target_id)
 
+    q = await _resolve_roll_quantity(db, gacha_set_id, roll_data)
     result = await roll_gacha(
         db=db,
         gacha_set_id=gacha_set_id,
         target_id=roll_data.target_id,
-        count=roll_data.pt if roll_data.pt is not None else roll_data.count,
+        count=q["count"],
         is_test=True,
         is_free_draw=roll_data.is_free_draw,
         haipos=roll_data.haipos,
-        pt_spent=roll_data.pt or 0,
+        pt_spent=q["pt_spent"],
         create_draw=False,
         comp=roll_data.comp,
+        pt_leftover=q["pt_leftover"],
     )
 
     result["dl_url"] = None
