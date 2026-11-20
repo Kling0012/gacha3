@@ -88,6 +88,7 @@ class TargetDLFileResponse(BaseModel):
     gacha_set_id: Optional[int] = None  # None for common files
     tag_id: Optional[int] = None
     tag_name: Optional[str] = None
+    tag_color: Optional[str] = None
     is_common: bool = False  # True if this is a common file (not from gacha)
     added_at: Optional[datetime] = None  # When common file was added
 
@@ -102,6 +103,7 @@ class TargetDLTextEntryResponse(BaseModel):
     gacha_set_id: Optional[int] = None  # None for common entries
     tag_id: Optional[int] = None
     tag_name: Optional[str] = None
+    tag_color: Optional[str] = None
     is_common: bool = False  # True if this is a common entry (not from gacha)
     added_at: Optional[datetime] = None  # When common entry was added
 

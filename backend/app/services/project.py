@@ -12,7 +12,7 @@ import hashlib
 
 from app.models.project import Project, ProjectStatus
 from app.models.user import User
-from app.models.gacha import GachaSet, GachaPrize, GachaRoll, GachaSetStatus
+from app.models.gacha import GachaSet, GachaPrize, GachaRoll, GachaDraw, GachaSetStatus
 from app.models.target import Target
 from app.models.file import File
 from app.models.distribution import Distribution
@@ -245,6 +245,28 @@ async def import_local_project(
     if unknown_tag_ids:
         raise HTTPException(status_code=422, detail="存在しないタグ参照があります")
 
+    # 天井の決まり・pt・引いた記録の参照を、書く前に全部確かめる（全部か無し）
+    from app.schemas.gacha import _validate_pity_rules
+    from app.services.gacha_engine import _validate_bundle_settings, _validate_bundles
+
+    prize_local_ids = {p.local_id for g in payload.gachas for p in g.prizes}
+    gacha_prize_ids = {g.local_id: {p.local_id for p in g.prizes} for g in payload.gachas}
+    listener_local_ids = {l.local_id for l in payload.listeners}
+    for gacha in payload.gachas:
+        _validate_bundle_settings(gacha.pt_per_roll, gacha.bundle_count, gacha.bundle_price)
+        _validate_bundles(gacha.pt_per_roll, gacha.bundles)
+        for rule in gacha.pity_rules or []:
+            if set(rule.get("tag_local_ids") or []) - tag_local_ids:
+                raise HTTPException(status_code=422, detail="天井の決まりに存在しないタグ参照があります")
+            if set(rule.get("prize_local_ids") or []) - gacha_prize_ids[gacha.local_id]:
+                raise HTTPException(status_code=422, detail="天井の決まりに存在しない景品参照があります")
+    for draw in payload.draws:
+        if draw.gacha_local_id not in gacha_prize_ids or draw.listener_local_id not in listener_local_ids:
+            raise HTTPException(status_code=422, detail="引いた記録に存在しないガチャ・リスナー参照があります")
+        for r in draw.results:
+            if r.prize_local_id is not None and r.prize_local_id not in gacha_prize_ids[draw.gacha_local_id]:
+                raise HTTPException(status_code=422, detail="引いた記録に存在しない景品参照があります")
+
     project = Project(
         name=payload.project.name,
         description=payload.project.description,
@@ -282,6 +304,7 @@ async def import_local_project(
 
     gacha_id_map = {}
     prize_id_map = {}
+    prize_file_map = {}
     for gacha_data in payload.gachas:
         gacha_set = GachaSet(
             project_id=project.id,
@@ -293,7 +316,13 @@ async def import_local_project(
             pity_count=gacha_data.pity_count,
             point_ceiling_enabled=gacha_data.point_ceiling_enabled,
             point_ceiling_count=gacha_data.point_ceiling_count,
-            status=GachaSetStatus.DRAFT.value,
+            pt_per_roll=gacha_data.pt_per_roll,
+            bundle_count=gacha_data.bundle_count,
+            bundle_price=gacha_data.bundle_price,
+            bundles=_validate_bundles(gacha_data.pt_per_roll, gacha_data.bundles),
+            completion_pt=gacha_data.completion_pt,
+            free_roll_count=gacha_data.free_roll_count or 0,
+            status=(GachaSetStatus.ACTIVE.value if gacha_data.activate else GachaSetStatus.DRAFT.value),
         )
         db.add(gacha_set)
         await db.flush()
@@ -315,11 +344,78 @@ async def import_local_project(
                 point_value=prize_data.point_value,
                 file_id=None,
             )
+            if payload.with_text_prizes and not prize_data.is_lose:
+                # 名前だけの景品は受け取りページに出ないので、名前のテキスト景品を作って紐付ける
+                text_file = File(
+                    project_id=project.id, filename="text_entry", original_name=prize_data.name,
+                    file_path="", file_size=0, mime_type="text/plain", uploaded_by=user_id,
+                    file_type="text", text_content=prize_data.description or prize_data.name,
+                    stock_quantity=prize_data.stock_quantity,
+                )
+                db.add(text_file)
+                await db.flush()
+                prize.file_id = text_file.id
+                prize_file_map[prize_data.local_id] = text_file.id
             db.add(prize)
             await db.flush()
             prize_id_map[prize_data.local_id] = prize.id
 
+        if gacha_data.pity_rules:
+            rules = []
+            for index, rule in enumerate(gacha_data.pity_rules):
+                rule = dict(rule)
+                tag_refs = rule.pop("tag_local_ids", None)
+                prize_refs = rule.pop("prize_local_ids", None)
+                if tag_refs is not None:
+                    rule["tag_ids"] = [tag_id_map[t] for t in tag_refs]
+                if prize_refs is not None:
+                    rule["prize_ids"] = [prize_id_map[p] for p in prize_refs]
+                rule.setdefault("index", index)
+                rules.append(rule)
+            try:
+                _validate_pity_rules(rules)
+            except ValueError as e:
+                raise HTTPException(status_code=422, detail=f"天井の決まりが正しくありません: {e}")
+            gacha_set.pity_rules = rules
+            gacha_set.pity_enabled = True
+
+    # 引いた記録（ローカルで引いた分）をそのままリスナーの履歴に入れる
+    roll_counters: dict = {}
+    won_by_target: dict = {}
+    for draw_data in payload.draws:
+        set_id = gacha_id_map[draw_data.gacha_local_id]
+        target_id = listener_id_map[draw_data.listener_local_id]
+        draw = GachaDraw(gacha_set_id=set_id, target_id=target_id, kind=draw_data.kind)
+        if draw_data.at is not None:
+            draw.created_at = draw_data.at
+        db.add(draw)
+        await db.flush()
+        first = True
+        for result in draw_data.results:
+            if result.prize_local_id is None:
+                continue
+            key = (set_id, target_id)
+            roll_counters[key] = roll_counters.get(key, 0) + 1
+            fid = prize_file_map.get(result.prize_local_id)
+            if fid:
+                won_by_target.setdefault((target_id, set_id), set()).add(fid)
+            db.add(GachaRoll(
+                gacha_set_id=set_id,
+                target_id=target_id,
+                gacha_prize_id=prize_id_map[result.prize_local_id],
+                roll_number=roll_counters[key],
+                is_pity=result.is_pity,
+                is_comp=draw_data.kind == "comp",
+                pt_spent=draw_data.pt_spent if first else 0,
+                draw_id=draw.id,
+                rolled_at=draw_data.at,
+            ))
+            first = False
+
     await db.commit()
+    from app.services.gacha_engine import sync_target_distribution
+    for (target_id, set_id), fids in won_by_target.items():
+        await sync_target_distribution(db=db, target_id=target_id, project_id=project.id, file_ids=sorted(fids), gacha_set_id=set_id)
     await db.refresh(project)
 
     return {

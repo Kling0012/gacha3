@@ -101,6 +101,7 @@ class Settings(BaseSettings):
     SMTP_PASSWORD: str = ""
     SMTP_FROM: str = ""
     SMTP_ENABLED: bool = False
+    SMTP_STARTTLS: bool = True  # mailpit など TLS の無い開発用 SMTP は false
     SMTP_SKIP_SSL_VERIFY: bool = False  # 開発環境用：SSL証明書検証をスキップ
 
     @field_validator("SECRET_KEY")

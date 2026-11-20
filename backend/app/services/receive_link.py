@@ -64,3 +64,48 @@ async def claim_receive_link(
         target_name=target_name,
     )
     return response, created
+
+
+async def list_receive_links(db: AsyncSession, user_id: int) -> list[dict]:
+    """ログインした視聴者が足した受け取りリンクの一覧（新しい順）。"""
+    from app.services.target import get_target_dl_page_data
+
+    rows = (await db.execute(
+        select(ViewerReceiveLink, Target, Project.name, User.username)
+        .join(Target, ViewerReceiveLink.target_id == Target.id)
+        .join(Project, Target.project_id == Project.id)
+        .join(User, Project.created_by == User.id)
+        .where(ViewerReceiveLink.user_id == user_id)
+        .order_by(ViewerReceiveLink.added_at.desc(), ViewerReceiveLink.id.desc())
+    )).all()
+    out = []
+    for link, target, project_name, streamer_name in rows:
+        if target.is_archived:
+            status = "archived"
+        elif link.dl_token != target.dl_token:
+            status = "rotated"
+        else:
+            status = "ok"
+        file_count = None
+        if status == "ok":
+            file_count = (await get_target_dl_page_data(db, target.dl_token))["total_files"]
+        out.append({
+            "id": link.id,
+            "project_name": project_name,
+            "streamer_name": streamer_name,
+            "target_name": target.archived_name or target.name if target.is_archived else target.name,
+            "file_count": file_count,
+            "dl_url": f"/dl/{target.dl_token}" if status == "ok" else None,
+            "status": status,
+        })
+    return out
+
+
+async def delete_receive_link(db: AsyncSession, user_id: int, link_id: int) -> bool:
+    """自分の行だけを消す。無い・他人の行は False。"""
+    link = await db.get(ViewerReceiveLink, link_id)
+    if link is None or link.user_id != user_id:
+        return False
+    await db.delete(link)
+    await db.commit()
+    return True

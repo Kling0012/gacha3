@@ -296,6 +296,7 @@ async def get_target_dl_page_data(
         prize = roll.prize
         tag_id = prize.tag.id if prize.tag else None
         tag_name = prize.tag.name if prize.tag else None
+        tag_color = prize.tag.color if prize.tag else None
 
         if prize.file:
             key = (roll.gacha_set_id, prize.tag_id, prize.file_id)
@@ -316,6 +317,7 @@ async def get_target_dl_page_data(
                 "text_content": f.text_content,
                 "tag_id": tag_id,
                 "tag_name": tag_name,
+                "tag_color": tag_color,
             }
             if f.file_type == 'text':
                 text_entries.append(entry)
@@ -342,6 +344,7 @@ async def get_target_dl_page_data(
                 "text_content": prize.description or prize.name,
                 "tag_id": tag_id,
                 "tag_name": tag_name,
+                "tag_color": tag_color,
             })
 
     # 合計（件数・サイズ）はユニークファイル基準に保つ（DL全体の実態と一致）

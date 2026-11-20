@@ -3,7 +3,7 @@ Project-related Pydantic schemas.
 Simplified: Owner-based access control.
 """
 from datetime import datetime
-from typing import Optional, List, Literal
+from typing import Any, Dict, Optional, List, Literal
 
 from pydantic import BaseModel, Field, model_validator
 
@@ -141,6 +141,7 @@ class LocalProjectImportPrize(BaseModel):
     is_lose: bool
     lose_message: Optional[str] = None
     point_value: int = 0
+    stock_quantity: Optional[int] = Field(None, ge=0)
 
     class Config:
         extra = "forbid"
@@ -154,8 +155,18 @@ class LocalProjectImportGacha(BaseModel):
     probability_mode: Literal["weight", "fixed"]
     pity_enabled: bool
     pity_count: Optional[int] = None
-    point_ceiling_enabled: bool
+    point_ceiling_enabled: bool = False
     point_ceiling_count: Optional[int] = None
+    # pt の設定（GachaSet と同じ名前）と天井の決まり。pity_rules の中の参照は
+    # tag_local_ids・prize_local_ids で書く（取り込みでサーバーの id に換える）。
+    pt_per_roll: Optional[int] = Field(None, ge=1)
+    bundle_count: Optional[int] = Field(None, ge=2, le=1000)
+    bundle_price: Optional[int] = Field(None, ge=1)
+    bundles: Optional[List[Dict[str, int]]] = None  # [{pt, rolls}] 最大 5 個
+    completion_pt: Optional[int] = Field(None, ge=1)
+    free_roll_count: Optional[int] = Field(None, ge=1)
+    pity_rules: Optional[List[Dict[str, Any]]] = None
+    activate: bool = False  # true なら取り込んだ直後から回せる（active）
     prizes: List[LocalProjectImportPrize] = Field(..., min_length=1)
 
     @model_validator(mode="after")
@@ -174,6 +185,27 @@ class LocalProjectImportGacha(BaseModel):
         extra = "forbid"
 
 
+class LocalProjectImportDrawResult(BaseModel):
+    prize_local_id: Optional[str] = None  # None = 好きな物と交換（取り込まない）
+    is_pity: bool = False
+
+    class Config:
+        extra = "ignore"
+
+
+class LocalProjectImportDraw(BaseModel):
+    local_id: str = Field(..., min_length=1)
+    gacha_local_id: str = Field(..., min_length=1)
+    listener_local_id: str = Field(..., min_length=1)
+    kind: Literal["count", "pt", "comp"] = "count"
+    pt_spent: int = Field(0, ge=0)
+    at: Optional[datetime] = None
+    results: List[LocalProjectImportDrawResult] = Field(default_factory=list, max_length=1000)
+
+    class Config:
+        extra = "ignore"
+
+
 class LocalProjectImportPayload(BaseModel):
     format: Literal["gacha3-local"]
     version: Literal[1]
@@ -181,6 +213,8 @@ class LocalProjectImportPayload(BaseModel):
     tags: List[LocalProjectImportTag]
     listeners: List[LocalProjectImportListener]
     gachas: List[LocalProjectImportGacha]
+    draws: List[LocalProjectImportDraw] = Field(default_factory=list, max_length=1000)
+    with_text_prizes: bool = False  # true なら当たりの景品ごとに名前のテキスト景品を作る（受け取りページに出す）
 
     @model_validator(mode="after")
     def validate_unique_local_ids(self) -> "LocalProjectImportPayload":

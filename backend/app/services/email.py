@@ -50,8 +50,9 @@ def send_email(to: str, subject: str, html_body: str, text_body: str | None = No
         else:
             with smtplib.SMTP(settings.SMTP_HOST, settings.SMTP_PORT, timeout=10) as server:
                 server.ehlo()
-                server.starttls(context=context)
-                server.ehlo()
+                if getattr(settings, "SMTP_STARTTLS", True):
+                    server.starttls(context=context)
+                    server.ehlo()
                 # 認証情報が空の場合は認証なしで送信（mailpit 等の開発用SMTPサーバー向け）
                 if settings.SMTP_USERNAME:
                     server.login(settings.SMTP_USERNAME, settings.SMTP_PASSWORD)

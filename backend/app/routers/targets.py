@@ -250,6 +250,7 @@ async def get_target_dl_page(
             gacha_set_id=f.get("gacha_set_id"),
             tag_id=f.get("tag_id"),
             tag_name=f.get("tag_name"),
+            tag_color=f.get("tag_color"),
             is_common=f.get("is_common", False),
             added_at=f.get("added_at"),
         )
@@ -266,6 +267,7 @@ async def get_target_dl_page(
             gacha_set_id=t.get("gacha_set_id"),
             tag_id=t.get("tag_id"),
             tag_name=t.get("tag_name"),
+            tag_color=t.get("tag_color"),
             is_common=t.get("is_common", False),
             added_at=t.get("added_at"),
         )
@@ -283,6 +285,7 @@ async def get_target_dl_page(
             gacha_set_id=f.get("gacha_set_id"),
             tag_id=f.get("tag_id"),
             tag_name=f.get("tag_name"),
+            tag_color=f.get("tag_color"),
             is_common=True,
             added_at=f.get("added_at"),
         )
@@ -299,6 +302,7 @@ async def get_target_dl_page(
             gacha_set_id=t.get("gacha_set_id"),
             tag_id=t.get("tag_id"),
             tag_name=t.get("tag_name"),
+            tag_color=t.get("tag_color"),
             is_common=True,
             added_at=t.get("added_at"),
         )

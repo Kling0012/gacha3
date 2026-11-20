@@ -75,6 +75,29 @@ def _validate_bundle_settings(
         )
 
 
+def effective_bundles(gacha_set) -> List[Dict]:
+    """まとめ買いの一覧 [{pt, rolls}]。新しい bundles が無ければ旧い bundle_count/bundle_price の 1 個。"""
+    if gacha_set.bundles:
+        return [{"pt": int(b["pt"]), "rolls": int(b["rolls"])} for b in gacha_set.bundles]
+    if gacha_set.bundle_count and gacha_set.bundle_price:
+        return [{"pt": gacha_set.bundle_price, "rolls": gacha_set.bundle_count}]
+    return []
+
+
+def _validate_bundles(pt_per_roll: Optional[int], bundles) -> Optional[List[Dict]]:
+    if bundles is None:
+        return None
+    out = [{"pt": int(b["pt"] if isinstance(b, dict) else b.pt), "rolls": int(b["rolls"] if isinstance(b, dict) else b.rolls)} for b in bundles]
+    if len(out) > 5:
+        raise HTTPException(status_code=422, detail="まとめ買いは 5 個までです")
+    if out and not pt_per_roll:
+        raise HTTPException(status_code=422, detail="まとめ買いには 1 回の pt（pt_per_roll）が要ります")
+    for b in out:
+        if b["rolls"] < 2 or b["pt"] < 1 or b["pt"] >= b["rolls"] * pt_per_roll:
+            raise HTTPException(status_code=422, detail=f"損になるまとめ買いです（{b['rolls']} 連 {b['pt']} pt）")
+    return out
+
+
 async def get_gacha_set_by_id(
     db: AsyncSession,
     gacha_set_id: int,
@@ -133,9 +156,11 @@ async def create_gacha_set(
     completion_pt: Optional[int] = None,
     free_roll_count: Optional[int] = None,
     pity_rules: Optional[List[Dict]] = None,
+    bundles=None,
 ) -> GachaSet:
     """Create a new gacha set with draw mode and probability mode."""
     _validate_bundle_settings(pt_per_roll, bundle_count, bundle_price)
+    bundles = _validate_bundles(pt_per_roll, bundles)
     gacha_set = GachaSet(
         project_id=project_id,
         name=name,
@@ -150,6 +175,7 @@ async def create_gacha_set(
         pt_per_roll=pt_per_roll,
         bundle_count=bundle_count,
         bundle_price=bundle_price,
+        bundles=bundles,
         completion_pt=completion_pt,
         free_roll_count=free_roll_count or 0,
         status=GachaSetStatus.DRAFT.value
@@ -194,6 +220,7 @@ async def copy_gacha_set(
         pt_per_roll=source_set.pt_per_roll,
         bundle_count=source_set.bundle_count,
         bundle_price=source_set.bundle_price,
+        bundles=copy.deepcopy(source_set.bundles),
         status=GachaSetStatus.DRAFT.value
     )
 
@@ -239,6 +266,7 @@ async def update_gacha_set(
     free_roll_count: Optional[int] = None,
     pity_rules: Optional[List[Dict]] = None,
     project_id: Optional[int] = None,
+    bundles=None,
 ) -> GachaSet:
     """Update a gacha set. Only allowed if no rolls exist."""
     gacha_set = await get_gacha_set_by_id(db, gacha_set_id, project_id)
@@ -290,6 +318,10 @@ async def update_gacha_set(
         gacha_set.bundle_count = bundle_count
     if bundle_price is not None:
         gacha_set.bundle_price = bundle_price
+    if bundles is not None:
+        gacha_set.bundles = _validate_bundles(
+            pt_per_roll if pt_per_roll is not None else gacha_set.pt_per_roll, bundles
+        )
     if completion_pt is not None:
         gacha_set.completion_pt = completion_pt
     if free_roll_count is not None:
@@ -931,6 +963,95 @@ def apply_total_count_pity(
     return results
 
 
+def _pick(candidates: List[GachaPrize]) -> Optional[GachaPrize]:
+    if not candidates:
+        return None
+    return random.choices(candidates, weights=[max(1, p.weight or 1) for p in candidates])[0]
+
+
+def apply_pity_rules(
+    gacha_set: GachaSet,
+    results: List[Dict],
+    paid_count: int,
+    cum_before: int,
+    cum_after: int,
+    pt_before: int,
+    pt_after: int,
+    won_prize_ids: set,
+    has_stock,
+):
+    """pity_rules を今回の引きに当てる。(rule, (置き換える results の位置 or None=追加, 景品)) を順に返す。
+
+    - per_draw: 今回の有料の引きが draw_count 以上なら、tag_ids の景品を minimum_count 個以上にする（足りない分は後ろから置き換え）
+    - every_n: 累計が every_n の倍数をまたぐたびに quantity 個を追加
+    - total_count: 累計が total_count（n）を初めてまたいだ時に quantity 個を追加（reward=choice は別の道）
+    - total_pt: 累計の pt が n を初めてまたいだ時に quantity 個を追加
+    候補は prize_ids、無ければ tag_ids の景品、どちらも無ければハズレ以外の全部。
+    """
+    taken = set(won_prize_ids)
+
+    def candidates(rule):
+        ids = set(rule.get("prize_ids") or [])
+        tags = set(rule.get("tag_ids") or [])
+        out = []
+        for p in gacha_set.prizes:
+            if p.is_lose or not has_stock(p) or p.id in taken:
+                continue
+            if ids and p.id not in ids:
+                continue
+            if not ids and tags and p.tag_id not in tags:
+                continue
+            out.append(p)
+        return out
+
+    def take(rule):
+        p = _pick(candidates(rule))
+        if p is not None and gacha_set.is_exhaustible:
+            taken.add(p.id)
+        return p
+
+    for rule in sorted(gacha_set.pity_rules or [], key=lambda r: r.get("index", 0)):
+        kind = rule.get("type")
+        qty = max(1, int(rule.get("quantity") or 1))
+        if kind == "per_draw":
+            n = rule.get("draw_count") or rule.get("n")
+            need = rule.get("minimum_count")
+            if need is None:
+                need = qty
+            tags = set(rule.get("tag_ids") or [])
+            if not n or paid_count < n or not tags:
+                continue
+            window = [i for i, r in enumerate(results) if not r.get("is_pity")][:paid_count]
+            have = sum(1 for i in window if (results[i].get("tag") or {}).get("id") in tags)
+            for i in reversed(window):
+                if have >= need:
+                    break
+                if (results[i].get("tag") or {}).get("id") in tags:
+                    continue
+                p = take(rule)
+                if p is None:
+                    break
+                have += 1
+                yield rule, (i, p)
+        elif kind in ("every_n", "total_count", "total_pt"):
+            if kind == "total_count" and rule.get("reward") == "choice":
+                continue
+            if kind == "every_n":
+                n = rule.get("every_n") or rule.get("n")
+                times = (cum_after // n - cum_before // n) if n else 0
+            elif kind == "total_count":
+                n = rule.get("total_count") or rule.get("n")
+                times = 1 if n and cum_before < n <= cum_after else 0
+            else:
+                n = rule.get("n")
+                times = 1 if n and pt_before < n <= pt_after else 0
+            for _ in range(times * qty):
+                p = take(rule)
+                if p is None:
+                    break
+                yield rule, (None, p)
+
+
 async def roll_gacha(
     db: AsyncSession,
     gacha_set_id: int,
@@ -942,6 +1063,9 @@ async def roll_gacha(
     pt_spent: int = 0,
     create_draw: bool = False,
     comp: bool = False,
+    pt_on_first_roll: bool = False,
+    draw_kind: str = "normal",
+    pt_leftover: Optional[int] = None,
 ) -> dict:
     """
     Roll gacha for a target.
@@ -1334,11 +1458,12 @@ async def roll_gacha(
     draw_id = None
 
     if not is_test and create_draw:
-        draw = GachaDraw(gacha_set_id=gacha_set_id, target_id=target_id, kind="normal")
+        draw = GachaDraw(gacha_set_id=gacha_set_id, target_id=target_id, kind=draw_kind)
         db.add(draw)
         await db.flush()
         draw_id = draw.id
 
+    roll_objs: List[Optional[GachaRoll]] = []
     for i in range(total_count):
         roll_number = current_count + i + 1
         current_roll_is_free = is_free_draw or i >= count
@@ -1383,10 +1508,15 @@ async def roll_gacha(
                 roll_number=roll_number,
                 is_pity=False,
                 is_free_draw=current_roll_is_free,
-                pt_spent=1 if pt_spent and not current_roll_is_free else 0,
+                pt_spent=(
+                    (pt_spent if i == 0 and not current_roll_is_free else 0)
+                    if pt_on_first_roll
+                    else (1 if pt_spent and not current_roll_is_free else 0)
+                ),
                 draw_id=draw_id,
             )
             db.add(roll)
+            roll_objs.append(roll)
 
         # Track for exhaustible mode (set-wide)
         if gacha_set.is_exhaustible:
@@ -1427,6 +1557,8 @@ async def roll_gacha(
             }
         }
         results.append(result)
+        if is_test:
+            roll_objs.append(None)
         actual_rolls += 1
 
         if selected_prize.is_lose:
@@ -1434,6 +1566,90 @@ async def roll_gacha(
         elif selected_prize.file_id:
             won_files.append(selected_prize.file_id)
         _consume_stock(selected_prize)
+
+    # 天井の決まり（pity_rules: per_draw・every_n・total_count・total_pt）
+    if gacha_set.pity_enabled and gacha_set.pity_rules and actual_rolls > 0:
+        cum_pt_before = 0
+        if any(r.get("type") == "total_pt" for r in gacha_set.pity_rules):
+            if not is_test:
+                await db.flush()
+            cum_pt_before = await db.scalar(
+                select(func.coalesce(func.sum(GachaRoll.pt_spent), 0)).where(
+                    GachaRoll.gacha_set_id == gacha_set_id,
+                    GachaRoll.target_id == target_id,
+                )
+            ) or 0
+            if not is_test and pt_spent:
+                cum_pt_before = max(0, cum_pt_before - pt_spent)  # 今回の分を引く
+        # 累計の連数は天井のおまけ・コンプを数えない（今回の分は除く）
+        if not is_test:
+            await db.flush()
+        drawn_before = await db.scalar(
+            select(func.count(GachaRoll.id))
+            .outerjoin(GachaDraw, GachaRoll.draw_id == GachaDraw.id)
+            .where(
+                GachaRoll.gacha_set_id == gacha_set_id,
+                GachaRoll.target_id == target_id,
+                GachaRoll.is_pity == False,
+                GachaDraw.id.is_(None) | (GachaDraw.kind != "comp"),
+            )
+        ) or 0
+        if not is_test:
+            drawn_before = max(0, drawn_before - actual_rolls)
+        bonus_number = current_count + actual_rolls
+        for rule, roll_item in apply_pity_rules(
+            gacha_set=gacha_set,
+            results=results,
+            paid_count=count,
+            cum_before=drawn_before,
+            cum_after=drawn_before + actual_rolls,
+            pt_before=cum_pt_before,
+            pt_after=cum_pt_before + (pt_spent or 0),
+            won_prize_ids=set(won_prize_ids) if gacha_set.is_exhaustible else set(),
+            has_stock=_has_available_stock,
+        ):
+            idx, prize = roll_item
+            if idx is not None:
+                old = results[idx]
+                if old["is_lose"]:
+                    lose_count -= 1
+                elif old.get("file_id") in won_files:
+                    won_files.remove(old["file_id"])
+                if roll_objs and roll_objs[idx] is not None:
+                    roll_objs[idx].gacha_prize_id = prize.id
+                    roll_objs[idx].is_pity = True
+                roll_number = old["roll_number"]
+            else:
+                bonus_number += 1
+                roll_number = bonus_number
+                if not is_test:
+                    db.add(GachaRoll(
+                        gacha_set_id=gacha_set_id, target_id=target_id, gacha_prize_id=prize.id,
+                        roll_number=roll_number, is_pity=True, draw_id=draw_id,
+                    ))
+                actual_rolls += 1
+            is_new = bool(prize.file_id) and prize.file_id not in already_owned_file_ids and prize.file_id not in new_file_ids_this_session
+            if prize.file_id:
+                new_file_ids_this_session.add(prize.file_id)
+            item = {
+                "roll_number": roll_number, "prize_id": prize.id, "prize_name": prize.name,
+                "is_lose": prize.is_lose, "is_pity": True, "is_new": is_new,
+                "file_id": prize.file_id if not prize.is_lose else None,
+                "lose_message": prize.lose_message if prize.is_lose else None,
+                "tag": _tag_dict(prize), "pity_rule_index": rule.get("index"),
+                "prize": {"id": prize.id, "name": prize.name, "is_lose": prize.is_lose, "lose_message": prize.lose_message},
+            }
+            if idx is not None:
+                results[idx] = item
+            else:
+                results.append(item)
+            if prize.is_lose:
+                lose_count += 1
+            elif prize.file_id:
+                won_files.append(prize.file_id)
+            if gacha_set.is_exhaustible:
+                won_prize_ids.append(prize.id)
+            _consume_stock(prize)
 
     if gacha_set.point_ceiling_enabled and gacha_set.point_ceiling_count:
         if current_points + request_points >= gacha_set.point_ceiling_count:
@@ -1594,6 +1810,9 @@ async def roll_gacha(
         "is_pity": pity_triggered,
         "pity_pending": pity_pending,
         "pt_spent": pt_spent,
+        "pt_leftover": pt_leftover,
+        "paid_rolls": count if not comp else 0,
+        "haipos_rolls": free_roll_count,
         "draw_id": draw_id,
         "stock_out_prize_names": _get_stock_out_prize_names(),
         "all_prizes_out_of_stock": _are_all_winning_prizes_out_of_stock(),

@@ -1,5 +1,7 @@
 """Pydantic schemas for viewer receive links."""
 
+from typing import Optional
+
 from pydantic import BaseModel
 
 
@@ -17,3 +19,15 @@ class ReceiveLinkResponse(BaseModel):
     project_name: str
     streamer_name: str
     target_name: str
+
+
+class ReceiveLinkListItem(BaseModel):
+    """「自分の景品」の 1 行。rotated・archived は dl_url と file_count が null。"""
+
+    id: int
+    project_name: str
+    streamer_name: Optional[str]
+    target_name: str
+    file_count: Optional[int]
+    dl_url: Optional[str]
+    status: str

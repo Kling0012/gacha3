@@ -62,6 +62,7 @@ class GachaSet(Base):
     pt_per_roll = Column(Integer, nullable=True)
     bundle_count = Column(Integer, nullable=True)
     bundle_price = Column(Integer, nullable=True)
+    bundles = Column(JSON, nullable=True)  # まとめ買い [{pt, rolls}]（最大 5 個）。bundle_count/price は 1 個目の旧い形
     completion_pt = Column(Integer, nullable=True)
     free_roll_count = Column(Integer, default=0, nullable=False)
     distributed_at = Column(DateTime(timezone=True), nullable=True)
