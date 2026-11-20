@@ -386,6 +386,7 @@ async def get_project_gacha_history(
             "prize_id": roll.gacha_prize_id,
             "prize_name": roll.prize.name if roll.prize else None,
             "is_lose": roll.prize.is_lose if roll.prize else False,
+            "is_pity": bool(roll.is_pity),
             "file_id": roll.prize.file_id if roll.prize and not roll.prize.is_lose else None,
             "roll_number": roll.roll_number,
             "rolled_at": roll.rolled_at.isoformat() if roll.rolled_at else None,

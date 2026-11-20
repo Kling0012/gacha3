@@ -164,3 +164,30 @@ async def test_import_local_bad_rule_ref_writes_nothing(client, test_user_token)
     doc["draws"][0]["results"][0]["prize_local_id"] = "nope"
     assert (await client.post("/api/projects/import/local", json=doc, headers=h)).status_code == 422
     assert (await client.get("/api/projects/user/my-projects", headers=h)).json()["projects"] == []
+
+
+async def test_patch_null_clears_and_prize_add_after_activate(client, test_user_token, test_project, test_target):
+    base, h, ids = await _setup(client, test_user_token, test_project.id)
+    await client.patch(base, json={"completion_pt": 5000, "free_roll_count": 2}, headers=h)
+    r = await client.patch(base, json={"pt_per_roll": None, "bundles": None, "completion_pt": None, "free_roll_count": None}, headers=h)
+    assert r.status_code == 200, r.text
+    s = r.json()
+    assert (s["pt_per_roll"], s["bundles"], s["completion_pt"], s["free_roll_count"]) == (None, [], None, 0)
+    # 有効化した後でも、回す前なら景品を足せる
+    f = (await client.post(f"/api/projects/{test_project.id}/files/text", json={"label": "追加", "content": "追加"}, headers=h)).json()
+    r = await client.post(f"{base}/prizes", json={"name": "追加", "weight": 1, "file_id": f["id"]}, headers=h)
+    assert r.status_code == 201, r.text
+    await client.post(f"{base}/roll", json={"target_id": test_target.id, "count": 1}, headers=h)
+    r = await client.post(f"{base}/prizes", json={"name": "後から", "weight": 1, "file_id": f["id"]}, headers=h)
+    assert r.status_code == 400
+
+
+async def test_per_draw_with_prize_ids_and_history_is_pity(client, test_user_token, test_project, test_target):
+    base, h, ids = await _setup(
+        client, test_user_token, test_project.id, weights=(100000, 1),
+        rules=lambda **k: [{"type": "per_draw", "index": 0, "draw_count": 5, "minimum_count": 1, "prize_ids": [k["rare"]["id"]]}],
+    )
+    d = (await client.post(f"{base}/roll", json={"target_id": test_target.id, "count": 5}, headers=h)).json()
+    assert any(x["prize_id"] == ids["rare"]["id"] and x["is_pity"] for x in d["results"])
+    hist = (await client.get(f"/api/projects/{test_project.id}/gacha-history", headers=h)).json()
+    assert sum(1 for x in hist["items"] if x["is_pity"]) >= 1

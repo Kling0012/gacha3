@@ -1,12 +1,8 @@
 import { createApp } from 'vue'
-import { createPinia } from 'pinia'
 import App from './App.vue'
-import router from './router'
-import './assets/main.css'
+import { router } from './router.ts'
+import { initWorkspace } from './store/workspace.ts'
+import './style.css'
 
-const app = createApp(App)
-
-app.use(createPinia())
-app.use(router)
-
-app.mount('#app')
+createApp(App).use(router).mount('#app')
+void initWorkspace()

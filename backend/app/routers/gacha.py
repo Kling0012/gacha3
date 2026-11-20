@@ -305,6 +305,7 @@ async def update_gacha_set_detail(
         completion_pt=gacha_data.completion_pt,
         free_roll_count=gacha_data.free_roll_count,
         bundles=gacha_data.bundles,
+        explicit=gacha_data.model_fields_set,
     )
 
     return _build_set_response(gacha_set)

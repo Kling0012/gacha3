@@ -267,6 +267,7 @@ async def update_gacha_set(
     pity_rules: Optional[List[Dict]] = None,
     project_id: Optional[int] = None,
     bundles=None,
+    explicit: Optional[set] = None,
 ) -> GachaSet:
     """Update a gacha set. Only allowed if no rolls exist."""
     gacha_set = await get_gacha_set_by_id(db, gacha_set_id, project_id)
@@ -327,6 +328,23 @@ async def update_gacha_set(
     if free_roll_count is not None:
         gacha_set.free_roll_count = free_roll_count
 
+    # PATCH で null を明示した項目は外す（None は「送られていない」と区別できないため）
+    for field in explicit or ():
+        if field in ("description", "pity_count", "point_ceiling_count", "pt_per_roll", "completion_pt") and locals().get(field) is None:
+            setattr(gacha_set, field, None)
+        elif field == "free_roll_count" and free_roll_count is None:
+            gacha_set.free_roll_count = 0
+        elif field == "bundles" and bundles is None:
+            gacha_set.bundles = None
+            gacha_set.bundle_count = None
+            gacha_set.bundle_price = None
+        elif field == "pity_rules" and pity_rules is None:
+            gacha_set.pity_rules = None
+    if bundles is not None:
+        # 新しい形で送られたら旧い 1 個の形は捨てる（二重に数えない）
+        gacha_set.bundle_count = None
+        gacha_set.bundle_price = None
+
     await db.commit()
     await db.refresh(gacha_set, attribute_names=["prizes", "rolls"])
 
@@ -353,10 +371,10 @@ async def add_gacha_prize(
             detail="ガチャセットが見つかりません"
         )
 
-    if gacha_set.status != GachaSetStatus.DRAFT.value:
+    if gacha_set.status == GachaSetStatus.DISTRIBUTED.value or gacha_set.rolls:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="ドラフト状態のガチャセットにのみ景品を追加できます"
+            detail="終了したか、もう回したガチャには景品を足せません。複製して新しいガチャを作ってください"
         )
 
     normalized_name = name.strip() if name else ""
@@ -1019,14 +1037,19 @@ def apply_pity_rules(
             if need is None:
                 need = qty
             tags = set(rule.get("tag_ids") or [])
-            if not n or paid_count < n or not tags:
+            pids = set(rule.get("prize_ids") or [])
+            if not n or paid_count < n or not (tags or pids):
                 continue
+
+            def ok(r):
+                return (r.get("tag") or {}).get("id") in tags or r.get("prize_id") in pids
+
             window = [i for i, r in enumerate(results) if not r.get("is_pity")][:paid_count]
-            have = sum(1 for i in window if (results[i].get("tag") or {}).get("id") in tags)
+            have = sum(1 for i in window if ok(results[i]))
             for i in reversed(window):
                 if have >= need:
                     break
-                if (results[i].get("tag") or {}).get("id") in tags:
+                if ok(results[i]):
                     continue
                 p = take(rule)
                 if p is None:
