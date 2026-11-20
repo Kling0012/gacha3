@@ -181,6 +181,12 @@ app.include_router(download.router, prefix="/api/download", tags=["download"])
 app.include_router(my_links.router, prefix="/api/my-links", tags=["my-links"])
 app.include_router(receive_links.router, prefix="/api/me/receive-links", tags=["receive-links"])
 app.add_api_route(
+    "/api/me/receive-links/{receive_link_id}",
+    receive_links.delete_receive_link_route,
+    methods=["DELETE"],
+    status_code=status.HTTP_204_NO_CONTENT,
+)
+app.add_api_route(
     "/api/my-links/{distribution_id}",
     my_links.delete_my_link_route,
     methods=["DELETE"],

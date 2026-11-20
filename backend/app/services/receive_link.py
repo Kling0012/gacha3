@@ -2,7 +2,7 @@
 
 from urllib.parse import urlsplit
 
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.project import Project
@@ -64,3 +64,21 @@ async def claim_receive_link(
         target_name=target_name,
     )
     return response, created
+
+
+async def delete_receive_link(
+    db: AsyncSession,
+    receive_link_id: int,
+    user_id: int,
+) -> bool:
+    """Delete the given user's own receive link, if it exists."""
+    result = await db.execute(
+        delete(ViewerReceiveLink)
+        .where(
+            ViewerReceiveLink.id == receive_link_id,
+            ViewerReceiveLink.user_id == user_id,
+        )
+        .execution_options(synchronize_session=False)
+    )
+    await db.commit()
+    return result.rowcount > 0
