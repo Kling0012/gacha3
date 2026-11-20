@@ -9,7 +9,7 @@ from typing import Optional, List
 from fastapi import HTTPException, status
 
 from app.models.target import Target
-from app.models.gacha import GachaRoll, GachaPrize
+from app.models.gacha import GachaRoll, GachaPrize, GachaSet
 from app.models.distribution import Distribution
 from app.models.file import File
 
@@ -228,6 +228,26 @@ async def get_target_prize_stats(
         "prize_count": prize_count,
         "file_count": len(file_ids),
         "file_ids": list(file_ids)
+    }
+
+
+async def get_project_target_pt_totals(
+    db: AsyncSession,
+    project_id: int
+) -> dict[int, int]:
+    """Get total spent points per target for all gacha sets in a project."""
+    result = await db.execute(
+        select(
+            GachaRoll.target_id,
+            func.coalesce(func.sum(GachaRoll.pt_spent), 0).label("total_pt_spent"),
+        )
+        .join(GachaSet, GachaRoll.gacha_set_id == GachaSet.id)
+        .where(GachaSet.project_id == project_id)
+        .group_by(GachaRoll.target_id)
+    )
+    return {
+        target_id: total_pt_spent
+        for target_id, total_pt_spent in result.all()
     }
 
 
