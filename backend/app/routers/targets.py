@@ -27,6 +27,7 @@ from app.services.target import (
     archive_target,
     rotate_target_dl_token,
     get_target_prize_stats,
+    get_project_target_pt_totals,
     get_target_dl_page_data,
     add_common_file_to_target,
     remove_common_file_from_target,
@@ -96,6 +97,7 @@ async def list_targets(
         )
 
     targets = await get_project_targets(db, project_id, include_archived)
+    total_pt_spent_by_target = await get_project_target_pt_totals(db, project_id)
 
     items = []
     for t in targets:
@@ -115,7 +117,8 @@ async def list_targets(
             created_at=t.created_at,
             updated_at=t.updated_at,
             prize_count=stats["prize_count"],
-            file_count=stats["file_count"]
+            file_count=stats["file_count"],
+            total_pt_spent=total_pt_spent_by_target.get(t.id, 0)
         ))
 
     return TargetListResponse(items=items, total=len(items))
