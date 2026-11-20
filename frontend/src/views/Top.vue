@@ -1,4 +1,5 @@
 <script setup lang="ts">
+const isMock = import.meta.env.VITE_API === 'mock'
 import Icon from '../components/Icon.vue'
 import { registrationOpen, user } from '../store/session.ts'
 </script>
@@ -26,7 +27,7 @@ import { registrationOpen, user } from '../store/session.ts'
         <RouterLink v-if="registrationOpen && !user" class="btn quiet" to="/signup">アカウントを作る</RouterLink>
         <RouterLink v-if="!user" class="btn quiet" to="/login">ログイン</RouterLink>
         <RouterLink v-else class="btn quiet" to="/local">この端末のガチャ</RouterLink>
-        <RouterLink class="btn quiet" to="/dl/demo">受け取りページの見本</RouterLink>
+        <RouterLink v-if="isMock" class="btn quiet" to="/dl/demo">受け取りページの見本</RouterLink>
       </div>
       <p class="foot small"><RouterLink to="/privacy">プライバシーポリシー</RouterLink></p>
     </nav>

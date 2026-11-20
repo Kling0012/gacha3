@@ -136,7 +136,7 @@ const histTotal = computed(() => hist.value?.reduce((a, s) => a + s.total_rolls,
         <section v-for="(g, gi) in shown" :key="g.key" class="section grp" :class="{ spaced: blocks[gi][0]?.spaced }" :aria-labelledby="anchor(g.key)">
           <div class="row ghead">
             <h2 :id="anchor(g.key)" class="grow gname" tabindex="-1">{{ g.name }}<span class="muted num small"> · {{ g.rows.length }} 件<template v-if="g.at"> · {{ date(g.at) }}</template></span></h2>
-            <button v-if="g.set_id != null" class="btn quiet gsave" type="button" :aria-label="`${g.name} を保存`" @click="save(() => api.downloadZip(token, g.set_id!))"><Icon name="download" size="sm" />保存</button>
+            <button v-if="g.set_id != null && g.rows.some((x) => x.text == null)" class="btn quiet gsave" type="button" :aria-label="`${g.name} を保存`" @click="save(() => api.downloadZip(token, g.set_id!))"><Icon name="download" size="sm" />保存</button>
           </div>
           <template v-for="(b, bi) in blocks[gi]" :key="bi">
             <ul class="list" :class="{ spaced: b.spaced && !b.first }">
@@ -145,7 +145,7 @@ const histTotal = computed(() => hist.value?.reduce((a, s) => a + s.total_rolls,
                 <Icon :name="r.text == null ? kindIcon(r.mime) : isUrl(r.text) ? 'link' : 'text'" class="kind" />
                 <span class="grow">
                   <span class="title">{{ r.name }}</span>
-                  <span v-if="r.text != null && !isUrl(r.text)" class="sub txt">{{ r.text }}</span>
+                  <span v-if="r.text != null && !isUrl(r.text) && r.text !== r.name" class="sub txt">{{ r.text }}</span>
                   <span v-else-if="r.size" class="sub num">{{ fmtSize(r.size) }}</span>
                 </span>
                 <a v-if="r.text != null && isUrl(r.text)" class="btn quiet" :href="r.text" target="_blank" rel="noopener" :aria-label="`${r.name} を開く`"><Icon name="external" size="sm" />開く</a>
@@ -188,7 +188,7 @@ const histTotal = computed(() => hist.value?.reduce((a, s) => a + s.total_rolls,
         </div>
       </details>
 
-      <div v-if="total" class="actionbar">
+      <div v-if="page.total_files" class="actionbar">
         <div class="inner">
           <button class="btn primary big" type="button" @click="save(() => api.downloadZip(token))"><Icon name="download" />まとめて保存<span class="num">{{ page.total_files.toLocaleString('ja-JP') }}</span></button>
         </div>
