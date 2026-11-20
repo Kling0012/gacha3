@@ -224,6 +224,12 @@ async def register(
             detail="新規登録は受け付けていません"
         )
 
+    if await get_user_by_email(db, str(data.email)):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="このメールアドレスは既に使用されています"
+        )
+
     if len(data.password) < 8:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -243,9 +249,7 @@ async def register(
     )
 
     access_token = generate_auth_token(user)
-    refresh_token = create_refresh_token(user.id)
     set_auth_cookie(response, access_token)
-    set_refresh_cookie(response, refresh_token)
 
     return AuthResponse(
         access_token=access_token,
