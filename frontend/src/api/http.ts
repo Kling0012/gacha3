@@ -1,0 +1,334 @@
+// 本物のサーバーの口。types.ts の Api を fetch で実装する（同じオリジンの /api、ログインは HttpOnly の cookie）。
+// サーバーとデモの形の違い（天井の決まり・コンプ/配ポスの名前・状態・名前だけの景品）はここで吸収する。
+import type { Bundle, Workspace } from '../domain/types.ts'
+import { tagsForServer } from '../domain/tags.ts'
+import {
+  ApiError, type Api, type AuthUser, type DLPage, type DLTagColor, type FileItem, type GachaPrize, type GachaSet, type GachaSetPatch,
+  type MyLink, type PrizeTag, type Project, type RollBody, type RollResponse, type ServerPityRule, type Target,
+} from './types.ts'
+
+type Json = Record<string, unknown>
+
+function message(status: number, body: unknown): string {
+  const d = (body as { detail?: unknown })?.detail
+  if (typeof d === 'string') return d
+  if (Array.isArray(d)) return d.map((x) => (x as { msg?: string }).msg ?? '').filter(Boolean).join(' / ') || '入力を確かめてください'
+  if (d && typeof d === 'object') return (d as { reason?: string }).reason ?? '入力を確かめてください'
+  const errs = (body as { errors?: { message?: string }[] })?.errors
+  if (Array.isArray(errs) && errs.length) return errs.map((e) => e.message).join(' / ')
+  if (status === 401) return 'ログインしてください'
+  if (status === 404) return '見つかりません'
+  if (status >= 500) return 'サーバーで問題が起きました。少し待ってからもう一度お試しください'
+  return '処理できませんでした'
+}
+
+let refreshing: Promise<boolean> | null = null
+async function refresh(): Promise<boolean> {
+  refreshing ??= fetch('/api/auth/refresh', { method: 'POST', credentials: 'same-origin' }).then((r) => r.ok).catch(() => false).finally(() => { refreshing = null })
+  return refreshing
+}
+
+async function req<T>(method: string, path: string, body?: unknown, opts: { raw?: boolean; form?: FormData; retry?: boolean } = {}): Promise<T> {
+  const init: RequestInit = { method, credentials: 'same-origin', headers: {} }
+  if (opts.form) init.body = opts.form
+  else if (body !== undefined) { init.body = JSON.stringify(body); (init.headers as Record<string, string>)['Content-Type'] = 'application/json' }
+  let r: Response
+  try { r = await fetch(path, init) } catch { throw new ApiError(0, '通信できませんでした。電波の良い所でもう一度お試しください') }
+  if (r.status === 401 && opts.retry !== false && !path.startsWith('/api/auth/')) {
+    if (await refresh()) return req<T>(method, path, body, { ...opts, retry: false })
+  }
+  if (!r.ok) {
+    let b: unknown = null
+    try { b = await r.json() } catch { /* 本文なし */ }
+    throw new ApiError(r.status, message(r.status, b))
+  }
+  if (opts.raw) return r as unknown as T
+  if (r.status === 204) return undefined as T
+  const text = await r.text()
+  return (text ? JSON.parse(text) : undefined) as T
+}
+const get = <T>(p: string) => req<T>('GET', p)
+const post = <T>(p: string, b?: unknown) => req<T>('POST', p, b ?? {})
+const patch = <T>(p: string, b: unknown) => req<T>('PATCH', p, b)
+const del = <T = void>(p: string, b?: unknown) => req<T>('DELETE', p, b)
+const qs = (q: object) => {
+  const s = new URLSearchParams()
+  for (const [k, v] of Object.entries(q)) if (v !== undefined && v !== null && v !== '') s.set(k, String(v))
+  const t = s.toString()
+  return t ? `?${t}` : ''
+}
+const abs = (u: string | null | undefined) => (u ? new URL(u, location.origin).href : null)
+const user = (u: Json): AuthUser => ({ id: u.id as number, email: u.email as string, username: (u.username as string | null) ?? null })
+
+// ---- 天井の決まり: デモの形 {type, n, quantity, reward} ⇔ サーバーの形
+type BackRule = Json & { type: string; index?: number; ui?: ServerPityRule['reward'] }
+function ruleToServer(r: ServerPityRule, index: number, tags: PrizeTag[]): BackRule {
+  const out: BackRule = { type: r.type, index, quantity: r.quantity, ui: r.reward }
+  if (r.reward.kind === 'tag_at_least') {
+    const base = tags.find((t) => t.id === (r.reward as { tag_id: number }).tag_id)
+    out.tag_ids = base ? tags.filter((t) => t.sort_order >= base.sort_order).map((t) => t.id) : []
+  } else if (r.reward.kind === 'prize') out.prize_ids = [r.reward.prize_id]
+  else {
+    if (r.type !== 'total_count') throw new ApiError(422, '「好きな物と交換」は累計の回数の天井だけで選べます')
+    out.reward = 'choice'
+  }
+  if (r.type === 'per_draw') { out.draw_count = r.n; out.minimum_count = r.quantity }
+  else if (r.type === 'every_n') out.every_n = r.n
+  else if (r.type === 'total_count') out.total_count = r.n
+  else out.n = r.n
+  return out
+}
+function ruleFromServer(r: BackRule, tags: PrizeTag[]): ServerPityRule {
+  const n = Number(r.type === 'per_draw' ? r.draw_count : r.type === 'every_n' ? r.every_n : r.type === 'total_count' ? (r.total_count ?? r.n) : r.n) || 1
+  const quantity = Number(r.type === 'per_draw' ? r.minimum_count : r.quantity) || 1
+  let reward: ServerPityRule['reward'] = r.ui ?? { kind: 'choice' }
+  if (!r.ui) {
+    const tids = (r.tag_ids as number[] | undefined) ?? []
+    const pids = (r.prize_ids as number[] | undefined) ?? []
+    if (pids.length) reward = { kind: 'prize', prize_id: pids[0] }
+    else if (tids.length) {
+      const low = tags.filter((t) => tids.includes(t.id)).sort((a, b) => a.sort_order - b.sort_order)[0]
+      if (low) reward = { kind: 'tag_at_least', tag_id: low.id }
+    }
+  }
+  return { type: r.type as ServerPityRule['type'], n, quantity, reward }
+}
+
+function setFromServer(s: Json, tags: PrizeTag[]): GachaSet {
+  const prizes = ((s.prizes as Json[]) ?? []).map((p) => ({
+    id: p.id, gacha_set_id: p.gacha_set_id, name: p.name, description: p.description ?? null, weight: p.weight, is_lose: p.is_lose,
+    lose_message: p.lose_message ?? null, file_id: p.file_id ?? null, tag_id: p.tag_id ?? null, created_at: p.created_at,
+    calculated_probability: p.calculated_probability ?? null,
+  })) as GachaPrize[]
+  const draw = s.draw_mode === 'exhaustible' ? 'exhaustible_set' : s.draw_mode
+  return {
+    id: s.id as number, project_id: s.project_id as number, name: s.name as string, description: (s.description as string) ?? null,
+    draw_mode: draw as GachaSet['draw_mode'], probability_mode: s.probability_mode as GachaSet['probability_mode'],
+    status: s.status as GachaSet['status'], source_set_id: (s.source_set_id as number) ?? null,
+    pity_enabled: s.pity_count != null, pity_count: (s.pity_count as number) ?? null, created_at: s.created_at as string,
+    prizes, roll_count: (s.roll_count as number) ?? 0, has_rolls: !!s.has_rolls, can_edit: s.can_edit !== false,
+    pt_per_roll: (s.pt_per_roll as number) ?? null, bundles: ((s.bundles as Bundle[]) ?? []).map((b) => ({ pt: b.pt, rolls: b.rolls })),
+    comp_pt: (s.completion_pt as number) ?? null, haipos_free_rolls: (s.free_roll_count as number) || null,
+    pity_rules: ((s.pity_rules as BackRule[]) ?? []).filter((r) => r.type !== 'total_count' || r.reward !== 'choice' || true).map((r) => ruleFromServer(r, tags)),
+  }
+}
+async function setToServer(pid: number, b: GachaSetPatch, current?: GachaSet): Promise<Json> {
+  const out: Json = {}
+  for (const k of ['name', 'description', 'draw_mode', 'probability_mode', 'pt_per_roll', 'bundles'] as const) if (k in b) out[k] = b[k]
+  if ('comp_pt' in b) out.completion_pt = b.comp_pt
+  if ('haipos_free_rolls' in b) out.free_roll_count = b.haipos_free_rolls
+  if ('bundles' in b) out.bundles = b.bundles && b.bundles.length ? b.bundles : null
+  const pityCount = 'pity_count' in b || 'pity_enabled' in b ? (b.pity_enabled === false ? null : b.pity_count ?? current?.pity_count ?? null) : current?.pity_count ?? null
+  const rules = 'pity_rules' in b ? b.pity_rules ?? [] : current?.pity_rules ?? []
+  if ('pity_count' in b || 'pity_enabled' in b || 'pity_rules' in b) {
+    out.pity_count = pityCount
+    out.pity_enabled = pityCount != null || rules.length > 0
+  }
+  if ('pity_rules' in b) {
+    const tags = await http.listTags(pid)
+    out.pity_rules = rules.map((r, i) => ruleToServer(r, i, tags))
+  }
+  return out
+}
+
+function targetFromServer(t: Json): Target {
+  return { ...(t as unknown as Target), dl_url: abs(t.dl_url as string), total_pt_spent: (t.total_pt_spent as number) ?? 0, receive_last_opened_at: (t.receive_last_opened_at as string) ?? null,
+    prize_count: (t.prize_count as number) ?? 0, file_count: (t.file_count as number) ?? 0 }
+}
+
+const colorCache = new Map<string, DLTagColor>()
+function rememberColors(token: string, page: DLPage) {
+  const c: DLTagColor = {}
+  for (const x of [...page.files, ...page.text_entries, ...page.common_files, ...page.common_text_entries] as { tag_name: string | null; tag_color?: string | null }[]) {
+    if (x.tag_name && x.tag_color) c[x.tag_name] = x.tag_color
+  }
+  colorCache.set(token, c)
+}
+
+async function blobOf(path: string, fallback: string) {
+  const r = await req<Response>('GET', path, undefined, { raw: true })
+  const cd = r.headers.get('Content-Disposition') ?? ''
+  const m = /filename\*=UTF-8''([^;]+)/i.exec(cd) ?? /filename="?([^";]+)"?/i.exec(cd)
+  return { blob: await r.blob(), filename: m ? decodeURIComponent(m[1]) : fallback }
+}
+
+async function ensureActive(pid: number, sid: number) {
+  const s = await get<Json>(`/api/projects/${pid}/gacha-sets/${sid}`)
+  if (s.status === 'draft') await post(`/api/projects/${pid}/gacha-sets/${sid}/activate`)
+}
+
+function rollOut(r: Json): RollResponse {
+  const results = ((r.results as Json[]) ?? []).map((x) => ({
+    roll_number: x.roll_number, prize_id: x.prize_id ?? null, prize_name: x.prize_name, is_lose: x.is_lose, file_id: x.file_id ?? null,
+    lose_message: x.lose_message ?? null, is_pity: !!x.is_pity, pity_rule_index: (x.pity_rule_index as number) ?? null, tag: (x.tag as RollResponse['results'][number]['tag']) ?? null,
+  })) as RollResponse['results']
+  // 「好きな物と交換」の天井は、選ぶまで景品が決まらないので空の行で見せる
+  for (let i = 0; i < ((r.pity_pending as number) ?? 0) && i < 1; i++) results.push({ roll_number: results.length + 1, prize_id: null, prize_name: '好きな物と交換', is_lose: false, file_id: null, lose_message: null, is_pity: true, pity_rule_index: null, tag: null })
+  return {
+    target_id: r.target_id as number, target_name: r.target_name as string, gacha_set_id: r.gacha_set_id as number, gacha_set_name: r.gacha_set_name as string,
+    draw_mode: r.draw_mode as RollResponse['draw_mode'], total_rolls: r.total_rolls as number, remaining_rolls: (r.remaining_rolls as number) ?? null,
+    exhausted: !!r.exhausted, results, stock_out_prize_names: (r.stock_out_prize_names as string[]) ?? [], draw_id: (r.draw_id as number) ?? null,
+    pt_spent: (r.pt_spent as number) ?? 0, pt_leftover: (r.pt_leftover as number) ?? null, paid_rolls: (r.paid_rolls as number) ?? 0,
+    haipos_rolls: (r.haipos_rolls as number) ?? 0, dl_url: abs(r.dl_url as string),
+  }
+}
+function rollBody(b: RollBody): Json {
+  if ('comp' in b) return { target_id: b.target_id, comp: true }
+  if ('pt' in b) return { target_id: b.target_id, pt: b.pt, haipos: !!b.haipos }
+  if ('count' in b) return { target_id: b.target_id, count: b.count, haipos: !!b.haipos }
+  return { target_id: b.target_id, haipos: true }
+}
+
+async function textFileFor(pid: number, name: string): Promise<number> {
+  const f = await http.createTextFile(pid, { label: name, content: name })
+  return f.id
+}
+
+export const http: Api = {
+  // アカウント
+  registration: () => get('/api/auth/registration'),
+  async register(body) { const r = await post<Json>('/api/auth/register', body); return user(r.user as Json) },
+  async login(body) { const r = await post<Json>('/api/auth/login', body); return user(r.user as Json) },
+  async logout() { await post('/api/auth/logout') },
+  async me() {
+    try { const r = await get<Json>('/api/auth/me'); return user(r.user as Json) } catch (e) { if (e instanceof ApiError && e.status === 401) return null; throw e }
+  },
+  forgotPassword: (body) => post('/api/auth/forgot-password', body),
+  async resetPassword(body) {
+    await post('/api/auth/reset-password', body)
+    return http.login({ email: body.email, password: body.new_password })
+  },
+  inviteValidate: (token) => get(`/api/auth/invite/validate${qs({ token })}`),
+  async inviteRegister(body) { const r = await post<Json>('/api/auth/invite/register', body); return user(r.user as Json) },
+
+  // プロジェクト
+  async myProjects() { const r = await get<{ projects: Project[] }>('/api/projects/user/my-projects'); return r.projects },
+  async createProject(body) { const p = await post<Json>('/api/projects', body); return { ...(p as unknown as Project), file_count: 0 } },
+  async getProject(pid) {
+    const p = await get<Json>(`/api/projects/${pid}`)
+    const row = (await http.myProjects()).find((x) => x.id === pid)
+    return { ...(p as unknown as Project), file_count: row?.file_count ?? 0 }
+  },
+  async updateProject(pid, body) { const p = await patch<Json>(`/api/projects/${pid}`, body); return { ...(p as unknown as Project), file_count: 0 } },
+  deleteProject: (pid) => del(`/api/projects/${pid}`),
+  async importLocal(ws: Workspace) {
+    const tags = tagsForServer(ws)
+    const tagIds = new Set(tags.map((t) => t.local_id))
+    const doc = {
+      format: 'gacha3-local', version: 1, project: { name: ws.name || '端末のガチャ' }, with_text_prizes: true,
+      tags: tags.map((t) => ({ local_id: t.local_id, name: t.name, color: t.color, probability: t.probability ?? null, sort_order: t.sort_order })),
+      listeners: ws.listeners.map((l) => ({ local_id: l.local_id, name: l.name })),
+      gachas: ws.gachas.map((g) => ({
+        local_id: g.local_id, name: g.name, draw_mode: g.draw_mode, probability_mode: g.probability_mode,
+        pity_enabled: g.pity_count != null, pity_count: g.pity_count,
+        pt_per_roll: g.pt.pt_per_roll, bundles: g.pt.bundles.length ? g.pt.bundles : null, completion_pt: g.pt.comp_pt, free_roll_count: g.pt.haipos_free_rolls,
+        pity_rules: g.pity_rules.map((r, i) => {
+          const tagsSorted = tags
+          const out: Json = { type: r.type, index: i, quantity: r.quantity }
+          if (r.reward.kind === 'tag_at_least') {
+            const base = tagsSorted.find((t) => t.local_id === (r.reward as { tag_local_id: string }).tag_local_id)
+            out.tag_local_ids = base ? tagsSorted.filter((t) => t.sort_order >= base.sort_order).map((t) => t.local_id) : []
+          } else if (r.reward.kind === 'prize') out.prize_local_ids = [r.reward.prize_local_id]
+          else out.reward = 'choice'
+          if (r.type === 'per_draw') { out.draw_count = r.n; out.minimum_count = r.quantity } else if (r.type === 'every_n') out.every_n = r.n
+          else if (r.type === 'total_count') out.total_count = r.n
+          else out.n = r.n
+          return out
+        }).filter((r) => r.reward !== 'choice' || r.type === 'total_count'),
+        activate: true,
+        prizes: g.prizes.map((p) => ({ local_id: p.local_id, name: p.name, tag_local_id: p.tag_local_id && tagIds.has(p.tag_local_id) && !p.is_lose ? p.tag_local_id : null,
+          weight: Math.max(1, Math.round(p.weight * 100)), is_lose: p.is_lose, lose_message: p.lose_message, stock_quantity: p.stock_quantity })),
+      })).filter((g) => g.prizes.length > 0),
+      draws: ws.draws.filter((d) => ws.gachas.some((g) => g.local_id === d.gacha_local_id && g.prizes.length)).map((d) => ({
+        local_id: d.local_id, gacha_local_id: d.gacha_local_id, listener_local_id: d.listener_local_id, kind: d.kind, pt_spent: d.pt_spent, at: d.at,
+        results: d.results.map((r) => ({ prize_local_id: r.prize_local_id, is_pity: r.is_pity })),
+      })),
+    }
+    const r = await post<{ project_id: number; id_mappings: { gachas: Record<string, number>; listeners: Record<string, number> } }>('/api/projects/import/local', doc)
+    return { project_id: r.project_id, gacha_set_ids: r.id_mappings.gachas, target_ids: r.id_mappings.listeners }
+  },
+
+  // 景品のファイル
+  listFiles: (pid, q = {}) => get(`/api/projects/${pid}/files${qs(q)}`),
+  uploadFile(pid, file, stock_quantity = null) {
+    const f = new FormData()
+    f.append('file', file)
+    if (stock_quantity != null) f.append('stock_quantity', String(stock_quantity))
+    return req<FileItem>('POST', `/api/projects/${pid}/files/upload`, undefined, { form: f })
+  },
+  createTextFile: (pid, body) => post(`/api/projects/${pid}/files/text`, body),
+  renameFile: (pid, fid, original_name) => patch(`/api/projects/${pid}/files/${fid}`, { original_name }),
+  updateFileStock: (pid, fid, stock_quantity) => patch(`/api/projects/${pid}/files/${fid}/stock`, { stock_quantity }),
+  deleteFile: (pid, fid) => del(`/api/projects/${pid}/files/${fid}`),
+
+  // レアリティ（上から順）
+  async listTags(pid) { const r = await get<{ items: PrizeTag[] }>(`/api/projects/${pid}/tags`); return [...r.items].sort((a, b) => b.sort_order - a.sort_order) },
+  createTag: (pid, body) => post(`/api/projects/${pid}/tags`, body),
+  updateTag: (pid, tid, body) => patch(`/api/projects/${pid}/tags/${tid}`, body),
+  deleteTag: (pid, tid) => del(`/api/projects/${pid}/tags/${tid}`),
+
+  // ガチャ
+  async listSets(pid) {
+    const [r, tags] = await Promise.all([get<{ items: Json[] }>(`/api/projects/${pid}/gacha-sets`), http.listTags(pid)])
+    return r.items.map((s) => setFromServer(s, tags)).sort((a, b) => b.created_at.localeCompare(a.created_at))
+  },
+  async getSet(pid, sid) {
+    const [s, tags] = await Promise.all([get<Json>(`/api/projects/${pid}/gacha-sets/${sid}`), http.listTags(pid)])
+    return setFromServer(s, tags)
+  },
+  async createSet(pid, body) {
+    const b = await setToServer(pid, { pt_per_roll: 300, ...body })
+    const s = await post<Json>(`/api/projects/${pid}/gacha-sets`, { name: body.name || '新しいガチャ', draw_mode: body.draw_mode ?? 'repeatable', probability_mode: 'weight', ...b })
+    return http.getSet(pid, s.id as number)
+  },
+  async updateSet(pid, sid, body) {
+    const cur = 'pity_count' in body || 'pity_enabled' in body || 'pity_rules' in body ? await http.getSet(pid, sid) : undefined
+    await patch(`/api/projects/${pid}/gacha-sets/${sid}`, await setToServer(pid, body, cur))
+    return http.getSet(pid, sid)
+  },
+  async copySet(pid, sid) { const s = await post<Json>(`/api/projects/${pid}/gacha-sets/${sid}/copy`); return http.getSet(pid, s.id as number) },
+  deleteSet: (pid, sid) => del(`/api/projects/${pid}/gacha-sets/${sid}`),
+  async addPrize(pid, sid, body) {
+    const b = { ...body }
+    if (!b.is_lose && !b.file_id) b.file_id = await textFileFor(pid, b.name?.trim() || '景品')
+    return post(`/api/projects/${pid}/gacha-sets/${sid}/prizes`, b)
+  },
+  updatePrize: (pid, sid, prid, body) => patch(`/api/projects/${pid}/gacha-sets/${sid}/prizes/${prid}`, body),
+  removePrize: (pid, sid, prid) => del(`/api/projects/${pid}/gacha-sets/${sid}/prizes/${prid}`),
+  async roll(pid, sid, body) { await ensureActive(pid, sid); return rollOut(await post(`/api/projects/${pid}/gacha-sets/${sid}/roll`, rollBody(body))) },
+  async testRoll(pid, sid, body) { await ensureActive(pid, sid); return rollOut(await post(`/api/projects/${pid}/gacha-sets/${sid}/test-roll`, rollBody(body))) },
+
+  // リスナー
+  async listTargets(pid, include_archived = false) { const r = await get<{ items: Json[] }>(`/api/projects/${pid}/targets${qs({ include_archived: include_archived || undefined })}`); return r.items.map(targetFromServer) },
+  async createTarget(pid, name) { return targetFromServer(await post(`/api/projects/${pid}/targets`, { name })) },
+  async renameTarget(pid, tid, name) { return targetFromServer(await patch(`/api/projects/${pid}/targets/${tid}`, { name })) },
+  archiveTarget: (pid, tid) => del(`/api/projects/${pid}/targets/${tid}`),
+  async rotateToken(pid, tid) { return targetFromServer(await post(`/api/projects/${pid}/targets/${tid}/rotate-token`)) },
+  async addCommonFile(pid, tid, file_id) { return targetFromServer(await post(`/api/projects/${pid}/targets/${tid}/common-files`, { file_id })) },
+  async removeCommonFile(pid, tid, file_id) { return targetFromServer(await del(`/api/projects/${pid}/targets/${tid}/common-files`, { file_id })) },
+
+  // 履歴
+  history: (pid, q = {}) => get(`/api/projects/${pid}/gacha-history${qs(q)}`),
+
+  // 受け取り（ログイン不要）
+  async dlPage(token) { const p = await get<DLPage>(`/api/dl/${encodeURIComponent(token)}`); rememberColors(token, p); return p },
+  downloadInfo: (token) => get(`/api/download/${encodeURIComponent(token)}/info`),
+  dlHistory: (token) => get(`/api/download/${encodeURIComponent(token)}/gacha-history`),
+  downloadZip: (token, gacha_set_id) => blobOf(`/api/download/${encodeURIComponent(token)}${qs({ gacha_set_id })}`, 'gachabox.zip'),
+  downloadFile: (token, fid) => blobOf(`/api/download/${encodeURIComponent(token)}/file/${fid}`, 'file'),
+  tagColors: (token) => colorCache.get(token) ?? {},
+
+  // 自分の景品
+  async addMyLink(link) {
+    const r = await post<{ id: number }>('/api/me/receive-links', { link })
+    const row = (await http.myLinks()).find((x) => x.id === r.id)
+    if (!row) throw new ApiError(404, '無効な受け取りリンクです')
+    return row
+  },
+  async myLinks() { const r = await get<MyLink[]>('/api/me/receive-links'); return r.map((x) => ({ ...x, dl_url: abs(x.dl_url) })) },
+  removeMyLink: (id) => del(`/api/me/receive-links/${id}`),
+
+  // 端末のガチャの受け取りリンクは、アカウントに取り込んでから出す
+  async publishDraw() { throw new ApiError(409, 'アカウントに取り込むと受け取りリンクを出せます') },
+  openedAt: () => null,
+}

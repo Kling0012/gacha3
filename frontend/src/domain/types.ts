@@ -1,0 +1,96 @@
+// ローカルの形 v1（docs/spec-p0.md「ローカルの形 v1」）。取り込みの API もこの形を受け取る。
+export type DrawMode = 'repeatable' | 'exhaustible_set' | 'exhaustible_target'
+export type ProbabilityMode = 'weight' | 'fixed'
+
+export interface Tag {
+  local_id: string
+  name: string
+  color: string
+  probability: number
+  sort_order: number
+}
+
+export interface Prize {
+  local_id: string
+  name: string
+  tag_local_id: string | null
+  weight: number
+  is_lose: boolean
+  lose_message: string | null
+  stock_quantity: number | null
+}
+
+export type PityType = 'per_draw' | 'every_n' | 'total_count' | 'total_pt'
+export type PityReward =
+  | { kind: 'tag_at_least'; tag_local_id: string }
+  | { kind: 'prize'; prize_local_id: string }
+  | { kind: 'choice' }
+
+export interface PityRule {
+  type: PityType
+  n: number
+  quantity: number
+  reward: PityReward
+}
+
+export interface Bundle {
+  pt: number
+  rolls: number
+}
+
+export interface PtSettings {
+  pt_per_roll: number | null
+  bundles: Bundle[]
+  comp_pt: number | null
+  haipos_free_rolls: number | null
+}
+
+export interface Gacha {
+  local_id: string
+  name: string
+  draw_mode: DrawMode
+  probability_mode: ProbabilityMode
+  pity_count: number | null
+  pity_rules: PityRule[]
+  pt: PtSettings
+  prizes: Prize[]
+}
+
+export interface Listener {
+  local_id: string
+  name: string
+}
+
+export interface DrawResult {
+  prize_local_id: string | null // null = 好きな物と交換（あとで選ぶ）
+  is_pity: boolean
+  pity_rule_index?: number
+}
+
+export type DrawKind = 'count' | 'pt' | 'comp'
+
+export interface Draw {
+  local_id: string
+  gacha_local_id: string
+  listener_local_id: string
+  kind: DrawKind
+  pt_spent: number
+  paid_rolls: number
+  haipos_rolls: number
+  at: string
+  results: DrawResult[]
+}
+
+export interface Workspace {
+  format: 'gacha3-local'
+  version: 1
+  exported_at: string
+  name: string
+  tags: Tag[]
+  gachas: Gacha[]
+  listeners: Listener[]
+  draws: Draw[]
+}
+
+export const MAX_ROLLS = 1000
+export const MAX_DRAWS = 1000

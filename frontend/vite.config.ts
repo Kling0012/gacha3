@@ -1,51 +1,16 @@
 import { defineConfig } from 'vite'
 import vue from '@vitejs/plugin-vue'
-import { fileURLToPath, URL } from 'node:url'
 
-// https://vitejs.dev/config/
+// 開発（Dev の入れ物）は /api を backend（:8000）へ。サーバー無しのデモは VITE_API=mock vite build --base ./
 export default defineConfig({
   plugins: [vue()],
-  resolve: {
-    alias: {
-      '@': fileURLToPath(new URL('./src', import.meta.url))
-    }
-  },
+  build: { target: 'es2020', cssCodeSplit: true },
   server: {
     host: '0.0.0.0',
     port: 5173,
     proxy: {
-      // メインAPI (FastAPI :8000)
-      '/api': {
-        target: 'http://localhost:8000',
-        changeOrigin: true,
-      },
-      '/health': {
-        target: 'http://localhost:8000',
-        changeOrigin: true,
-      },
-      '/docs': {
-        target: 'http://localhost:8000',
-        changeOrigin: true,
-      },
-      '/openapi.json': {
-        target: 'http://localhost:8000',
-        changeOrigin: true,
-      },
-      '/redoc': {
-        target: 'http://localhost:8000',
-        changeOrigin: true,
-      },
-      // 管理者API (FastAPI :8001)
-      '/admin': {
-        target: 'http://localhost:8001',
-        changeOrigin: true,
-      },
-      // Mailpit Web UI (コンテナ内からアクセス)
-      '/mailpit': {
-        target: 'http://mailpit:8025',
-        changeOrigin: true,
-        rewrite: (path) => path.replace(/^\/mailpit/, '')
-      }
-    }
-  }
+      '/api': { target: 'http://localhost:8000', changeOrigin: true },
+      '/health': { target: 'http://localhost:8000', changeOrigin: true },
+    },
+  },
 })
