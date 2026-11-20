@@ -63,6 +63,8 @@ class PityRule(BaseModel):
     type: str
     index: int = Field(..., ge=0)
     total_count: Optional[int] = Field(None, ge=1)
+    n: Optional[int] = Field(None, ge=1)
+    reward: Optional[str] = None
     every_n: Optional[int] = Field(None, ge=1)
     draw_count: Optional[int] = Field(None, ge=1)
     minimum_count: Optional[int] = Field(None, ge=0)
@@ -73,8 +75,10 @@ class PityRule(BaseModel):
     def validate_rule(self) -> "PityRule":
         if self.type not in PITY_RULE_TYPES:
             raise ValueError(f"unknown pity rule type: {self.type}")
-        if self.type == "total_count" and self.total_count is None:
+        if self.type == "total_count" and self.total_count is None and self.n is None:
             raise ValueError("total_count is required for total_count pity rule")
+        if self.reward is not None and self.reward != "choice":
+            raise ValueError("only choice reward pity rules are supported")
         if self.type == "every_n" and self.every_n is None:
             raise ValueError("every_n is required for every_n pity rule")
         if self.type == "per_draw" and (self.draw_count is None or self.minimum_count is None):
@@ -249,6 +253,42 @@ class GachaRollResult(BaseModel):
     prize: Optional[dict] = None  # {id, name, is_lose, lose_message}
 
 
+class GachaPityGrantResponse(BaseModel):
+    """A pity reward pending project-owner selection."""
+
+    id: int
+    gacha_set_id: int
+    target_id: int
+    gacha_prize_id: int
+    status: str
+    granted_at: Optional[datetime] = None
+    created_at: Optional[datetime] = None
+
+
+class GachaPityGrantListResponse(BaseModel):
+    """Project-owner view of pending pity rewards."""
+
+    items: List[GachaPityGrantResponse]
+    total: int
+
+
+class GachaPityGrantChooseRequest(BaseModel):
+    """The prize selected for a pending pity reward."""
+
+    prize_id: int
+
+
+class GachaPityGrantChooseResponse(BaseModel):
+    """Result of selecting a pending pity reward."""
+
+    id: int
+    gacha_set_id: int
+    target_id: int
+    gacha_prize_id: int
+    status: str
+    granted_at: Optional[datetime] = None
+
+
 class GachaRollResponse(BaseModel):
     """Schema for gacha roll response."""
     target_id: int
@@ -262,6 +302,7 @@ class GachaRollResponse(BaseModel):
     remaining_rolls: Optional[int] = None  # For exhaustible mode: remaining unique prizes
     exhausted: bool = False  # True if all prizes exhausted (exhaustible mode)
     is_pity: bool = False  # True if pity was triggered
+    pity_pending: int = 0
     stock_out_prize_names: List[str] = []  # 在庫切れで候補外になった景品名
     all_prizes_out_of_stock: bool = False  # 当たり景品がすべて在庫切れか
     results: List[GachaRollResult]
