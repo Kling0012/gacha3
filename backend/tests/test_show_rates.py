@@ -15,7 +15,7 @@ async def test_rates_only_when_enabled_and_toggle_after_rolls(client, test_user_
     assert {p["name"]: p["percent"] for p in rate["prizes"]} == {"ふつう": 75.0, "レア": 25.0}
     assert [t["name"] for t in rate["tags"]] == ["SSR", "N"] and sum(t["percent"] for t in rate["tags"]) == 100.0
     # 中身の変更は今までどおり回した後は不可
-    assert (await client.patch(base, json={"show_rates": False, "name": "x"}, headers=h)).status_code == 400
+    assert (await client.patch(base, json={"show_rates": False, "draw_mode": "exhaustible_set"}, headers=h)).status_code == 400
     assert (await client.patch(base, json={"show_rates": False}, headers=h)).json()["show_rates"] is False
     assert (await client.get(f"/api/dl/{test_target.dl_token}")).json()["rates"] == []
 

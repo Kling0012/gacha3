@@ -536,6 +536,15 @@ async function del() {
           </div>
         </details>
 
+        <details class="fold">
+          <summary>説明<span class="val">{{ g.description ? '' : 'なし' }}</span></summary>
+          <div class="body">
+            <label class="field">ガチャの説明（公開ページに出る）
+              <textarea :value="g.description ?? ''" rows="3" maxlength="1000" @change="patch({ description: (($event.target as HTMLTextAreaElement).value).trim() || null })" />
+            </label>
+          </div>
+        </details>
+
         <details v-if="losePrizes.length" class="fold">
           <summary>ハズレ<span class="val">{{ loseMessage ?? 'なし' }}</span></summary>
           <div class="body">

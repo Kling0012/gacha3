@@ -297,13 +297,19 @@ async def update_gacha_set_detail(
             detail="この操作にはプロジェクトオーナー権限が必要です"
         )
 
-    fields = gacha_data.model_fields_set - {"show_rates"}
-    if "show_rates" in gacha_data.model_fields_set:
-        # 排出率の表示は見せ方だけなので、回した後でも変えられる
+    # 見せ方だけの項目（排出率の表示・名前・説明）は抽選に関係しないので、回した後でも変えられる（D11）
+    LOOKS = {"show_rates", "name", "description"}
+    fields = gacha_data.model_fields_set - LOOKS
+    if gacha_data.model_fields_set & LOOKS:
         gs = await get_gacha_set_by_id(db, gacha_set_id, project_id)
         if not gs:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="ガチャセットが見つかりません")
-        gs.show_rates = bool(gacha_data.show_rates)
+        if "show_rates" in gacha_data.model_fields_set:
+            gs.show_rates = bool(gacha_data.show_rates)
+        if "name" in gacha_data.model_fields_set and gacha_data.name:
+            gs.name = gacha_data.name
+        if "description" in gacha_data.model_fields_set:
+            gs.description = gacha_data.description
         await db.commit()
         if not fields:
             await db.refresh(gs, attribute_names=["prizes", "rolls"])

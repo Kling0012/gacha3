@@ -60,6 +60,16 @@ async function setPublic(v: boolean) {
   busy.value = true
   try { await api.updateProject(props.pid, { allow_search: v }); if (project.value) project.value.allow_search = v; toast(v ? '公開一覧に出しました' : '公開一覧から外しました') } catch (e) { error.value = errText(e, '変えられませんでした') } finally { busy.value = false }
 }
+// 公開ページ（D8）と説明文（D11）
+async function setPage(v: boolean) {
+  busy.value = true
+  try { await api.updateProject(props.pid, { is_public: v }); if (project.value) project.value.is_public = v; toast(v ? '公開ページを開きました' : '公開ページを閉じました') } catch (e) { error.value = errText(e, '変えられませんでした') } finally { busy.value = false }
+}
+async function setDesc(v: string) {
+  const d = v.trim() || null
+  if (!project.value || d === (project.value.description ?? null)) return
+  try { await api.updateProject(props.pid, { description: d }); project.value.description = d; toast('説明を保存しました') } catch (e) { error.value = errText(e, '保存できませんでした') }
+}
 async function del() {
   if (!project.value || !confirm(`「${project.value.name}」を、ガチャ・景品・リスナー・履歴ごと消します`)) return
   try { await api.deleteProject(props.pid); toast('消しました'); router.replace('/p') } catch (e) { error.value = errText(e, '消せませんでした') }
@@ -94,7 +104,15 @@ async function del() {
           </label>
           <button class="btn" type="submit" :disabled="busy || !newName.trim() || newName.trim() === project.name">変える</button>
         </form>
-        <label class="check"><input type="checkbox" :checked="project.allow_search === true" :disabled="busy" @change="setPublic(($event.target as HTMLInputElement).checked)" />公開一覧に出す</label>
+        <details class="fold">
+          <summary>公開<span class="val">{{ project.is_public ? '公開ページあり' : '出さない' }}</span></summary>
+          <div class="body stack">
+            <label class="check"><input type="checkbox" :checked="project.is_public === true" :disabled="busy" @change="setPage(($event.target as HTMLInputElement).checked)" />公開ページ（誰でもガチャと引いた記録を見られる）</label>
+            <a v-if="project.is_public" class="small" :href="`/pp/${pid}`" target="_blank" rel="noopener">公開ページを開く</a>
+            <label class="check"><input type="checkbox" :checked="project.allow_search === true" :disabled="busy" @change="setPublic(($event.target as HTMLInputElement).checked)" />公開一覧に出す</label>
+            <label class="field">説明<textarea :value="project.description ?? ''" rows="3" maxlength="1000" @change="setDesc(($event.target as HTMLTextAreaElement).value)" /></label>
+          </div>
+        </details>
         <RouterLink class="btn quiet start" :to="`/p/${pid}/discord`"><Icon name="link" size="sm" />Discord Bot</RouterLink>
         <p id="pj-err" class="err" role="alert"><template v-if="error"><Icon name="alert" size="sm" />{{ error }}</template></p>
         <button class="btn quiet start" type="button" :disabled="busy" @click="finishAll">企画を終える</button>
