@@ -156,6 +156,10 @@ const rarityRows = computed(() => {
 const round = (n: number) => Math.round(n * 100) / 100
 async function setRarityRate(key: string, v: number) {
   if (!g.value || !Number.isFinite(v) || v < 0 || v > 100) { toast('0〜100 の % で入れてください'); await reload(); return }
+  // 固定確率（レアリティの確率で決まる・他のガチャと共有）は、先にこのガチャだけ同じ確率の重みへ写す（D10）
+  if (g.value.probability_mode === 'fixed') {
+    try { g.value = await api.toWeight(props.pid, props.sid) } catch (e) { toast(errText(e, '保存できませんでした')); await reload(); return }
+  }
   const ps = g.value.prizes
   const next = rescale(ps.map((p) => ({ weight: p.weight, mine: key === LOSE ? p.is_lose : !p.is_lose && String(p.tag_id) === key })), v)
   try {

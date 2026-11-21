@@ -299,6 +299,7 @@ export const http: Api = {
   async finishSet(pid, sid) { await post(`/api/projects/${pid}/gacha-sets/${sid}/archive`) },
   async reopenSet(pid, sid) { await post(`/api/projects/${pid}/gacha-sets/${sid}/activate`) },
   finishProject: (pid) => post(`/api/projects/${pid}/finish`),
+  async toWeight(pid, sid) { await post(`/api/projects/${pid}/gacha-sets/${sid}/to-weight`); return http.getSet(pid, sid) },
   async addPrize(pid, sid, body) {
     const b = { ...body }
     if (!b.is_lose && !b.file_id) b.file_id = await textFileFor(pid, b.name?.trim() || '景品')

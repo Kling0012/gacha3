@@ -160,6 +160,7 @@ export interface Api {
   /** DELETE /api/projects/{pid}/gacha-sets/{sid} */ deleteSet(pid: number, sid: number): Promise<void>
   /** POST /api/projects/{pid}/gacha-sets/{sid}/archive — 終える（回せなくなるだけ、D9） */ finishSet(pid: number, sid: number): Promise<void>
   /** POST /api/projects/{pid}/gacha-sets/{sid}/activate — 終えたのを戻す */ reopenSet(pid: number, sid: number): Promise<void>
+  /** POST /api/projects/{pid}/gacha-sets/{sid}/to-weight — 固定確率を同じ確率の重みへ写す（D10） */ toWeight(pid: number, sid: number): Promise<GachaSet>
   /** POST /api/projects/{pid}/finish — 企画を終える（まだのガチャを全部） */ finishProject(pid: number): Promise<{ finished: number; gacha_set_ids: number[] }>
   /** POST /api/projects/{pid}/gacha-sets/{sid}/prizes */ addPrize(pid: number, sid: number, body: PrizeCreate): Promise<GachaPrize>
   /** PATCH /api/projects/{pid}/gacha-sets/{sid}/prizes/{prid} */ updatePrize(pid: number, sid: number, prid: number, body: PrizePatch): Promise<GachaPrize>

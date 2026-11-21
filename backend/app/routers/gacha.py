@@ -51,12 +51,13 @@ from app.services.gacha_engine import (
     get_set_drawn_prize_ids,
     get_target_won_prize_ids,
 )
-from app.services.probability_service import validate_gacha_set_probability
+from app.services.probability_service import calculate_prize_probabilities, validate_gacha_set_probability
 from app.services.pt import convert_pt_to_rolls, cost_for_rolls
 from app.services.gacha_engine import effective_bundles
 from app.services.project import is_project_owner
 from app.models.gacha import DeferredPityGrant, GachaPityGrant, GachaSet, GachaSetStatus
 from app.models.target import Target
+from app.models.prize_tag import PrizeTag
 
 router = APIRouter()
 
@@ -428,6 +429,45 @@ async def archive_gacha_set(
     )
 
     return {"message": "ガチャセットを終了しました", "status": gacha_set.status}
+
+
+@router.post("/projects/{project_id}/gacha-sets/{gacha_set_id}/to-weight")
+async def fixed_to_weight(
+    project_id: int,
+    gacha_set_id: int,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db)
+):
+    """固定確率のガチャを、今と同じ確率になる重みへ写して重み方式にする（D10・#133）。
+
+    固定確率はレアリティの確率（プロジェクト全体で共有）で決まるので、1 つのガチャの % を直すと
+    他のガチャにも響く。直す前にこのガチャだけ重みへ写せば、写した直後は確率が変わらず、
+    その後の直しは他のガチャに響かない。重み方式のガチャはそのまま返す。
+    """
+    if not await is_project_owner(db, current_user.id, project_id):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="この操作にはプロジェクトオーナー権限が必要です")
+    await _set_in_project(db, project_id, gacha_set_id)
+    gs = await get_gacha_set_by_id(db, gacha_set_id, project_id)
+    if not gs:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="ガチャセットが見つかりません")
+    if not gs.is_fixed_probability:
+        return _build_set_response(gs)
+    if gs.rolls:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST,
+                            detail="既にガチャ実行履歴があるため編集できません。複製して新しいセットを作成してください。")
+    prizes = list(gs.prizes)
+    tag_ids = {p.tag_id for p in prizes if p.tag_id is not None}
+    tags = {t.id: t for t in (await db.execute(select(PrizeTag).where(PrizeTag.id.in_(tag_ids)))).scalars().all()} if tag_ids else {}
+    probs = calculate_prize_probabilities(gs, prizes, tags)
+    if not probs or sum(probs.values()) <= 0:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="今の確率が決まっていないので、重みに写せません")
+    for p in prizes:
+        # 1 万分率の整数（0.01% 刻み）。確率 0 の景品は重み 0（出ない）のまま
+        p.weight = int(round(float(probs.get(p.id, 0)) * 10000))
+    gs.probability_mode = "weight"
+    await db.commit()
+    gs = await get_gacha_set_by_id(db, gacha_set_id, project_id)
+    return _build_set_response(gs)
 
 
 @router.post("/projects/{project_id}/finish")
