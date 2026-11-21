@@ -481,6 +481,13 @@ export const api: Api = {
     await wait(); owned(pid)
     return db.targets.filter((t) => t.project_id === pid && (include_archived || !t.is_archived)).sort((a, b) => b.created_at.localeCompare(a.created_at) || b.id - a.id).map(targetOut)
   },
+  // デモでは Discord の Bot は使えない（3 択も出ない）
+  async discordState() { await wait(); return { enabled: false, guild: null, invite_url: null, can_create: false } },
+  async discordLink() { throw new ApiError(503, 'デモでは Discord を使えません') },
+  async discordUnlink() { await wait() },
+  async discordChannels() { throw new ApiError(503, 'デモでは Discord を使えません') },
+  async saveDiscordSettings() { await wait() },
+  async linkTargetChannel() { throw new ApiError(503, 'デモでは Discord を使えません') },
   async createTarget(pid, name) {
     await wait(); owned(pid)
     const n = name.trim()

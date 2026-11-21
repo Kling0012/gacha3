@@ -66,7 +66,15 @@ export interface Target {
   id: number; project_id: number; name: string; dl_token: string; dl_url: string | null; is_archived: boolean
   archived_at: Iso | null; archived_name: string | null; created_at: Iso; updated_at: Iso | null
   prize_count: number; file_count: number; total_pt_spent: number; receive_last_opened_at: Iso | null
+  discord_channel_id?: string | null // Bot の送り先（リスナーを作るときに付ける、#114）
 }
+// ---- Discord の Bot（#113〜#116）
+export interface DiscordState { enabled: boolean; guild: { id: string; name: string | null } | null; invite_url: string | null; can_create: boolean }
+export interface DiscordChannel { id: string; name: string; parent_id: string | null; category: string | null }
+export interface DiscordChannels { guild: { id: string; name: string | null }; missing_permissions: string[] | null; channels: DiscordChannel[]; categories: { id: string; name: string; count: number }[]
+  total: number; limit: number; per_category: number; category_ids: string[]; categories_full: boolean }
+/** リスナーを作るときの送り先。null = 付けない */
+export type DiscordForTarget = { channel_id: string } | { create: true }
 
 // ---- 履歴（GET /api/projects/{pid}/gacha-history の 1 行。is_pity は仕様 3.1）
 export interface HistoryItem {
@@ -140,7 +148,15 @@ export interface Api {
 
   // リスナー
   /** GET /api/projects/{pid}/targets?include_archived= */ listTargets(pid: number, include_archived?: boolean): Promise<Target[]>
-  /** POST /api/projects/{pid}/targets */ createTarget(pid: number, name: string): Promise<Target>
+  /** POST /api/projects/{pid}/targets */ createTarget(pid: number, name: string, discord?: DiscordForTarget | null): Promise<Target>
+  // Discord の Bot（#113〜#116）
+  discordState(pid: number): Promise<DiscordState>
+  discordLink(code: string, state: string): Promise<{ project_id: number; guild: { id: string; name: string } }>
+  discordUnlink(pid: number): Promise<void>
+  discordChannels(pid: number): Promise<DiscordChannels>
+  saveDiscordSettings(pid: number, body: { category_ids: string[] }): Promise<void>
+  /** 既存のリスナーの送り先。null = 外す（チャンネルは消さない） */
+  linkTargetChannel(pid: number, tid: number, discord: DiscordForTarget | null): Promise<{ discord_channel_id: string | null }>
   /** PATCH /api/projects/{pid}/targets/{tid} */ renameTarget(pid: number, tid: number, name: string): Promise<Target>
   /** DELETE /api/projects/{pid}/targets/{tid}（アーカイブ。リンクは無効になる） */ archiveTarget(pid: number, tid: number): Promise<void>
   /** POST /api/projects/{pid}/targets/{tid}/rotate-token */ rotateToken(pid: number, tid: number): Promise<Target>

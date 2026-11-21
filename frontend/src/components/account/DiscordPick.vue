@@ -1,0 +1,76 @@
+<script setup lang="ts">
+// リスナーの Discord の送り先（#114）: 付けない（既定）／既存から選ぶ／新しく作る。
+// 作る場面（TargetsTab の追加・SetRun の新しいリスナー）とタブの行（既存のリスナー、current あり）で同じ物を使う。
+// Bot をつないだプロジェクトだけで出す。既存から選ぶでまだ選んでいないときは { channel_id: '' } を返す（作る側で止める）。
+import { computed, ref, watch } from 'vue'
+import { api, type DiscordChannel, type DiscordForTarget } from '../../api/index.ts'
+import { errText } from './util.ts'
+
+const props = defineProps<{ pid: number; canCreate: boolean; name: string; current?: string | null }>()
+const model = defineModel<DiscordForTarget | null>({ default: null })
+const uid = `dp${Math.random().toString(36).slice(2, 8)}`
+const mode = ref<'none' | 'pick' | 'create'>(props.current ? 'pick' : 'none')
+const picked = ref(props.current ?? '')
+const chans = ref<DiscordChannel[] | null>(null)
+const loadErr = ref('')
+const q = ref('')
+
+watch(model, (v) => { if (v == null) { mode.value = 'none'; picked.value = '' } })
+watch([mode, picked], async ([m, c]) => {
+  model.value = m === 'none' ? null : m === 'create' ? { create: true } : { channel_id: c }
+  if (m === 'pick' && chans.value == null) {
+    try { chans.value = (await api.discordChannels(props.pid)).channels } catch (e) { chans.value = []; loadErr.value = errText(e, 'チャンネルを読めませんでした') }
+  }
+}, { immediate: !!props.current })
+// カテゴリごと（カテゴリ無しは最後）。名前・カテゴリ名の部分一致で絞る
+const groups = computed(() => {
+  const s = q.value.trim().toLowerCase()
+  const m = new Map<string, { name: string; chans: DiscordChannel[] }>()
+  for (const c of chans.value ?? []) {
+    if (s && !c.name.toLowerCase().includes(s) && !(c.category ?? '').toLowerCase().includes(s)) continue
+    const k = c.parent_id ?? ''
+    if (!m.has(k)) m.set(k, { name: c.category ?? 'カテゴリなし', chans: [] })
+    m.get(k)!.chans.push(c)
+  }
+  return [...m.entries()].sort(([a], [b]) => (a === '' ? 1 : b === '' ? -1 : 0)).map(([, v]) => v)
+})
+</script>
+
+<template>
+  <fieldset class="dpick">
+    <legend class="small">Discord の送り先</legend>
+    <div class="seg">
+      <label><input v-model="mode" type="radio" :name="uid" value="none" />{{ current ? '外す' : '付けない' }}</label>
+      <label><input v-model="mode" type="radio" :name="uid" value="pick" />既存から選ぶ</label>
+      <label :class="{ off: !canCreate }"><input v-model="mode" type="radio" :name="uid" value="create" :disabled="!canCreate" />新しく作る</label>
+    </div>
+    <p v-if="current && mode === 'none'" class="small muted">送らなくなります。Discord のチャンネルは消しません</p>
+    <p v-if="!canCreate" class="small muted">新しく作るには、プロジェクトの設定の Discord Bot でカテゴリを選んでください</p>
+    <template v-if="mode === 'pick'">
+      <p v-if="loadErr" class="err" role="alert">{{ loadErr }}</p>
+      <p v-else-if="chans == null" class="small muted" aria-live="polite">読み込み中…</p>
+      <template v-else>
+        <label class="field">チャンネルを探す<input v-model="q" type="search" autocomplete="off" /></label>
+        <div class="chans" role="radiogroup" :aria-label="`${name || 'リスナー'} の送り先チャンネル`">
+          <template v-for="g in groups" :key="g.name">
+            <p class="cat small muted" aria-hidden="true">{{ g.name }}</p>
+            <label v-for="c in g.chans" :key="c.id" class="check ch"><input v-model="picked" type="radio" :name="`${uid}-ch`" :value="c.id" :aria-label="`#${c.name}（${g.name}）`" /><span class="grow">#{{ c.name }}</span></label>
+          </template>
+          <p v-if="current && chans.length && !chans.some((c) => c.id === current)" class="small err">今の送り先のチャンネルが見つかりません</p>
+          <p v-if="!groups.length" class="small muted">見つかりません</p>
+        </div>
+      </template>
+    </template>
+    <p v-else-if="mode === 'create'" class="small muted">選んだカテゴリに「{{ name.trim() || 'リスナーの名前' }}」のプライベートチャンネルを作ります</p>
+  </fieldset>
+</template>
+
+<style scoped>
+.dpick { border: 0; padding: 0; margin: 0; display: grid; gap: var(--space-2); min-width: 0; }
+.dpick legend { padding: 0; margin-bottom: var(--space-1); font-weight: 600; }
+.off { opacity: .5; }
+.chans { max-height: 240px; overflow-y: auto; border: 1px solid var(--color-border); border-radius: var(--radius-lg); padding: var(--space-1) var(--space-3); background: var(--color-card); }
+.cat { margin: var(--space-2) 0 0; }
+.ch { display: flex; gap: var(--space-3); align-items: center; min-height: 44px; }
+.ch .grow { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+</style>

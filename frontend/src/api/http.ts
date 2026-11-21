@@ -141,7 +141,7 @@ async function setToServer(pid: number, b: GachaSetPatch, current?: GachaSet): P
 
 function targetFromServer(t: Json): Target {
   return { ...(t as unknown as Target), dl_url: abs(t.dl_url as string), total_pt_spent: (t.total_pt_spent as number) ?? 0, receive_last_opened_at: (t.receive_last_opened_at as string) ?? null,
-    prize_count: (t.prize_count as number) ?? 0, file_count: (t.file_count as number) ?? 0 }
+    prize_count: (t.prize_count as number) ?? 0, file_count: (t.file_count as number) ?? 0, discord_channel_id: (t.discord_channel_id as string) ?? null }
 }
 
 const colorCache = new Map<string, DLTagColor>()
@@ -308,7 +308,14 @@ export const http: Api = {
 
   // リスナー
   async listTargets(pid, include_archived = false) { const r = await get<{ items: Json[] }>(`/api/projects/${pid}/targets${qs({ include_archived: include_archived || undefined })}`); return r.items.map(targetFromServer) },
-  async createTarget(pid, name) { return targetFromServer(await post(`/api/projects/${pid}/targets`, { name })) },
+  async createTarget(pid, name, discord) { return targetFromServer(await post(`/api/projects/${pid}/targets`, discord ? { name, discord } : { name })) },
+  // Discord の Bot
+  discordState: (pid) => get(`/api/projects/${pid}/discord`),
+  discordLink: (code, state) => post('/api/discord/link', { code, state }),
+  discordUnlink: (pid) => del(`/api/projects/${pid}/discord`),
+  discordChannels: (pid) => get(`/api/projects/${pid}/discord/channels`),
+  async saveDiscordSettings(pid, body) { await req('PUT', `/api/projects/${pid}/discord/settings`, body) },
+  linkTargetChannel: (pid, tid, discord) => req('PUT', `/api/projects/${pid}/targets/${tid}/discord-channel`, { discord }),
   async renameTarget(pid, tid, name) { return targetFromServer(await patch(`/api/projects/${pid}/targets/${tid}`, { name })) },
   archiveTarget: (pid, tid) => del(`/api/projects/${pid}/targets/${tid}`),
   async rotateToken(pid, tid) { return targetFromServer(await post(`/api/projects/${pid}/targets/${tid}/rotate-token`)) },

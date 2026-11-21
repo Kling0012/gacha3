@@ -3,14 +3,28 @@ Target-related Pydantic schemas.
 """
 from datetime import datetime
 from typing import Any, Dict, Optional, List
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 
 # ============== Target Schemas ==============
 
+class DiscordForTarget(BaseModel):
+    """リスナーを作るときの送り先（#114）。既存のチャンネルを選ぶか、新しく作るか。付けないなら送らない。"""
+    channel_id: Optional[str] = Field(None, max_length=32, pattern=r"^\d+$")
+    create: bool = False
+
+    @model_validator(mode="after")
+    def one_of(self) -> "DiscordForTarget":
+        if bool(self.channel_id) == bool(self.create):
+            raise ValueError("既存のチャンネルを選ぶか、新しく作るかのどちらかにしてください")
+        return self
+
+
 class TargetCreate(BaseModel):
     """Schema for creating a target."""
     name: str = Field(..., min_length=1, max_length=255, description="対象者名")
+    # Bot をつないだプロジェクトだけ: 送り先の Discord チャンネル（#114）。無ければ付けない
+    discord: Optional[DiscordForTarget] = None
 
 
 class TargetUpdate(BaseModel):
@@ -34,6 +48,7 @@ class TargetResponse(BaseModel):
     prize_count: int = 0  # Number of prizes won
     file_count: int = 0   # Number of unique files won
     total_pt_spent: int = 0
+    discord_channel_id: Optional[str] = None  # Bot の送り先（#114）
 
     class Config:
         from_attributes = True
@@ -132,3 +147,4 @@ class CommonFileAdd(BaseModel):
 class CommonFileRemove(BaseModel):
     """Schema for removing a common file from a target."""
     file_id: int = Field(..., description="削除するファイルID")
+

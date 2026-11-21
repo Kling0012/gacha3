@@ -10,6 +10,8 @@ import { shareText } from '../../domain/draw.ts'
 import { copyText, toast } from '../../toast.ts'
 import { drawCard, shareCard } from '../../domain/card.ts'
 import PityChoices from '../../components/account/PityChoices.vue'
+import DiscordPick from '../../components/account/DiscordPick.vue'
+import type { DiscordForTarget, DiscordState } from '../../api/index.ts'
 import { errText, nextPitiesServer, num } from '../../components/account/util.ts'
 
 const props = defineProps<{ pid: number; sid: number }>()
@@ -38,6 +40,11 @@ const nameEl = ref<HTMLInputElement>()
 watch(g, (v) => { if (v && v.pt_per_roll == null && mode.value === 'pt') mode.value = 'count' })
 
 const target = computed(() => targets.value.find((t) => t.name === name.value.trim()))
+// 打った名前が既存に無ければ、回すときに新しいリスナーを作る。Bot をつないでいればその場で送り先を選ぶ（#114）
+const isNew = computed(() => !!name.value.trim() && !target.value)
+const dstate = ref<DiscordState | null>(null)
+const dpick = ref<DiscordForTarget | null>(null)
+const bot = computed(() => !!dstate.value?.enabled && !!dstate.value.guild)
 // そのリスナーのこのガチャの履歴（さっき引いた ＋ NEW の判定 ＋ 天井の残り）
 const mine = computed(() => (target.value ? recent.value.filter((h) => h.target_id === target.value!.id) : []))
 // shortcut: 配ポスの使用済みは履歴に無いので、サーバーの 409 で知らせる（GachaRun のように前もって消さない）。
@@ -75,6 +82,7 @@ watch(() => props.sid, async () => {
   try {
     const [s, ts, tags] = await Promise.all([api.getSet(props.pid, props.sid), api.listTargets(props.pid), api.listTags(props.pid)])
     g.value = s; targets.value = ts; tagOrder.value = new Map(tags.map((t) => [t.id, t.sort_order]))
+    api.discordState(props.pid).then((d) => (dstate.value = d)).catch(() => (dstate.value = null))
     await loadRecent()
   } catch (e) { loadErr.value = e }
 }, { immediate: true })
@@ -87,7 +95,12 @@ async function draw() {
   busy.value = true
   try {
     let t = target.value
-    if (!t) { t = await api.createTarget(props.pid, name.value); targets.value = [t, ...targets.value] }
+    if (!t) {
+      const d = bot.value ? dpick.value : null
+      if (d && 'channel_id' in d && !d.channel_id) { error.value = '送り先のチャンネルを選んでください'; return }
+      t = await api.createTarget(props.pid, name.value, d); targets.value = [t, ...targets.value]; dpick.value = null
+      if (t.discord_channel_id) toast(`${t.name} さんに Discord の送り先を付けました`)
+    }
     let body: RollBody
     if (mode.value === 'comp') body = { target_id: t.id, comp: true }
     else if (mode.value === 'pt') body = pt.value ? { target_id: t.id, pt: pt.value, haipos: haipos.value } : { target_id: t.id, haipos: true }
@@ -173,7 +186,9 @@ const names = computed(() => targets.value.slice(0, 50))
           :aria-invalid="!!nameError" aria-describedby="name-err pity-line" @input="nameError = ''" />
         <datalist id="listeners"><option v-for="t in names" :key="t.id" :value="t.name" /></datalist>
         <span id="name-err" class="err" role="alert"><template v-if="nameError"><Icon name="alert" size="sm" />{{ nameError }}</template></span>
+        <span v-if="isNew" class="badge newl">新しいリスナー</span>
       </label>
+      <DiscordPick v-if="isNew && bot" v-model="dpick" :pid="pid" :can-create="!!dstate?.can_create" :name="name" />
       <p id="pity-line" class="small muted num line">
         <template v-if="remaining != null">残り {{ num(remaining) }} 回<template v-if="pities.length"> · </template></template>
         <template v-if="pities.length">次の天井まで: {{ pities.map((p) => `${p.label} あと ${num(p.left)} 連`).join('、') }}</template>
@@ -289,4 +304,5 @@ const names = computed(() => targets.value.slice(0, 50))
 .share .btn { white-space: normal; text-align: center; }
 .link { overflow-wrap: anywhere; }
 .span2 { grid-column: 1 / -1; }
+.newl { align-self: flex-start; justify-self: start; width: fit-content; margin-top: var(--space-1); }
 </style>

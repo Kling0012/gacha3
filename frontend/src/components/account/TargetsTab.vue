@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import Icon from '../Icon.vue'
-import { api, type Target } from '../../api/index.ts'
+import DiscordPick from './DiscordPick.vue'
+import { api, type DiscordForTarget, type DiscordState, type Target } from '../../api/index.ts'
 import { copyText, toast } from '../../toast.ts'
 import { dateText, errText, num } from './util.ts'
 
@@ -12,8 +13,35 @@ const q = ref('')
 const name = ref('')
 const error = ref('')
 const busy = ref(false)
+// Bot をつないだプロジェクトだけ、作るときに送り先を選べる（#114）
+const dstate = ref<DiscordState | null>(null)
+const dpick = ref<DiscordForTarget | null>(null)
+const bot = computed(() => !!dstate.value?.enabled && !!dstate.value.guild)
+// 既存のリスナーの行: 結び付け・付け替え・外す（作るときと同じ 3 択）
+const openId = ref<number | null>(null)
+const rowPick = ref<DiscordForTarget | null>(null)
+const rowBusy = ref(false)
+const rowErr = ref('')
+function toggleRow(t: Target) {
+  rowErr.value = ''
+  openId.value = openId.value === t.id ? null : t.id
+  rowPick.value = t.discord_channel_id ? { channel_id: t.discord_channel_id } : null
+}
+const rowSame = (t: Target) => {
+  const d = rowPick.value
+  return d == null ? !t.discord_channel_id : 'channel_id' in d && (d.channel_id === (t.discord_channel_id ?? '') || !d.channel_id)
+}
+async function saveRow(t: Target) {
+  rowErr.value = ''; rowBusy.value = true
+  try {
+    const r = await api.linkTargetChannel(props.pid, t.id, rowPick.value)
+    t.discord_channel_id = r.discord_channel_id; openId.value = null
+    toast(r.discord_channel_id ? `${t.name} の送り先を付けました` : `${t.name} の送り先を外しました`)
+  } catch (e) { rowErr.value = errText(e, '変えられませんでした') } finally { rowBusy.value = false }
+}
 
 onMounted(async () => {
+  api.discordState(props.pid).then((d) => (dstate.value = d)).catch(() => (dstate.value = null))
   try {
     const [ts, h] = await Promise.all([api.listTargets(props.pid, true), api.history(props.pid, { page_size: 200 })])
     all.value = ts
@@ -36,8 +64,14 @@ const unopened = (t: Target) => {
 async function add() {
   error.value = ''
   if (!name.value.trim()) { error.value = '名前を入れてください'; return }
+  const d = bot.value ? dpick.value : null
+  if (d && 'channel_id' in d && !d.channel_id) { error.value = '送り先のチャンネルを選んでください'; return }
   busy.value = true
-  try { const t = await api.createTarget(props.pid, name.value); all.value = [t, ...(all.value ?? [])]; name.value = ''; toast(`${t.name} を足しました`) } catch (e) { error.value = errText(e, '足せませんでした') } finally { busy.value = false }
+  try {
+    const t = await api.createTarget(props.pid, name.value, d)
+    all.value = [t, ...(all.value ?? [])]; name.value = ''; dpick.value = null
+    toast(t.discord_channel_id ? `${t.name} を足して、Discord の送り先を付けました` : `${t.name} を足しました`)
+  } catch (e) { error.value = errText(e, '足せませんでした') } finally { busy.value = false }
 }
 async function copy(t: Target) {
   toast(t.dl_url && (await copyText(t.dl_url)) ? '受け取りリンクをコピーしました' : 'コピーできませんでした')
@@ -54,9 +88,19 @@ async function copy(t: Target) {
         <RouterLink class="item grow" :to="`/p/${pid}/t/${t.id}`">
           <span class="grow"><span class="title">{{ t.name }}</span>
             <span class="sub num">景品 {{ num(t.prize_count) }} · {{ num(t.total_pt_spent) }}pt · {{ dateText(t.created_at) }}</span></span>
+          <span v-if="t.discord_channel_id" class="badge" title="Discord の送り先あり">Discord</span>
           <span v-if="unopened(t)" class="badge">未開封</span>
         </RouterLink>
+        <button v-if="bot" class="btn icon quiet" type="button" :aria-label="`${t.name} の Discord の送り先`" :aria-expanded="openId === t.id" :aria-controls="`dp-${t.id}`" @click="toggleRow(t)"><Icon name="mail" /></button>
         <button class="btn icon quiet" type="button" :aria-label="`${t.name} の受け取りリンクをコピー`" @click="copy(t)"><Icon name="link" /></button>
+        <div v-if="bot && openId === t.id" :id="`dp-${t.id}`" class="rowpick stack">
+          <DiscordPick v-model="rowPick" :pid="pid" :can-create="!!dstate?.can_create" :name="t.name" :current="t.discord_channel_id ?? null" />
+          <p v-if="rowErr" class="err" role="alert"><Icon name="alert" size="sm" />{{ rowErr }}</p>
+          <div class="row">
+            <button class="btn primary" type="button" :disabled="rowBusy || rowSame(t)" @click="saveRow(t)">保存</button>
+            <button class="btn quiet" type="button" @click="openId = null">閉じる</button>
+          </div>
+        </div>
       </li>
     </ul>
     <div v-else-if="!q" class="empty"><Icon name="users" /><p>リスナーがいません</p></div>
@@ -68,6 +112,7 @@ async function copy(t: Target) {
       </label>
       <button class="btn" type="submit" :disabled="busy">足す</button>
     </form>
+    <DiscordPick v-if="bot" v-model="dpick" class="dp" :pid="pid" :can-create="!!dstate?.can_create" :name="name" />
     <p id="tg-err" class="err" role="alert"><template v-if="error"><Icon name="alert" size="sm" />{{ error }}</template></p>
 
     <details v-if="archived.length" class="fold arch">
@@ -83,9 +128,11 @@ async function copy(t: Target) {
 </template>
 
 <style scoped>
-.tg { display: flex; align-items: center; gap: var(--space-1); padding-right: var(--space-2); }
+.tg { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1); padding-right: var(--space-2); }
+.rowpick { flex-basis: 100%; padding: 0 var(--space-3) var(--space-3); }
 .tg .item { min-width: 0; }
 .end { align-items: flex-end; }
+.dp { margin-top: var(--space-3); }
 .sk { display: block; height: 16px; width: 50%; }
 .arch { border-radius: var(--radius-lg); margin-top: var(--space-4); }
 .body-list { border-radius: 0; border-left: 0; border-right: 0; border-bottom: 0; }

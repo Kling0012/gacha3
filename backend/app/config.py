@@ -105,6 +105,12 @@ class Settings(BaseSettings):
     # Discord の Webhook として受け付ける先（SSRF を防ぐため Discord の host だけ）。開発で偽の受け口を使うときだけ足す
     DISCORD_WEBHOOK_HOSTS: str = "discord.com,discordapp.com,ptb.discord.com,canary.discord.com"
     DISCORD_WEBHOOK_ALLOW_HTTP: bool = False
+    # Discord の Bot（#113）。トークンと client secret は秘密。Developer Portal で作って .env に入れる。3 つそろうと使える
+    DISCORD_BOT_TOKEN: str = ""
+    DISCORD_CLIENT_ID: str = ""
+    DISCORD_CLIENT_SECRET: str = ""
+    DISCORD_API_BASE: str = "https://discord.com/api/v10"  # Dev は入れ物の中の偽の API
+    DISCORD_AUTHORIZE_URL: str = "https://discord.com/oauth2/authorize"
     SMTP_SKIP_SSL_VERIFY: bool = False  # 開発環境用：SSL証明書検証をスキップ
 
     @field_validator("SECRET_KEY")

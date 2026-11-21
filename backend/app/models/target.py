@@ -23,6 +23,10 @@ class Target(Base):
     receive_last_opened_at = Column(DateTime(timezone=True), nullable=True)
     # リスナーの Discord 個人チャンネルの Webhook。あれば回すたびに結果を送る（秘密なので API では返さない）
     discord_webhook_url = Column(String(512), nullable=True)
+    # Bot の送り先（そのリスナーの個人チャンネル。リスナーを作るときに付ける、#114・#115）
+    discord_channel_id = Column(String(32), nullable=True)
+    discord_last_sent_at = Column(DateTime(timezone=True), nullable=True)
+    discord_last_error = Column(String(200), nullable=True)
     common_files = Column(JSON, nullable=True, default=list)  # List of file IDs added as "common files" (not from gacha)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     updated_at = Column(DateTime(timezone=True), onupdate=func.now())
