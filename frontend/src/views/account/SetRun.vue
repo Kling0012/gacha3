@@ -200,7 +200,9 @@ const lineHint = computed(() => [remaining.value != null ? `残り ${num(remaini
     <div v-else-if="!g" class="stack" aria-busy="true" aria-label="読み込み中"><span class="sk a" /><span class="sk b" /></div>
     <div v-else-if="!g.prizes.length" class="empty"><Icon name="gift" /><p>景品がありません</p><RouterLink class="btn primary" :to="`/p/${pid}/g/${sid}`">景品を足す</RouterLink></div>
 
-    <form v-if="g && g.prizes.length" id="draw-form" class="stack" novalidate @submit.prevent="draw">
+    <div v-else-if="g.status === 'distributed'" class="empty"><Icon name="box" /><p>このガチャは終えました</p><RouterLink class="btn" :to="`/p/${pid}/g/${sid}`">ガチャの中身へ</RouterLink></div>
+
+    <form v-if="g && g.prizes.length && g.status !== 'distributed'" id="draw-form" class="stack" novalidate @submit.prevent="draw">
       <ListenerPicker v-model:query="name" v-model:selected="targetId" :items="pickItems" :busy="creating" :error="nameError" :hint="lineHint" @create="createListener">
         <template #create><DiscordPick v-if="bot" v-model="dpick" :pid="pid" :can-create="!!dstate?.can_create" :name="name" /></template>
       </ListenerPicker>
@@ -261,7 +263,7 @@ const lineHint = computed(() => [remaining.value != null ? `残り ${num(remaini
       </ul>
     </section>
 
-    <div v-if="g && g.prizes.length" class="actionbar">
+    <div v-if="g && g.prizes.length && g.status !== 'distributed'" class="actionbar">
       <div class="inner">
         <p id="conv" class="conv num" aria-live="polite">
           <template v-if="mode === 'comp'"><strong>当たり {{ g.prizes.filter((p) => !p.is_lose).length }} 個</strong><span class="muted"> · {{ num(g.comp_pt ?? 0) }}pt</span></template>

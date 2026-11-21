@@ -15,7 +15,9 @@ const wide = useWide()
 const q = ref('')
 const st = ref<'' | GachaSet['status']>('')
 const mode = ref<'' | GachaSet['draw_mode']>('')
-const shown = computed(() => (sets.value ?? []).filter((s) => (!q.value.trim() || s.name.toLowerCase().includes(q.value.trim().toLowerCase())) && (!st.value || s.status === st.value) && (!mode.value || s.draw_mode === mode.value)))
+const live = computed(() => (sets.value ?? []).filter((s) => s.status !== 'distributed'))
+const ended = computed(() => (sets.value ?? []).filter((s) => s.status === 'distributed'))
+const shown = computed(() => (st.value === 'distributed' ? ended.value : live.value).filter((s) => (!q.value.trim() || s.name.toLowerCase().includes(q.value.trim().toLowerCase())) && (!st.value || s.status === st.value) && (!mode.value || s.draw_mode === mode.value)))
 const count = (x: GachaSet['status']) => (sets.value ?? []).filter((s) => s.status === x).length
 const rolls = computed(() => (sets.value ?? []).reduce((a, s) => a + s.roll_count, 0))
 
@@ -56,9 +58,9 @@ async function create() {
         </tbody>
       </table>
     </div>
-    <p v-else-if="wide && sets.length" class="small muted">見つかりません</p>
-    <ul v-else-if="sets.length" class="list">
-      <li v-for="s in sets" :key="s.id" class="gacha">
+    <p v-else-if="wide && (live.length || st)" class="small muted">見つかりません</p>
+    <ul v-else-if="!wide && live.length" class="list">
+      <li v-for="s in live" :key="s.id" class="gacha">
         <RouterLink class="item grow" :to="`/p/${pid}/g/${s.id}`">
           <span class="grow">
             <span class="title">{{ s.name }}</span>
@@ -68,8 +70,14 @@ async function create() {
         <RouterLink class="btn primary run" :to="`/p/${pid}/g/${s.id}/run`" :aria-label="`${s.name} を回す`"><Icon name="play" size="sm" />回す</RouterLink>
       </li>
     </ul>
-    <div v-else class="empty"><Icon name="box" /><p>ガチャがありません</p></div>
+    <div v-else class="empty"><Icon name="box" /><p>{{ sets.length ? '回せるガチャがありません' : 'ガチャがありません' }}</p></div>
     <button v-if="sets" class="btn block" :class="{ primary: !sets.length }" type="button" :disabled="busy" @click="create"><Icon name="plus" size="sm" />新しく作る</button>
+    <details v-if="ended.length && st !== 'distributed'" class="fold ended">
+      <summary>終えたガチャ<span class="val num">{{ ended.length }}</span></summary>
+      <ul class="list body-list">
+        <li v-for="s in ended" :key="s.id"><RouterLink class="item" :to="`/p/${pid}/g/${s.id}`"><span class="grow"><span class="title">{{ s.name }}</span><span class="sub num">景品 {{ s.prizes.length }}<template v-if="s.roll_count"> · {{ num(s.roll_count) }}回</template></span></span></RouterLink></li>
+      </ul>
+    </details>
     <footer v-if="wide && sets?.length" class="statusbar num" aria-label="ガチャの状態">
       <span>有効 {{ count('active') }}</span><span>下書き {{ count('draft') }}</span><span>終了 {{ count('distributed') }}</span><span>全部で {{ num(rolls) }} 回</span>
     </footer>
@@ -77,6 +85,8 @@ async function create() {
 </template>
 
 <style scoped>
+.ended { border-radius: var(--radius-lg); margin-top: var(--space-2); }
+.body-list { border-radius: 0; border-left: 0; border-right: 0; border-bottom: 0; }
 .gacha { display: flex; align-items: center; gap: var(--space-2); padding-right: var(--space-3); }
 .gacha .item { flex: 1; min-width: 0; }
 .run { flex: none; padding: 0 var(--space-4); }

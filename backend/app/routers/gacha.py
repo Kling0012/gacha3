@@ -5,6 +5,7 @@ from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query as
 from app.services import discord
 from app.services import discord_bot
 from sqlalchemy import select
+from datetime import datetime, timezone
 from sqlalchemy.ext.asyncio import AsyncSession
 from typing import List, Optional
 from sqlalchemy.orm import selectinload
@@ -232,6 +233,7 @@ async def create_new_gacha_set(
 @router.get("/projects/{project_id}/gacha-sets", response_model=GachaSetListResponse)
 async def list_gacha_sets(
     project_id: int,
+    include_distributed: bool = FastAPIQuery(False, description="終えたガチャも返す（D9）"),
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db)
 ):
@@ -244,7 +246,7 @@ async def list_gacha_sets(
             detail="この操作にはプロジェクトオーナー権限が必要です"
         )
 
-    gacha_sets = await get_project_gacha_sets(db, project_id, exclude_distributed=True)
+    gacha_sets = await get_project_gacha_sets(db, project_id, exclude_distributed=not include_distributed)
 
     items = [_build_set_response(gs) for gs in gacha_sets]
 
@@ -363,6 +365,13 @@ async def copy_gacha_set_endpoint(
     return _build_set_response(new_set, prizes_copied=len(new_set.prizes) if new_set.prizes else 0)
 
 
+async def _set_in_project(db: AsyncSession, project_id: int, gacha_set_id: int) -> None:
+    """ガチャがこのプロジェクトの物か確かめる（他のプロジェクトのガチャを操作させない）。"""
+    pid = await db.scalar(select(GachaSet.project_id).where(GachaSet.id == gacha_set_id))
+    if pid != project_id:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="ガチャセットが見つかりません")
+
+
 @router.post("/projects/{project_id}/gacha-sets/{gacha_set_id}/activate")
 async def activate_gacha_set(
     project_id: int,
@@ -379,6 +388,7 @@ async def activate_gacha_set(
             detail="この操作にはプロジェクトオーナー権限が必要です"
         )
 
+    await _set_in_project(db, project_id, gacha_set_id)
     gacha_set = await update_gacha_set_status(
         db=db,
         gacha_set_id=gacha_set_id,
@@ -404,6 +414,7 @@ async def archive_gacha_set(
             detail="この操作にはプロジェクトオーナー権限が必要です"
         )
 
+    await _set_in_project(db, project_id, gacha_set_id)
     gacha_set = await update_gacha_set_status(
         db=db,
         gacha_set_id=gacha_set_id,
@@ -411,6 +422,25 @@ async def archive_gacha_set(
     )
 
     return {"message": "ガチャセットを終了しました", "status": gacha_set.status}
+
+
+@router.post("/projects/{project_id}/finish")
+async def finish_project_sets(
+    project_id: int,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db)
+):
+    """企画を終える（D9）: まだ終えていないガチャを全部終える。回せなくなるだけで、受け取りリンクと記録はそのまま。"""
+    if not await is_project_owner(db, current_user.id, project_id):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="この操作にはプロジェクトオーナー権限が必要です")
+    sets = list((await db.execute(select(GachaSet).where(
+        GachaSet.project_id == project_id, GachaSet.status != GachaSetStatus.DISTRIBUTED.value))).scalars().all())
+    now = datetime.now(timezone.utc)
+    for gs in sets:
+        gs.status = GachaSetStatus.DISTRIBUTED.value
+        gs.distributed_at = now
+    await db.commit()
+    return {"finished": len(sets), "gacha_set_ids": [gs.id for gs in sets]}
 
 
 @router.get("/projects/{project_id}/gacha-archive-history")

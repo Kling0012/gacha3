@@ -109,6 +109,7 @@ function doRoll(pid: number, sid: number, body: RollBody, write: boolean): RollR
   const s = setOf(pid, sid)
   const t = targetOf(pid, body.target_id)
   if (t.is_archived) throw new ApiError(400, 'アーカイブされた対象者では回せません')
+  if (s.status === 'distributed') throw new ApiError(400, 'このガチャは終了しています')
   const { ws, g } = toLocal(s)
   if (!g.prizes.length) throw new ApiError(400, '景品がありません')
   let req: RollRequest
@@ -453,6 +454,14 @@ export const api: Api = {
     db.sets.push(c)
     for (const p of db.prizes.filter((x) => x.gacha_set_id === s.id)) db.prizes.push({ ...p, id: nid(), gacha_set_id: c.id, created_at: now() })
     save(); return setOut(c)
+  },
+  async finishSet(pid, sid) { await wait(); const s = setOf(pid, sid); s.status = 'distributed'; save() },
+  async reopenSet(pid, sid) { await wait(); const s = setOf(pid, sid); s.status = 'active'; save() },
+  async finishProject(pid) {
+    await wait(); owned(pid)
+    const ss = db.sets.filter((s) => s.project_id === pid && s.status !== 'distributed')
+    for (const s of ss) s.status = 'distributed'
+    save(); return { finished: ss.length, gacha_set_ids: ss.map((s) => s.id) }
   },
   async deleteSet(pid, sid) {
     await wait(); setOf(pid, sid)

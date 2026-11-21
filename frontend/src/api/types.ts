@@ -151,6 +151,9 @@ export interface Api {
   /** PATCH /api/projects/{pid}/gacha-sets/{sid} */ updateSet(pid: number, sid: number, body: GachaSetPatch): Promise<GachaSet>
   /** POST /api/projects/{pid}/gacha-sets/{sid}/copy */ copySet(pid: number, sid: number): Promise<GachaSet>
   /** DELETE /api/projects/{pid}/gacha-sets/{sid} */ deleteSet(pid: number, sid: number): Promise<void>
+  /** POST /api/projects/{pid}/gacha-sets/{sid}/archive — 終える（回せなくなるだけ、D9） */ finishSet(pid: number, sid: number): Promise<void>
+  /** POST /api/projects/{pid}/gacha-sets/{sid}/activate — 終えたのを戻す */ reopenSet(pid: number, sid: number): Promise<void>
+  /** POST /api/projects/{pid}/finish — 企画を終える（まだのガチャを全部） */ finishProject(pid: number): Promise<{ finished: number; gacha_set_ids: number[] }>
   /** POST /api/projects/{pid}/gacha-sets/{sid}/prizes */ addPrize(pid: number, sid: number, body: PrizeCreate): Promise<GachaPrize>
   /** PATCH /api/projects/{pid}/gacha-sets/{sid}/prizes/{prid} */ updatePrize(pid: number, sid: number, prid: number, body: PrizePatch): Promise<GachaPrize>
   /** DELETE /api/projects/{pid}/gacha-sets/{sid}/prizes/{prid} */ removePrize(pid: number, sid: number, prid: number): Promise<void>

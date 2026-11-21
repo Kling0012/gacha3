@@ -27,12 +27,20 @@ watch(() => props.pid, async () => {
 }, { immediate: true })
 
 // ---- ガチャ実行: 前に回したガチャがあればそこへ、無ければ有効なガチャを選ぶ
+// 企画を終える（D9）: まだのガチャを全部終える。回せなくなるだけで受け取りリンクはそのまま
+async function finishAll() {
+  if (!confirm('この企画のガチャを全部終えます。回せなくなります（受け取りリンクと記録はそのまま）')) return
+  try {
+    const r = await api.finishProject(props.pid)
+    toast(r.finished ? `${r.finished} 個のガチャを終えました` : '終えていないガチャはありません', r.finished ? { label: '元に戻す', run: () => void Promise.all(r.gacha_set_ids.map((id) => api.reopenSet(props.pid, id))).then(() => toast('戻しました')).catch((e) => toast(errText(e, '戻せませんでした'))) } : undefined)
+  } catch (e) { toast(errText(e, '終えられませんでした')) }
+}
 const runSets = ref<GachaSet[] | null>(null)
 watch(() => [props.pid, props.section], async () => {
   if (props.section !== 'run') return
   runSets.value = null
   try {
-    const all = (await api.listSets(props.pid)).filter((s) => s.prizes.length)
+    const all = (await api.listSets(props.pid)).filter((s) => s.prizes.length && s.status !== 'distributed')
     const last = Number(localStorage.getItem(`gacha3-last-run-${props.pid}`))
     if (last && all.some((s) => s.id === last)) { router.replace(`/p/${props.pid}/g/${last}/run`); return }
     if (all.length === 1) { router.replace(`/p/${props.pid}/g/${all[0].id}/run`); return }
@@ -89,6 +97,7 @@ async function del() {
         <label class="check"><input type="checkbox" :checked="project.allow_search === true" :disabled="busy" @change="setPublic(($event.target as HTMLInputElement).checked)" />公開一覧に出す</label>
         <RouterLink class="btn quiet start" :to="`/p/${pid}/discord`"><Icon name="link" size="sm" />Discord Bot</RouterLink>
         <p id="pj-err" class="err" role="alert"><template v-if="error"><Icon name="alert" size="sm" />{{ error }}</template></p>
+        <button class="btn quiet start" type="button" :disabled="busy" @click="finishAll">企画を終える</button>
         <button class="btn quiet danger start" type="button" @click="del"><Icon name="trash" size="sm" />このプロジェクトを消す</button>
       </section>
     </template>
