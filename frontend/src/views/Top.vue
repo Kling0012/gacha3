@@ -2,6 +2,12 @@
 const isMock = import.meta.env.VITE_API === 'mock'
 import Icon from '../components/Icon.vue'
 import { registrationOpen, sessionReady, user } from '../store/session.ts'
+import { watch } from 'vue'
+import { useRouter } from 'vue-router'
+// ログイン済みの配信者は前回のプロジェクトのダッシュボードへ（設計案 2 章）
+const lastProject = localStorage.getItem('gacha3-last-project')
+const router = useRouter()
+watch(sessionReady, (r) => { if (r && user.value && lastProject) router.replace(`/p/${lastProject}`) }, { immediate: true })
 </script>
 
 <template>
@@ -21,7 +27,7 @@ import { registrationOpen, sessionReady, user } from '../store/session.ts'
     </div>
 
     <nav class="actions" aria-label="はじめかた" :aria-busy="!sessionReady" :class="{ wait: !sessionReady }">
-      <RouterLink v-if="user" class="btn primary big" to="/p">{{ user.username ?? user.email }} のガチャ<Icon name="chevron" /></RouterLink>
+      <RouterLink v-if="user" class="btn primary big" :to="lastProject ? `/p/${lastProject}` : '/p'">{{ user.username ?? user.email }} のガチャ<Icon name="chevron" /></RouterLink>
       <RouterLink v-else class="btn primary big" to="/local">登録なしで試す<Icon name="chevron" /></RouterLink>
       <div class="sub">
         <RouterLink v-if="registrationOpen && !user" class="btn quiet" to="/signup">アカウントを作る</RouterLink>

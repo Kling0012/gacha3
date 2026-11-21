@@ -72,6 +72,8 @@ export interface Target {
   listener_id?: number | null // 「人」（D1）
 }
 /** 配信者全体のリスナー（人、D1）。project_ids は参加しているプロジェクト */
+/** ダッシュボードの数（設計案 6 章） */
+export interface Dashboard { sets: Record<string, number>; listeners: number; unopened: number; files: number; file_bytes: number; out_of_stock: number; rolls_total: number; rolls_today: number; pt_total: number }
 export interface Person { id: number; name: string; is_archived: boolean; discord_channel_id: string | null; project_ids: number[]; total_pt_spent: number }
 export interface Participation { target_id: number; project_id: number; project_name: string; is_archived: boolean; dl_url: string | null; prize_count: number; total_pt_spent: number; created_at: Iso }
 /** 人の詳細（D1）。dl_url は人ごとの受け取りリンク（D2、全部のプロジェクト分） */
@@ -157,6 +159,7 @@ export interface Api {
   // リスナー
   /** GET /api/projects/{pid}/targets?include_archived= */ listTargets(pid: number, include_archived?: boolean): Promise<Target[]>
   /** POST /api/projects/{pid}/targets（listenerId: 既にいる人をこのプロジェクトに参加させる） */ createTarget(pid: number, name: string, discord?: DiscordForTarget | null, listenerId?: number): Promise<Target>
+  /** GET /api/projects/{pid}/dashboard */ dashboard(pid: number): Promise<Dashboard>
   /** GET /api/listeners */ listPeople(includeArchived?: boolean): Promise<Person[]>
   getPerson(id: number): Promise<PersonDetail>
   renamePerson(id: number, name: string): Promise<void>

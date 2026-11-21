@@ -1,0 +1,103 @@
+<script setup lang="ts">
+// プロジェクトの 1 ページ（設計案 6 章: 今の本番の 8 ページを 1 対 1 で持つ）。
+import { computed, ref, watch } from 'vue'
+import { useRouter } from 'vue-router'
+import Icon from '../../components/Icon.vue'
+import LoadError from '../../components/account/LoadError.vue'
+import SetsTab from '../../components/account/SetsTab.vue'
+import TargetsTab from '../../components/account/TargetsTab.vue'
+import FilesTab from '../../components/account/FilesTab.vue'
+import HistoryTab from '../../components/account/HistoryTab.vue'
+import RarityManager from '../../components/account/RarityManager.vue'
+import { api, type GachaSet, type Project } from '../../api/index.ts'
+import { toast } from '../../toast.ts'
+import { errText, num } from '../../components/account/util.ts'
+
+type Section = 'sets' | 'run' | 'files' | 'tags' | 'targets' | 'history' | 'settings'
+const props = defineProps<{ pid: number; section: Section }>()
+const router = useRouter()
+const TITLES: Record<Section, string> = { sets: 'ガチャ設定', run: 'ガチャ実行', files: '景品ファイル', tags: 'レアリティ', targets: 'リスナー', history: '履歴', settings: 'プロジェクトの設定' }
+const title = computed(() => TITLES[props.section])
+
+const project = ref<Project | null>(null)
+const loadErr = ref<unknown>(null)
+watch(() => props.pid, async () => {
+  project.value = null; loadErr.value = null
+  try { project.value = await api.getProject(props.pid); newName.value = project.value.name } catch (e) { loadErr.value = e }
+}, { immediate: true })
+
+// ---- ガチャ実行: 前に回したガチャがあればそこへ、無ければ有効なガチャを選ぶ
+const runSets = ref<GachaSet[] | null>(null)
+watch(() => [props.pid, props.section], async () => {
+  if (props.section !== 'run') return
+  runSets.value = null
+  try {
+    const all = (await api.listSets(props.pid)).filter((s) => s.prizes.length)
+    const last = Number(localStorage.getItem(`gacha3-last-run-${props.pid}`))
+    if (last && all.some((s) => s.id === last)) { router.replace(`/p/${props.pid}/g/${last}/run`); return }
+    if (all.length === 1) { router.replace(`/p/${props.pid}/g/${all[0].id}/run`); return }
+    runSets.value = all
+  } catch (e) { runSets.value = []; toast(errText(e, 'ガチャを読めませんでした')) }
+}, { immediate: true })
+
+// ---- プロジェクトの設定
+const newName = ref('')
+const error = ref('')
+const busy = ref(false)
+async function rename() {
+  error.value = ''; busy.value = true
+  try { project.value = await api.updateProject(props.pid, { name: newName.value }); toast('名前を変えました') } catch (e) { error.value = errText(e, '変えられませんでした') } finally { busy.value = false }
+}
+async function setPublic(v: boolean) {
+  busy.value = true
+  try { await api.updateProject(props.pid, { allow_search: v }); if (project.value) project.value.allow_search = v; toast(v ? '公開一覧に出しました' : '公開一覧から外しました') } catch (e) { error.value = errText(e, '変えられませんでした') } finally { busy.value = false }
+}
+async function del() {
+  if (!project.value || !confirm(`「${project.value.name}」を、ガチャ・景品・リスナー・履歴ごと消します`)) return
+  try { await api.deleteProject(props.pid); toast('消しました'); router.replace('/p') } catch (e) { error.value = errText(e, '消せませんでした') }
+}
+</script>
+
+<template>
+  <main id="main" class="page has-nav" tabindex="-1">
+    <header class="bar">
+      <h1>{{ title }}<span v-if="project" class="pjname muted small">{{ project.name }}</span></h1>
+    </header>
+    <LoadError v-if="loadErr" :error="loadErr" />
+    <template v-else>
+      <SetsTab v-if="section === 'sets'" :key="`s${pid}`" :pid="pid" />
+      <TargetsTab v-else-if="section === 'targets'" :key="`t${pid}`" :pid="pid" />
+      <FilesTab v-else-if="section === 'files'" :key="`f${pid}`" :pid="pid" />
+      <HistoryTab v-else-if="section === 'history'" :key="`h${pid}`" :pid="pid" :project-name="project?.name ?? 'プロジェクト'" />
+      <RarityManager v-else-if="section === 'tags'" :key="`r${pid}`" :pid="pid" />
+      <template v-else-if="section === 'run'">
+        <ul v-if="runSets == null" class="list" aria-busy="true" aria-label="読み込み中"><li class="item"><span class="sk" style="height: 20px; width: 50%" /></li></ul>
+        <ul v-else-if="runSets.length" class="list">
+          <li v-for="s in runSets" :key="s.id">
+            <RouterLink class="item" :to="`/p/${pid}/g/${s.id}/run`"><span class="grow"><span class="title">{{ s.name }}</span><span class="sub num">景品 {{ num(s.prizes.length) }}<template v-if="s.pt_per_roll"> · 1回 {{ num(s.pt_per_roll) }}pt</template></span></span><Icon name="play" /></RouterLink>
+          </li>
+        </ul>
+        <div v-else class="empty"><Icon name="box" /><p>回せるガチャがありません</p><RouterLink class="btn primary" :to="`/p/${pid}/sets`">ガチャ設定へ</RouterLink></div>
+      </template>
+      <section v-else-if="section === 'settings' && project" class="stack" aria-label="プロジェクトの設定">
+        <form class="row end" novalidate @submit.prevent="rename">
+          <label class="field grow">プロジェクトの名前
+            <input v-model="newName" maxlength="60" autocomplete="off" :aria-invalid="!!error" aria-describedby="pj-err" />
+          </label>
+          <button class="btn" type="submit" :disabled="busy || !newName.trim() || newName.trim() === project.name">変える</button>
+        </form>
+        <label class="check"><input type="checkbox" :checked="project.allow_search === true" :disabled="busy" @change="setPublic(($event.target as HTMLInputElement).checked)" />公開一覧に出す</label>
+        <RouterLink class="btn quiet start" :to="`/p/${pid}/discord`"><Icon name="link" size="sm" />Discord Bot</RouterLink>
+        <p id="pj-err" class="err" role="alert"><template v-if="error"><Icon name="alert" size="sm" />{{ error }}</template></p>
+        <button class="btn quiet danger start" type="button" @click="del"><Icon name="trash" size="sm" />このプロジェクトを消す</button>
+      </section>
+    </template>
+  </main>
+</template>
+
+<style scoped>
+.pjname { display: block; font-weight: 400; overflow: hidden; text-overflow: ellipsis; }
+.end { align-items: flex-end; }
+.start { justify-self: start; }
+.check { display: flex; gap: var(--space-2); align-items: center; min-height: 44px; }
+</style>

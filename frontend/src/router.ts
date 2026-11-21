@@ -24,7 +24,11 @@ export const router = createRouter({
     { path: '/local/g/:id/run', component: () => import('./views/GachaRun.vue'), props: true, meta: { title: '回す' } },
     // ログインした配信者（サーバー）
     { path: '/p', component: () => import('./views/account/ProjectList.vue'), meta: { title: 'プロジェクト' } },
-    { path: '/p/:pid', component: () => import('./views/account/ProjectHome.vue'), props: num('pid'), meta: { title: 'プロジェクト' } },
+    // プロジェクトの 8 ページ（設計案 6 章）。旧い ?tab= は新しいページへ
+    { path: '/p/:pid(\\d+)', component: () => import('./views/project/Dashboard.vue'), props: num('pid'), meta: { title: 'ダッシュボード', project: true },
+      beforeEnter: (to) => { const m: Record<string, string> = { sets: 'sets', targets: 'targets', files: 'files', history: 'history' }; const t = m[String(to.query.tab ?? '')]; return t ? `/p/${to.params.pid}/${t}` : true } },
+    { path: '/p/:pid(\\d+)/:section(sets|run|files|tags|targets|history|settings)', component: () => import('./views/project/ProjectSection.vue'),
+      props: (r) => ({ pid: Number(r.params.pid), section: r.params.section }), meta: { title: 'プロジェクト', project: true } },
     { path: '/p/:pid/g/:sid', component: () => import('./views/account/SetEdit.vue'), props: nums('pid', 'sid'), meta: { title: 'ガチャの中身' } },
     { path: '/p/:pid/g/:sid/run', component: () => import('./views/account/SetRun.vue'), props: nums('pid', 'sid'), meta: { title: '回す' } },
     { path: '/p/:pid/discord', component: () => import('./views/account/DiscordSettings.vue'), props: num('pid'), meta: { title: 'Discord' } },
@@ -32,12 +36,13 @@ export const router = createRouter({
     { path: '/p/:pid/t/:tid', component: () => import('./views/account/TargetDetail.vue'), props: nums('pid', 'tid'), meta: { title: 'リスナー' } },
     { path: '/listeners', component: () => import('./views/people/People.vue'), meta: { title: 'リスナー' } },
     { path: '/listeners/:lid', component: () => import('./views/people/PersonDetail.vue'), props: num('lid'), meta: { title: 'リスナー' } },
-    { path: '/invites', component: () => import('./views/account/Invites.vue'), meta: { title: '招待' } },
+    // 招待はサイト管理の中だけ（D5）
+    { path: '/invites', redirect: '/admin' },
     { path: '/admin', component: () => import('./views/admin/SiteAdmin.vue'), meta: { title: 'サイト管理' } },
     { path: '/projects', component: () => import('./views/Explore.vue'), meta: { title: '公開中のプロジェクト' } },
     // 旧い URL
     { path: '/site-admin/:rest(.*)*', redirect: '/admin' },
-    { path: '/invitations', redirect: '/invites' },
+    { path: '/invitations', redirect: '/admin' },
     // 旧いフロントのプロジェクトの URL（/projects/:id・/projects/:id/admin/…）
     { path: '/projects/:id(\\d+)/:rest(.*)*', redirect: (to) => `/p/${to.params.id}` },
     { path: '/my-projects', redirect: '/p' },
@@ -53,6 +58,7 @@ export const router = createRouter({
 })
 
 router.afterEach((to) => {
+  if (to.meta.project && to.params.pid) localStorage.setItem('gacha3-last-project', String(to.params.pid))
   const t = to.meta.title as string | undefined
   document.title = t && t !== 'ガチャボックス' ? `${t} – ガチャボックス` : 'ガチャボックス'
 })
