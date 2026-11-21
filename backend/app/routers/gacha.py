@@ -3,6 +3,7 @@ Gacha router for gacha set management and rolling.
 """
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query as FastAPIQuery, status
 from app.services import discord
+from app.services import discord_bot
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from typing import List, Optional
@@ -786,6 +787,9 @@ async def roll_gacha_for_target(
     # リスナーの Discord に結果を送る（応答を返した後。失敗しても抽選は取り消さない）
     if target.discord_webhook_url and not target.is_archived:
         background.add_task(discord.send, target.discord_webhook_url, discord.roll_message(result, discord.full_dl_url(target.dl_token)))
+    # Bot: リスナーを作るときに付けた個人チャンネルへ（#115）。試し引きは別の口なので送らない
+    if target.discord_channel_id and not target.is_archived and discord_bot.enabled():
+        background.add_task(discord_bot.send_if_set, project_id, target.id, discord.roll_message(result, discord.full_dl_url(target.dl_token)))
 
     return GachaRollResponse(**result)
 

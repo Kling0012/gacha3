@@ -1,7 +1,7 @@
 """
 Project model.
 """
-from sqlalchemy import Column, Integer, String, DateTime, Boolean, Text, ForeignKey
+from sqlalchemy import Column, Integer, String, DateTime, Boolean, Text, ForeignKey, JSON
 from sqlalchemy.orm import relationship
 from sqlalchemy.sql import func
 from app.database import Base
@@ -28,6 +28,11 @@ class Project(Base):
     created_by = Column(Integer, ForeignKey("users.id"), nullable=False)
     # 端末（ログイン無しのガチャ）から受け取りリンクを出すときの、その端末用のプロジェクトの目印（#107）
     local_key = Column(String(64), nullable=True, index=True)
+    # Bot を招待した Discord のサーバー（#113）
+    discord_guild_id = Column(String(32), nullable=True)
+    discord_guild_name = Column(String(100), nullable=True)
+    # リスナーを作るとき「新しく作る」個人チャンネルのカテゴリ（配信者が Discord で作った物から選ぶ。満杯は飛ばして順に使う、#116）
+    discord_category_ids = Column(JSON, nullable=True)
     status = Column(
         String(20),
         default=ProjectStatus.ACTIVE.value,

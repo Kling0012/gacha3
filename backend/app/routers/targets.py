@@ -4,7 +4,9 @@ Target router for managing gacha recipients.
 from fastapi import APIRouter, Depends, HTTPException, status, Request, Response
 from pydantic import BaseModel, Field
 from app.services import discord
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
+from app.models.target import Target
 from typing import List
 
 from app.database import get_db
@@ -57,11 +59,24 @@ async def create_new_target(
             detail="この操作にはプロジェクトオーナー権限が必要です"
         )
 
+    channel_id = None
+    if target_data.discord is not None:
+        # 名前の重複を先に確かめる（作れないリスナーのためにチャンネルだけ残さない）
+        dup = await db.scalar(select(Target.id).where(Target.project_id == project_id, Target.name == target_data.name, Target.is_archived == False))  # noqa: E712
+        if dup:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=f"「{target_data.name}」は既に存在します。別の名前を使用してください。")
+        from app.routers.discord_bot import channel_for_new_target
+        channel_id = await channel_for_new_target(db, project_id, target_data.name, target_data.discord)
+
     target = await create_target(
         db=db,
         project_id=project_id,
         name=target_data.name
     )
+    if channel_id:
+        target.discord_channel_id = channel_id
+        await db.commit()
+        await db.refresh(target)
 
     # Build DL URL
     dl_url = f"/dl/{target.dl_token}"
@@ -78,7 +93,8 @@ async def create_new_target(
         created_at=target.created_at,
         updated_at=target.updated_at,
         prize_count=0,
-        file_count=0
+        file_count=0,
+        discord_channel_id=target.discord_channel_id,
     )
 
 
@@ -120,7 +136,8 @@ async def list_targets(
             updated_at=t.updated_at,
             prize_count=stats["prize_count"],
             file_count=stats["file_count"],
-            total_pt_spent=total_pt_spent_by_target.get(t.id, 0)
+            total_pt_spent=total_pt_spent_by_target.get(t.id, 0),
+            discord_channel_id=t.discord_channel_id,
         ))
 
     return TargetListResponse(items=items, total=len(items))
