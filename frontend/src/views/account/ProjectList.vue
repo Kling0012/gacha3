@@ -6,6 +6,7 @@ import Icon from '../../components/Icon.vue'
 import LoadError from '../../components/account/LoadError.vue'
 import { api, type Project } from '../../api/index.ts'
 import { ready, snapshot, ws } from '../../store/workspace.ts'
+import { user } from '../../store/session.ts'
 import { toast } from '../../toast.ts'
 import { errText, num } from '../../components/account/util.ts'
 
@@ -86,6 +87,11 @@ async function importLocal() {
           <Icon name="upload" size="sm" />この端末のガチャ {{ ws.gachas.length }} 個を取り込む
         </button>
       </div>
+
+      <nav class="section more" aria-label="ほかの設定">
+        <RouterLink class="btn quiet" to="/invites"><Icon name="mail" size="sm" />招待</RouterLink>
+        <RouterLink v-if="user?.site_role === 'super_admin'" class="btn quiet" to="/admin"><Icon name="settings" size="sm" />サイト管理</RouterLink>
+      </nav>
     </template>
   </main>
 </template>
@@ -94,4 +100,5 @@ async function importLocal() {
 .sk { display: block; height: 14px; }
 .l1 { width: 50%; margin-bottom: 6px; }
 .l2 { width: 75%; }
+.more { display: flex; gap: var(--space-2); flex-wrap: wrap; }
 </style>

@@ -29,7 +29,8 @@ import { registrationOpen, user } from '../store/session.ts'
         <RouterLink v-else class="btn quiet" to="/local">この端末のガチャ</RouterLink>
         <RouterLink v-if="isMock" class="btn quiet" to="/dl/demo">受け取りページの見本</RouterLink>
       </div>
-      <p class="foot small"><RouterLink to="/privacy">プライバシーポリシー</RouterLink></p>
+      <p class="foot small"><RouterLink to="/projects">公開中のプロジェクト</RouterLink> ·
+        <RouterLink to="/privacy">プライバシーポリシー</RouterLink></p>
     </nav>
   </main>
 </template>

@@ -619,6 +619,23 @@ export const api: Api = {
     db.links.splice(i, 1); save()
   },
 
+  // ---- 公開一覧・招待・サイト管理（デモでは空。サイト管理はサーバーでだけ）
+  async publicProjects() { await wait(); return [] },
+  async myInvitations() { await wait(); me(); return [] },
+  async createInvitation() { await wait(); me(); return { invite_url: `${location.origin}${location.pathname}#/invite?token=demo` } },
+  async deleteInvitation() { await wait() },
+  async adminStats() { throw new ApiError(403, 'この操作にはサイト管理者権限が必要です') },
+  async adminUsers() { throw new ApiError(403, 'この操作にはサイト管理者権限が必要です') },
+  async adminCreateUser() { throw new ApiError(403, 'この操作にはサイト管理者権限が必要です') },
+  async adminSetRole() { throw new ApiError(403, '') },
+  async adminSetActive() { throw new ApiError(403, '') },
+  async adminSetStorage() { throw new ApiError(403, '') },
+  async adminSetPassword() { throw new ApiError(403, '') },
+  async adminDeleteUser() { throw new ApiError(403, '') },
+  async adminInvitations() { throw new ApiError(403, '') },
+  async adminCreateInvitation() { throw new ApiError(403, '') },
+  async adminDeleteInvitation() { throw new ApiError(403, '') },
+
   // ---- ローカルモードの受け取りリンク
   async publishDraw(ws, gachaId, listenerId) {
     await wait(120)
