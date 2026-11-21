@@ -59,6 +59,13 @@ const qs = (q: object) => {
 }
 const abs = (u: string | null | undefined) => (u ? new URL(u, location.origin).href : null)
 const user = (u: Json): AuthUser => ({ id: u.id as number, email: u.email as string, username: (u.username as string | null) ?? null, site_role: (u.site_role as string) ?? 'normal' })
+// この端末の目印（端末のガチャから出す受け取りリンクを、端末ごとに 1 つのプロジェクトにまとめる）
+function deviceKey(): string {
+  const k = 'gacha3-device'
+  let v = localStorage.getItem(k)
+  if (!v) { v = Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join(''); localStorage.setItem(k, v) } // randomUUID は http では無い
+  return v
+}
 const inviteUrl = (r: { invite_url: string }) => ({ invite_url: abs(r.invite_url) ?? r.invite_url })
 
 // ---- 天井の決まり: デモの形 {type, n, quantity, reward} ⇔ サーバーの形
@@ -360,7 +367,24 @@ export const http: Api = {
   async myLinks() { const r = await get<MyLink[]>('/api/me/receive-links'); return r.map((x) => ({ ...x, dl_url: abs(x.dl_url) })) },
   removeMyLink: (id) => del(`/api/me/receive-links/${id}`),
 
-  // 端末のガチャの受け取りリンクは、アカウントに取り込んでから出す
-  async publishDraw() { throw new ApiError(409, 'アカウントに取り込むと受け取りリンクを出せます') },
+  // 端末のガチャ: 押したリスナーの、そのガチャの記録だけを送って受け取りリンクを出す（#107）
+  async publishDraw(ws, gachaId, listenerId) {
+    const g = ws.gachas.find((x) => x.local_id === gachaId)
+    const l = ws.listeners.find((x) => x.local_id === listenerId)
+    if (!g || !l) throw new ApiError(404, 'ガチャかリスナーが見つかりません')
+    const tags = new Map(ws.tags.map((t) => [t.local_id, t]))
+    const draws = ws.draws.filter((d) => d.gacha_local_id === gachaId && d.listener_local_id === listenerId).map((d) => ({
+      local_id: d.local_id, at: d.at, kind: d.kind, pt_spent: d.pt_spent,
+      results: d.results.flatMap((r) => {
+        const p = g.prizes.find((x) => x.local_id === r.prize_local_id)
+        if (!p) return [] // 好きな物と交換（端末では景品が決まっていない）は送らない
+        const t = p.tag_local_id && !p.is_lose ? tags.get(p.tag_local_id) : undefined
+        return [{ name: p.name, is_lose: p.is_lose, is_pity: r.is_pity, tag: t ? { name: t.name, color: t.color, sort_order: t.sort_order } : null }]
+      }),
+    }))
+    const r = await post<{ dl_url: string }>('/api/local-links', { device_key: deviceKey(), gacha_name: g.name || 'ガチャ', listener_name: l.name, draws })
+    const url = abs(r.dl_url)!
+    return { dl_url: url, token: url.split('/dl/')[1] ?? '' }
+  },
   openedAt: () => null,
 }
