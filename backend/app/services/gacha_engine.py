@@ -221,6 +221,7 @@ async def copy_gacha_set(
         bundle_count=source_set.bundle_count,
         bundle_price=source_set.bundle_price,
         bundles=copy.deepcopy(source_set.bundles),
+        show_rates=bool(source_set.show_rates),
         status=GachaSetStatus.DRAFT.value
     )
 

@@ -319,8 +319,45 @@ async def get_target_dl_page(
         common_files=common_files,
         common_text_entries=common_text_entries,
         total_files=data["total_files"],
-        total_size=data["total_size"]
+        total_size=data["total_size"],
+        rates=await _rates_for(db, {x.gacha_set_id for x in files + text_entries if x.gacha_set_id}),
     )
+
+
+async def _rates_for(db: AsyncSession, set_ids: set) -> list:
+    """受け取りページの排出率。配信者が show_rates にしたガチャだけ（#109）。等級は上から、合計 100%。"""
+    if not set_ids:
+        return []
+    from sqlalchemy import select
+    from sqlalchemy.orm import selectinload
+    from app.models.gacha import GachaPrize, GachaSet
+    from app.services.probability_service import calculate_prize_probabilities
+
+    sets = (await db.scalars(
+        select(GachaSet).options(selectinload(GachaSet.prizes).selectinload(GachaPrize.tag))
+        .where(GachaSet.id.in_(set_ids), GachaSet.show_rates.is_(True))
+    )).all()
+    out = []
+    for gs in sets:
+        prizes = list(gs.prizes or [])
+        tags = {p.tag.id: p.tag for p in prizes if p.tag is not None}
+        prob = calculate_prize_probabilities(gs, prizes, tags)
+        rows, by_tag = [], {}
+        for p in prizes:
+            pct = round(float(prob.get(p.id, 0)) * 100, 3)
+            tag = p.tag if not p.is_lose else None
+            rows.append({"name": p.name, "tag_name": tag.name if tag else None, "tag_color": tag.color if tag else None,
+                         "is_lose": p.is_lose, "percent": pct, "_order": (tag.sort_order if tag else (-2 if p.is_lose else -1))})
+            key = tag.name if tag else ("ハズレ" if p.is_lose else None)
+            if key:
+                t = by_tag.setdefault(key, {"name": key, "color": tag.color if tag else None, "percent": 0.0, "_order": rows[-1]["_order"]})
+                t["percent"] = round(t["percent"] + pct, 3)
+        rows.sort(key=lambda r: (-r["_order"], -r["percent"], r["name"]))
+        tag_rows = sorted(by_tag.values(), key=lambda t: -t["_order"])
+        for r in rows + tag_rows:
+            r.pop("_order", None)
+        out.append({"gacha_set_id": gs.id, "tags": tag_rows, "prizes": rows})
+    return out
 
 
 # ============== Common File Management Endpoints ==============

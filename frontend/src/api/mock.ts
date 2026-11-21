@@ -217,7 +217,7 @@ function seed(): DB {
   F.forEach(([n, m, sz], i) => d.files.push({ id: 30 + i, project_id: 10, filename: `f${30 + i}`, original_name: n, file_size: sz, mime_type: m, uploaded_by: 1, file_type: 'file', text_content: null, stock_quantity: null, created_at: at(29) }))
   d.files.push({ id: 40, project_id: 10, filename: 't40', original_name: 'サイン入りチェキ（郵送）', file_size: 0, mime_type: null, uploaded_by: 1, file_type: 'text', text_content: '住所はDMで送ってください', stock_quantity: 3, created_at: at(29) })
   d.files.push({ id: 41, project_id: 10, filename: 't41', original_name: '高画質版（Google Drive）', file_size: 0, mime_type: null, uploaded_by: 1, file_type: 'text', text_content: 'https://drive.google.com/drive/folders/demo', stock_quantity: null, created_at: at(29) })
-  const base = { description: null, probability_mode: 'weight' as const, source_set_id: null, pity_enabled: false, pity_count: null, comp_pt: null, haipos_free_rolls: null, pity_rules: [] as ServerPityRule[] }
+  const base = { description: null, probability_mode: 'weight' as const, source_set_id: null, pity_enabled: false, pity_count: null, comp_pt: null, haipos_free_rolls: null, pity_rules: [] as ServerPityRule[], show_rates: false }
   d.sets.push({ ...base, id: 50, project_id: 10, name: 'デジタルガチャ', draw_mode: 'repeatable', status: 'active', created_at: at(28), pt_per_roll: 300, bundles: [{ pt: 3000, rolls: 11 }], comp_pt: 30000, haipos_free_rolls: 1,
     pity_rules: [{ type: 'per_draw', n: 11, quantity: 1, reward: { kind: 'tag_at_least', tag_id: 22 } }], pity_enabled: true, pity_count: 50 })
   d.sets.push({ ...base, id: 51, project_id: 10, name: 'リアグガチャ', draw_mode: 'exhaustible_set', status: 'active', created_at: at(10), pt_per_roll: 500, bundles: [] })
@@ -342,7 +342,7 @@ export const api: Api = {
       const prizeIds: Record<string, number> = {}
       g.prizes.forEach((x) => (prizeIds[x.local_id] = nid()))
       db.sets.push({ id: sid, project_id: p.id, name: g.name, description: null, draw_mode: g.draw_mode, probability_mode: g.probability_mode, status: 'draft', source_set_id: null,
-        pity_enabled: g.pity_count != null, pity_count: g.pity_count, created_at: now(), pt_per_roll: g.pt.pt_per_roll, bundles: g.pt.bundles, comp_pt: g.pt.comp_pt, haipos_free_rolls: g.pt.haipos_free_rolls,
+        pity_enabled: g.pity_count != null, pity_count: g.pity_count, created_at: now(), pt_per_roll: g.pt.pt_per_roll, bundles: g.pt.bundles, comp_pt: g.pt.comp_pt, haipos_free_rolls: g.pt.haipos_free_rolls, show_rates: false,
         pity_rules: g.pity_rules.map((r) => ({ type: r.type, n: r.n, quantity: r.quantity, reward: r.reward.kind === 'tag_at_least' ? { kind: 'tag_at_least', tag_id: tagIds[r.reward.tag_local_id] } : r.reward.kind === 'prize' ? { kind: 'prize', prize_id: prizeIds[r.reward.prize_local_id] } : { kind: 'choice' } })) })
       for (const x of g.prizes) db.prizes.push({ id: prizeIds[x.local_id], gacha_set_id: sid, name: x.name, description: null, weight: Math.max(1, Math.round(x.weight * 100)), is_lose: x.is_lose, lose_message: x.lose_message, file_id: null, tag_id: x.tag_local_id ? tagIds[x.tag_local_id] ?? null : null, created_at: now(), calculated_probability: null })
     }
@@ -424,7 +424,7 @@ export const api: Api = {
   async createSet(pid, body) {
     await wait(); owned(pid)
     const s: DBSet = { id: nid(), project_id: pid, description: null, draw_mode: 'repeatable', probability_mode: 'weight', status: 'draft', source_set_id: null,
-      pity_enabled: false, pity_count: null, created_at: now(), pt_per_roll: 300, bundles: [], comp_pt: null, haipos_free_rolls: null, pity_rules: [], ...body, name: body.name || '新しいガチャ' }
+      pity_enabled: false, pity_count: null, created_at: now(), pt_per_roll: 300, bundles: [], comp_pt: null, haipos_free_rolls: null, pity_rules: [], ...body, show_rates: body.show_rates ?? false, name: body.name || '新しいガチャ' }
     db.sets.push(s); save(); return setOut(s)
   },
   async updateSet(pid, sid, body) {
