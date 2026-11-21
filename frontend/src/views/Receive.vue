@@ -11,6 +11,8 @@ import { copyText, toast } from '../toast.ts'
 const props = defineProps<{ token: string }>()
 const info = ref<DownloadInfo | null>(null)
 const page = ref<DLPage | null>(null)
+const rateOf = (sid: number) => page.value?.rates?.find((r) => r.gacha_set_id === sid)
+const pct = (v: number) => `${v.toLocaleString('ja-JP', { maximumFractionDigits: 3 })}%`
 const colors = ref<DLTagColor>({})
 const error = ref('')
 const loading = ref(true)
@@ -155,6 +157,15 @@ const histTotal = computed(() => hist.value?.reduce((a, s) => a + s.total_rolls,
             </ul>
             <AdSlot v-if="b.ad" :name="gi === shown.length - 1 && bi === blocks[gi].length - 1 ? 'end' : 'list'" :n="b.ad" />
           </template>
+          <details v-if="g.set_id != null && rateOf(g.set_id)" class="folds rates">
+            <summary>排出率</summary>
+            <ul class="list">
+              <li v-for="t in rateOf(g.set_id)!.tags" :key="'t' + t.name" class="item"><Rarity class="rar" :name="t.name" :color="t.color" /><span class="grow" /><span class="num">{{ pct(t.percent) }}</span></li>
+            </ul>
+            <ul class="list">
+              <li v-for="p in rateOf(g.set_id)!.prizes" :key="'p' + p.name" class="item"><span class="grow"><span class="title">{{ p.name }}</span><span v-if="p.tag_name" class="sub">{{ p.tag_name }}</span></span><span class="num">{{ pct(p.percent) }}</span></li>
+            </ul>
+          </details>
         </section>
       </template>
 
@@ -228,4 +239,6 @@ const histTotal = computed(() => hist.value?.reduce((a, s) => a + s.total_rolls,
 .roll time { flex: none; width: 88px; }
 .foot { text-align: center; padding: var(--space-6) 0; }
 .foot a { color: var(--color-muted-foreground); display: inline-flex; align-items: center; min-height: 44px; }
+.rates { margin-top: var(--space-2); }
+.rates .list + .list { margin-top: var(--space-2); }
 </style>

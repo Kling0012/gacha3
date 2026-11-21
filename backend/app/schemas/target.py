@@ -2,7 +2,7 @@
 Target-related Pydantic schemas.
 """
 from datetime import datetime
-from typing import Optional, List
+from typing import Any, Dict, Optional, List
 from pydantic import BaseModel, Field
 
 
@@ -118,6 +118,8 @@ class TargetDLPageResponse(BaseModel):
     common_text_entries: List[TargetDLTextEntryResponse] = []  # Common text entries
     total_files: int
     total_size: int
+    # 排出率（配信者が「出す」にしたガチャだけ、#109）: [{gacha_set_id, tags: [{name, color, percent}], prizes: [{name, tag_name, tag_color, percent, is_lose}]}]
+    rates: List[Dict[str, Any]] = []
 
 
 # ============== Common File Management Schemas ==============

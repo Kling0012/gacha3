@@ -140,6 +140,7 @@ def _build_set_response(gs, prizes_list=None, prizes_copied: int = None) -> Gach
         bundle_count=gs.bundle_count,
         bundle_price=gs.bundle_price,
         bundles=effective_bundles(gs),
+        show_rates=bool(getattr(gs, "show_rates", False)),
         completion_pt=gs.completion_pt,
         free_roll_count=gs.free_roll_count,
         distributed_at=gs.distributed_at,
@@ -190,6 +191,9 @@ async def create_new_gacha_set(
         free_roll_count=gacha_data.free_roll_count,
         bundles=gacha_data.bundles,
     )
+    if gacha_data.show_rates:
+        gacha_set.show_rates = True
+        await db.commit()
 
     return GachaSetResponse(
         id=gacha_set.id,
@@ -209,6 +213,7 @@ async def create_new_gacha_set(
         bundle_count=gacha_set.bundle_count,
         bundle_price=gacha_set.bundle_price,
         bundles=effective_bundles(gacha_set),
+        show_rates=bool(gacha_set.show_rates),
         completion_pt=gacha_set.completion_pt,
         free_roll_count=gacha_set.free_roll_count,
         distributed_at=gacha_set.distributed_at,
@@ -286,6 +291,18 @@ async def update_gacha_set_detail(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="この操作にはプロジェクトオーナー権限が必要です"
         )
+
+    fields = gacha_data.model_fields_set - {"show_rates"}
+    if "show_rates" in gacha_data.model_fields_set:
+        # 排出率の表示は見せ方だけなので、回した後でも変えられる
+        gs = await get_gacha_set_by_id(db, gacha_set_id, project_id)
+        if not gs:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="ガチャセットが見つかりません")
+        gs.show_rates = bool(gacha_data.show_rates)
+        await db.commit()
+        if not fields:
+            await db.refresh(gs, attribute_names=["prizes", "rolls"])
+            return _build_set_response(gs)
 
     gacha_set = await update_gacha_set(
         db=db,

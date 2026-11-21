@@ -130,6 +130,7 @@ class GachaSetCreate(GachaSetBase):
     bundle_count: Optional[int] = Field(None, ge=1, le=5)
     bundle_price: Optional[int] = None
     bundles: Optional[List[Bundle]] = Field(None, max_length=5)
+    show_rates: Optional[bool] = None
     completion_pt: Optional[int] = Field(None, ge=1)
     free_roll_count: Optional[int] = Field(None, ge=1)
 
@@ -162,6 +163,7 @@ class GachaSetUpdate(BaseModel):
     bundle_count: Optional[int] = Field(None, ge=1, le=5)
     bundle_price: Optional[int] = None
     bundles: Optional[List[Bundle]] = Field(None, max_length=5)
+    show_rates: Optional[bool] = None
     completion_pt: Optional[int] = Field(None, ge=1)
     free_roll_count: Optional[int] = Field(None, ge=1)
 
@@ -186,6 +188,7 @@ class GachaSetResponse(GachaSetBase):
     bundle_count: Optional[int] = None
     bundle_price: Optional[int] = None
     bundles: List[Dict[str, int]] = []
+    show_rates: bool = False
     completion_pt: Optional[int] = None
     free_roll_count: int = 0
     distributed_at: Optional[datetime] = None

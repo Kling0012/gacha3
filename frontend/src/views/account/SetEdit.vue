@@ -445,6 +445,13 @@ const modeLabel = (m: GachaSet['draw_mode']) => (m === 'repeatable' ? '重複あ
           </div>
         </details>
 
+        <details class="fold">
+          <summary>排出率の公開<span class="val">{{ g.show_rates ? '受け取りページに出す' : '出さない' }}</span></summary>
+          <div class="body">
+            <label class="check"><input type="checkbox" :checked="g.show_rates" @change="patch({ show_rates: ($event.target as HTMLInputElement).checked })" /><span class="grow">受け取りページに排出率を出す</span></label>
+          </div>
+        </details>
+
         <details v-if="losePrizes.length" class="fold">
           <summary>ハズレ<span class="val">{{ loseMessage ?? 'なし' }}</span></summary>
           <div class="body">
