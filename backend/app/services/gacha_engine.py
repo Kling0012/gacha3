@@ -279,8 +279,13 @@ async def update_gacha_set(
             detail="ガチャセットが見つかりません"
         )
 
+    # 回した後でも値段（1 回の pt・まとめ買い・コンプ）と見せ方は変えられる（#143、11/21 16:12 利用者決定）。
+    # pt は引いたときに GachaRoll.pt_spent へ記録するので、前に引いた人の記録は変わらない。
+    PRICE_OK = {"name", "description", "show_rates", "pt_per_roll", "bundle_count", "bundle_price", "bundles", "completion_pt"}
+    price_only = bool(explicit) and set(explicit) <= PRICE_OK
+
     # Check if there are any rolls
-    if gacha_set.rolls:
+    if gacha_set.rolls and not price_only:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="既にガチャ実行履歴があるため編集できません。複製して新しいセットを作成してください。"
