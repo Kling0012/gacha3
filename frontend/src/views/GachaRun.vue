@@ -224,7 +224,7 @@ const names = computed(() => [...ws.listeners].reverse().slice(0, 50))
       <p v-if="shown.outcome.stock_out_prize_names.length" class="small muted">在庫切れ: {{ shown.outcome.stock_out_prize_names.join('、') }}</p>
 
       <div v-if="!shown.trial" class="share grid2">
-        <RouterLink v-if="user" class="btn primary span2" to="/p"><Icon name="link" size="sm" />取り込んでリンクを出す</RouterLink>
+        <button v-if="user" class="btn primary span2" type="button" @click="copyLink"><Icon name="link" size="sm" />受け取りリンクをコピー</button>
         <button class="btn" type="button" @click="copyShare"><Icon name="copy" size="sm" />X 用にコピー</button>
         <button class="btn" type="button" :disabled="carding" @click="saveCard"><Icon name="image" size="sm" />画像で共有</button>
       </div>

@@ -26,6 +26,8 @@ class Project(Base):
     password = Column(String(255), nullable=True)  # Optional password protection
     allow_search = Column(Boolean, default=True, nullable=False)  # Show in search results
     created_by = Column(Integer, ForeignKey("users.id"), nullable=False)
+    # 端末（ログイン無しのガチャ）から受け取りリンクを出すときの、その端末用のプロジェクトの目印（#107）
+    local_key = Column(String(64), nullable=True, index=True)
     status = Column(
         String(20),
         default=ProjectStatus.ACTIVE.value,
