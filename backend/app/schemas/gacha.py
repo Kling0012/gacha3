@@ -87,8 +87,8 @@ class PityRule(BaseModel):
             raise ValueError("only choice reward pity rules are supported")
         if self.type == "total_pt" and self.n is None:
             raise ValueError("n is required for total_pt pity rule")
-        if self.reward == "choice" and self.type != "total_count":
-            raise ValueError("choice reward is only supported for total_count")
+        if self.reward == "choice" and self.type == "per_draw":
+            raise ValueError("choice reward is not supported for per_draw")
         if self.type == "every_n" and self.every_n is None:
             raise ValueError("every_n is required for every_n pity rule")
         if self.type == "per_draw" and (self.draw_count is None or self.minimum_count is None):
@@ -322,6 +322,7 @@ class GachaRollResponse(BaseModel):
     exhausted: bool = False  # True if all prizes exhausted (exhaustible mode)
     is_pity: bool = False  # True if pity was triggered
     pity_pending: int = 0
+    pity_choice_new: int = 0  # 今回の引きで出来た「好きな物と交換」の件数
     stock_out_prize_names: List[str] = []  # 在庫切れで候補外になった景品名
     all_prizes_out_of_stock: bool = False  # 当たり景品がすべて在庫切れか
     results: List[GachaRollResult]

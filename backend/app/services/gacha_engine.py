@@ -576,32 +576,13 @@ async def _get_target_owned_pity_identifiers(
     return prize_ids, file_ids
 
 
-def _get_choice_pity_rule(gacha_set: GachaSet, current_count: int, total_count: int) -> Optional[Dict]:
-    if not gacha_set.pity_enabled or not gacha_set.pity_rules:
-        return None
-    for rule in sorted(gacha_set.pity_rules, key=lambda item: item.get("index", 0)):
-        threshold = rule.get("n") or rule.get("total_count")
-        if rule.get("type") == "total_count" and rule.get("reward") == "choice" and threshold:
-            if current_count < threshold <= current_count + total_count:
-                return rule
-    return None
-
-
 async def create_choice_pity_grant(
     db: AsyncSession,
     gacha_set: GachaSet,
     target_id: int,
 ) -> Optional[GachaPityGrant]:
     await _acquire_gacha_set_lock(db, gacha_set.id)
-    existing = await db.scalar(
-        select(func.count(GachaPityGrant.id)).where(
-            GachaPityGrant.gacha_set_id == gacha_set.id,
-            GachaPityGrant.target_id == target_id,
-        )
-    )
-    if existing:
-        return None
-
+    # gacha_prize_id は選ぶまでの仮の値（choose で置き換える）。every_n などで何件も出来る
     prize = next(
         (
             prize for prize in gacha_set.prizes
@@ -684,6 +665,13 @@ async def choose_pity_grant(
     grant.gacha_prize_id = prize_id
     grant.status = "granted"
     grant.granted_at = datetime.now(timezone.utc)
+    # 選んだ景品を天井の 1 回として記録する（受け取りページ・履歴はここから出る。累計の連数には数えない）
+    last = await db.scalar(
+        select(func.max(GachaRoll.roll_number)).where(
+            GachaRoll.gacha_set_id == gacha_set_id, GachaRoll.target_id == grant.target_id
+        )
+    ) or 0
+    db.add(GachaRoll(gacha_set_id=gacha_set_id, target_id=grant.target_id, gacha_prize_id=prize_id, roll_number=last + 1, is_pity=True))
     await db.flush()
     await db.refresh(grant)
     return grant
@@ -1002,7 +990,8 @@ def apply_pity_rules(
 
     - per_draw: 今回の有料の引きが draw_count 以上なら、tag_ids の景品を minimum_count 個以上にする（足りない分は後ろから置き換え）
     - every_n: 累計が every_n の倍数をまたぐたびに quantity 個を追加
-    - total_count: 累計が total_count（n）を初めてまたいだ時に quantity 個を追加（reward=choice は別の道）
+    - total_count: 累計が total_count（n）を初めてまたいだ時に quantity 個を追加
+    - reward=choice（per_draw 以外）は景品を決めず ("choice", None) を返す（呼び出し側で pending の grant に）
     - total_pt: 累計の pt が n を初めてまたいだ時に quantity 個を追加
     候補は prize_ids、無ければ tag_ids の景品、どちらも無ければハズレ以外の全部。
     """
@@ -1057,8 +1046,6 @@ def apply_pity_rules(
                 have += 1
                 yield rule, (i, p)
         elif kind in ("every_n", "total_count", "total_pt"):
-            if kind == "total_count" and rule.get("reward") == "choice":
-                continue
             if kind == "every_n":
                 n = rule.get("every_n") or rule.get("n")
                 times = (cum_after // n - cum_before // n) if n else 0
@@ -1068,6 +1055,11 @@ def apply_pity_rules(
             else:
                 n = rule.get("n")
                 times = 1 if n and pt_before < n <= pt_after else 0
+            if rule.get("reward") == "choice":
+                # 好きな物と交換: 景品は配信者があとで選ぶ（呼び出し側で pending の grant にする）
+                for _ in range(times * qty):
+                    yield rule, ("choice", None)
+                continue
             for _ in range(times * qty):
                 p = take(rule)
                 if p is None:
@@ -1590,6 +1582,7 @@ async def roll_gacha(
             won_files.append(selected_prize.file_id)
         _consume_stock(selected_prize)
 
+    choice_count = 0  # 好きな物と交換の天井で、今回できた件数
     # 天井の決まり（pity_rules: per_draw・every_n・total_count・total_pt）
     if gacha_set.pity_enabled and gacha_set.pity_rules and actual_rolls > 0:
         cum_pt_before = 0
@@ -1632,6 +1625,9 @@ async def roll_gacha(
             has_stock=_has_available_stock,
         ):
             idx, prize = roll_item
+            if idx == "choice":
+                choice_count += 1
+                continue
             if idx is not None:
                 old = results[idx]
                 if old["is_lose"]:
@@ -1678,12 +1674,14 @@ async def roll_gacha(
         if current_points + request_points >= gacha_set.point_ceiling_count:
             point_ceiling_triggered = True
 
-    choice_pity_rule = _get_choice_pity_rule(gacha_set, current_count, total_count)
     pity_pending = 0
-    if choice_pity_rule:
-        choice_grant = await create_choice_pity_grant(db, gacha_set, target_id)
-        if choice_grant:
-            pity_pending = await count_pending_choice_pity_grants(db, gacha_set_id, target_id)
+    if is_test:
+        pity_pending = choice_count
+    elif any(r.get("reward") == "choice" for r in (gacha_set.pity_rules or [])):
+        for _ in range(choice_count):
+            await create_choice_pity_grant(db, gacha_set, target_id)
+        # 応答は「このリスナーの交換待ちの合計」（前の分も含む）
+        pity_pending = await count_pending_choice_pity_grants(db, gacha_set_id, target_id)
 
     # Handle pity (天井): give all remaining un-won non-lose prizes
     pity_triggered = pity_triggered or point_ceiling_triggered
@@ -1832,6 +1830,7 @@ async def roll_gacha(
         "exhausted": exhausted,
         "is_pity": pity_triggered,
         "pity_pending": pity_pending,
+        "pity_choice_new": choice_count,
         "pt_spent": pt_spent,
         "pt_leftover": pt_leftover,
         "paid_rolls": count if not comp else 0,

@@ -9,6 +9,7 @@ import { convertPtToRolls, PtError } from '../../domain/pt.ts'
 import { shareText } from '../../domain/draw.ts'
 import { copyText, toast } from '../../toast.ts'
 import { drawCard, shareCard } from '../../domain/card.ts'
+import PityChoices from '../../components/account/PityChoices.vue'
 import { errText, nextPitiesServer, num } from '../../components/account/util.ts'
 
 const props = defineProps<{ pid: number; sid: number }>()
@@ -232,6 +233,8 @@ const names = computed(() => targets.value.slice(0, 50))
       </div>
       <p v-if="!shown.trial && shown.res.dl_url" class="small muted link"><a :href="shown.res.dl_url" target="_blank" rel="noopener">{{ shown.res.dl_url }}</a></p>
     </section>
+
+    <PityChoices v-if="g && g.pity_rules.some((r) => r.reward.kind === 'choice')" :pid="pid" :sid="sid" :prizes="g.prizes" :targets="targets" :stamp="last" @chosen="loadRecent" />
 
     <section v-if="draws.length" class="section" aria-labelledby="hist-h">
       <h2 id="hist-h">さっき引いた</h2>

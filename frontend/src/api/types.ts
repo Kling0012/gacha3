@@ -53,6 +53,7 @@ export type PrizePatch = Partial<PrizeCreate>
 // ---- 回す（仕様 3 章の本文。count・pt・haipos・comp）
 export type RollBody = { target_id: number } & ({ count: number; haipos?: boolean } | { pt: number; haipos?: boolean } | { haipos: true } | { comp: true })
 export interface RollResult { roll_number: number; prize_id: number | null; prize_name: string; is_lose: boolean; file_id: number | null; lose_message: string | null; is_pity: boolean; pity_rule_index: number | null; tag: { id: number; name: string; color: string | null } | null }
+export interface PityGrant { id: number; gacha_set_id: number; target_id: number; status: string; created_at: Iso | null }
 export interface RollResponse {
   target_id: number; target_name: string; gacha_set_id: number; gacha_set_name: string; draw_mode: DrawMode
   total_rolls: number; remaining_rolls: number | null; exhausted: boolean; results: RollResult[]; stock_out_prize_names: string[]
@@ -154,6 +155,10 @@ export interface Api {
   /** GET /api/download/{token}?gacha_set_id= （ZIP） */ downloadZip(token: string, gacha_set_id?: number): Promise<{ blob: Blob; filename: string }>
   /** GET /api/download/{token}/file/{fid} */ downloadFile(token: string, fid: number): Promise<{ blob: Blob; filename: string }>
   /** 等級の色（受け取りの応答に無いので、本物は tag_name に色を足すか固定の表）。 */ tagColors(token: string): DLTagColor
+
+  // 好きな物と交換（GET …/pity-grants?status=pending・POST …/pity-grants/{gid}/choose）
+  pityGrants(pid: number, sid: number): Promise<PityGrant[]>
+  choosePityGrant(pid: number, sid: number, gid: number, prize_id: number): Promise<void>
 
   // Discord（リスナーの個人チャンネルへ結果を送る。URL そのものは返らない）
   /** GET .../targets/{tid}/discord */ targetDiscord(pid: number, tid: number): Promise<{ set: boolean; hint: string | null }>

@@ -4,7 +4,7 @@ import type { Bundle, Workspace } from '../domain/types.ts'
 import { tagsForServer } from '../domain/tags.ts'
 import {
   ApiError, type Api, type AuthUser, type DLPage, type DLTagColor, type FileItem, type GachaPrize, type GachaSet, type GachaSetPatch,
-  type MyLink, type PrizeTag, type Project, type PublicProject, type RollBody, type RollResponse, type ServerPityRule, type Target,
+  type MyLink, type PityGrant, type PrizeTag, type Project, type PublicProject, type RollBody, type RollResponse, type ServerPityRule, type Target,
 } from './types.ts'
 
 type Json = Record<string, unknown>
@@ -70,7 +70,7 @@ function ruleToServer(r: ServerPityRule, index: number, tags: PrizeTag[]): BackR
     out.tag_ids = base ? tags.filter((t) => t.sort_order >= base.sort_order).map((t) => t.id) : []
   } else if (r.reward.kind === 'prize') out.prize_ids = [r.reward.prize_id]
   else {
-    if (r.type !== 'total_count') throw new ApiError(422, '「好きな物と交換」は累計の回数の天井だけで選べます')
+    if (r.type === 'per_draw') throw new ApiError(422, '確定枠では「好きな物と交換」を選べません')
     out.reward = 'choice'
   }
   if (r.type === 'per_draw') { out.draw_count = r.n; out.minimum_count = r.quantity }
@@ -110,7 +110,7 @@ function setFromServer(s: Json, tags: PrizeTag[]): GachaSet {
     prizes, roll_count: (s.roll_count as number) ?? 0, has_rolls: !!s.has_rolls, can_edit: s.can_edit !== false,
     pt_per_roll: (s.pt_per_roll as number) ?? null, bundles: ((s.bundles as Bundle[]) ?? []).map((b) => ({ pt: b.pt, rolls: b.rolls })),
     comp_pt: (s.completion_pt as number) ?? null, haipos_free_rolls: (s.free_roll_count as number) || null,
-    pity_rules: ((s.pity_rules as BackRule[]) ?? []).filter((r) => r.type !== 'total_count' || r.reward !== 'choice' || true).map((r) => ruleFromServer(r, tags)),
+    pity_rules: ((s.pity_rules as BackRule[]) ?? []).map((r) => ruleFromServer(r, tags)),
   }
 }
 async function setToServer(pid: number, b: GachaSetPatch, current?: GachaSet): Promise<Json> {
@@ -164,7 +164,7 @@ function rollOut(r: Json): RollResponse {
     lose_message: x.lose_message ?? null, is_pity: !!x.is_pity, pity_rule_index: (x.pity_rule_index as number) ?? null, tag: (x.tag as RollResponse['results'][number]['tag']) ?? null,
   })) as RollResponse['results']
   // 「好きな物と交換」の天井は、選ぶまで景品が決まらないので空の行で見せる
-  for (let i = 0; i < ((r.pity_pending as number) ?? 0) && i < 1; i++) results.push({ roll_number: results.length + 1, prize_id: null, prize_name: '好きな物と交換', is_lose: false, file_id: null, lose_message: null, is_pity: true, pity_rule_index: null, tag: null })
+  for (let i = 0; i < ((r.pity_choice_new as number) ?? 0); i++) results.push({ roll_number: results.length + 1, prize_id: null, prize_name: '好きな物と交換', is_lose: false, file_id: null, lose_message: null, is_pity: true, pity_rule_index: null, tag: null })
   return {
     target_id: r.target_id as number, target_name: r.target_name as string, gacha_set_id: r.gacha_set_id as number, gacha_set_name: r.gacha_set_name as string,
     draw_mode: r.draw_mode as RollResponse['draw_mode'], total_rolls: r.total_rolls as number, remaining_rolls: (r.remaining_rolls as number) ?? null,
@@ -235,7 +235,7 @@ export const http: Api = {
           else if (r.type === 'total_count') out.total_count = r.n
           else out.n = r.n
           return out
-        }).filter((r) => r.reward !== 'choice' || r.type === 'total_count'),
+        }).filter((r) => r.reward !== 'choice' || r.type !== 'per_draw'),
         activate: true,
         prizes: g.prizes.map((p) => ({ local_id: p.local_id, name: p.name, tag_local_id: p.tag_local_id && tagIds.has(p.tag_local_id) && !p.is_lose ? p.tag_local_id : null,
           weight: Math.max(1, Math.round(p.weight * 100)), is_lose: p.is_lose, lose_message: p.lose_message, stock_quantity: p.stock_quantity })),
@@ -321,6 +321,10 @@ export const http: Api = {
 
   // 公開一覧
   async publicProjects(search) { const r = await get<{ items: PublicProject[] }>(`/api/projects${qs({ search, page_size: 100 })}`); return r.items },
+
+  // 好きな物と交換の天井（交換待ち）
+  async pityGrants(pid, sid) { const r = await get<{ items: PityGrant[] }>(`/api/projects/${pid}/gacha-sets/${sid}/pity-grants?status=pending`); return r.items },
+  async choosePityGrant(pid, sid, gid, prize_id) { await post(`/api/projects/${pid}/gacha-sets/${sid}/pity-grants/${gid}/choose`, { prize_id }) },
 
   // Discord
   targetDiscord: (pid, tid) => get(`/api/projects/${pid}/targets/${tid}/discord`),
