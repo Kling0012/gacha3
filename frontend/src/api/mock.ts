@@ -621,6 +621,8 @@ export const api: Api = {
 
   // ---- 公開一覧・招待・サイト管理（デモでは空。サイト管理はサーバーでだけ）
   async publicProjects() { await wait(); return [] },
+  async pityGrants() { await wait(); return [] },
+  async choosePityGrant() { await wait() },
   async targetDiscord() { await wait(); return { set: false, hint: null } },
   async setTargetDiscord(_p, _t, url) { await wait(); if (!/^https:\/\/(ptb\.|canary\.)?discord(app)?\.com\/api\/webhooks\/\d+\//.test(url.trim())) throw new ApiError(422, 'Discord の Webhook URL を入れてください（https://discord.com/api/webhooks/…）'); return { set: true, hint: '…/webhooks/' + url.split('/')[5] } },
   async deleteTargetDiscord() { await wait() },

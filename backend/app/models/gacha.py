@@ -220,14 +220,7 @@ class GachaPityGrant(Base):
     """Pity reward waiting for the project owner to choose a prize."""
 
     __tablename__ = "gacha_pity_grants"
-    __table_args__ = (
-        UniqueConstraint(
-            "gacha_set_id",
-            "target_id",
-            "gacha_prize_id",
-            name="uq_gacha_pity_grants_target_prize",
-        ),
-    )
+    # 一意の制約は外した（every_n・total_pt の交換は同じリスナーに何件も出来る。仮の景品も同じになる）
 
     id = Column(Integer, primary_key=True, index=True)
     gacha_set_id = Column(Integer, ForeignKey("gacha_sets.id"), nullable=False, index=True)
