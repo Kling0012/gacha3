@@ -8,6 +8,7 @@ import Rarity from '../../components/Rarity.vue'
 import FilePicker from '../../components/account/FilePicker.vue'
 import LoadError from '../../components/account/LoadError.vue'
 import { allFiles } from '../../domain/files.ts'
+import { useWide } from '../../composables/wide.ts'
 import { api, type FileItem, type GachaPrize, type GachaSet, type GachaSetPatch, type PrizeTag, type ServerPityRule } from '../../api/index.ts'
 import { bundleProblem } from '../../domain/pt.ts'
 import { RARITY_PRESETS } from '../../domain/tags.ts'
@@ -22,6 +23,15 @@ const g = ref<GachaSet | null>(null)
 const tags = ref<PrizeTag[]>([])
 const files = ref<FileItem[]>([])
 const loadErr = ref<unknown>(null)
+// PC（1024px 以上）は景品を表にして、選んだ景品を右で直す（設計案 見本 Q1）
+const wide = useWide()
+const selId = ref<number | null>(null)
+const sel = computed(() => g.value?.prizes.find((p) => p.id === selId.value) ?? null)
+const fileStock = (fid: number | null) => { if (!fid) return null; const f = files.value.find((x) => x.id === fid); return f ? f.stock_quantity : null }
+const stockText = (fid: number | null) => { if (!fid) return '—'; const v = fileStock(fid); return v == null ? '無限' : v === 0 ? '在庫切れ' : String(v) }
+const outCount = computed(() => (g.value?.prizes ?? []).filter((p) => p.file_id && fileStock(p.file_id) === 0).length)
+const weightSum = computed(() => (g.value?.prizes ?? []).reduce((a, p) => a + p.weight, 0))
+function setWeight(p: GachaPrize, v: string) { const n = Math.max(0, Math.round(Number(v))); if (Number.isFinite(n) && n !== p.weight) void updatePrize(p, { weight: n }) }
 const picking = ref<number | 'new' | null>(null) // ファイルの添付（行ごとに 1 つだけ開く）
 
 async function reload() {
@@ -265,7 +275,7 @@ async function del() {
 </script>
 
 <template>
-  <main id="main" class="page" tabindex="-1">
+  <main id="main" class="page" :class="{ wide }" tabindex="-1">
     <header class="bar">
       <BackLink :to="`/p/${pid}/sets`" label="ガチャ設定へ" />
       <h1>{{ g?.name || 'ガチャ' }}</h1>
@@ -287,8 +297,50 @@ async function del() {
 
       <section class="section" aria-labelledby="prizes-h">
         <h2 id="prizes-h">景品 <span class="num">{{ g.prizes.length }}</span></h2>
+        <div v-if="wide && g.prizes.length" class="q1">
+          <div class="tablewrap">
+            <table class="tbl">
+              <caption class="sr-only">景品</caption>
+              <thead><tr><th scope="col">レアリティ</th><th scope="col">景品</th><th scope="col">ファイル</th><th scope="col" class="r">重み</th><th scope="col" class="r">確率</th><th scope="col" class="r">在庫</th></tr></thead>
+              <tbody>
+                <tr v-for="p in g.prizes" :key="p.id" :class="{ on: selId === p.id }">
+                  <td><Rarity v-if="p.tag_id && tagMap.get(p.tag_id)" :name="tagMap.get(p.tag_id)!.name" :color="tagMap.get(p.tag_id)!.color" /><span v-else-if="p.is_lose" class="small muted">ハズレ</span></td>
+                  <td class="nm"><button class="linkbtn" type="button" :aria-pressed="selId === p.id" @click="selId = selId === p.id ? null : p.id">{{ p.name }}</button></td>
+                  <td class="small muted">{{ p.is_lose ? (p.lose_message ?? '') : fileName(p.file_id) ?? '—' }}</td>
+                  <td class="r num">{{ num(p.weight) }}</td>
+                  <td class="r num">{{ fmtRate(p.calculated_probability ?? 0) }}%</td>
+                  <td class="r num" :class="{ warn: p.file_id && fileStock(p.file_id) === 0 }">{{ stockText(p.file_id) }}</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <aside class="detail" aria-labelledby="dt-h">
+            <template v-if="sel">
+              <h3 id="dt-h">{{ sel.name }}</h3>
+              <label class="field">名前<input :value="sel.name" maxlength="80" autocomplete="off" @change="rename(sel, val($event))" /></label>
+              <label class="field">レアリティ<select :value="tagValue(sel)" @change="setTag(sel, val($event))">
+                <option v-if="!sel.is_lose && !sel.tag_id" value="">なし</option>
+                <option v-for="t in sortedTags" :key="t.id" :value="String(t.id)">{{ t.name }}</option>
+                <option :value="LOSE">ハズレ</option>
+              </select></label>
+              <div v-if="!sel.is_lose" class="field">ファイル
+                <span class="row fl"><span class="grow small">{{ fileName(sel.file_id) ?? 'なし' }}</span>
+                  <button class="btn quiet" type="button" :aria-expanded="picking === sel.id" :aria-controls="`pkd-${sel.id}`" @click="picking = picking === sel.id ? null : sel.id">{{ sel.file_id ? '替える' : '付ける' }}</button></span>
+              </div>
+              <div v-if="picking === sel.id" :id="`pkd-${sel.id}`" class="stack">
+                <FilePicker :pid="pid" :label="`${sel.name} に付けるファイル`" @pick="attach(sel, $event)" />
+                <button v-if="sel.file_id" class="btn quiet danger" type="button" @click="attach(sel, null)">ファイルを外す</button>
+              </div>
+              <label class="field">重み<input :value="sel.weight" inputmode="numeric" @change="setWeight(sel, val($event))" /></label>
+              <label v-if="sel.file_id" class="field">在庫（ファイル）<input :value="fileStock(sel.file_id) ?? ''" inputmode="numeric" placeholder="無限" @change="setStock(sel.file_id!, val($event))" /></label>
+              <p class="small muted num">確率 {{ fmtRate(sel.calculated_probability ?? 0) }}%</p>
+              <button class="btn quiet danger start" type="button" @click="removePrize(sel); selId = null"><Icon name="trash" size="sm" />消す</button>
+            </template>
+            <p v-else id="dt-h" class="small muted">景品を選ぶと、ここで直せます</p>
+          </aside>
+        </div>
         <ul class="list">
-          <template v-for="p in g.prizes" :key="p.id">
+          <template v-for="p in (wide ? [] : g.prizes)" :key="p.id">
             <li class="prize">
               <div class="line">
                 <select class="tag" :value="tagValue(p)" :aria-label="`${p.name} のレアリティ`" :style="{ '--c': p.tag_id ? tagMap.get(p.tag_id)?.color ?? undefined : undefined }" @change="setTag(p, val($event))">
@@ -331,6 +383,10 @@ async function del() {
           </li>
         </ul>
         <p id="add-err" class="err" role="alert"><template v-if="addErr"><Icon name="alert" size="sm" />{{ addErr }}</template></p>
+        <footer v-if="wide" class="statusbar num" aria-label="ガチャの状態">
+          <span>景品 {{ num(g.prizes.length) }}</span><span>重みの合計 {{ num(weightSum) }}</span>
+          <span :class="{ warn: outCount }">在庫切れ {{ num(outCount) }}</span><span v-if="g.pt_per_roll != null">1回 {{ num(g.pt_per_roll) }}pt</span>
+        </footer>
       </section>
 
       <section v-if="rarityRows.length" class="section" aria-labelledby="rate-h">
@@ -488,6 +544,12 @@ async function del() {
 </template>
 
 <style scoped>
+.q1 { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: var(--space-4); align-items: start; margin-bottom: var(--space-3); }
+.detail { position: sticky; top: 72px; display: grid; gap: var(--space-3); padding: var(--space-4); background: var(--color-card); border: 1px solid var(--color-border); border-radius: var(--radius-md); }
+.detail h3 { margin: 0; font-size: var(--text-md); overflow-wrap: anywhere; }
+.detail .fl { align-items: center; gap: var(--space-2); }
+.detail .start { justify-self: start; }
+.linkbtn { padding: 0; border: 0; background: none; color: inherit; font: inherit; font-weight: 600; text-align: left; text-decoration: underline; cursor: pointer; }
 .head { grid-template-columns: 1fr 120px; padding-top: 8px; }
 @media (max-width: 299px) { .head { grid-template-columns: 1fr; } }
 .sk.h { display: block; height: 72px; }
