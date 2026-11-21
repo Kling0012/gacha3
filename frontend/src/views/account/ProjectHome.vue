@@ -43,6 +43,10 @@ async function rename() {
   busy.value = true
   try { project.value = await api.updateProject(props.pid, { name: newName.value }); settings.value = false; toast('名前を変えました') } catch (e) { error.value = errText(e, '変えられませんでした') } finally { busy.value = false }
 }
+async function setPublic(v: boolean) {
+  busy.value = true
+  try { await api.updateProject(props.pid, { allow_search: v }); if (project.value) project.value.allow_search = v; toast(v ? '公開一覧に出しました' : '公開一覧から外しました') } catch (e) { error.value = errText(e, '変えられませんでした') } finally { busy.value = false }
+}
 async function del() {
   if (!project.value || !confirm(`「${project.value.name}」を、ガチャ・景品・リスナー・履歴ごと消します`)) return
   try { await api.deleteProject(props.pid); toast('消しました'); router.replace('/p') } catch (e) { error.value = errText(e, '消せませんでした') }
@@ -69,6 +73,7 @@ async function del() {
           </label>
           <button class="btn" type="submit" :disabled="busy || !newName.trim() || newName.trim() === project.name">変える</button>
         </form>
+        <label class="check"><input type="checkbox" :checked="project.allow_search !== false" :disabled="busy" @change="setPublic(($event.target as HTMLInputElement).checked)" />公開一覧に出す</label>
         <p id="pj-err" class="err" role="alert"><template v-if="error"><Icon name="alert" size="sm" />{{ error }}</template></p>
         <button class="btn quiet danger del" type="button" @click="del"><Icon name="trash" size="sm" />このプロジェクトを消す</button>
       </section>
@@ -89,4 +94,5 @@ async function del() {
 .settings { padding: var(--space-4); margin-bottom: var(--space-4); background: var(--color-card); border: 1px solid var(--color-border); border-radius: var(--radius-lg); gap: var(--space-2); }
 .end { align-items: flex-end; }
 .del { justify-self: start; }
+.check { display: flex; gap: var(--space-2); align-items: center; min-height: 44px; }
 </style>

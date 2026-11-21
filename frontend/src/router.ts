@@ -28,6 +28,15 @@ export const router = createRouter({
     { path: '/p/:pid/g/:sid', component: () => import('./views/account/SetEdit.vue'), props: nums('pid', 'sid'), meta: { title: 'ガチャの中身' } },
     { path: '/p/:pid/g/:sid/run', component: () => import('./views/account/SetRun.vue'), props: nums('pid', 'sid'), meta: { title: '回す' } },
     { path: '/p/:pid/t/:tid', component: () => import('./views/account/TargetDetail.vue'), props: nums('pid', 'tid'), meta: { title: 'リスナー' } },
+    { path: '/invites', component: () => import('./views/account/Invites.vue'), meta: { title: '招待' } },
+    { path: '/admin', component: () => import('./views/admin/SiteAdmin.vue'), meta: { title: 'サイト管理' } },
+    { path: '/projects', component: () => import('./views/Explore.vue'), meta: { title: '公開中のプロジェクト' } },
+    // 旧い URL
+    { path: '/site-admin/:rest(.*)*', redirect: '/admin' },
+    { path: '/invitations', redirect: '/invites' },
+    { path: '/my-projects', redirect: '/p' },
+    { path: '/forgot-password', redirect: (to) => ({ path: '/forgot', query: to.query }) },
+    { path: '/reset-password', redirect: (to) => ({ path: '/reset', query: to.query }) },
     // リスナー・視聴者
     { path: '/dl/:token', component: Receive, props: true, meta: { title: '受け取り' } },
     { path: '/me', component: () => import('./views/MyPrizes.vue'), meta: { title: '自分の景品' } },

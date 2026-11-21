@@ -4,7 +4,7 @@ import type { Bundle, Workspace } from '../domain/types.ts'
 import { tagsForServer } from '../domain/tags.ts'
 import {
   ApiError, type Api, type AuthUser, type DLPage, type DLTagColor, type FileItem, type GachaPrize, type GachaSet, type GachaSetPatch,
-  type MyLink, type PrizeTag, type Project, type RollBody, type RollResponse, type ServerPityRule, type Target,
+  type MyLink, type PrizeTag, type Project, type PublicProject, type RollBody, type RollResponse, type ServerPityRule, type Target,
 } from './types.ts'
 
 type Json = Record<string, unknown>
@@ -58,7 +58,8 @@ const qs = (q: object) => {
   return t ? `?${t}` : ''
 }
 const abs = (u: string | null | undefined) => (u ? new URL(u, location.origin).href : null)
-const user = (u: Json): AuthUser => ({ id: u.id as number, email: u.email as string, username: (u.username as string | null) ?? null })
+const user = (u: Json): AuthUser => ({ id: u.id as number, email: u.email as string, username: (u.username as string | null) ?? null, site_role: (u.site_role as string) ?? 'normal' })
+const inviteUrl = (r: { invite_url: string }) => ({ invite_url: abs(r.invite_url) ?? r.invite_url })
 
 // ---- 天井の決まり: デモの形 {type, n, quantity, reward} ⇔ サーバーの形
 type BackRule = Json & { type: string; index?: number; ui?: ServerPityRule['reward'] }
@@ -317,6 +318,27 @@ export const http: Api = {
   downloadZip: (token, gacha_set_id) => blobOf(`/api/download/${encodeURIComponent(token)}${qs({ gacha_set_id })}`, 'gachabox.zip'),
   downloadFile: (token, fid) => blobOf(`/api/download/${encodeURIComponent(token)}/file/${fid}`, 'file'),
   tagColors: (token) => colorCache.get(token) ?? {},
+
+  // 公開一覧
+  async publicProjects(search) { const r = await get<{ items: PublicProject[] }>(`/api/projects${qs({ search, page_size: 100 })}`); return r.items },
+
+  // 招待
+  myInvitations: () => get('/api/auth/invitations'),
+  async createInvitation(body) { return inviteUrl(await post('/api/auth/invitations', body)) },
+  deleteInvitation: (id) => del(`/api/auth/invitations/${id}`),
+
+  // サイト管理
+  adminStats: () => get('/api/auth/admin/stats'),
+  adminUsers: () => get('/api/auth/admin/users'),
+  adminCreateUser: (body) => post('/api/auth/admin/users', body),
+  async adminSetRole(id, site_role) { await patch(`/api/auth/admin/users/${id}/role${qs({ site_role })}`, {}) },
+  async adminSetActive(id, is_active) { await patch(`/api/auth/admin/users/${id}/active${qs({ is_active })}`, {}) },
+  async adminSetStorage(id, b) { await patch(`/api/auth/admin/users/${id}/storage`, { storage_quota_bytes: b.storage_quota_bytes, file_expiry_days: b.file_expiry_days, reset_quota: b.storage_quota_bytes == null, reset_expiry: b.file_expiry_days == null }) },
+  async adminSetPassword(id, new_password) { await patch(`/api/auth/admin/users/${id}/password`, { new_password }) },
+  adminDeleteUser: (id) => del(`/api/auth/admin/users/${id}`),
+  adminInvitations: () => get('/api/auth/admin/invitations'),
+  async adminCreateInvitation(body) { return inviteUrl(await post('/api/auth/admin/invitations', body)) },
+  adminDeleteInvitation: (id) => del(`/api/auth/admin/invitations/${id}`),
 
   // 自分の景品
   async addMyLink(link) {

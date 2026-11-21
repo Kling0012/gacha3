@@ -6,12 +6,17 @@ import type { Bundle, DrawMode, ProbabilityMode, Workspace } from '../domain/typ
 export type Iso = string
 
 // ---- アカウント
-export interface AuthUser { id: number; email: string; username: string | null }
+export interface AuthUser { id: number; email: string; username: string | null; site_role?: string }
+// ---- サイト管理（super_admin）・招待・公開一覧
+export interface AdminUser { id: number; email: string; username: string | null; site_role: string; is_active: boolean; storage_quota_bytes: number | null; file_expiry_days: number | null; total_upload_bytes: number | null; created_at: Iso }
+export interface AdminStats { users: { total: number; active: number; super_admins: number }; projects: { total: number } }
+export interface Invitation { id: number; token: string; site_role: string; invite_email: string | null; created_by_email: string; expires_at: Iso; used_at: Iso | null; used_by_email: string | null; created_at: Iso; is_used: boolean; is_expired: boolean }
+export interface PublicProject { id: number; name: string; description: string | null; target_count: number; gacha_set_count: number; created_at: Iso }
 export interface InviteValidate { valid: boolean; site_role: string; expires_at: Iso; invite_email: string | null; has_email: boolean; message: string | null }
 
 // ---- プロジェクト（GET /api/projects/user/my-projects の 1 行、ProjectResponse）
 export interface Project {
-  id: number; name: string; description: string | null; status: string; created_at: Iso
+  id: number; name: string; description: string | null; status: string; created_at: Iso; is_public?: boolean; allow_search?: boolean
   target_count: number; file_count: number; gacha_set_count: number
 }
 
@@ -98,8 +103,9 @@ export interface Api {
   /** GET /api/projects/user/my-projects → {projects} */ myProjects(): Promise<Project[]>
   /** POST /api/projects */ createProject(body: { name: string; description?: string }): Promise<Project>
   /** GET /api/projects/{pid} */ getProject(pid: number): Promise<Project>
-  /** PATCH /api/projects/{pid} */ updateProject(pid: number, body: { name?: string; description?: string | null }): Promise<Project>
+  /** PATCH /api/projects/{pid} */ updateProject(pid: number, body: { name?: string; description?: string | null; is_public?: boolean; allow_search?: boolean }): Promise<Project>
   /** DELETE /api/projects/{pid} */ deleteProject(pid: number): Promise<void>
+  /** GET /api/projects（公開・検索） */ publicProjects(search?: string): Promise<PublicProject[]>
   /** POST /api/projects/import-local（#31・#32） */ importLocal(ws: Workspace): Promise<{ project_id: number; gacha_set_ids: Record<string, number>; target_ids: Record<string, number> }>
 
   // 景品のファイル
@@ -148,6 +154,24 @@ export interface Api {
   /** GET /api/download/{token}?gacha_set_id= （ZIP） */ downloadZip(token: string, gacha_set_id?: number): Promise<{ blob: Blob; filename: string }>
   /** GET /api/download/{token}/file/{fid} */ downloadFile(token: string, fid: number): Promise<{ blob: Blob; filename: string }>
   /** 等級の色（受け取りの応答に無いので、本物は tag_name に色を足すか固定の表）。 */ tagColors(token: string): DLTagColor
+
+  // 招待（ログインした人。normal の招待だけ）
+  /** GET /api/auth/invitations */ myInvitations(): Promise<Invitation[]>
+  /** POST /api/auth/invitations */ createInvitation(body: { invite_email?: string | null; expires_in_days: number }): Promise<{ invite_url: string }>
+  /** DELETE /api/auth/invitations/{id} */ deleteInvitation(id: number): Promise<void>
+
+  // サイト管理（super_admin）
+  /** GET /api/auth/admin/stats */ adminStats(): Promise<AdminStats>
+  /** GET /api/auth/admin/users */ adminUsers(): Promise<AdminUser[]>
+  /** POST /api/auth/admin/users */ adminCreateUser(body: { email: string; password: string; username?: string }): Promise<AdminUser>
+  /** PATCH .../users/{id}/role?site_role= */ adminSetRole(id: number, site_role: 'normal' | 'super_admin'): Promise<void>
+  /** PATCH .../users/{id}/active?is_active= */ adminSetActive(id: number, is_active: boolean): Promise<void>
+  /** PATCH .../users/{id}/storage */ adminSetStorage(id: number, body: { storage_quota_bytes: number | null; file_expiry_days: number | null }): Promise<void>
+  /** PATCH .../users/{id}/password */ adminSetPassword(id: number, new_password: string): Promise<void>
+  /** DELETE .../users/{id} */ adminDeleteUser(id: number): Promise<void>
+  /** GET /api/auth/admin/invitations */ adminInvitations(): Promise<Invitation[]>
+  /** POST /api/auth/admin/invitations */ adminCreateInvitation(body: { site_role: 'normal' | 'super_admin'; invite_email?: string | null; expires_in_days: number }): Promise<{ invite_url: string }>
+  /** DELETE /api/auth/admin/invitations/{id} */ adminDeleteInvitation(id: number): Promise<void>
 
   // 自分の景品（#28〜#30）
   /** POST /api/me/receive-links */ addMyLink(link: string): Promise<MyLink>
