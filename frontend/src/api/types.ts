@@ -155,6 +155,12 @@ export interface Api {
   /** GET /api/download/{token}/file/{fid} */ downloadFile(token: string, fid: number): Promise<{ blob: Blob; filename: string }>
   /** 等級の色（受け取りの応答に無いので、本物は tag_name に色を足すか固定の表）。 */ tagColors(token: string): DLTagColor
 
+  // Discord（リスナーの個人チャンネルへ結果を送る。URL そのものは返らない）
+  /** GET .../targets/{tid}/discord */ targetDiscord(pid: number, tid: number): Promise<{ set: boolean; hint: string | null }>
+  /** PUT .../targets/{tid}/discord */ setTargetDiscord(pid: number, tid: number, webhook_url: string): Promise<{ set: boolean; hint: string | null }>
+  /** DELETE .../targets/{tid}/discord */ deleteTargetDiscord(pid: number, tid: number): Promise<void>
+  /** POST .../targets/{tid}/discord/test */ testTargetDiscord(pid: number, tid: number): Promise<void>
+
   // 招待（ログインした人。normal の招待だけ）
   /** GET /api/auth/invitations */ myInvitations(): Promise<Invitation[]>
   /** POST /api/auth/invitations */ createInvitation(body: { invite_email?: string | null; expires_in_days: number }): Promise<{ invite_url: string }>

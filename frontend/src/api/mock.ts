@@ -621,6 +621,10 @@ export const api: Api = {
 
   // ---- 公開一覧・招待・サイト管理（デモでは空。サイト管理はサーバーでだけ）
   async publicProjects() { await wait(); return [] },
+  async targetDiscord() { await wait(); return { set: false, hint: null } },
+  async setTargetDiscord(_p, _t, url) { await wait(); if (!/^https:\/\/(ptb\.|canary\.)?discord(app)?\.com\/api\/webhooks\/\d+\//.test(url.trim())) throw new ApiError(422, 'Discord の Webhook URL を入れてください（https://discord.com/api/webhooks/…）'); return { set: true, hint: '…/webhooks/' + url.split('/')[5] } },
+  async deleteTargetDiscord() { await wait() },
+  async testTargetDiscord() { await wait(); throw new ApiError(502, 'デモでは Discord に送れません') },
   async myInvitations() { await wait(); me(); return [] },
   async createInvitation() { await wait(); me(); return { invite_url: `${location.origin}${location.pathname}#/invite?token=demo` } },
   async deleteInvitation() { await wait() },

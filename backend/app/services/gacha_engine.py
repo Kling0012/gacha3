@@ -1293,7 +1293,7 @@ async def roll_gacha(
     # Helper to build tag dict
     def _tag_dict(prize):
         if prize.tag:
-            return {"id": prize.tag.id, "name": prize.tag.name, "color": prize.tag.color}
+            return {"id": prize.tag.id, "name": prize.tag.name, "color": prize.tag.color, "sort_order": prize.tag.sort_order}
         return None
 
     if comp:

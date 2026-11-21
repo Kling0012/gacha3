@@ -6,6 +6,7 @@ import Icon from '../../components/Icon.vue'
 import Rarity from '../../components/Rarity.vue'
 import FilePicker from '../../components/account/FilePicker.vue'
 import LoadError from '../../components/account/LoadError.vue'
+import DiscordTarget from '../../components/account/DiscordTarget.vue'
 import { api, type DLPage, type DLTagColor, type FileItem, type Target } from '../../api/index.ts'
 import { copyText, toast } from '../../toast.ts'
 import { errText, fileIcon, fmtBytes, isUrl, num } from '../../components/account/util.ts'
@@ -113,6 +114,8 @@ const won = computed(() => {
           <button class="btn quiet danger start" type="button" @click="archive"><Icon name="archive" size="sm" />アーカイブ</button>
         </div>
       </details>
+
+      <DiscordTarget v-if="!t.is_archived" :pid="pid" :tid="tid" />
 
       <section class="section" aria-labelledby="cm-h">
         <h2 id="cm-h">個別の景品</h2>
