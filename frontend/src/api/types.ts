@@ -72,7 +72,10 @@ export interface Target {
   listener_id?: number | null // 「人」（D1）
 }
 /** 配信者全体のリスナー（人、D1）。project_ids は参加しているプロジェクト */
-export interface Person { id: number; name: string; is_archived: boolean; discord_channel_id: string | null; project_ids: number[] }
+export interface Person { id: number; name: string; is_archived: boolean; discord_channel_id: string | null; project_ids: number[]; total_pt_spent: number }
+export interface Participation { target_id: number; project_id: number; project_name: string; is_archived: boolean; dl_url: string | null; prize_count: number; total_pt_spent: number; created_at: Iso }
+/** 人の詳細（D1）。dl_url は人ごとの受け取りリンク（D2、全部のプロジェクト分） */
+export interface PersonDetail { id: number; name: string; is_archived: boolean; discord_channel_id: string | null; dl_url: string; total_pt_spent: number; participations: Participation[] }
 // ---- Discord の Bot（#113〜#116）
 export interface DiscordState { enabled: boolean; guild: { id: string; name: string | null } | null; invite_url: string | null; can_create: boolean }
 export interface DiscordChannel { id: string; name: string; parent_id: string | null; category: string | null }
@@ -154,7 +157,13 @@ export interface Api {
   // リスナー
   /** GET /api/projects/{pid}/targets?include_archived= */ listTargets(pid: number, include_archived?: boolean): Promise<Target[]>
   /** POST /api/projects/{pid}/targets（listenerId: 既にいる人をこのプロジェクトに参加させる） */ createTarget(pid: number, name: string, discord?: DiscordForTarget | null, listenerId?: number): Promise<Target>
-  /** GET /api/listeners */ listPeople(): Promise<Person[]>
+  /** GET /api/listeners */ listPeople(includeArchived?: boolean): Promise<Person[]>
+  getPerson(id: number): Promise<PersonDetail>
+  renamePerson(id: number, name: string): Promise<void>
+  /** other を keep にまとめる（配信者が選んだときだけ） */ mergePeople(keep: number, other: number): Promise<void>
+  archivePerson(id: number): Promise<void>
+  restorePerson(id: number): Promise<void>
+  /** GET /api/dl-all/{token}（ログイン不要） */ personLinks(token: string): Promise<{ name: string; streamer_name: string | null; links: MyLink[] }>
   // Discord の Bot（#113〜#116）
   discordState(pid: number): Promise<DiscordState>
   discordLink(code: string, state: string): Promise<{ project_id: number; guild: { id: string; name: string } }>

@@ -499,8 +499,24 @@ export const api: Api = {
   async linkTargetChannel() { throw new ApiError(503, 'デモでは Discord を使えません') },
   async listPeople() {
     await wait()
-    return db.targets.filter((t) => !t.is_archived && db.projects.some((p) => p.id === t.project_id && p.owner === me().id)).map((t) => ({ id: t.id, name: t.name, is_archived: false, discord_channel_id: null, project_ids: [t.project_id] }))
+    return db.targets.filter((t) => !t.is_archived && db.projects.some((p) => p.id === t.project_id && p.owner === me().id)).map((t) => ({ id: t.id, name: t.name, is_archived: false, discord_channel_id: null, project_ids: [t.project_id], total_pt_spent: db.draws.filter((d) => d.target_id === t.id).reduce((a, d) => a + d.pt_spent, 0) }))
   },
+  // デモ: 人はリスナー 1 人ずつ（まとめる・人ごとのリンクはサーバーだけ）
+  async getPerson(id) {
+    await wait()
+    const t = db.targets.find((x) => x.id === id)
+    if (!t) throw new ApiError(404, 'リスナーが見つかりません')
+    owned(t.project_id)
+    const p = db.projects.find((x) => x.id === t.project_id)!
+    const pt = db.draws.filter((d) => d.target_id === t.id).reduce((a, d) => a + d.pt_spent, 0)
+    return { id, name: t.name, is_archived: t.is_archived, discord_channel_id: null, dl_url: dlUrl(t.dl_token), total_pt_spent: pt,
+      participations: [{ target_id: t.id, project_id: p.id, project_name: p.name, is_archived: t.is_archived, dl_url: t.is_archived ? null : dlUrl(t.dl_token), prize_count: 0, total_pt_spent: pt, created_at: t.created_at }] }
+  },
+  async renamePerson(id, name) { const t = db.targets.find((x) => x.id === id); if (t) await api.renameTarget(t.project_id, id, name) },
+  async mergePeople() { throw new ApiError(503, 'デモではまとめられません') },
+  async archivePerson() { throw new ApiError(503, 'デモではアーカイブできません') },
+  async restorePerson() { await wait() },
+  async personLinks() { throw new ApiError(404, '無効なダウンロードリンクです') },
   async createTarget(pid, name) {
     await wait(); owned(pid)
     const n = name
