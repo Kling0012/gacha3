@@ -525,7 +525,7 @@ async def test_create_project_with_password(
 
     assert response.status_code == 201
     data = response.json()
-    assert data["has_password"] is True
+    assert data["has_password"] is False  # D12: 閲覧パスワードは保存しない
 
 
 @pytest.mark.asyncio
@@ -660,7 +660,7 @@ async def test_update_project_with_password(
 
     assert response.status_code == 200
     data = response.json()
-    assert data["has_password"] is True
+    assert data["has_password"] is False  # D12: 閲覧パスワードは保存しない
 
 
 @pytest.mark.asyncio
@@ -688,7 +688,7 @@ async def test_update_project_remove_password(
 
     assert response.status_code == 200
     data = response.json()
-    # Project should still have password
+    # D12: 新しいパスワードは保存しないが、既存の値は消さない（本番のデータを変えない）
     assert data["has_password"] is True
 
 

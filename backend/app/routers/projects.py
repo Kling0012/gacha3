@@ -58,7 +58,7 @@ async def create_new_project(
         owner_user_id=current_user.id,
         description=project_data.description,
         is_public=project_data.is_public,
-        password=project_data.password,
+        password=None,  # 閲覧パスワードは外した（D12）。送られても保存しない、既存の値は消さない
         allow_search=project_data.allow_search
     )
 
@@ -219,7 +219,7 @@ async def update_project_endpoint(
         name=project_data.name,
         description=project_data.description,
         is_public=project_data.is_public,
-        password=project_data.password,
+        password=None,  # 閲覧パスワードは外した（D12）。送られても保存しない、既存の値は消さない
         allow_search=project_data.allow_search
     )
 
