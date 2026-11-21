@@ -8,6 +8,7 @@ import { api, type GachaSet, type HistoryItem, type RollBody, type RollResponse,
 import { convertPtToRolls, PtError } from '../../domain/pt.ts'
 import { shareText } from '../../domain/draw.ts'
 import { copyText, toast } from '../../toast.ts'
+import { drawCard, shareCard } from '../../domain/card.ts'
 import { errText, nextPitiesServer, num } from '../../components/account/util.ts'
 
 const props = defineProps<{ pid: number; sid: number }>()
@@ -121,6 +122,18 @@ async function copyLink() {
   const url = shown.value?.res.dl_url
   toast(url && (await copyText(url)) ? '受け取りリンクをコピーしました' : 'コピーできませんでした')
 }
+const carding = ref(false)
+async function saveCard() {
+  const s = shown.value
+  if (!s || carding.value) return
+  carding.value = true
+  try {
+    const blob = await drawCard({ gacha: s.res.gacha_set_name, listener: s.res.target_name, rolls: rollsOf(s), pt: s.res.pt_spent, at: s.at,
+      rows: grouped.value.map((x) => ({ name: x.name, tag: x.tag?.name, color: x.tag?.color, n: x.n, pity: x.pity, lose: x.lose })) })
+    const r = await shareCard(blob, `${s.res.target_name}-${s.res.gacha_set_name}.png`)
+    if (r === 'saved') toast('画像を保存しました')
+  } catch (e) { toast(errText(e, '画像を作れませんでした')) } finally { carding.value = false }
+}
 async function copyShare() {
   if (!shown.value) return
   const t = shareText(shown.value.res.target_name, shown.value.res.gacha_set_name, rollsOf(shown.value), winNames.value, shown.value.res.dl_url)
@@ -213,8 +226,9 @@ const names = computed(() => targets.value.slice(0, 50))
       <p v-if="shown.res.stock_out_prize_names.length" class="small muted">在庫切れ: {{ shown.res.stock_out_prize_names.join('、') }}</p>
       <p v-if="shown.res.pt_leftover" class="small muted num">余り {{ num(shown.res.pt_leftover) }}pt</p>
       <div v-if="!shown.trial" class="grid2 share">
-        <button class="btn primary" type="button" @click="copyLink"><Icon name="link" size="sm" />受け取りリンクをコピー</button>
+        <button class="btn primary span2" type="button" @click="copyLink"><Icon name="link" size="sm" />受け取りリンクをコピー</button>
         <button class="btn" type="button" @click="copyShare"><Icon name="copy" size="sm" />X 用にコピー</button>
+        <button class="btn" type="button" :disabled="carding" @click="saveCard"><Icon name="image" size="sm" />画像で共有</button>
       </div>
       <p v-if="!shown.trial && shown.res.dl_url" class="small muted link"><a :href="shown.res.dl_url" target="_blank" rel="noopener">{{ shown.res.dl_url }}</a></p>
     </section>
@@ -271,4 +285,5 @@ const names = computed(() => targets.value.slice(0, 50))
 .share { margin-top: var(--space-1); }
 .share .btn { white-space: normal; text-align: center; }
 .link { overflow-wrap: anywhere; }
+.span2 { grid-column: 1 / -1; }
 </style>

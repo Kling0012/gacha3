@@ -12,6 +12,7 @@ import type { Draw } from '../domain/types.ts'
 import { addDraw, findGacha, listenerByName, ready, snapshot, ws } from '../store/workspace.ts'
 import { user } from '../store/session.ts'
 import { copyText, toast } from '../toast.ts'
+import { drawCard, shareCard } from '../domain/card.ts'
 
 const props = defineProps<{ id: string }>()
 const g = computed(() => findGacha(props.id))
@@ -120,6 +121,18 @@ const grouped = computed(() => {
 const rollsOf = (o: RollOutcome) => (o.kind === 'comp' ? o.results.length : o.paid_rolls + o.haipos_rolls)
 const winNames = computed(() => grouped.value.filter((x) => !x.lose).flatMap((x) => Array(x.n).fill(x.name) as string[]))
 
+const carding = ref(false)
+async function saveCard() {
+  const s = shown.value
+  if (!s || !g.value || carding.value) return
+  carding.value = true
+  try {
+    const blob = await drawCard({ gacha: g.value.name, listener: s.listenerName, rolls: rollsOf(s.outcome), pt: s.outcome.pt_spent, at: s.at,
+      rows: grouped.value.map((x) => ({ name: x.name, tag: x.tag?.name, color: x.tag?.color, n: x.n, pity: x.pity, lose: x.lose })) })
+    const r = await shareCard(blob, `${s.listenerName}-${g.value.name}.png`)
+    if (r === 'saved') toast('画像を保存しました')
+  } catch { toast('画像を作れませんでした') } finally { carding.value = false }
+}
 async function copyShare() {
   if (!shown.value || !g.value) return
   const t = shareText(shown.value.listenerName, g.value.name, rollsOf(shown.value.outcome), winNames.value, link.value)
@@ -210,9 +223,10 @@ const names = computed(() => [...ws.listeners].reverse().slice(0, 50))
       </ul>
       <p v-if="shown.outcome.stock_out_prize_names.length" class="small muted">在庫切れ: {{ shown.outcome.stock_out_prize_names.join('、') }}</p>
 
-      <div v-if="!shown.trial" class="share" :class="{ grid2: user }">
-        <RouterLink v-if="user" class="btn primary" to="/p"><Icon name="link" size="sm" />取り込んでリンクを出す</RouterLink>
+      <div v-if="!shown.trial" class="share grid2">
+        <RouterLink v-if="user" class="btn primary span2" to="/p"><Icon name="link" size="sm" />取り込んでリンクを出す</RouterLink>
         <button class="btn" type="button" @click="copyShare"><Icon name="copy" size="sm" />X 用にコピー</button>
+        <button class="btn" type="button" :disabled="carding" @click="saveCard"><Icon name="image" size="sm" />画像で共有</button>
       </div>
       <p v-if="!shown.trial && !user" class="small muted">受け取りリンクは<RouterLink to="/signup">アカウントを作る</RouterLink>と出せます（このガチャはそのまま引き継げます）</p>
       <p v-if="link" class="small muted link"><a :href="link" target="_blank" rel="noopener">{{ link }}</a></p>
@@ -269,4 +283,5 @@ const names = computed(() => [...ws.listeners].reverse().slice(0, 50))
 .lose { color: var(--color-muted-foreground); }
 .share { display: grid; margin-top: var(--space-1); gap: var(--space-2); }
 .link { overflow-wrap: anywhere; }
+.span2 { grid-column: 1 / -1; }
 </style>
