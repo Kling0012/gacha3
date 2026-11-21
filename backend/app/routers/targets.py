@@ -5,6 +5,7 @@ from fastapi import APIRouter, Depends, HTTPException, status, Request, Response
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from app.models.target import Target
+from app.models.listener import Listener
 from typing import List
 
 from app.database import get_db
@@ -60,18 +61,21 @@ async def create_new_target(
     channel_id = None
     if target_data.discord is not None:
         # 名前の重複を先に確かめる（作れないリスナーのためにチャンネルだけ残さない）
-        from app.services.target import ensure_name_free
-        await ensure_name_free(db, project_id, target_data.name)
+        if target_data.listener_id is None:
+            from app.services.target import ensure_name_free
+            await ensure_name_free(db, project_id, target_data.name)
         from app.routers.discord_bot import channel_for_new_target
         channel_id = await channel_for_new_target(db, project_id, target_data.name, target_data.discord)
 
     target = await create_target(
         db=db,
         project_id=project_id,
-        name=target_data.name
+        name=target_data.name,
+        listener_id=target_data.listener_id,
     )
-    if channel_id:
-        target.discord_channel_id = channel_id
+    lis = await db.get(Listener, target.listener_id) if target.listener_id else None
+    if channel_id and lis is not None:
+        lis.discord_channel_id = channel_id
         await db.commit()
         await db.refresh(target)
 
@@ -91,7 +95,8 @@ async def create_new_target(
         updated_at=target.updated_at,
         prize_count=0,
         file_count=0,
-        discord_channel_id=target.discord_channel_id,
+        discord_channel_id=lis.discord_channel_id if lis is not None else None,
+        listener_id=target.listener_id,
     )
 
 
@@ -112,6 +117,8 @@ async def list_targets(
         )
 
     targets = await get_project_targets(db, project_id, include_archived)
+    lids = [t.listener_id for t in targets if t.listener_id]
+    channel_by_listener = dict((await db.execute(select(Listener.id, Listener.discord_channel_id).where(Listener.id.in_(lids)))).all()) if lids else {}
     total_pt_spent_by_target = await get_project_target_pt_totals(db, project_id)
 
     items = []
@@ -134,7 +141,8 @@ async def list_targets(
             prize_count=stats["prize_count"],
             file_count=stats["file_count"],
             total_pt_spent=total_pt_spent_by_target.get(t.id, 0),
-            discord_channel_id=t.discord_channel_id,
+            discord_channel_id=channel_by_listener.get(t.listener_id),
+            listener_id=t.listener_id,
         ))
 
     return TargetListResponse(items=items, total=len(items))
@@ -447,3 +455,24 @@ async def remove_common_file(
         prize_count=stats["prize_count"],
         file_count=stats["file_count"]
     )
+
+
+@router.get("/listeners")
+async def list_listeners(
+    include_archived: bool = False,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """配信者全体のリスナー（人、D1）。回す画面の名前欄はここから探す。project_ids はその人が参加しているプロジェクト。"""
+    q = select(Listener).where(Listener.owner_id == current_user.id)
+    if not include_archived:
+        q = q.where(Listener.is_archived == False)  # noqa: E712
+    people = (await db.scalars(q.order_by(Listener.id))).all()
+    joined: dict = {}
+    if people:
+        rows = (await db.execute(select(Target.listener_id, Target.project_id).where(
+            Target.listener_id.in_([p.id for p in people]), Target.is_archived == False))).all()  # noqa: E712
+        for lid, pid in rows:
+            joined.setdefault(lid, []).append(pid)
+    return {"items": [{"id": p.id, "name": p.name, "is_archived": p.is_archived, "discord_channel_id": p.discord_channel_id,
+                       "project_ids": sorted(joined.get(p.id, []))} for p in people]}

@@ -4,7 +4,7 @@ import BackLink from '../../components/BackLink.vue'
 import Icon from '../../components/Icon.vue'
 import Rarity from '../../components/Rarity.vue'
 import LoadError from '../../components/account/LoadError.vue'
-import { api, type GachaProgress, type GachaSet, type HistoryItem, type RollBody, type RollResponse, type Target } from '../../api/index.ts'
+import { api, type GachaProgress, type GachaSet, type HistoryItem, type RollBody, type RollResponse, type Target, type Person } from '../../api/index.ts'
 import { costForRolls } from '../../domain/pt.ts'
 import ListenerPicker from '../../components/ListenerPicker.vue'
 import { shareText } from '../../domain/draw.ts'
@@ -29,7 +29,10 @@ async function loadRecent() {
 // 引き方: 連数を打つ（pt は連数から記録する、2026-11-21）・コンプ
 type Mode = 'count' | 'comp'
 const name = ref('')
-const targetId = ref<number | null>(null)
+// 選んだ人: このプロジェクトの参加なら target の id（数）、まだ参加していない人なら `l<人の id>`（D1）
+const targetId = ref<number | string | null>(null)
+const people = ref<Person[]>([])
+const projectNames = ref(new Map<number, string>())
 const mode = ref<Mode>('count')
 const count = ref<number | null>(null)
 const haipos = ref(false)
@@ -41,6 +44,7 @@ const resultEl = ref<HTMLElement>()
 
 // 選んだリスナー（名前ではなく ID で持つ）。作るのは「新しく作る」を押したときだけ
 const target = computed(() => targets.value.find((t) => t.id === targetId.value))
+const person = computed(() => (typeof targetId.value === 'string' ? people.value.find((p) => `l${p.id}` === targetId.value) ?? null : null))
 const creating = ref(false)
 const dstate = ref<DiscordState | null>(null)
 const dpick = ref<DiscordForTarget | null>(null)
@@ -49,9 +53,9 @@ const bot = computed(() => !!dstate.value?.enabled && !!dstate.value.guild)
 const prog = ref<GachaProgress | null>(null)
 async function loadProgress() {
   if (!g.value) return
-  const tid = targetId.value
+  const tid = typeof targetId.value === 'number' ? targetId.value : null
   if (tid == null && g.value.draw_mode !== 'exhaustible_set') { prog.value = null; return }
-  try { const p = await api.progress(props.pid, props.sid, tid); if (targetId.value === tid) prog.value = p } catch { prog.value = null }
+  try { const p = await api.progress(props.pid, props.sid, tid); if ((typeof targetId.value === 'number' ? targetId.value : null) === tid) prog.value = p } catch { prog.value = null }
 }
 watch([targetId, g], loadProgress)
 // shortcut: 配ポスの使用済みはここに無いので、サーバーの 409 で知らせる（GachaRun のように前もって消さない）。
@@ -62,7 +66,7 @@ const quick = computed(() => [...new Set([1, 10, 11, ...(g.value?.bundles ?? [])
 // 記録される pt（1 回の値段×連数、まとめ買いがあれば一番安い組み合わせ）
 const cost = computed(() => (g.value && count.value ? costForRolls(count.value, g.value.pt_per_roll, g.value.bundles) : 0))
 const canDraw = computed(() => {
-  if (!g.value || !target.value || !g.value.prizes.length) return false
+  if (!g.value || !(target.value || person.value) || !g.value.prizes.length) return false
   if (mode.value === 'comp') return true
   return (count.value ?? 0) >= 1 || haipos.value
 })
@@ -74,6 +78,8 @@ watch(() => props.sid, async () => {
   g.value = null; loadErr.value = null; shown.value = null; last.value = null; error.value = ''
   try {
     const [s, ts, tags] = await Promise.all([api.getSet(props.pid, props.sid), api.listTargets(props.pid), api.listTags(props.pid)])
+    api.listPeople().then((ps) => (people.value = ps)).catch(() => (people.value = []))
+    api.myProjects().then((ps) => (projectNames.value = new Map(ps.map((p) => [p.id, p.name])))).catch(() => {})
     g.value = s; targets.value = ts; tagOrder.value = new Map(tags.map((t) => [t.id, t.sort_order]))
     api.discordState(props.pid).then((d) => (dstate.value = d)).catch(() => (dstate.value = null))
     await loadRecent()
@@ -95,11 +101,20 @@ async function createListener(n: string) {
 async function draw() {
   error.value = ''; nameError.value = ''
   if (!g.value || busy.value) return
-  const t = target.value
-  if (!t) { nameError.value = name.value.trim() ? 'リスナーを選ぶか、新しく作ってください' : 'リスナーの名前を入れてください'; return }
+  let t = target.value
+  const joining = !t ? person.value : null
+  if (!t && !joining) { nameError.value = name.value.trim() ? 'リスナーを選ぶか、新しく作ってください' : 'リスナーの名前を入れてください'; return }
   if (!canDraw.value) { error.value = '連数を入れてください'; return }
+  // 試しは記録しないので、まだこのプロジェクトにいない人の参加も作らない
+  if (joining && trial.value) { error.value = `${joining.name} さんはまだこのプロジェクトにいません。試しで引くときは、このプロジェクトの人を選んでください`; return }
   busy.value = true
   try {
+    if (joining) {
+      // その人がこのプロジェクトに初めて出る: 参加の記録だけ作る（人は作らない、D1）
+      t = await api.createTarget(props.pid, joining.name, null, joining.id)
+      targets.value = [t, ...targets.value]; targetId.value = t.id
+    }
+    if (!t) return
     let body: RollBody
     if (mode.value === 'comp') body = { target_id: t.id, comp: true }
     else body = count.value ? { target_id: t.id, count: count.value, haipos: haipos.value } : { target_id: t.id, haipos: true }
@@ -164,7 +179,12 @@ const draws = computed(() => {
   return [...m.values()].slice(0, 8)
 })
 const time = (iso: string) => new Date(iso).toLocaleTimeString('ja-JP', { hour: '2-digit', minute: '2-digit' })
-const pickItems = computed(() => targets.value.map((t) => ({ id: t.id, name: t.name })))
+// このプロジェクトの人を先に、まだ参加していない人（配信者の他のプロジェクトの人）を後ろに
+const pickItems = computed(() => {
+  const here = new Set(targets.value.map((t) => t.listener_id).filter((x) => x != null))
+  return [...targets.value.map((t) => ({ id: t.id as number | string, name: t.name })),
+    ...people.value.filter((p) => !here.has(p.id)).map((p) => ({ id: `l${p.id}`, name: p.name, sub: p.project_ids.map((x) => projectNames.value.get(x)).filter(Boolean).join('・') || 'ほかのプロジェクト' }))]
+})
 const lineHint = computed(() => [remaining.value != null ? `残り ${num(remaining.value)} 回` : '', pities.value.length ? `次の天井まで: ${pities.value.map((p) => `${p.label} あと ${num(p.left)} ${p.unit}`).join('、')}` : ''].filter(Boolean).join(' · '))
 </script>
 
@@ -249,7 +269,7 @@ const lineHint = computed(() => [remaining.value != null ? `残り ${num(remaini
           <template v-if="haipos && mode !== 'comp'"><span class="muted"> + 配ポス {{ g.haipos_free_rolls }}回</span></template>
         </p>
         <p class="err" role="alert"><template v-if="error"><Icon name="alert" size="sm" />{{ error }}</template></p>
-        <button class="btn primary big" type="submit" form="draw-form" :disabled="busy || !target" :aria-busy="busy">{{ busy ? '引いています…' : '引く' }}</button>
+        <button class="btn primary big" type="submit" form="draw-form" :disabled="busy || !(target || person)" :aria-busy="busy">{{ busy ? '引いています…' : '引く' }}</button>
       </div>
     </div>
   </main>

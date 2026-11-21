@@ -57,42 +57,36 @@ async def get_project_targets(
     return list(result.scalars().all())
 
 
-async def find_same_name(db: AsyncSession, project_id: int, name: str, exclude_id: Optional[int] = None) -> Optional[Target]:
-    """有効なリスナーのうち、空白・全角半角・大文字小文字の違いを除いて同じ名前の人（2026-11-21）。"""
-    key = name_key(name)
-    rows = (await db.execute(select(Target).where(Target.project_id == project_id, Target.is_archived == False))).scalars().all()  # noqa: E712
-    return next((t for t in rows if t.id != exclude_id and name_key(t.name) == key), None)
-
-
 async def ensure_name_free(db: AsyncSession, project_id: int, name: str, exclude_id: Optional[int] = None) -> None:
-    if not name_key(name):
-        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="リスナーの名前を入れてください")
-    same = await find_same_name(db, project_id, name, exclude_id)
-    if same is not None:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail=f"「{same.name}」と同じ名前のリスナーがいます。その人を選ぶか、別の名前にしてください。",
-        )
+    """同じ名前の判定は配信者全体の「人」で（D1）。exclude_id は target の id（その人自身は除く）。"""
+    from app.services.listeners import ensure_listener_name_free, project_owner_id
+    lid = None
+    if exclude_id is not None:
+        lid = await db.scalar(select(Target.listener_id).where(Target.id == exclude_id))
+    await ensure_listener_name_free(db, await project_owner_id(db, project_id), name, exclude_id=lid)
 
 
 async def create_target(
     db: AsyncSession,
     project_id: int,
-    name: str
+    name: str,
+    listener_id: Optional[int] = None,
 ) -> Target:
-    """Create a new target with a unique name in the project."""
-    await ensure_name_free(db, project_id, name)
-
-    target = Target(
-        project_id=project_id,
-        name=name,
-        dl_token=Target.generate_dl_token()
-    )
-
-    db.add(target)
+    """このプロジェクトにリスナーを足す。listener_id があれば既にいる人の参加、無ければ新しい人を作る。"""
+    from app.models.listener import Listener
+    from app.services.listeners import add_listener, join_project, project_owner_id
+    owner = await project_owner_id(db, project_id)
+    if listener_id is not None:
+        lis = await db.get(Listener, listener_id)
+        if lis is None or lis.owner_id != owner:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="リスナーが見つかりません")
+        target = await join_project(db, project_id, lis)
+    else:
+        lis = await add_listener(db, owner, name)
+        target = Target(project_id=project_id, name=name, dl_token=Target.generate_dl_token(), listener_id=lis.id)
+        db.add(target)
     await db.commit()
     await db.refresh(target)
-
     return target
 
 
@@ -102,27 +96,21 @@ async def update_target_name(
     new_name: str,
     project_id: Optional[int] = None
 ) -> Target:
-    """Update a target's name. Optionally validate target belongs to project."""
+    """名前を変える。名前は人の物なので、その人の他のプロジェクトの名前もそろう。"""
+    from app.models.listener import Listener
+    from app.services.listeners import rename_listener
     target = await get_target_by_id(db, target_id, project_id)
-
     if not target:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="対象者が見つかりません"
-        )
-
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="対象者が見つかりません")
     if target.is_archived:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="アーカイブされた対象者の名前は変更できません"
-        )
-
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="アーカイブされた対象者の名前は変更できません")
     await ensure_name_free(db, target.project_id, new_name, exclude_id=target_id)
-
+    lis = await db.get(Listener, target.listener_id) if target.listener_id else None
+    if lis is not None:
+        await rename_listener(db, lis, new_name)
     target.name = new_name
     await db.commit()
     await db.refresh(target)
-
     return target
 
 
@@ -164,6 +152,15 @@ async def archive_target(
     # Invalidate DL token by replacing with a new random token
     # (old DL URL stops working; "invalidated_" prefix was causing VARCHAR(64) overflow)
     target.dl_token = Target.generate_dl_token()
+
+    # 人（D1）: 他のプロジェクトに有効な参加が残っていなければ、人もアーカイブ（名前が空き、検索に出なくなる）
+    if target.listener_id:
+        from app.models.listener import Listener
+        await db.flush()
+        left = await db.scalar(select(func.count(Target.id)).where(Target.listener_id == target.listener_id, Target.is_archived == False))  # noqa: E712
+        lis = await db.get(Listener, target.listener_id)
+        if lis is not None and not left:
+            lis.is_archived, lis.archived_at = True, target.archived_at
 
     await db.commit()
     await db.refresh(target)

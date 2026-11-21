@@ -5,7 +5,7 @@ import { computed, watch } from 'vue'
 import Icon from './Icon.vue'
 import { nameKey, sameName, searchNames } from '../domain/names.ts'
 
-type Item = { id: string | number; name: string }
+type Item = { id: string | number; name: string; sub?: string }
 const props = defineProps<{ items: Item[]; busy?: boolean; error?: string; hint?: string }>()
 const query = defineModel<string>('query', { default: '' })
 const selected = defineModel<string | number | null>('selected', { default: null })
@@ -39,7 +39,7 @@ function onEnter() { if (!current.value && matches.value.length === 1) pick(matc
     <span v-if="hint" class="hint num">{{ hint }}</span>
     <span id="lp-err" class="err" role="alert"><template v-if="error"><Icon name="alert" size="sm" />{{ error }}</template></span>
     <ul v-if="matches.length" class="lp-list" aria-label="見つかったリスナー">
-      <li v-for="x in matches" :key="x.id"><button class="lp-item" type="button" @click="pick(x)">{{ x.name }}</button></li>
+      <li v-for="x in matches" :key="x.id"><button class="lp-item" type="button" @click="pick(x)">{{ x.name }}<span v-if="x.sub" class="lp-sub">{{ x.sub }}</span></button></li>
     </ul>
     <div v-if="canCreate" class="lp-new">
       <button class="btn" type="button" :disabled="busy" @click="emit('create', query)"><Icon name="plus" size="sm" />「{{ query }}」を新しく作る</button>
@@ -53,6 +53,7 @@ function onEnter() { if (!current.value && matches.value.length === 1) pick(matc
 .lp-list { list-style: none; margin: 0; padding: var(--space-1) 0; max-height: 240px; overflow-y: auto; border: 1px solid var(--color-border); border-radius: var(--radius-lg); background: var(--color-card); }
 .lp-item { display: block; width: 100%; min-height: 44px; padding: 0 var(--space-4); text-align: left; background: none; border: 0; font: inherit; font-weight: 600; color: var(--color-foreground); cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .lp-item:hover, .lp-item:focus-visible { background: var(--color-muted); }
+.lp-sub { margin-left: var(--space-2); font-size: var(--text-sm); font-weight: 400; color: var(--color-muted-foreground); }
 .lp-cur { display: inline-flex; align-items: center; gap: 4px; font-weight: 600; color: var(--color-foreground); }
 .lp-new { display: grid; gap: var(--space-2); margin-top: var(--space-1); }
 .lp-new > .btn { justify-self: start; }

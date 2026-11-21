@@ -21,10 +21,8 @@ class Target(Base):
     archived_at = Column(DateTime(timezone=True), nullable=True)
     archived_name = Column(String(255), nullable=True)  # Original name when archived (with date suffix)
     receive_last_opened_at = Column(DateTime(timezone=True), nullable=True)
-    # Bot の送り先（そのリスナーの個人チャンネル。リスナーを作るときに付ける、#114・#115）
-    discord_channel_id = Column(String(32), nullable=True)
-    discord_last_sent_at = Column(DateTime(timezone=True), nullable=True)
-    discord_last_error = Column(String(200), nullable=True)
+    # 「人」（D1）。Discord の送り先・名前の重複の判定は人の側（listeners）
+    listener_id = Column(Integer, ForeignKey("listeners.id"), nullable=True, index=True)
     common_files = Column(JSON, nullable=True, default=list)  # List of file IDs added as "common files" (not from gacha)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     updated_at = Column(DateTime(timezone=True), onupdate=func.now())
@@ -33,6 +31,7 @@ class Target(Base):
     project = relationship("Project", back_populates="targets", lazy="raise")
     gacha_rolls = relationship("GachaRoll", back_populates="target", lazy="raise")
     distributions = relationship("Distribution", back_populates="target", lazy="raise")
+    listener = relationship("Listener", back_populates="targets", lazy="raise")
 
     @staticmethod
     def generate_dl_token() -> str:

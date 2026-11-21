@@ -68,8 +68,11 @@ export interface Target {
   id: number; project_id: number; name: string; dl_token: string; dl_url: string | null; is_archived: boolean
   archived_at: Iso | null; archived_name: string | null; created_at: Iso; updated_at: Iso | null
   prize_count: number; file_count: number; total_pt_spent: number; receive_last_opened_at: Iso | null
-  discord_channel_id?: string | null // Bot の送り先（リスナーを作るときに付ける、#114）
+  discord_channel_id?: string | null // Bot の送り先（人に付く、D3）
+  listener_id?: number | null // 「人」（D1）
 }
+/** 配信者全体のリスナー（人、D1）。project_ids は参加しているプロジェクト */
+export interface Person { id: number; name: string; is_archived: boolean; discord_channel_id: string | null; project_ids: number[] }
 // ---- Discord の Bot（#113〜#116）
 export interface DiscordState { enabled: boolean; guild: { id: string; name: string | null } | null; invite_url: string | null; can_create: boolean }
 export interface DiscordChannel { id: string; name: string; parent_id: string | null; category: string | null }
@@ -150,7 +153,8 @@ export interface Api {
 
   // リスナー
   /** GET /api/projects/{pid}/targets?include_archived= */ listTargets(pid: number, include_archived?: boolean): Promise<Target[]>
-  /** POST /api/projects/{pid}/targets */ createTarget(pid: number, name: string, discord?: DiscordForTarget | null): Promise<Target>
+  /** POST /api/projects/{pid}/targets（listenerId: 既にいる人をこのプロジェクトに参加させる） */ createTarget(pid: number, name: string, discord?: DiscordForTarget | null, listenerId?: number): Promise<Target>
+  /** GET /api/listeners */ listPeople(): Promise<Person[]>
   // Discord の Bot（#113〜#116）
   discordState(pid: number): Promise<DiscordState>
   discordLink(code: string, state: string): Promise<{ project_id: number; guild: { id: string; name: string } }>

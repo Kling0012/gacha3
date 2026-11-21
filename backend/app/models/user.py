@@ -1,7 +1,7 @@
 """
 User model.
 """
-from sqlalchemy import Column, Integer, String, DateTime, Boolean, BigInteger
+from sqlalchemy import Column, Integer, String, DateTime, Boolean, BigInteger, JSON
 from sqlalchemy.orm import relationship
 from sqlalchemy.sql import func
 from app.database import Base
@@ -25,6 +25,10 @@ class User(Base):
     failed_login_attempts = Column(Integer, default=0, nullable=False)
     locked_until = Column(DateTime(timezone=True), nullable=True)
 
+    # Discord の Bot をつないだサーバーとチャンネルを作るカテゴリ（配信者に 1 つ、D3）
+    discord_guild_id = Column(String(32), nullable=True)
+    discord_guild_name = Column(String(100), nullable=True)
+    discord_category_ids = Column(JSON, nullable=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     updated_at = Column(DateTime(timezone=True), onupdate=func.now())
 

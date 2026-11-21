@@ -58,7 +58,7 @@ async def test_per_draw_include_haipos(client, test_user_token):
     h = {"Authorization": f"Bearer {test_user_token}"}
     for inc in (False, True):
         pid = (await client.post("/api/projects", json={"name": f"p{inc}"}, headers=h)).json()["id"]
-        tid = (await client.post(f"/api/projects/{pid}/targets", json={"name": "みるく"}, headers=h)).json()["id"]
+        tid = (await client.post(f"/api/projects/{pid}/targets", json={"name": f"みるく{inc}"}, headers=h)).json()["id"]  # 名前は配信者全体で 1 人（D1）
 
         def rules(n, ssr, common, rare, inc=inc):
             rule = {"type": "per_draw", "index": 0, "draw_count": 3, "minimum_count": 1, "tag_ids": [ssr["id"]]}
