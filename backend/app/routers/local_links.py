@@ -62,7 +62,9 @@ async def publish_local_draws(data: LocalLinkRequest, current_user: User = Depen
 
     target = await db.scalar(select(Target).where(Target.project_id == project.id, Target.name == data.listener_name.strip(), Target.is_archived.is_(False)))
     if target is None:
-        target = Target(project_id=project.id, name=data.listener_name.strip(), dl_token=Target.generate_dl_token())
+        from app.services.listeners import add_listener
+        lis = await add_listener(db, current_user.id, data.listener_name.strip(), check=False)  # 名前でまとめない（D1）
+        target = Target(project_id=project.id, name=data.listener_name.strip(), dl_token=Target.generate_dl_token(), listener_id=lis.id)
         db.add(target)
         await db.flush()
 

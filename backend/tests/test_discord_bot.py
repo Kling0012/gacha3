@@ -1,6 +1,14 @@
 """Discord の Bot（#113〜#116）。Discord の API は差し替える。"""
 import pytest
 
+
+from app.models.listener import Listener  # noqa: E402
+
+
+async def _owner(db, project):
+    from app.models.user import User
+    return await db.get(User, project.created_by)
+
 from app.config import settings
 from app.services import discord, discord_bot as bot
 
@@ -128,7 +136,7 @@ async def test_create_target_with_discord(client, test_user_token, test_project,
     url = f"/api/projects/{pid}/targets"
     # 招待前は付けられない
     assert (await client.post(url, json={"name": "a", "discord": {"channel_id": "51"}}, headers=h)).status_code == 409
-    test_project.discord_guild_id = GUILD
+    (await _owner(db_session, test_project)).discord_guild_id = GUILD
     await db_session.commit()
     # どちらか片方だけ
     assert (await client.post(url, json={"name": "a", "discord": {}}, headers=h)).status_code == 422
@@ -142,7 +150,7 @@ async def test_create_target_with_discord(client, test_user_token, test_project,
     # 新しく作る: カテゴリ未選択なら作らず、リスナーも作らない
     r = await client.post(url, json={"name": "こはる", "discord": {"create": True}}, headers=h)
     assert r.status_code == 409 and "カテゴリ" in r.json()["detail"]
-    test_project.discord_category_ids = ["50"]
+    (await _owner(db_session, test_project)).discord_category_ids = ["50"]
     await db_session.commit()
     before = len([c for c in calls if c[0] == "POST" and c[1].endswith("/channels")])
     # 名前が重複なら Discord を触らない
@@ -169,7 +177,8 @@ async def test_create_full_categories(client, test_user_token, test_project, db_
             return 200, full
         return await orig(method, path, **kw)
     monkeypatch.setattr(bot, "_request", req)
-    test_project.discord_guild_id, test_project.discord_category_ids = GUILD, ["50"]
+    (await _owner(db_session, test_project)).discord_guild_id = GUILD
+    (await _owner(db_session, test_project)).discord_category_ids = ["50"]
     await db_session.commit()
     h = {"Authorization": f"Bearer {test_user_token}"}
     r = await client.post(f"/api/projects/{test_project.id}/targets", json={"name": "いっぱい", "discord": {"create": True}}, headers=h)
@@ -192,7 +201,7 @@ async def test_roll_sends_to_linked_only(client, test_user_token, test_project, 
     from app.models.target import Target
     h = {"Authorization": f"Bearer {test_user_token}"}
     pid = test_project.id
-    test_project.discord_guild_id = GUILD
+    (await _owner(db_session, test_project)).discord_guild_id = GUILD
     await db_session.commit()
     url = f"/api/projects/{pid}/targets"
     linked = (await client.post(url, json={"name": "みるく", "discord": {"channel_id": "51"}}, headers=h)).json()
@@ -209,13 +218,13 @@ async def test_roll_sends_to_linked_only(client, test_user_token, test_project, 
     (m, path, body, _), = posts()
     assert path == "/channels/51/messages" and body["allowed_mentions"] == {"parse": []}
     assert "壁紙 ×2" in body["embeds"][0]["description"] and "/dl/" in str(body)
-    t = await db_session.get(Target, linked["id"])
+    t = await db_session.get(Listener, linked["listener_id"])  # 送った記録は人に残る（D3）
     await db_session.refresh(t)
     assert t.discord_last_sent_at is not None and t.discord_last_error is None
     # 失敗は記録する（抽選は取り消さない）
     r = await client.post(f"{base}/roll", json={"target_id": broken["id"], "count": 1}, headers=h)
     assert r.status_code == 200
-    t = await db_session.get(Target, broken["id"])
+    t = await db_session.get(Listener, broken["listener_id"])  # 送った記録は人に残る（D3）
     await db_session.refresh(t)
     assert t.discord_last_error and t.discord_last_sent_at is None
 
@@ -228,7 +237,7 @@ async def test_link_existing_target(client, test_user_token, test_other_user_tok
     url = f"/api/projects/{pid}/targets/{t['id']}/discord-channel"
     # 招待前は結べない（外すのはできる）
     assert (await client.put(url, json={"discord": {"channel_id": "51"}}, headers=h)).status_code == 409
-    test_project.discord_guild_id = GUILD
+    (await _owner(db_session, test_project)).discord_guild_id = GUILD
     await db_session.commit()
     assert (await client.put(url, json={"discord": {"channel_id": "51"}}, headers={"Authorization": f"Bearer {test_other_user_token}"})).status_code == 403
     assert (await client.put(url, json={"discord": {"channel_id": "54"}}, headers=h)).status_code == 422  # ボイスは不可
@@ -239,7 +248,7 @@ async def test_link_existing_target(client, test_user_token, test_other_user_tok
     assert (await client.put(url, json={"discord": None}, headers=h)).json()["discord_channel_id"] is None
     assert not any(c[0] == "DELETE" for c in calls)
     # 新しく作る: リスナー名で
-    test_project.discord_category_ids = ["50"]
+    (await _owner(db_session, test_project)).discord_category_ids = ["50"]
     await db_session.commit()
     assert (await client.put(url, json={"discord": {"create": True}}, headers=h)).json()["discord_channel_id"] == "60"
     body = [c for c in calls if c[0] == "POST" and c[1].endswith("/channels")][-1][2]

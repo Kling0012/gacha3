@@ -139,14 +139,14 @@ async def post_message(channel_id: str, payload: dict) -> int:
     return status
 
 
-async def send_and_record(target_id: int, channel_id: str, payload: dict) -> None:
-    """回した後（応答の後）に送って、結果をリスナーに記録する。失敗しても抽選は取り消さない。"""
+async def send_and_record(listener_id: int, channel_id: str, payload: dict) -> None:
+    """回した後（応答の後）に送って、結果を人（listeners）に記録する。失敗しても抽選は取り消さない。"""
     from app.database import async_session_maker
-    from app.models.target import Target
+    from app.models.listener import Listener
 
     status = await post_message(channel_id, payload)
     async with async_session_maker() as db:
-        t = await db.get(Target, target_id)
+        t = await db.get(Listener, listener_id)
         if t is None:
             return
         if 200 <= status < 300:
@@ -238,15 +238,19 @@ async def create_personal_channel(guild_id: str, category_ids: list, listener_na
 async def send_if_set(project_id: int, target_id: int, payload: dict) -> None:
     """回した後（応答の後）: 送り先があれば送る。結果はリスナーに記録。チャンネルは作らない。"""
     from app.database import async_session_maker
+    from app.models.listener import Listener
     from app.models.project import Project
     from app.models.target import Target
+    from app.models.user import User
 
     async with async_session_maker() as db:
         p = await db.get(Project, project_id)
         t = await db.get(Target, target_id)
-        if p is None or t is None or not p.discord_guild_id:
+        if p is None or t is None or not t.listener_id:
             return
-        if not t.discord_channel_id:
+        u = await db.get(User, p.created_by)
+        lis = await db.get(Listener, t.listener_id)
+        if u is None or lis is None or not u.discord_guild_id or not lis.discord_channel_id:
             return
-        cid = t.discord_channel_id
-    await send_and_record(target_id, cid, payload)
+        lid, cid = lis.id, lis.discord_channel_id
+    await send_and_record(lid, cid, payload)

@@ -25,6 +25,8 @@ class TargetCreate(BaseModel):
     name: str = Field(..., min_length=1, max_length=255, description="対象者名")
     # Bot をつないだプロジェクトだけ: 送り先の Discord チャンネル（#114）。無ければ付けない
     discord: Optional[DiscordForTarget] = None
+    # 既にいる人（D1）をこのプロジェクトに参加させるとき。無ければ新しい人を作る
+    listener_id: Optional[int] = None
 
 
 class TargetUpdate(BaseModel):
@@ -48,7 +50,8 @@ class TargetResponse(BaseModel):
     prize_count: int = 0  # Number of prizes won
     file_count: int = 0   # Number of unique files won
     total_pt_spent: int = 0
-    discord_channel_id: Optional[str] = None  # Bot の送り先（#114）
+    discord_channel_id: Optional[str] = None  # Bot の送り先（#114）。人（listeners）の値
+    listener_id: Optional[int] = None  # 「人」（D1）
 
     class Config:
         from_attributes = True

@@ -1,0 +1,37 @@
+"""Listener（「人」）: 配信者ごとのリスナー（D1、2026-11-21 利用者決定）。
+
+targets は「その人がそのプロジェクトに参加した記録」（受け取りリンク・記録はそのまま）。
+名前で勝手にまとめない。まとめるのは配信者が選んだときだけ（targets.listener_id を寄せる）。
+"""
+import secrets
+
+from sqlalchemy import Boolean, Column, DateTime, ForeignKey, Integer, String
+from sqlalchemy.orm import relationship
+from sqlalchemy.sql import func
+
+from app.database import Base
+
+
+class Listener(Base):
+    __tablename__ = "listeners"
+
+    id = Column(Integer, primary_key=True, index=True)
+    owner_id = Column(Integer, ForeignKey("users.id"), nullable=False, index=True)
+    name = Column(String(255), nullable=False)
+    name_key = Column(String(255), nullable=False, index=True)  # 比べ方（services/names.name_key）
+    # 全プロジェクト分を 1 本で見る受け取りリンク（D2）
+    dl_token = Column(String(64), unique=True, index=True, nullable=False)
+    # Discord の送り先（人に付く、D3。サーバーは users の側）
+    discord_channel_id = Column(String(32), nullable=True)
+    discord_last_sent_at = Column(DateTime(timezone=True), nullable=True)
+    discord_last_error = Column(String(200), nullable=True)
+    is_archived = Column(Boolean, default=False, nullable=False)
+    archived_at = Column(DateTime(timezone=True), nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+    updated_at = Column(DateTime(timezone=True), onupdate=func.now())
+
+    targets = relationship("Target", back_populates="listener", lazy="raise")
+
+    @staticmethod
+    def generate_dl_token() -> str:
+        return secrets.token_urlsafe(48)

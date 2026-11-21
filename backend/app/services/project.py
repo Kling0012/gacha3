@@ -181,12 +181,16 @@ async def import_local_payload(
         if missing_file_ids:
             raise HTTPException(status_code=422, detail="存在しないファイル参照があります")
 
+    from app.services.listeners import add_listener, project_owner_id
+    owner_id = await project_owner_id(db, project_id)
     for listener_data in payload.listeners:
+        lis = await add_listener(db, owner_id, listener_data.name, check=False)  # 名前でまとめない（D1）
         db.add(
             Target(
                 project_id=project_id,
                 name=listener_data.name,
                 dl_token=Target.generate_dl_token(),
+                listener_id=lis.id,
             )
         )
 
@@ -293,10 +297,13 @@ async def import_local_project(
 
     listener_id_map = {}
     for listener_data in payload.listeners:
+        from app.services.listeners import add_listener
+        lis = await add_listener(db, user_id, listener_data.name, check=False)  # 名前でまとめない（D1）
         listener = Target(
             project_id=project.id,
             name=listener_data.name,
             dl_token=Target.generate_dl_token(),
+            listener_id=lis.id,
         )
         db.add(listener)
         await db.flush()
