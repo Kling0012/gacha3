@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import SortTh from '../SortTh.vue'
+import { sortBy } from '../../domain/sort.ts'
 import { computed, onMounted, ref } from 'vue'
 import { useWide } from '../../composables/wide.ts'
 import Icon from '../Icon.vue'
@@ -10,7 +12,7 @@ import { dateText, errText, num } from './util.ts'
 
 const props = defineProps<{ pid: number }>()
 const wide = useWide()
-const sort = ref<'new' | 'name' | 'pt' | 'prizes'>('new')
+const sort = ref('created_at:desc') // 表の見出し（D15）とスマホの並びの選択で共有
 const onlyUnopened = ref(false)
 const all = ref<Target[] | null>(null)
 const lastRoll = ref(new Map<number, string>())
@@ -58,10 +60,7 @@ const archived = computed(() => (all.value ?? []).filter((t) => t.is_archived))
 const shown = computed(() => {
   let list = nameKey(q.value) ? searchNames(active.value, q.value) : [...active.value]
   if (onlyUnopened.value) list = list.filter((t) => unopened(t))
-  if (sort.value === 'name') list.sort((a, b) => nameKey(a.name).localeCompare(nameKey(b.name), 'ja'))
-  else if (sort.value === 'pt') list.sort((a, b) => b.total_pt_spent - a.total_pt_spent)
-  else if (sort.value === 'prizes') list.sort((a, b) => b.prize_count - a.prize_count)
-  return list
+  return sortBy(list, sort.value, (t, k) => (k === 'name' ? nameKey(t.name) : k === 'pt' ? t.total_pt_spent : k === 'prizes' ? t.prize_count : k === 'opened' ? (unopened(t) ? 0 : 1) : t.created_at))
 })
 const unopenedCount = computed(() => active.value.filter((t) => unopened(t)).length)
 const ptTotal = computed(() => active.value.reduce((a, t) => a + t.total_pt_spent, 0))
@@ -98,7 +97,6 @@ async function copy(t: Target) {
     <div v-if="wide && active.length" class="tools">
       <label class="field q">名前で探す<input v-model="q" type="search" autocomplete="off" /></label>
       <div class="row sorts">
-        <label class="field">並び<select v-model="sort"><option value="new">新しい順</option><option value="name">名前</option><option value="pt">pt が多い</option><option value="prizes">景品が多い</option></select></label>
         <label class="check"><input v-model="onlyUnopened" type="checkbox" />未開封だけ</label>
       </div>
     </div>
@@ -107,7 +105,7 @@ async function copy(t: Target) {
     <div v-else-if="wide && shown.length" class="tablewrap">
       <table class="tbl">
         <caption class="sr-only">リスナー</caption>
-        <thead><tr><th scope="col">名前</th><th scope="col" class="r">景品</th><th scope="col" class="r">pt</th><th scope="col">受け取り</th><th scope="col">登録日</th><th scope="col"><span class="sr-only">操作</span></th></tr></thead>
+        <thead><tr><SortTh v-model="sort" k="name" label="名前" /><SortTh v-model="sort" k="prizes" label="景品" first="desc" right /><SortTh v-model="sort" k="pt" label="pt" first="desc" right /><SortTh v-model="sort" k="opened" label="受け取り" /><SortTh v-model="sort" k="created_at" label="登録日" first="desc" /><th scope="col"><span class="sr-only">操作</span></th></tr></thead>
         <tbody>
           <template v-for="t in shown" :key="t.id">
             <tr :class="{ on: openId === t.id }">
