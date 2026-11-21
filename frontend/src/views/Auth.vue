@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import TermsBox from '../components/TermsBox.vue'
 import { computed, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import BackLink from '../components/BackLink.vue'
@@ -21,9 +22,11 @@ const error = ref('')
 const busy = ref(false)
 const showPw = ref(false)
 const step = ref<'form' | 'import'>('form')
+const agreed = ref(false)
 
 async function submit() {
   error.value = ''
+  if (props.mode === 'signup' && !agreed.value) { error.value = '利用規約とプライバシーポリシーに同意してください'; return }
   busy.value = true
   try {
     user.value = props.mode === 'signup'
@@ -78,8 +81,8 @@ async function doImport() {
       </label>
       <RouterLink v-if="mode === 'login'" class="btn quiet forgot" :to="{ path: '/forgot', query: email ? { email } : {} }">パスワードを忘れた</RouterLink>
       <p v-if="error" class="err" role="alert"><Icon name="alert" size="sm" />{{ error }}</p>
+      <TermsBox v-if="mode === 'signup'" v-model="agreed" :invalid="!!error && !agreed" />
       <button class="btn primary big" type="submit" :disabled="busy">{{ mode === 'signup' ? '登録する' : 'ログイン' }}</button>
-      <p v-if="mode === 'signup'" class="small muted center">登録すると<RouterLink to="/privacy">プライバシーポリシー</RouterLink>に同意したことになります</p>
       <p class="small muted center">
         <RouterLink v-if="mode === 'signup'" class="btn quiet" :to="{ path: '/login', query: route.query }">アカウントがある</RouterLink>
         <RouterLink v-else-if="registrationOpen" class="btn quiet" :to="{ path: '/signup', query: route.query }">アカウントを作る</RouterLink>
