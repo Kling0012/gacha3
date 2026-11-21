@@ -268,6 +268,16 @@ async function setLoseMessage(v: string) {
 async function copy() {
   try { const c = await api.copySet(props.pid, props.sid); toast(`「${c.name}」を作りました`); router.push(`/p/${props.pid}/g/${c.id}`) } catch (e) { toast(errText(e, '複製できませんでした')) }
 }
+async function finish() {
+  if (!g.value || !confirm(`「${g.value.name}」を終えます。回せなくなります（受け取りリンクと記録はそのまま）`)) return
+  try {
+    await api.finishSet(props.pid, props.sid); await reload()
+    toast('終えました', { label: '元に戻す', run: () => void api.reopenSet(props.pid, props.sid).then(reload).catch((e) => toast(errText(e, '戻せませんでした'))) })
+  } catch (e) { toast(errText(e, '終えられませんでした')) }
+}
+async function reopen() {
+  try { await api.reopenSet(props.pid, props.sid); await reload(); toast('回せるように戻しました') } catch (e) { toast(errText(e, '戻せませんでした')) }
+}
 async function del() {
   if (!g.value || !confirm(`「${g.value.name}」と引いた記録を消します`)) return
   try { await api.deleteSet(props.pid, props.sid); toast('消しました'); router.replace(`/p/${props.pid}/sets`) } catch (e) { toast(errText(e, '消せませんでした')) }
@@ -279,7 +289,8 @@ async function del() {
     <header class="bar">
       <BackLink :to="`/p/${pid}/sets`" label="ガチャ設定へ" />
       <h1>{{ g?.name || 'ガチャ' }}</h1>
-      <RouterLink v-if="g" class="btn primary" :to="`/p/${pid}/g/${sid}/run`"><Icon name="play" size="sm" />回す</RouterLink>
+      <span v-if="g?.status === 'distributed'" class="badge">終了</span>
+      <RouterLink v-else-if="g" class="btn primary" :to="`/p/${pid}/g/${sid}/run`"><Icon name="play" size="sm" />回す</RouterLink>
     </header>
 
     <LoadError v-if="loadErr" :error="loadErr" />
@@ -537,6 +548,8 @@ async function del() {
 
       <div class="grid2 foot">
         <button class="btn quiet" type="button" @click="copy"><Icon name="copy" size="sm" />複製</button>
+        <button v-if="g.status === 'distributed'" class="btn quiet" type="button" @click="reopen">回せるように戻す</button>
+        <button v-else class="btn quiet" type="button" @click="finish">このガチャを終える</button>
         <button class="btn quiet danger" type="button" @click="del"><Icon name="trash" size="sm" />このガチャを消す</button>
       </div>
     </div>

@@ -277,7 +277,7 @@ export const http: Api = {
 
   // ガチャ
   async listSets(pid) {
-    const [r, tags] = await Promise.all([get<{ items: Json[] }>(`/api/projects/${pid}/gacha-sets`), http.listTags(pid)])
+    const [r, tags] = await Promise.all([get<{ items: Json[] }>(`/api/projects/${pid}/gacha-sets?include_distributed=true`), http.listTags(pid)])
     return r.items.map((s) => setFromServer(s, tags)).sort((a, b) => b.created_at.localeCompare(a.created_at))
   },
   async getSet(pid, sid) {
@@ -296,6 +296,9 @@ export const http: Api = {
   },
   async copySet(pid, sid) { const s = await post<Json>(`/api/projects/${pid}/gacha-sets/${sid}/copy`); return http.getSet(pid, s.id as number) },
   deleteSet: (pid, sid) => del(`/api/projects/${pid}/gacha-sets/${sid}`),
+  async finishSet(pid, sid) { await post(`/api/projects/${pid}/gacha-sets/${sid}/archive`) },
+  async reopenSet(pid, sid) { await post(`/api/projects/${pid}/gacha-sets/${sid}/activate`) },
+  finishProject: (pid) => post(`/api/projects/${pid}/finish`),
   async addPrize(pid, sid, body) {
     const b = { ...body }
     if (!b.is_lose && !b.file_id) b.file_id = await textFileFor(pid, b.name?.trim() || '景品')
