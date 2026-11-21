@@ -35,6 +35,7 @@ function onEnter() { if (!current.value && matches.value.length === 1) pick(matc
       <input v-model="query" name="listener" type="search" autocomplete="off" maxlength="40" enterkeyhint="search"
         :aria-invalid="!!error" aria-describedby="lp-err" @keydown.enter.prevent="onEnter" />
     </label>
+    <span v-if="current" class="lp-cur small"><Icon name="check" size="sm" />{{ current.name }}</span>
     <span v-if="hint" class="hint num">{{ hint }}</span>
     <span id="lp-err" class="err" role="alert"><template v-if="error"><Icon name="alert" size="sm" />{{ error }}</template></span>
     <ul v-if="matches.length" class="lp-list" aria-label="見つかったリスナー">
@@ -52,6 +53,7 @@ function onEnter() { if (!current.value && matches.value.length === 1) pick(matc
 .lp-list { list-style: none; margin: 0; padding: var(--space-1) 0; max-height: 240px; overflow-y: auto; border: 1px solid var(--color-border); border-radius: var(--radius-lg); background: var(--color-card); }
 .lp-item { display: block; width: 100%; min-height: 44px; padding: 0 var(--space-4); text-align: left; background: none; border: 0; font: inherit; font-weight: 600; color: var(--color-foreground); cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .lp-item:hover, .lp-item:focus-visible { background: var(--color-muted); }
+.lp-cur { display: inline-flex; align-items: center; gap: 4px; font-weight: 600; color: var(--color-foreground); }
 .lp-new { display: grid; gap: var(--space-2); margin-top: var(--space-1); }
 .lp-new > .btn { justify-self: start; }
 </style>
