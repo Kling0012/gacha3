@@ -359,7 +359,12 @@ export const api: Api = {
     const all = items
     if (q.search) items = items.filter((f) => f.original_name.toLowerCase().includes(q.search!.toLowerCase()))
     if (q.file_type) items = items.filter((f) => f.file_type === q.file_type)
-    items = [...items].sort((a, b) => b.created_at.localeCompare(a.created_at) || b.id - a.id)
+    if (q.stock_status === 'unlimited') items = items.filter((f) => f.stock_quantity == null)
+    else if (q.stock_status === 'finite') items = items.filter((f) => f.stock_quantity != null && f.stock_quantity > 0)
+    else if (q.stock_status === 'out_of_stock') items = items.filter((f) => f.stock_quantity === 0)
+    const key = q.sort_by ?? 'created_at', dir = q.sort_order === 'asc' ? 1 : -1
+    const v = (f: (typeof items)[number]) => (key === 'original_name' ? f.original_name : key === 'file_size' ? f.file_size : key === 'stock_quantity' ? (f.stock_quantity ?? Infinity) : f.created_at)
+    items = [...items].sort((a, b) => { const x = v(a), y = v(b); return (x < y ? -1 : x > y ? 1 : 0) * dir || (b.id - a.id) })
     const page = q.page ?? 1, size = q.page_size ?? 50
     const summary = { total_files: all.length, uploaded_file_count: all.filter((f) => f.file_type === 'file').length, text_entry_count: all.filter((f) => f.file_type === 'text').length,
       total_bytes: all.reduce((a, f) => a + f.file_size, 0), unlimited_stock_count: all.filter((f) => f.stock_quantity == null).length, out_of_stock_count: all.filter((f) => f.stock_quantity === 0).length }

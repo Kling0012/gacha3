@@ -7,12 +7,13 @@ import Icon from '../../components/Icon.vue'
 import Rarity from '../../components/Rarity.vue'
 import FilePicker from '../../components/account/FilePicker.vue'
 import LoadError from '../../components/account/LoadError.vue'
+import { allFiles } from '../../domain/files.ts'
 import { api, type FileItem, type GachaPrize, type GachaSet, type GachaSetPatch, type PrizeTag, type ServerPityRule } from '../../api/index.ts'
 import { bundleProblem } from '../../domain/pt.ts'
 import { RARITY_PRESETS } from '../../domain/tags.ts'
 import type { Bundle, PityType } from '../../domain/types.ts'
 import { toast } from '../../toast.ts'
-import { byRank, errText, num, optInt, rescale } from '../../components/account/util.ts'
+import { byRank, errText, modeLabel, num, optInt, rescale } from '../../components/account/util.ts'
 
 const props = defineProps<{ pid: number; sid: number }>()
 const router = useRouter()
@@ -30,7 +31,7 @@ async function reload() {
 watch(() => props.sid, async () => {
   g.value = null; picking.value = null; loadErr.value = null
   try {
-    ;[g.value, tags.value, files.value] = await Promise.all([api.getSet(props.pid, props.sid), api.listTags(props.pid), api.listFiles(props.pid, { page_size: 200 }).then((r) => r.items)])
+    ;[g.value, tags.value, files.value] = await Promise.all([api.getSet(props.pid, props.sid), api.listTags(props.pid), allFiles((q) => api.listFiles(props.pid, q))])
   } catch (e) { loadErr.value = e }
 }, { immediate: true })
 
@@ -261,7 +262,6 @@ async function del() {
   if (!g.value || !confirm(`「${g.value.name}」と引いた記録を消します`)) return
   try { await api.deleteSet(props.pid, props.sid); toast('消しました'); router.replace(`/p/${props.pid}/sets`) } catch (e) { toast(errText(e, '消せませんでした')) }
 }
-const modeLabel = (m: GachaSet['draw_mode']) => (m === 'repeatable' ? '重複あり' : m === 'exhaustible_target' ? '引切（1 人ごと）' : '引切（全体）')
 </script>
 
 <template>
