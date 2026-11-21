@@ -90,9 +90,10 @@ export type DiscordForTarget = { channel_id: string } | { create: true }
 export interface HistoryItem {
   id: number; target_id: number; target_name: string | null; gacha_set_id: number; gacha_set_name: string | null
   prize_id: number | null; prize_name: string | null; is_lose: boolean; is_pity: boolean; file_id: number | null; roll_number: number; rolled_at: Iso
+  target_archived?: boolean // アーカイブした人（名前は元の名前、#131）
 }
 export interface HistoryPage { items: HistoryItem[]; total: number; page: number; page_size: number; pages: number }
-export interface HistoryQuery { target_id?: number; gacha_set_id?: number; target_name?: string; page?: number; page_size?: number }
+export interface HistoryQuery { target_id?: number; gacha_set_id?: number; target_name?: string; gacha_set_ids?: string; tag_ids?: string; q?: string; draw_mode?: string; date_from?: string; date_to?: string; exclude_lose?: boolean; page?: number; page_size?: number }
 
 // ---- 受け取り（GET /api/dl/{token} の TargetDLPageResponse、GET /api/download/{token}/info・gacha-history）
 export interface DLFile { id: number; original_name: string; file_size: number; mime_type: string | null; won_at: Iso | null; gacha_set_name: string | null; gacha_set_id: number | null; tag_id: number | null; tag_name: string | null; is_common: boolean; added_at: Iso | null }

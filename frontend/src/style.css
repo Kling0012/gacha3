@@ -309,3 +309,4 @@ details.fold > .body .row { flex-wrap: wrap; }
   .with-side .page.wide { max-width: 1120px; }
 }
 .fchip .num { margin-left: 4px; }
+@media (min-width: 1024px) { .tools.stacked { grid-template-columns: 1fr; } }
