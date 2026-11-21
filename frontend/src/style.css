@@ -276,3 +276,36 @@ details.fold > .body .row { flex-wrap: wrap; }
   .with-side .actionbar { left: 232px; }
   .with-side .page.has-nav { padding-bottom: calc(var(--space-8) + env(safe-area-inset-bottom)); }
 }
+
+/* 道具の帯・表・状態の帯（設計案 6 章「専門的な道具の方向」） */
+.tools { display: grid; gap: var(--space-2); }
+.chips { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1); margin: 0; padding: 0; border: 0; min-width: 0; }
+.chips legend { float: left; margin-right: var(--space-2); padding: 0; }
+.fchip { position: relative; display: inline-flex; align-items: center; min-height: 36px; padding: 0 var(--space-3); border: 1px solid var(--color-border); border-radius: 999px; background: var(--color-card); font-size: var(--text-sm); font-weight: 600; color: var(--color-muted-foreground); cursor: pointer; }
+.fchip input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; margin: 0; min-height: 0; cursor: pointer; }
+.fchip:has(input:checked) { border-color: var(--color-foreground); color: var(--color-foreground); }
+.fchip:has(input:focus-visible) { outline: 3px solid var(--color-ring); outline-offset: 1px; }
+.sorts { flex-wrap: wrap; }
+.pager { justify-content: center; align-items: center; gap: var(--space-3); }
+.tablewrap { overflow-x: auto; background: var(--color-card); border: 1px solid var(--color-border); border-radius: var(--radius-md); }
+.tbl { width: 100%; border-collapse: collapse; font-size: var(--text-sm); }
+.tbl th { position: sticky; top: 0; text-align: left; font-weight: 600; color: var(--color-muted-foreground); background: var(--color-card); padding: 6px 10px; border-bottom: 1px solid var(--color-border); white-space: nowrap; }
+.tbl td { padding: 4px 10px; height: 36px; border-bottom: 1px solid var(--color-border); vertical-align: middle; }
+.tbl tbody tr:last-child td { border-bottom: 0; }
+.tbl tbody tr:hover td, .tbl tr.on td { background: var(--color-muted); }
+.tbl .r { text-align: right; }
+.tbl .nm { font-weight: 600; }
+.tbl .nm svg { vertical-align: middle; margin-right: var(--space-2); }
+.tbl .nm span, .tbl .nm a { overflow-wrap: anywhere; }
+.tbl .btn { min-height: 32px; }
+.tbl .btn.icon { width: 32px; }
+.tbl .ops { flex-wrap: wrap; gap: var(--space-3); align-items: flex-end; padding: var(--space-2) 0; }
+.warn { color: var(--color-destructive); font-weight: 700; }
+.statusbar { position: sticky; bottom: 0; z-index: 1; display: flex; flex-wrap: wrap; gap: var(--space-4); margin-top: var(--space-3); padding: var(--space-2) var(--space-4); background: var(--color-card); border: 1px solid var(--color-border); border-radius: var(--radius-md); font-size: var(--text-sm); color: var(--color-muted-foreground); }
+@media (min-width: 1024px) {
+  .tools { grid-template-columns: minmax(240px, 1fr) auto; align-items: end; }
+  .tools .q { grid-column: 1 / -1; }
+  /* PC は中身を広く（表を出すページ） */
+  .with-side .page.wide { max-width: 1120px; }
+}
+.fchip .num { margin-left: 4px; }

@@ -59,7 +59,7 @@ async function del() {
 </script>
 
 <template>
-  <main id="main" class="page has-nav" tabindex="-1">
+  <main id="main" class="page has-nav" :class="{ wide: section === 'sets' || section === 'files' || section === 'history' || section === 'targets' }" tabindex="-1">
     <header class="bar">
       <h1>{{ title }}<span v-if="project" class="pjname muted small">{{ project.name }}</span></h1>
     </header>

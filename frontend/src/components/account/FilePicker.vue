@@ -2,6 +2,7 @@
 // プロジェクトの景品ファイルから 1 つ選ぶ（その場で上げる・テキストを作るもここ）。景品の添付と、リスナーへの個別の景品で使う。
 import { computed, onMounted, ref } from 'vue'
 import Icon from '../Icon.vue'
+import { allFiles } from '../../domain/files.ts'
 import { api, type FileItem } from '../../api/index.ts'
 import { errText, fileIcon, fmtBytes } from './util.ts'
 
@@ -18,7 +19,7 @@ const tContent = ref('')
 const uid = Math.random().toString(36).slice(2, 8)
 
 onMounted(async () => {
-  try { files.value = (await api.listFiles(props.pid, { page_size: 200 })).items } catch (e) { error.value = errText(e, 'ファイルを読めませんでした'); files.value = [] }
+  try { files.value = await allFiles((q) => api.listFiles(props.pid, q)) } catch (e) { error.value = errText(e, 'ファイルを読めませんでした'); files.value = [] }
 })
 const shown = computed(() => {
   const s = q.value.trim().toLowerCase()

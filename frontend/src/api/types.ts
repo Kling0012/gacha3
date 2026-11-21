@@ -27,7 +27,7 @@ export interface FileItem {
 }
 export interface FileListSummary { total_files: number; uploaded_file_count: number; text_entry_count: number; total_bytes: number; unlimited_stock_count: number; out_of_stock_count: number }
 export interface FileList { items: FileItem[]; total: number; page: number; page_size: number; pages: number; summary: FileListSummary }
-export interface FileQuery { search?: string; file_type?: 'file' | 'text'; page?: number; page_size?: number }
+export interface FileQuery { search?: string; file_type?: 'file' | 'text'; stock_status?: 'all' | 'unlimited' | 'finite' | 'out_of_stock'; sort_by?: 'created_at' | 'original_name' | 'file_size' | 'stock_quantity'; sort_order?: 'asc' | 'desc'; page?: number; page_size?: number }
 
 // ---- レアリティ（PrizeTagResponse）。sort_order は大きいほど上（既定 N=0…LR=5）
 export interface PrizeTag { id: number; project_id: number; name: string; color: string | null; probability: number | null; sort_order: number; created_at: Iso }
