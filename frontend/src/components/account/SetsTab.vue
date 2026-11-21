@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import SortTh from '../SortTh.vue'
+import { sortBy } from '../../domain/sort.ts'
 import { computed, onMounted, ref } from 'vue'
 import { useWide } from '../../composables/wide.ts'
 import { useRouter } from 'vue-router'
@@ -17,7 +19,10 @@ const st = ref<'' | GachaSet['status']>('')
 const mode = ref<'' | GachaSet['draw_mode']>('')
 const live = computed(() => (sets.value ?? []).filter((s) => s.status !== 'distributed'))
 const ended = computed(() => (sets.value ?? []).filter((s) => s.status === 'distributed'))
-const shown = computed(() => (st.value === 'distributed' ? ended.value : live.value).filter((s) => (!q.value.trim() || s.name.toLowerCase().includes(q.value.trim().toLowerCase())) && (!st.value || s.status === st.value) && (!mode.value || s.draw_mode === mode.value)))
+const sort = ref('created_at:desc') // 表の見出しで並べ替え（D15）
+const ORDER = { active: 0, draft: 1, distributed: 2 } as const
+const filtered = computed(() => (st.value === 'distributed' ? ended.value : live.value).filter((s) => (!q.value.trim() || s.name.toLowerCase().includes(q.value.trim().toLowerCase())) && (!st.value || s.status === st.value) && (!mode.value || s.draw_mode === mode.value)))
+const shown = computed(() => sortBy(filtered.value, sort.value, (s, k) => (k === 'name' ? s.name : k === 'status' ? ORDER[s.status] : k === 'mode' ? s.draw_mode : k === 'prizes' ? s.prizes.length : k === 'pt' ? s.pt_per_roll : k === 'rolls' ? s.roll_count : s.created_at)))
 const count = (x: GachaSet['status']) => (sets.value ?? []).filter((s) => s.status === x).length
 const rolls = computed(() => (sets.value ?? []).reduce((a, s) => a + s.roll_count, 0))
 
@@ -44,7 +49,7 @@ async function create() {
     <div v-else-if="wide && shown.length" class="tablewrap">
       <table class="tbl">
         <caption class="sr-only">ガチャ</caption>
-        <thead><tr><th scope="col">ガチャ</th><th scope="col">状態</th><th scope="col">引き方</th><th scope="col" class="r">景品</th><th scope="col">値段</th><th scope="col" class="r">回数</th><th scope="col"><span class="sr-only">操作</span></th></tr></thead>
+        <thead><tr><SortTh v-model="sort" k="name" label="ガチャ" /><SortTh v-model="sort" k="status" label="状態" /><SortTh v-model="sort" k="mode" label="引き方" /><SortTh v-model="sort" k="prizes" label="景品" first="desc" right /><SortTh v-model="sort" k="pt" label="値段" first="desc" /><SortTh v-model="sort" k="rolls" label="回数" first="desc" right /><th scope="col"><span class="sr-only">操作</span></th></tr></thead>
         <tbody>
           <tr v-for="s in shown" :key="s.id">
             <td class="nm"><RouterLink :to="`/p/${pid}/g/${s.id}`">{{ s.name }}</RouterLink></td>

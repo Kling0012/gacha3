@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import SortTh from '../SortTh.vue'
 import { computed, onMounted, ref, watch } from 'vue'
 import { useWide } from '../../composables/wide.ts'
 import Icon from '../Icon.vue'
@@ -108,7 +109,7 @@ async function createText() {
         <label v-for="k in STOCKS" :key="k.v" class="fchip"><input v-model="stockSt" type="radio" name="fl-stock" :value="k.v" />{{ k.l }}</label>
       </fieldset>
       <div class="row sorts">
-        <label class="field">並べ替え<select v-model="sort">
+        <label v-if="!wide" class="field">並べ替え<select v-model="sort">
           <option value="created_at:desc">登録日 新しい順</option><option value="created_at:asc">登録日 古い順</option>
           <option value="original_name:asc">名前 あ→ん</option><option value="original_name:desc">名前 ん→あ</option>
           <option value="file_size:desc">大きい順</option><option value="file_size:asc">小さい順</option>
@@ -123,7 +124,7 @@ async function createText() {
     <div v-else-if="shown.length && wide" class="tablewrap" :aria-busy="loading">
       <table class="tbl">
         <caption class="sr-only">景品ファイル</caption>
-        <thead><tr><th scope="col">名前</th><th scope="col">種類</th><th scope="col" class="r">サイズ</th><th scope="col" class="r">在庫</th><th scope="col">登録日</th><th scope="col"><span class="sr-only">操作</span></th></tr></thead>
+        <thead><tr><SortTh v-model="sort" k="original_name" label="名前" /><th scope="col">種類</th><SortTh v-model="sort" k="file_size" label="サイズ" first="desc" right /><SortTh v-model="sort" k="stock_quantity" label="在庫" right /><SortTh v-model="sort" k="created_at" label="登録日" first="desc" /><th scope="col"><span class="sr-only">操作</span></th></tr></thead>
         <tbody>
           <template v-for="f in shown" :key="f.id">
             <tr :class="{ on: open === f.id }">
