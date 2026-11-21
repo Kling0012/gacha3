@@ -31,12 +31,13 @@ function prize(name: string, tag: string, weight: number, lose = false): Prize {
   return { local_id: uid('p'), name, tag_local_id: tag, weight, is_lose: lose, lose_message: null, stock_quantity: null }
 }
 
-export type TemplateId = 'yami' | 'digital' | 'real' | 'blank'
+export type TemplateId = 'yami' | 'digital' | 'real' | 'role' | 'blank'
 
 export const TEMPLATES: { id: TemplateId; name: string; price: string }[] = [
   { id: 'yami', name: '闇ガチャ', price: '1回 10pt' },
   { id: 'digital', name: 'デジタル', price: '300pt・11連 3,000pt' },
   { id: 'real', name: 'リアグ', price: '500pt・11連 5,000pt' },
+  { id: 'role', name: '役職ガチャ', price: '1回 100pt・肩書きを配る' },
   { id: 'blank', name: '空のガチャ', price: '' },
 ]
 
@@ -90,6 +91,22 @@ export function fromTemplate(id: TemplateId): Gacha {
         { ...prize('アクスタ', 't-ssr', 5), stock_quantity: 3 },
         prize('缶バッジ', 't-sr', 25),
         prize('ステッカー', 't-r', 70),
+      ],
+    }
+  }
+  if (id === 'role') {
+    // 役職ガチャ: 景品はファイル無しの肩書き（受け取りページでは名前だけ・コピーできる）。候補は「まとめて貼る」で足す
+    return {
+      ...base,
+      name: '役職ガチャ',
+      pt: { pt_per_roll: 100, bundles: [{ pt: 1000, rolls: 11 }], comp_pt: null, haipos_free_rolls: null },
+      prizes: [
+        prize('推しの盾', 't-ssr', 3),
+        prize('特攻隊長', 't-sr', 12),
+        prize('深夜組', 't-r', 17.5),
+        prize('初見さん係', 't-r', 17.5),
+        prize('拍手係', 't-n', 25),
+        prize('見守り隊', 't-n', 25),
       ],
     }
   }
