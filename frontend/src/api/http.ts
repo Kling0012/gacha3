@@ -346,6 +346,8 @@ export const http: Api = {
   tagColors: (token) => colorCache.get(token) ?? {},
 
   // 公開一覧
+  publicPage: (pid) => get(`/api/public/projects/${pid}`),
+  publicHistory: (pid, q = {}) => get(`/api/public/projects/${pid}/history${qs(q)}`),
   async publicProjects(search) { const r = await get<{ items: PublicProject[] }>(`/api/projects${qs({ search, page_size: 100 })}`); return r.items },
 
   // 好きな物と交換の天井（交換待ち）

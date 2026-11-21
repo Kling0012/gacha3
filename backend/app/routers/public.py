@@ -1,0 +1,79 @@
+"""公開プロジェクトのページ（D8・D11、2026-11-21 設計案）。ログイン不要。
+
+配信者が「公開ページ」（is_public）にしたプロジェクトだけ。今の本番の /projects/:id と同じく、
+ガチャと説明・引いた記録を出す。下書きのガチャは出さない。
+"""
+import math
+from typing import Optional
+
+from fastapi import APIRouter, Depends, HTTPException, Query, status
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.database import get_db
+from app.models.gacha import GachaRoll, GachaSet, GachaSetStatus
+from app.models.project import Project
+from app.models.user import User
+
+router = APIRouter()
+SHOWN = (GachaSetStatus.ACTIVE.value, GachaSetStatus.DISTRIBUTED.value)
+
+
+async def _public(db: AsyncSession, project_id: int) -> Project:
+    p = await db.get(Project, project_id)
+    if p is None or not p.is_public:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="公開されたプロジェクトが見つかりません")
+    return p
+
+
+@router.get("/projects/{project_id}")
+async def public_project(project_id: int, db: AsyncSession = Depends(get_db)):
+    p = await _public(db, project_id)
+    owner = await db.get(User, p.created_by)
+    counts = dict((await db.execute(
+        select(GachaRoll.gacha_set_id, func.count(GachaRoll.id)).join(GachaSet, GachaRoll.gacha_set_id == GachaSet.id)
+        .where(GachaSet.project_id == project_id).group_by(GachaRoll.gacha_set_id))).all())
+    sets = (await db.execute(select(GachaSet).where(GachaSet.project_id == project_id, GachaSet.status.in_(SHOWN))
+                             .order_by(GachaSet.created_at.desc()))).scalars().all()
+    return {
+        "id": p.id, "name": p.name, "description": p.description,
+        "streamer_name": owner.username if owner else None,
+        "sets": [{"id": s.id, "name": s.name, "description": s.description, "status": s.status,
+                  "draw_mode": s.draw_mode, "roll_count": int(counts.get(s.id, 0))} for s in sets],
+    }
+
+
+@router.get("/projects/{project_id}/history")
+async def public_history(
+    project_id: int,
+    gacha_set_id: Optional[int] = Query(None),
+    page: int = Query(1, ge=1),
+    page_size: int = Query(50, ge=1, le=200),
+    db: AsyncSession = Depends(get_db),
+):
+    await _public(db, project_id)
+    conds = [GachaSet.project_id == project_id, GachaSet.status.in_(SHOWN)]
+    if gacha_set_id:
+        conds.append(GachaRoll.gacha_set_id == gacha_set_id)
+    base = select(GachaRoll).join(GachaSet, GachaRoll.gacha_set_id == GachaSet.id).where(*conds)
+    total = int(await db.scalar(select(func.count()).select_from(base.subquery())) or 0)
+    rows = (await db.execute(base.add_columns(GachaSet.name)
+                             .order_by(GachaRoll.rolled_at.desc(), GachaRoll.id.desc())
+                             .offset((page - 1) * page_size).limit(page_size))).all()
+    items = []
+    for r, set_name in rows:
+        t, pz = r.target, r.prize
+        tag = pz.tag if pz else None
+        items.append({
+            "id": r.id,
+            # アーカイブした人は書き換え前の名前（#131 と同じ）
+            "target_name": (t.archived_name if t.is_archived and t.archived_name else t.name) if t else None,
+            "gacha_set_name": set_name,
+            "prize_name": pz.name if pz else None,
+            "is_lose": bool(pz.is_lose) if pz else False,
+            "is_pity": bool(r.is_pity),
+            "tag": {"name": tag.name, "color": tag.color} if tag else None,
+            "rolled_at": r.rolled_at.isoformat() if r.rolled_at else None,
+        })
+    return {"items": items, "total": total, "page": page, "page_size": page_size,
+            "pages": math.ceil(total / page_size) if total else 0}

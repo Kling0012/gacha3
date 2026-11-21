@@ -40,6 +40,7 @@ export const router = createRouter({
     // 招待はサイト管理の中だけ（D5）
     { path: '/invites', redirect: '/admin' },
     { path: '/admin', component: () => import('./views/admin/SiteAdmin.vue'), meta: { title: 'サイト管理' } },
+    { path: '/pp/:id(\\d+)', component: () => import('./views/PublicProject.vue'), props: (r) => ({ id: Number(r.params.id) }), meta: { title: '公開プロジェクト' } },
     { path: '/projects', component: () => import('./views/Explore.vue'), meta: { title: '公開中のプロジェクト' } },
     // 旧い URL
     { path: '/site-admin/:rest(.*)*', redirect: '/admin' },

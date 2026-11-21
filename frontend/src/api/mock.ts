@@ -695,6 +695,8 @@ export const api: Api = {
 
   // ---- 公開一覧・招待・サイト管理（デモでは空。サイト管理はサーバーでだけ）
   async publicProjects() { await wait(); return [] },
+  async publicPage() { await wait(); throw new ApiError(404, '公開されたプロジェクトが見つかりません') },
+  async publicHistory() { await wait(); throw new ApiError(404, '公開されたプロジェクトが見つかりません') },
   async pityGrants() { await wait(); return [] },
   async choosePityGrant() { await wait() },
   async myInvitations() { await wait(); me(); return [] },

@@ -11,7 +11,12 @@ export interface AuthUser { id: number; email: string; username: string | null; 
 export interface AdminUser { id: number; email: string; username: string | null; site_role: string; is_active: boolean; storage_quota_bytes: number | null; file_expiry_days: number | null; total_upload_bytes: number | null; created_at: Iso }
 export interface AdminStats { users: { total: number; active: number; super_admins: number }; projects: { total: number } }
 export interface Invitation { id: number; token: string; site_role: string; invite_email: string | null; created_by_email: string; expires_at: Iso; used_at: Iso | null; used_by_email: string | null; created_at: Iso; is_used: boolean; is_expired: boolean }
-export interface PublicProject { id: number; name: string; description: string | null; target_count: number; gacha_set_count: number; created_at: Iso }
+export interface PublicProject { id: number; name: string; description: string | null; target_count: number; gacha_set_count: number; created_at: Iso; is_public?: boolean }
+// 公開プロジェクトのページ（D8、ログイン不要）
+export interface PublicPage { id: number; name: string; description: string | null; streamer_name: string | null
+  sets: { id: number; name: string; description: string | null; status: GachaSet['status']; draw_mode: DrawMode; roll_count: number }[] }
+export interface PublicRoll { id: number; target_name: string | null; gacha_set_name: string; prize_name: string | null; is_lose: boolean; is_pity: boolean; tag: { name: string; color: string } | null; rolled_at: Iso }
+export interface PublicHistory { items: PublicRoll[]; total: number; page: number; page_size: number; pages: number }
 export interface InviteValidate { valid: boolean; site_role: string; expires_at: Iso; invite_email: string | null; has_email: boolean; message: string | null }
 
 // ---- プロジェクト（GET /api/projects/user/my-projects の 1 行、ProjectResponse）
@@ -128,6 +133,8 @@ export interface Api {
   /** PATCH /api/projects/{pid} */ updateProject(pid: number, body: { name?: string; description?: string | null; is_public?: boolean; allow_search?: boolean }): Promise<Project>
   /** DELETE /api/projects/{pid} */ deleteProject(pid: number): Promise<void>
   /** GET /api/projects（公開・検索） */ publicProjects(search?: string): Promise<PublicProject[]>
+  /** GET /api/public/projects/{pid} */ publicPage(pid: number): Promise<PublicPage>
+  /** GET /api/public/projects/{pid}/history */ publicHistory(pid: number, q?: { gacha_set_id?: number; page?: number; page_size?: number }): Promise<PublicHistory>
   /** POST /api/projects/import-local（#31・#32） */ importLocal(ws: Workspace): Promise<{ project_id: number; gacha_set_ids: Record<string, number>; target_ids: Record<string, number> }>
 
   // 景品のファイル
