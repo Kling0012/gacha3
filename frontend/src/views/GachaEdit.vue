@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import PasteRows from '../components/PasteRows.vue'
 import { computed, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import BackLink from '../components/BackLink.vue'
@@ -46,6 +47,10 @@ const newName = ref('')
 const newTag = ref('t-r')
 const nameInput = ref<HTMLInputElement>()
 watch(sortedTags, (ts) => { if (!ts.some((t) => t.local_id === newTag.value)) newTag.value = ts[0]?.local_id ?? LOSE_TAG_ID }, { immediate: true })
+function addMany(names: string[]) {
+  for (const n of names) { newName.value = n; addPrize() }
+  toast(`${names.length} 件を足しました`)
+}
 function addPrize() {
   if (!g.value || !newName.value.trim()) return
   const same = g.value.prizes.filter((p) => p.tag_local_id === newTag.value)
@@ -230,6 +235,7 @@ function del() {
               <input ref="nameInput" v-model="newName" class="inline grow" maxlength="80" placeholder="景品を追加…" aria-label="追加する景品の名前" enterkeyhint="done" />
               <button class="btn quiet" type="submit" :disabled="!newName.trim()">追加</button>
             </form>
+            <PasteRows :existing="g.prizes.map((p) => p.name)" @add="addMany" />
           </li>
         </ul>
       </section>

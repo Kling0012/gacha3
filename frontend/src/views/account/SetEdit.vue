@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import PasteRows from '../../components/PasteRows.vue'
 import { computed, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import BackLink from '../../components/BackLink.vue'
@@ -88,6 +89,19 @@ function newWeight(tagValue: string) {
   const same = ps.filter((p) => (tagValue === LOSE ? p.is_lose : String(p.tag_id) === tagValue))
   const pool = same.length ? same : ps
   return pool.length ? Math.max(1, Math.round(pool.reduce((s, p) => s + p.weight, 0) / pool.length)) : 100
+}
+const pasting = ref(false)
+async function addMany(names: string[]) {
+  const lose = newTag.value === LOSE
+  pasting.value = true
+  let done = 0
+  try {
+    for (const n of names) {
+      await api.addPrize(props.pid, props.sid, { name: n, weight: newWeight(newTag.value), is_lose: lose, tag_id: lose || !newTag.value ? null : Number(newTag.value), file_id: null, lose_message: lose ? loseMessage.value ?? '残念…また来てね' : null })
+      done++
+    }
+    toast(`${done} 件を足しました`)
+  } catch (e) { addErr.value = `${done} 件まで足しました。${errText(e, '残りを足せませんでした')}` } finally { pasting.value = false; await reload() }
 }
 async function addPrize(f?: FileItem) {
   addErr.value = ''
@@ -297,6 +311,7 @@ const modeLabel = (m: GachaSet['draw_mode']) => (m === 'repeatable' ? '重複あ
                 <Icon name="file" size="sm" />ファイルから足す
               </button>
             </form>
+            <PasteRows :existing="(g?.prizes ?? []).map((p) => p.name)" :busy="pasting" @add="addMany" />
           </li>
           <li v-if="picking === 'new'" id="pk-new" class="pick-row">
             <FilePicker :pid="pid" label="追加する景品のファイル" @pick="addPrize($event)" />
