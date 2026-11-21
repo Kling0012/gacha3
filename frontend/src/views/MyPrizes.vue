@@ -2,6 +2,7 @@
 import { ref, watch } from 'vue'
 import BackLink from '../components/BackLink.vue'
 import Icon from '../components/Icon.vue'
+import MergedPrizes from '../components/MergedPrizes.vue'
 import { api, ApiError, type MyLink } from '../api/index.ts'
 import { user } from '../store/session.ts'
 import { toast } from '../toast.ts'
@@ -10,6 +11,7 @@ const links = ref<MyLink[]>([])
 const input = ref('')
 const error = ref('')
 const busy = ref(false)
+const view = ref<'links' | 'all'>('links')
 
 watch(user, async (u) => { links.value = u ? await api.myLinks() : [] }, { immediate: true })
 
@@ -65,7 +67,12 @@ async function logout() {
         <p id="add-err" class="err" role="alert"><template v-if="error"><Icon name="alert" size="sm" />{{ error }}</template></p>
       </form>
 
-      <ul v-if="links.length" class="list">
+      <fieldset v-if="links.length > 1" class="seg tabs" aria-label="見かた">
+        <label><input v-model="view" type="radio" name="me-view" value="links" />リンクごと</label>
+        <label><input v-model="view" type="radio" name="me-view" value="all" />まとめて</label>
+      </fieldset>
+      <MergedPrizes v-if="view === 'all' && links.length > 1" :links="links" />
+      <ul v-else-if="links.length" class="list">
         <li v-for="l in links" :key="l.id" class="mine">
           <a v-if="l.dl_url" class="item grow" :href="l.dl_url">
             <span class="grow"><span class="title">{{ l.streamer_name ?? '配信者' }}</span>
@@ -88,4 +95,5 @@ async function logout() {
 .mine { display: flex; align-items: center; padding-right: var(--space-1); }
 .mine > .grow { flex: 1; min-width: 0; }
 .list { margin-top: var(--space-4); }
+.tabs { margin-top: var(--space-4); }
 </style>
