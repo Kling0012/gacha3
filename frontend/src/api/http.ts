@@ -4,7 +4,7 @@ import type { Bundle, Workspace } from '../domain/types.ts'
 import { tagsForServer } from '../domain/tags.ts'
 import {
   ApiError, type Api, type AuthUser, type DLPage, type DLTagColor, type FileItem, type GachaPrize, type GachaSet, type GachaSetPatch,
-  type MyLink, type PityGrant, type PrizeTag, type Project, type PublicProject, type RollBody, type RollResponse, type ServerPityRule, type Target,
+  type MyLink, type PityGrant, type PrizeTag, type Project, type PublicProject, type RollBody, type RollResponse, type ServerPityRule, type Target, type Person,
 } from './types.ts'
 
 type Json = Record<string, unknown>
@@ -141,7 +141,7 @@ async function setToServer(pid: number, b: GachaSetPatch, current?: GachaSet): P
 
 function targetFromServer(t: Json): Target {
   return { ...(t as unknown as Target), dl_url: abs(t.dl_url as string), total_pt_spent: (t.total_pt_spent as number) ?? 0, receive_last_opened_at: (t.receive_last_opened_at as string) ?? null,
-    prize_count: (t.prize_count as number) ?? 0, file_count: (t.file_count as number) ?? 0, discord_channel_id: (t.discord_channel_id as string) ?? null }
+    prize_count: (t.prize_count as number) ?? 0, file_count: (t.file_count as number) ?? 0, discord_channel_id: (t.discord_channel_id as string) ?? null, listener_id: (t.listener_id as number) ?? null }
 }
 
 const colorCache = new Map<string, DLTagColor>()
@@ -309,7 +309,8 @@ export const http: Api = {
   // リスナー
   progress: (pid, sid, tid) => get(`/api/projects/${pid}/gacha-sets/${sid}/progress${qs({ target_id: tid ?? undefined })}`),
   async listTargets(pid, include_archived = false) { const r = await get<{ items: Json[] }>(`/api/projects/${pid}/targets${qs({ include_archived: include_archived || undefined })}`); return r.items.map(targetFromServer) },
-  async createTarget(pid, name, discord) { return targetFromServer(await post(`/api/projects/${pid}/targets`, discord ? { name, discord } : { name })) },
+  async createTarget(pid, name, discord, listenerId) { return targetFromServer(await post(`/api/projects/${pid}/targets`, { name, ...(discord ? { discord } : {}), ...(listenerId != null ? { listener_id: listenerId } : {}) })) },
+  async listPeople() { return (await get<{ items: Person[] }>('/api/listeners')).items },
   // Discord の Bot
   discordState: (pid) => get(`/api/projects/${pid}/discord`),
   discordLink: (code, state) => post('/api/discord/link', { code, state }),

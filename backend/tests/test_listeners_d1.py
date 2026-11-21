@@ -68,3 +68,16 @@ async def test_import_does_not_merge_by_name(client, test_user_token, db_session
     assert r.status_code == 201, r.text
     rows = (await db_session.scalars(select(Listener).where(Listener.name == "みるく"))).all()
     assert len(rows) == 2  # 名前が同じでも勝手にまとめない
+
+
+async def test_list_people_owner_only(client, test_user_token, test_other_user_token):
+    h = {"Authorization": f"Bearer {test_user_token}"}
+    p1 = (await client.post("/api/projects", json={"name": "A"}, headers=h)).json()["id"]
+    p2 = (await client.post("/api/projects", json={"name": "B"}, headers=h)).json()["id"]
+    a = (await client.post(f"/api/projects/{p1}/targets", json={"name": "ねこ"}, headers=h)).json()
+    await client.post(f"/api/projects/{p2}/targets", json={"name": "ねこ", "listener_id": a["listener_id"]}, headers=h)
+    items = (await client.get("/api/listeners", headers=h)).json()["items"]
+    me = next(x for x in items if x["id"] == a["listener_id"])
+    assert me["project_ids"] == sorted([p1, p2])
+    other = (await client.get("/api/listeners", headers={"Authorization": f"Bearer {test_other_user_token}"})).json()["items"]
+    assert all(x["id"] != a["listener_id"] for x in other)

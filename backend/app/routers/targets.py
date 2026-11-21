@@ -455,3 +455,24 @@ async def remove_common_file(
         prize_count=stats["prize_count"],
         file_count=stats["file_count"]
     )
+
+
+@router.get("/listeners")
+async def list_listeners(
+    include_archived: bool = False,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """配信者全体のリスナー（人、D1）。回す画面の名前欄はここから探す。project_ids はその人が参加しているプロジェクト。"""
+    q = select(Listener).where(Listener.owner_id == current_user.id)
+    if not include_archived:
+        q = q.where(Listener.is_archived == False)  # noqa: E712
+    people = (await db.scalars(q.order_by(Listener.id))).all()
+    joined: dict = {}
+    if people:
+        rows = (await db.execute(select(Target.listener_id, Target.project_id).where(
+            Target.listener_id.in_([p.id for p in people]), Target.is_archived == False))).all()  # noqa: E712
+        for lid, pid in rows:
+            joined.setdefault(lid, []).append(pid)
+    return {"items": [{"id": p.id, "name": p.name, "is_archived": p.is_archived, "discord_channel_id": p.discord_channel_id,
+                       "project_ids": sorted(joined.get(p.id, []))} for p in people]}

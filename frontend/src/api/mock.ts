@@ -497,6 +497,10 @@ export const api: Api = {
   async discordChannels() { throw new ApiError(503, 'デモでは Discord を使えません') },
   async saveDiscordSettings() { await wait() },
   async linkTargetChannel() { throw new ApiError(503, 'デモでは Discord を使えません') },
+  async listPeople() {
+    await wait()
+    return db.targets.filter((t) => !t.is_archived && db.projects.some((p) => p.id === t.project_id && p.owner === me().id)).map((t) => ({ id: t.id, name: t.name, is_archived: false, discord_channel_id: null, project_ids: [t.project_id] }))
+  },
   async createTarget(pid, name) {
     await wait(); owned(pid)
     const n = name
