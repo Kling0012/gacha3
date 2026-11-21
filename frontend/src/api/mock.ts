@@ -457,6 +457,7 @@ export const api: Api = {
   },
   async finishSet(pid, sid) { await wait(); const s = setOf(pid, sid); s.status = 'distributed'; save() },
   async reopenSet(pid, sid) { await wait(); const s = setOf(pid, sid); s.status = 'active'; save() },
+  async toWeight(pid, sid) { await wait(); const s = setOf(pid, sid); s.probability_mode = 'weight'; save(); return api.getSet(pid, sid) },
   async finishProject(pid) {
     await wait(); owned(pid)
     const ss = db.sets.filter((s) => s.project_id === pid && s.status !== 'distributed')
