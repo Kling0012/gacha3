@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import TermsBox from '../../components/TermsBox.vue'
 import { ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import BackLink from '../../components/BackLink.vue'
@@ -31,10 +32,12 @@ watch(() => route.query.token, async () => {
   }
 }, { immediate: true })
 
+const agreed = ref(false)
 async function submit() {
   error.value = ''
   if (!inv.value?.has_email && !/^\S+@\S+$/.test(email.value.trim())) { error.value = 'メールアドレスを入れてください'; return }
   if (password.value.length < 8) { error.value = 'パスワードは 8 文字以上です'; return }
+  if (!agreed.value) { error.value = '利用規約とプライバシーポリシーに同意してください'; return }
   busy.value = true
   try {
     user.value = await api.inviteRegister({ token: token(), password: password.value, email: inv.value?.has_email ? undefined : email.value.trim(), username: username.value || undefined })
@@ -82,8 +85,8 @@ async function submit() {
         <span id="pw-rule" class="hint">8 文字以上</span>
       </label>
       <p v-if="error" class="err" role="alert"><Icon name="alert" size="sm" />{{ error }}</p>
+      <TermsBox v-model="agreed" :invalid="!!error && !agreed" />
       <button class="btn primary big" type="submit" :disabled="busy">登録する</button>
-      <p class="small muted center">登録すると<RouterLink to="/privacy">プライバシーポリシー</RouterLink>に同意したことになります</p>
     </form>
   </main>
 </template>
