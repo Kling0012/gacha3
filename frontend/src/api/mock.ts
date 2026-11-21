@@ -497,6 +497,18 @@ export const api: Api = {
   async discordChannels() { throw new ApiError(503, 'デモでは Discord を使えません') },
   async saveDiscordSettings() { await wait() },
   async linkTargetChannel() { throw new ApiError(503, 'デモでは Discord を使えません') },
+  async dashboard(pid) {
+    await wait(); owned(pid)
+    const ts = db.targets.filter((t) => t.project_id === pid && !t.is_archived)
+    const sets = db.sets.filter((s) => s.project_id === pid)
+    const ds = db.draws.filter((d) => sets.some((s) => s.id === d.gacha_set_id))
+    const today = new Date(); today.setHours(0, 0, 0, 0)
+    const fs = db.files.filter((f) => f.project_id === pid)
+    return { sets: sets.reduce((m, s) => ({ ...m, [s.status]: (m[s.status] ?? 0) + 1 }), {} as Record<string, number>), listeners: ts.length,
+      unopened: ts.filter((t) => ds.some((d) => d.target_id === t.id && (!t.receive_last_opened_at || t.receive_last_opened_at < d.created_at))).length,
+      files: fs.length, file_bytes: fs.reduce((a, f) => a + (f.file_size ?? 0), 0), out_of_stock: fs.filter((f) => f.stock_quantity === 0).length,
+      rolls_total: ds.reduce((a, d) => a + d.results.length, 0), rolls_today: ds.filter((d) => new Date(d.created_at) >= today).reduce((a, d) => a + d.results.length, 0), pt_total: ds.reduce((a, d) => a + d.pt_spent, 0) }
+  },
   async listPeople() {
     await wait()
     return db.targets.filter((t) => !t.is_archived && db.projects.some((p) => p.id === t.project_id && p.owner === me().id)).map((t) => ({ id: t.id, name: t.name, is_archived: false, discord_channel_id: null, project_ids: [t.project_id], total_pt_spent: db.draws.filter((d) => d.target_id === t.id).reduce((a, d) => a + d.pt_spent, 0) }))

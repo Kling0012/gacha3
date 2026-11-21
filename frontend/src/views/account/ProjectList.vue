@@ -4,6 +4,7 @@ import { useRouter } from 'vue-router'
 import BackLink from '../../components/BackLink.vue'
 import Icon from '../../components/Icon.vue'
 import LoadError from '../../components/account/LoadError.vue'
+import AccountMenu from '../../components/AccountMenu.vue'
 import { api, type Project } from '../../api/index.ts'
 import { ready, snapshot, ws } from '../../store/workspace.ts'
 import { user } from '../../store/session.ts'
@@ -53,10 +54,11 @@ async function importLocal() {
 </script>
 
 <template>
-  <main id="main" class="page has-nav" tabindex="-1">
+  <main id="main" class="page" tabindex="-1">
     <header class="bar">
       <BackLink to="/" label="トップへ" />
       <h1>プロジェクト</h1>
+      <AccountMenu />
     </header>
 
     <LoadError v-if="loadErr" :error="loadErr" />
@@ -96,7 +98,6 @@ async function importLocal() {
 
       <nav class="section more" aria-label="ほかの設定">
         <RouterLink class="btn quiet" to="/listeners"><Icon name="users" size="sm" />リスナー（全部のプロジェクト）</RouterLink>
-        <RouterLink class="btn quiet" to="/invites"><Icon name="mail" size="sm" />招待</RouterLink>
         <RouterLink v-if="user?.site_role === 'super_admin'" class="btn quiet" to="/admin"><Icon name="settings" size="sm" />サイト管理</RouterLink>
       </nav>
     </template>

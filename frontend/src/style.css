@@ -269,3 +269,10 @@ details.fold > .body .row { flex-wrap: wrap; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition-duration: 1ms !important; animation: none !important; scroll-behavior: auto !important; }
 }
+
+/* 配信者の左のメニュー（PC、設計案 6 章） */
+@media (min-width: 1024px) {
+  .with-side { padding-left: 232px; }
+  .with-side .actionbar { left: 232px; }
+  .with-side .page.has-nav { padding-bottom: calc(var(--space-8) + env(safe-area-inset-bottom)); }
+}

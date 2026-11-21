@@ -44,7 +44,7 @@ async function unlink() {
 <template>
   <main id="main" class="page" tabindex="-1">
     <header class="bar">
-      <BackLink :to="`/p/${pid}`" label="プロジェクトへ" />
+      <BackLink :to="`/p/${pid}/settings`" label="プロジェクトの設定へ" />
       <h1>Discord Bot</h1>
     </header>
 

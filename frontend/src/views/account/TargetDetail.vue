@@ -12,7 +12,7 @@ import { errText, fileIcon, fmtBytes, isUrl, num } from '../../components/accoun
 
 const props = defineProps<{ pid: number; tid: number }>()
 const router = useRouter()
-const back = computed(() => `/p/${props.pid}?tab=targets`)
+const back = computed(() => `/p/${props.pid}/targets`)
 
 const t = ref<Target | null>(null)
 const page = ref<DLPage | null>(null)

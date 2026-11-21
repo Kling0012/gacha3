@@ -259,7 +259,7 @@ async function copy() {
 }
 async function del() {
   if (!g.value || !confirm(`「${g.value.name}」と引いた記録を消します`)) return
-  try { await api.deleteSet(props.pid, props.sid); toast('消しました'); router.replace(`/p/${props.pid}`) } catch (e) { toast(errText(e, '消せませんでした')) }
+  try { await api.deleteSet(props.pid, props.sid); toast('消しました'); router.replace(`/p/${props.pid}/sets`) } catch (e) { toast(errText(e, '消せませんでした')) }
 }
 const modeLabel = (m: GachaSet['draw_mode']) => (m === 'repeatable' ? '重複あり' : m === 'exhaustible_target' ? '引切（1 人ごと）' : '引切（全体）')
 </script>
@@ -267,7 +267,7 @@ const modeLabel = (m: GachaSet['draw_mode']) => (m === 'repeatable' ? '重複あ
 <template>
   <main id="main" class="page" tabindex="-1">
     <header class="bar">
-      <BackLink :to="`/p/${pid}`" label="プロジェクトへ" />
+      <BackLink :to="`/p/${pid}/sets`" label="ガチャ設定へ" />
       <h1>{{ g?.name || 'ガチャ' }}</h1>
       <RouterLink v-if="g" class="btn primary" :to="`/p/${pid}/g/${sid}/run`"><Icon name="play" size="sm" />回す</RouterLink>
     </header>

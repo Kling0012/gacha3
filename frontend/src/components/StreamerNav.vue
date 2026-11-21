@@ -1,0 +1,98 @@
+<script setup lang="ts">
+// 配信者のメニュー（設計案 6 章「ページは減らさない」）: 今の本番の 8 ページを 1 対 1 で。
+// PC（1024px 以上）は左の縦のメニュー、スマホは下のタブ 4 つ＋「その他」で同じ行き先を全部。
+import { computed, nextTick, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import Icon from './Icon.vue'
+import AccountMenu from './AccountMenu.vue'
+import { api, type Project } from '../api/index.ts'
+
+const props = defineProps<{ pid: number; tabs: boolean }>()
+const route = useRoute()
+const router = useRouter()
+const projects = ref<Project[]>([])
+watch(() => props.pid, () => { api.myProjects().then((ps) => (projects.value = ps)).catch(() => {}) }, { immediate: true })
+const name = computed(() => projects.value.find((p) => p.id === props.pid)?.name ?? '')
+
+const items = computed(() => {
+  const b = `/p/${props.pid}`
+  return [
+    { to: b, label: 'ダッシュボード', icon: 'home', match: (p: string) => p === b },
+    { to: `${b}/sets`, label: 'ガチャ設定', icon: 'box', match: (p: string) => p === `${b}/sets` || (p.startsWith(`${b}/g/`) && !p.endsWith('/run')) },
+    { to: `${b}/run`, label: 'ガチャ実行', icon: 'play', match: (p: string) => p === `${b}/run` || p.endsWith('/run') },
+    { to: `${b}/files`, label: '景品ファイル', icon: 'folder', match: (p: string) => p === `${b}/files` },
+    { to: `${b}/tags`, label: 'レアリティ', icon: 'tag', match: (p: string) => p === `${b}/tags` },
+    { to: `${b}/targets`, label: 'リスナー', icon: 'users', match: (p: string) => p === `${b}/targets` || p.startsWith(`${b}/t/`) },
+    { to: `${b}/history`, label: '履歴', icon: 'history', match: (p: string) => p === `${b}/history` },
+    { to: `${b}/settings`, label: 'プロジェクトの設定', icon: 'settings', match: (p: string) => p === `${b}/settings` || p === `${b}/discord` },
+  ]
+})
+const cur = (i: { match: (p: string) => boolean }) => (i.match(route.path) ? 'page' : undefined)
+const tabItems = computed(() => [items.value[0], items.value[2], items.value[5]])
+const moreOn = computed(() => !tabItems.value.some((i) => i.match(route.path)))
+
+const sheet = ref<HTMLDialogElement>()
+async function openMore() { sheet.value?.showModal(); await nextTick() }
+watch(() => route.fullPath, () => sheet.value?.close())
+function switchProject(e: Event) {
+  const v = (e.target as HTMLSelectElement).value
+  router.push(v === 'new' ? '/p' : `/p/${v}`)
+}
+</script>
+
+<template>
+  <nav class="side" aria-label="プロジェクトのメニュー">
+    <RouterLink class="brand" to="/p">ガチャボックス</RouterLink>
+    <label class="sr-only" for="pj-switch">プロジェクト</label>
+    <select id="pj-switch" class="pj" :value="String(pid)" @change="switchProject">
+      <option v-for="p in projects" :key="p.id" :value="String(p.id)">{{ p.name }}</option>
+      <option value="new">プロジェクトの一覧・新しく作る…</option>
+    </select>
+    <RouterLink v-for="i in items" :key="i.to" class="si" :to="i.to" :aria-current="cur(i)"><Icon :name="i.icon" size="sm" />{{ i.label }}</RouterLink>
+    <RouterLink class="si" to="/listeners"><Icon name="users" size="sm" />リスナー（全部のプロジェクト）</RouterLink>
+    <div class="grow" />
+    <AccountMenu wide />
+  </nav>
+
+  <nav v-if="tabs" class="tabbar four" aria-label="プロジェクトのメニュー">
+    <RouterLink v-for="i in tabItems" :key="i.to" :to="i.to" :aria-current="cur(i)"><Icon :name="i.icon" size="lg" /><span>{{ i.label === 'ガチャ実行' ? '回す' : i.label === 'ダッシュボード' ? 'ホーム' : i.label }}</span></RouterLink>
+    <button type="button" :aria-current="moreOn ? 'page' : undefined" aria-haspopup="dialog" @click="openMore"><Icon name="menu" size="lg" /><span>その他</span></button>
+  </nav>
+
+  <dialog ref="sheet" class="sheet" aria-labelledby="more-h">
+    <div class="sheet-head"><h2 id="more-h">{{ name || 'メニュー' }}</h2><button class="btn icon quiet" type="button" aria-label="閉じる" @click="sheet?.close()"><Icon name="x" /></button></div>
+    <label class="field">プロジェクト
+      <select :value="String(pid)" @change="switchProject">
+        <option v-for="p in projects" :key="p.id" :value="String(p.id)">{{ p.name }}</option>
+        <option value="new">プロジェクトの一覧・新しく作る…</option>
+      </select>
+    </label>
+    <div class="list">
+      <RouterLink v-for="i in items" :key="i.to" class="item" :to="i.to" :aria-current="cur(i)"><Icon :name="i.icon" /><span class="grow">{{ i.label }}</span><Icon name="chevron" /></RouterLink>
+      <RouterLink class="item" to="/listeners"><Icon name="users" /><span class="grow">リスナー（全部のプロジェクト）</span><Icon name="chevron" /></RouterLink>
+    </div>
+    <AccountMenu wide />
+  </dialog>
+</template>
+
+<style scoped>
+.side { display: none; }
+@media (min-width: 1024px) {
+  .side { position: fixed; inset: 0 auto 0 0; z-index: var(--z-nav); width: 232px; display: flex; flex-direction: column; gap: 2px; padding: var(--space-4) var(--space-3); background: var(--color-card); border-right: 1px solid var(--color-border); overflow-y: auto; }
+  .tabbar.four { display: none; }
+}
+.brand { padding: var(--space-1) var(--space-2) var(--space-3); font-weight: 700; color: var(--color-foreground); text-decoration: none; }
+.pj { margin-bottom: var(--space-3); }
+.si { display: flex; align-items: center; gap: var(--space-2); min-height: 40px; padding: 0 var(--space-2); border-radius: var(--radius-md); color: var(--color-muted-foreground); font-weight: 600; text-decoration: none; }
+.si:hover { background: var(--color-muted); }
+.si[aria-current="page"] { background: var(--color-muted); color: var(--color-foreground); }
+.grow { flex: 1; }
+.tabbar.four { grid-template-columns: repeat(4, 1fr); }
+.tabbar button { display: grid; justify-items: center; align-content: center; gap: 2px; min-height: 60px; border: 0; background: none; color: var(--color-muted-foreground); font: inherit; font-size: var(--text-xs); font-weight: 600; }
+.tabbar button[aria-current="page"] { color: var(--color-primary-text); }
+.sheet { width: min(100vw, 480px); max-height: 90dvh; margin: auto auto 0; padding: var(--space-4); border: 0; border-radius: var(--radius-lg) var(--radius-lg) 0 0; background: var(--color-background); color: var(--color-foreground); }
+.sheet[open] { display: grid; gap: var(--space-3); }
+.sheet::backdrop { background: rgb(0 0 0 / 0.4); }
+.sheet-head { display: flex; align-items: center; justify-content: space-between; }
+.item[aria-current="page"] { font-weight: 700; }
+</style>

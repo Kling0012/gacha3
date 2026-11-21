@@ -75,6 +75,7 @@ interface Shown { res: RollResponse; trial: boolean; owned: Set<number>; at: str
 const shown = ref<Shown | null>(null)
 
 watch(() => props.sid, async () => {
+  localStorage.setItem(`gacha3-last-run-${props.pid}`, String(props.sid))
   g.value = null; loadErr.value = null; shown.value = null; last.value = null; error.value = ''
   try {
     const [s, ts, tags] = await Promise.all([api.getSet(props.pid, props.sid), api.listTargets(props.pid), api.listTags(props.pid)])
