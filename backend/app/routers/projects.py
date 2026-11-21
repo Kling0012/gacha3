@@ -4,14 +4,15 @@ Simplified: Owner-based access control.
 """
 from fastapi import APIRouter, Depends, HTTPException, status, Query
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select, and_
+from sqlalchemy import select, and_, or_, func
 from sqlalchemy.orm import selectinload
 from typing import Optional, List
 import math
+from datetime import datetime
 
 from app.database import get_db
 from app.models.user import User
-from app.models.gacha import GachaSet, GachaRoll
+from app.models.gacha import GachaSet, GachaRoll, GachaPrize
 from app.models.target import Target
 from app.routers.auth import get_current_user
 from app.schemas.project import (
@@ -295,110 +296,93 @@ async def delete_project_endpoint(
 
 # ============== Gacha Roll History ==============
 
+def _ids(v: Optional[str]) -> list:
+    return [int(x) for x in (v or "").split(",") if x.strip().isdigit()]
+
+
 @router.get("/{project_id}/gacha-history")
 async def get_project_gacha_history(
     project_id: int,
     target_id: Optional[int] = Query(None, description="対象者IDでフィルタ"),
     gacha_set_id: Optional[int] = Query(None, description="ガチャセットIDでフィルタ"),
     target_name: Optional[str] = Query(None, description="対象者名で検索"),
+    # 今の本番と同じ絞り込み（D13、2026-11-21 設計案）
+    gacha_set_ids: Optional[str] = Query(None, description="ガチャ（複数、カンマ区切り）"),
+    tag_ids: Optional[str] = Query(None, description="レアリティ（複数、カンマ区切り）"),
+    q: Optional[str] = Query(None, description="景品・リスナー・ガチャの名前を含む"),
+    draw_mode: Optional[str] = Query(None, description="引き方"),
+    date_from: Optional[datetime] = Query(None),
+    date_to: Optional[datetime] = Query(None),
+    exclude_lose: bool = Query(False),
     page: int = Query(1, ge=1),
     page_size: int = Query(50, ge=1, le=200),
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db)
 ):
-    """
-    Get gacha roll history for a project.
-    SECURITY FIX (AUTHZ-VULN-02): Only project owner can access gacha history.
-    Supports filtering by target_id, gacha_set_id, and target_name search.
-    """
-    # Verify project exists
+    """プロジェクトの引いた記録。配信者だけ。新しい順。"""
     counts = await get_project_with_counts(db, project_id)
     if not counts:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="プロジェクトが見つかりません"
-        )
-
-    # SECURITY FIX (AUTHZ-VULN-02): Enforce ownership check
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="プロジェクトが見つかりません")
     if not await is_project_owner(db, current_user.id, project_id):
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="このプロジェクトの履歴にアクセスする権限がありません"
-        )
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="このプロジェクトの履歴にアクセスする権限がありません")
 
-    # Build query for gacha rolls
-    query = (
-        select(GachaRoll)
-        .options(
-            selectinload(GachaRoll.target),
-            selectinload(GachaRoll.gacha_set),
-            selectinload(GachaRoll.prize)
-        )
-        .join(GachaSet, GachaRoll.gacha_set_id == GachaSet.id)
-        .where(GachaSet.project_id == project_id)
-    )
-
-    # Apply filters
+    conds = [GachaSet.project_id == project_id]
     if target_id:
-        query = query.where(GachaRoll.target_id == target_id)
-
-    if gacha_set_id:
-        query = query.where(GachaRoll.gacha_set_id == gacha_set_id)
-
+        conds.append(GachaRoll.target_id == target_id)
+    sids = _ids(gacha_set_ids) + ([gacha_set_id] if gacha_set_id else [])
+    if sids:
+        conds.append(GachaRoll.gacha_set_id.in_(sids))
     if target_name:
-        # Join with target and filter by name (case-insensitive partial match)
-        query = query.join(Target, GachaRoll.target_id == Target.id)
-        query = query.where(Target.name.ilike(f"%{target_name}%"))
+        conds.append(or_(Target.name.ilike(f"%{target_name}%"), Target.archived_name.ilike(f"%{target_name}%")))
+    tids = _ids(tag_ids)
+    if tids:
+        conds.append(GachaPrize.tag_id.in_(tids))
+    if q and q.strip():
+        like = f"%{q.strip()}%"
+        conds.append(or_(GachaPrize.name.ilike(like), Target.name.ilike(like), Target.archived_name.ilike(like), GachaSet.name.ilike(like)))
+    if draw_mode:
+        conds.append(GachaSet.draw_mode == draw_mode)
+    if date_from:
+        conds.append(GachaRoll.rolled_at >= date_from)
+    if date_to:
+        conds.append(GachaRoll.rolled_at < date_to)
+    if exclude_lose:
+        conds.append(GachaPrize.is_lose == False)  # noqa: E712
 
-    # Count total
-    count_query = (
-        select(GachaRoll.id)
-        .join(GachaSet, GachaRoll.gacha_set_id == GachaSet.id)
-        .where(GachaSet.project_id == project_id)
-    )
-    if target_id:
-        count_query = count_query.where(GachaRoll.target_id == target_id)
-    if gacha_set_id:
-        count_query = count_query.where(GachaRoll.gacha_set_id == gacha_set_id)
-    if target_name:
-        count_query = count_query.join(Target, GachaRoll.target_id == Target.id)
-        count_query = count_query.where(Target.name.ilike(f"%{target_name}%"))
+    def _from(sel):
+        return (sel.join(GachaSet, GachaRoll.gacha_set_id == GachaSet.id)
+                .join(Target, GachaRoll.target_id == Target.id)
+                .join(GachaPrize, GachaRoll.gacha_prize_id == GachaPrize.id)
+                .where(*conds))
 
-    count_result = await db.execute(count_query)
-    total = len(count_result.fetchall())
+    total = int(await db.scalar(_from(select(func.count(GachaRoll.id)))) or 0)
+    query = _from(select(GachaRoll).options(selectinload(GachaRoll.target), selectinload(GachaRoll.gacha_set), selectinload(GachaRoll.prize)))
+    query = query.order_by(GachaRoll.rolled_at.desc(), GachaRoll.id.desc()).offset((page - 1) * page_size).limit(page_size)
+    rolls = list((await db.execute(query)).scalars().all())
 
-    # Apply pagination and ordering
-    query = query.order_by(GachaRoll.rolled_at.desc())
-    query = query.offset((page - 1) * page_size).limit(page_size)
+    def _name(t):
+        # アーカイブした人は書き換え前の名前で出す（#131）
+        if t is None:
+            return None
+        return t.archived_name if t.is_archived and t.archived_name else t.name
 
-    result = await db.execute(query)
-    rolls = list(result.scalars().all())
-
-    # Build response
-    items = []
-    for roll in rolls:
-        items.append({
-            "id": roll.id,
-            "target_id": roll.target_id,
-            "target_name": roll.target.name if roll.target else None,
-            "gacha_set_id": roll.gacha_set_id,
-            "gacha_set_name": roll.gacha_set.name if roll.gacha_set else None,
-            "prize_id": roll.gacha_prize_id,
-            "prize_name": roll.prize.name if roll.prize else None,
-            "is_lose": roll.prize.is_lose if roll.prize else False,
-            "is_pity": bool(roll.is_pity),
-            "file_id": roll.prize.file_id if roll.prize and not roll.prize.is_lose else None,
-            "roll_number": roll.roll_number,
-            "rolled_at": roll.rolled_at.isoformat() if roll.rolled_at else None,
-        })
-
-    return {
-        "items": items,
-        "total": total,
-        "page": page,
-        "page_size": page_size,
-        "pages": math.ceil(total / page_size) if total > 0 else 0
-    }
+    items = [{
+        "id": roll.id,
+        "target_id": roll.target_id,
+        "target_name": _name(roll.target),
+        "target_archived": bool(roll.target and roll.target.is_archived),
+        "gacha_set_id": roll.gacha_set_id,
+        "gacha_set_name": roll.gacha_set.name if roll.gacha_set else None,
+        "prize_id": roll.gacha_prize_id,
+        "prize_name": roll.prize.name if roll.prize else None,
+        "is_lose": roll.prize.is_lose if roll.prize else False,
+        "is_pity": bool(roll.is_pity),
+        "file_id": roll.prize.file_id if roll.prize and not roll.prize.is_lose else None,
+        "roll_number": roll.roll_number,
+        "rolled_at": roll.rolled_at.isoformat() if roll.rolled_at else None,
+    } for roll in rolls]
+    return {"items": items, "total": total, "page": page, "page_size": page_size,
+            "pages": math.ceil(total / page_size) if total > 0 else 0}
 
 
 @router.get("/{project_id}/gacha-history/gacha-sets")

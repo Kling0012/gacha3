@@ -573,6 +573,15 @@ export const api: Api = {
     if (q.target_id) rows = rows.filter((r) => r.target_id === q.target_id)
     if (q.gacha_set_id) rows = rows.filter((r) => r.gacha_set_id === q.gacha_set_id)
     if (q.target_name) rows = rows.filter((r) => (r.target_name ?? '').toLowerCase().includes(q.target_name!.toLowerCase()))
+    const sids = (q.gacha_set_ids ?? '').split(',').filter(Boolean).map(Number)
+    if (sids.length) rows = rows.filter((r) => sids.includes(r.gacha_set_id))
+    const tids = (q.tag_ids ?? '').split(',').filter(Boolean).map(Number)
+    if (tids.length) rows = rows.filter((r) => tids.includes(db.prizes.find((x) => x.id === r.prize_id)?.tag_id ?? -1))
+    if (q.q) { const k = q.q.toLowerCase(); rows = rows.filter((r) => [r.prize_name, r.target_name, r.gacha_set_name].some((v) => (v ?? '').toLowerCase().includes(k))) }
+    if (q.draw_mode) rows = rows.filter((r) => db.sets.find((x) => x.id === r.gacha_set_id)?.draw_mode === q.draw_mode)
+    if (q.date_from) rows = rows.filter((r) => r.rolled_at >= q.date_from!)
+    if (q.date_to) rows = rows.filter((r) => r.rolled_at < q.date_to!)
+    if (q.exclude_lose) rows = rows.filter((r) => !r.is_lose)
     const page = q.page ?? 1, size = Math.min(200, q.page_size ?? 50)
     return { items: rows.slice((page - 1) * size, page * size), total: rows.length, page, page_size: size, pages: rows.length ? Math.ceil(rows.length / size) : 0 }
   },

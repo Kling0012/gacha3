@@ -1,16 +1,25 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
+import { useWide } from '../../composables/wide.ts'
 import Icon from '../Icon.vue'
 import Rarity from '../Rarity.vue'
 import { api, type GachaSet, type HistoryItem, type HistoryQuery, type PrizeTag } from '../../api/index.ts'
 import { downloadText, historyCsv, summarize, toCsv, type Row } from '../../domain/summary.ts'
 import { toast } from '../../toast.ts'
-import { errText, num, timeText } from './util.ts'
+import { byRank, errText, num, timeText } from './util.ts'
 
 const props = defineProps<{ pid: number; projectName: string }>()
 const sets = ref<GachaSet[]>([])
 const tags = ref<PrizeTag[]>([])
-const setId = ref<number | ''>('')
+// 絞り込み（今の本番と同じ項目、畳まずに上に並べる。設計案 見本 2d・P5、D13）
+const wide = useWide()
+const setIds = ref<number[]>([])
+const tagMin = ref<number | ''>('') // このレアリティ以上
+const word = ref('')
+const mode = ref('')
+const from = ref('')
+const to = ref('')
+const noLose = ref(false)
 const who = ref('')
 const view = ref<'list' | 'sum'>('list')
 const items = ref<HistoryItem[] | null>(null)
@@ -32,7 +41,21 @@ const tagOfPrize = computed(() => {
 const tagRank = (name: string | null) => tags.value.find((t) => t.name === name)?.sort_order ?? -1
 const tagOf = (h: HistoryItem) => (h.prize_id && !h.is_lose ? tagOfPrize.value.get(h.prize_id) : undefined)
 
-const query = (): HistoryQuery => ({ gacha_set_id: setId.value || undefined, target_name: who.value.trim() || undefined })
+const sortedTags = computed(() => byRank(tags.value))
+const tagIds = computed(() => {
+  if (tagMin.value === '') return undefined
+  const min = tags.value.find((t) => t.id === tagMin.value)
+  return min ? sortedTags.value.filter((t) => t.sort_order >= min.sort_order).map((t) => t.id).join(',') : undefined
+})
+const day = (d: string, plus = 0) => { const x = new Date(`${d}T00:00:00`); x.setDate(x.getDate() + plus); return x.toISOString() }
+const query = (): HistoryQuery => ({
+  gacha_set_ids: setIds.value.length ? setIds.value.join(',') : undefined, tag_ids: tagIds.value, q: word.value.trim() || undefined,
+  draw_mode: mode.value || undefined, date_from: from.value ? day(from.value) : undefined, date_to: to.value ? day(to.value, 1) : undefined,
+  exclude_lose: noLose.value || undefined, target_name: who.value.trim() || undefined,
+})
+const filtered = computed(() => !!(setIds.value.length || tagMin.value !== '' || word.value.trim() || mode.value || from.value || to.value || noLose.value || who.value.trim()))
+function clearAll() { setIds.value = []; tagMin.value = ''; word.value = ''; mode.value = ''; from.value = ''; to.value = ''; noLose.value = false; who.value = '' }
+function toggleSet(id: number) { setIds.value = setIds.value.includes(id) ? setIds.value.filter((x) => x !== id) : [...setIds.value, id] }
 async function load(more = false) {
   busy.value = true
   try {
@@ -50,7 +73,7 @@ async function loadAll() {
   } catch (e) { toast(errText(e, '集計できませんでした')) } finally { busy.value = false }
 }
 let timer: ReturnType<typeof setTimeout> | undefined
-watch([setId, who], () => { clearTimeout(timer); timer = setTimeout(() => { all.value = null; void (view.value === 'sum' ? loadAll() : load()) }, 300) })
+watch([setIds, tagMin, word, mode, from, to, noLose, who], () => { clearTimeout(timer); timer = setTimeout(() => { all.value = null; void (view.value === 'sum' ? loadAll() : load()) }, 300) })
 watch(view, (v) => { if (v === 'sum' && !all.value) void loadAll(); if (v === 'list' && !items.value) void load() })
 onMounted(() => load())
 
@@ -63,11 +86,22 @@ const csv = (kind: 'listener' | 'rows') => downloadText(`${props.projectName}-${
 <template>
   <section class="section" aria-labelledby="hs-h">
     <h2 id="hs-h" class="sr-only">履歴</h2>
-    <div class="grid2">
-      <label class="field">ガチャ
-        <select v-model="setId"><option value="">すべて</option><option v-for="s in sets" :key="s.id" :value="s.id">{{ s.name }}</option></select>
-      </label>
-      <label class="field">リスナー<input v-model="who" type="search" autocomplete="off" placeholder="名前で絞る" /></label>
+    <div class="tools stacked" role="search" aria-label="履歴を絞る">
+      <label class="field q">景品・リスナー・ガチャの名前で探す<input v-model="word" type="search" autocomplete="off" enterkeyhint="search" /></label>
+      <fieldset v-if="sets.length > 1" class="chips"><legend class="small muted">ガチャ</legend>
+        <label v-for="s in sets" :key="s.id" class="fchip"><input type="checkbox" :checked="setIds.includes(s.id)" @change="toggleSet(s.id)" />{{ s.name }}</label>
+      </fieldset>
+      <div class="row sorts">
+        <label class="field">期間（から）<input v-model="from" type="date" /></label>
+        <label class="field">期間（まで）<input v-model="to" type="date" /></label>
+        <label v-if="tags.length" class="field">レアリティ<select v-model="tagMin"><option value="">全部</option><option v-for="t in sortedTags" :key="t.id" :value="t.id">{{ t.name }} 以上</option></select></label>
+        <label class="field">引き方<select v-model="mode"><option value="">全部</option><option value="repeatable">重複あり</option><option value="exhaustible_target">引切（1 人ごと）</option><option value="exhaustible_set">引切（全体）</option></select></label>
+        <label class="field">リスナー<input v-model="who" type="search" autocomplete="off" /></label>
+      </div>
+      <div class="row">
+        <label class="check"><input v-model="noLose" type="checkbox" />ハズレを除く</label>
+        <button v-if="filtered" class="btn quiet" type="button" @click="clearAll">絞り込みを外す</button>
+      </div>
     </div>
     <fieldset class="seg" aria-label="見方">
       <label><input v-model="view" type="radio" name="hs-view" value="list" />履歴</label>
@@ -78,11 +112,27 @@ const csv = (kind: 'listener' | 'rows') => downloadText(`${props.projectName}-${
       <ul v-if="items == null" class="list" aria-hidden="true"><li v-for="i in 4" :key="i" class="item"><span class="sk" /></li></ul>
       <template v-else-if="items.length">
         <p class="small muted num">{{ num(total) }} 件</p>
-        <ul class="list">
+        <div v-if="wide" class="tablewrap">
+          <table class="tbl">
+            <caption class="sr-only">履歴</caption>
+            <thead><tr><th scope="col">日時</th><th scope="col">リスナー</th><th scope="col">ガチャ</th><th scope="col">レアリティ</th><th scope="col">景品</th><th scope="col"><span class="sr-only">印</span></th></tr></thead>
+            <tbody>
+              <tr v-for="h in items" :key="h.id">
+                <td class="num"><time :datetime="h.rolled_at">{{ timeText(h.rolled_at) }}</time></td>
+                <td>{{ h.target_name }}<span v-if="h.target_archived" class="small muted">（アーカイブ）</span></td>
+                <td>{{ h.gacha_set_name }}</td>
+                <td><Rarity :name="tagOf(h)?.name" :color="tagOf(h)?.color" /></td>
+                <td class="nm" :class="{ muted: h.is_lose }">{{ h.prize_name }}</td>
+                <td><span v-if="h.is_lose" class="badge">ハズレ</span><span v-if="h.is_pity" class="badge">天井</span></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <ul v-else class="list">
           <li v-for="h in items" :key="h.id" class="item">
             <span class="rar"><Rarity :name="tagOf(h)?.name" :color="tagOf(h)?.color" /></span>
             <span class="grow"><span class="title" :class="{ muted: h.is_lose }">{{ h.prize_name }}</span>
-              <span class="sub num"><time :datetime="h.rolled_at">{{ timeText(h.rolled_at) }}</time> · {{ h.target_name }} · {{ h.gacha_set_name }}</span></span>
+              <span class="sub num"><time :datetime="h.rolled_at">{{ timeText(h.rolled_at) }}</time> · {{ h.target_name }}<template v-if="h.target_archived">（アーカイブ）</template> · {{ h.gacha_set_name }}</span></span>
             <span v-if="h.is_lose" class="badge">ハズレ</span>
             <span v-if="h.is_pity" class="badge">天井</span>
           </li>
@@ -101,6 +151,7 @@ const csv = (kind: 'listener' | 'rows') => downloadText(`${props.projectName}-${
           <button class="btn" type="button" @click="csv('listener')"><Icon name="download" size="sm" />CSV（リスナー別）</button>
           <button class="btn" type="button" @click="csv('rows')"><Icon name="download" size="sm" />CSV（1 行ずつ）</button>
         </div>
+        <div class="sumgrid" :class="{ wide }">
         <section class="section" aria-labelledby="sum-p">
           <h3 id="sum-p" class="h3">景品別</h3>
           <ul class="list">
@@ -121,8 +172,10 @@ const csv = (kind: 'listener' | 'rows') => downloadText(`${props.projectName}-${
             </li>
           </ul>
         </section>
+        </div>
       </template>
     </div>
+    <footer v-if="wide && items?.length && view === 'list'" class="statusbar num" aria-label="履歴の状態"><span>{{ num(total) }} 件</span><span v-if="filtered">絞り込み中</span></footer>
   </section>
 </template>
 
@@ -135,4 +188,7 @@ const csv = (kind: 'listener' | 'rows') => downloadText(`${props.projectName}-${
 .lst { display: grid; gap: 2px; align-items: stretch; }
 .lst .sub { overflow-wrap: anywhere; }
 .grid2 .btn { white-space: normal; text-align: center; }
+.check { display: flex; gap: var(--space-2); align-items: center; min-height: 44px; }
+.sumgrid.wide { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-4); align-items: start; }
+.sumgrid.wide > .section { padding-top: 0; }
 </style>
