@@ -41,3 +41,18 @@ export function bundleProblem(b: Bundle, ptPerRoll: number | null): string | nul
   if (b.pt >= b.rolls * ptPerRoll) return `単発 ${b.rolls} 回（${(b.rolls * ptPerRoll).toLocaleString('ja-JP')}pt）より安くしてください`
   return null
 }
+
+/**
+ * ちょうど rolls 連を引くときに記録する pt（2026-11-21 利用者決定: 回す画面は連数を打つ）。
+ * 1 回の値段とまとめ買い（任意）の一番安い組み合わせ。値段が無ければ 0。サーバーの cost_for_rolls と同じ。
+ */
+export function costForRolls(rolls: number, ptPerRoll: number | null, bundles: Bundle[] = []): number {
+  if (!ptPerRoll || !Number.isInteger(rolls) || rolls <= 0) return 0
+  const cost = [0]
+  for (let r = 1; r <= rolls; r++) {
+    let c = cost[r - 1] + ptPerRoll
+    for (const b of bundles) if (b.rolls >= 1 && b.rolls <= r && cost[r - b.rolls] + b.pt < c) c = cost[r - b.rolls] + b.pt
+    cost[r] = c
+  }
+  return cost[rolls]
+}

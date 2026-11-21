@@ -34,15 +34,16 @@ export function price(s: Pick<GachaSet, 'pt_per_roll' | 'bundles'>) {
  * 次の天井までの残り（回す画面の 1 行）。rolls = このリスナーがこのガチャで引いた数（履歴の行数）。
  * shortcut: 履歴には pt が無いので pt 天井は出さず、行数には天井で足された分も入る。サーバーが残りを返すようになったら置き換える。
  */
-export function nextPitiesServer(s: Pick<GachaSet, 'pity_enabled' | 'pity_count' | 'pity_rules'>, rolls: number): { label: string; left: number }[] {
-  const out: { label: string; left: number }[] = []
-  if (s.pity_enabled && s.pity_count && rolls < s.pity_count) out.push({ label: '残り全部確定', left: s.pity_count - rolls })
+export function nextPitiesServer(s: Pick<GachaSet, 'pity_enabled' | 'pity_count' | 'pity_rules'>, rolls: number, pt = 0): { label: string; left: number; unit: string }[] {
+  const out: { label: string; left: number; unit: string }[] = []
+  if (s.pity_enabled && s.pity_count && rolls < s.pity_count) out.push({ label: '残り全部確定', left: s.pity_count - rolls, unit: '連' })
   for (const r of s.pity_rules) {
     if (r.n < 1) continue
-    if (r.type === 'total_count' && rolls < r.n) out.push({ label: '回数天井', left: r.n - rolls })
-    else if (r.type === 'every_n') out.push({ label: `${r.n}連ごと`, left: r.n - (rolls % r.n) })
+    if (r.type === 'total_count' && rolls < r.n) out.push({ label: '回数天井', left: r.n - rolls, unit: '連' })
+    else if (r.type === 'every_n') out.push({ label: `${r.n}連ごと`, left: r.n - (rolls % r.n), unit: '連' })
+    else if (r.type === 'total_pt' && pt < r.n) out.push({ label: 'pt 天井', left: r.n - pt, unit: 'pt' })
   }
-  return out.sort((a, b) => a.left - b.left)
+  return out.sort((a, b) => (a.unit === b.unit ? a.left - b.left : a.unit === '連' ? -1 : 1))
 }
 
 /**

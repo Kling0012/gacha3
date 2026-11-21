@@ -60,9 +60,8 @@ async def create_new_target(
     channel_id = None
     if target_data.discord is not None:
         # 名前の重複を先に確かめる（作れないリスナーのためにチャンネルだけ残さない）
-        dup = await db.scalar(select(Target.id).where(Target.project_id == project_id, Target.name == target_data.name, Target.is_archived == False))  # noqa: E712
-        if dup:
-            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=f"「{target_data.name}」は既に存在します。別の名前を使用してください。")
+        from app.services.target import ensure_name_free
+        await ensure_name_free(db, project_id, target_data.name)
         from app.routers.discord_bot import channel_for_new_target
         channel_id = await channel_for_new_target(db, project_id, target_data.name, target_data.discord)
 

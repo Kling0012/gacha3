@@ -198,7 +198,7 @@ function addBundle() {
 
 // ---- 天井（今の「残り全部確定」= pity_enabled + pity_count も、同じ並びの 1 つの形として見せる）
 type UIType = PityType | 'all'
-interface UIRule { type: UIType; n: number; quantity: number; reward: string }
+interface UIRule { type: UIType; n: number; quantity: number; reward: string; include_haipos?: boolean }
 const PITY_TYPES: { v: UIType; label: string }[] = [
   { v: 'per_draw', label: '確定枠（1 回で n 連以上）' },
   { v: 'every_n', label: 'n 連ごと' },
@@ -210,7 +210,7 @@ const rewardStr = (r: ServerPityRule) => (r.reward.kind === 'choice' ? 'choice' 
 const rules = ref<UIRule[]>([])
 watch(g, (s) => {
   if (!s) return
-  rules.value = s.pity_rules.map((r) => ({ type: r.type, n: r.n, quantity: r.quantity, reward: rewardStr(r) }))
+  rules.value = s.pity_rules.map((r) => ({ type: r.type, n: r.n, quantity: r.quantity, reward: rewardStr(r), include_haipos: !!r.include_haipos }))
   if (s.pity_enabled && s.pity_count) rules.value.push({ type: 'all', n: s.pity_count, quantity: 1, reward: 'choice' })
 }, { immediate: true })
 const hasAll = computed(() => rules.value.some((r) => r.type === 'all'))
@@ -224,7 +224,7 @@ function saveRules() {
   if (rules.value.some(pityProblem)) return
   const all = rules.value.find((r) => r.type === 'all')
   const pity_rules: ServerPityRule[] = rules.value.filter((r) => r.type !== 'all').map((r) => ({
-    type: r.type as PityType, n: r.n, quantity: r.quantity,
+    type: r.type as PityType, n: r.n, quantity: r.quantity, ...(r.type === 'per_draw' && r.include_haipos ? { include_haipos: true } : {}),
     reward: r.reward === 'choice' ? { kind: 'choice' } : r.reward.startsWith('p:') ? { kind: 'prize', prize_id: Number(r.reward.slice(2)) } : { kind: 'tag_at_least', tag_id: Number(r.reward.slice(2)) },
   }))
   void patch({ pity_rules, pity_enabled: !!all, pity_count: all ? all.n : null })
@@ -434,6 +434,10 @@ const modeLabel = (m: GachaSet['draw_mode']) => (m === 'repeatable' ? '重複あ
                 <button class="btn icon quiet" type="button" :aria-label="`天井 ${i + 1} を消す`" @click="rules.splice(i, 1); saveRules()"><Icon name="x" /></button>
               </div>
               <p :id="`pt-${i}`" class="err">{{ pityProblem(r) ?? '' }}</p>
+              <details v-if="r.type === 'per_draw' && g.haipos_free_rolls" class="ropt">
+                <summary>細かい設定<span class="val">{{ r.include_haipos ? '配ポスも数える' : '' }}</span></summary>
+                <label class="check"><input v-model="r.include_haipos" type="checkbox" @change="saveRules" /><span class="grow">配ポスの無料分も連数に入れる</span></label>
+              </details>
             </fieldset>
             <button class="btn quiet add-btn" type="button" :disabled="rules.length >= 6" @click="addPity">天井を足す</button>
           </div>
@@ -512,4 +516,7 @@ const modeLabel = (m: GachaSet['draw_mode']) => (m === 'repeatable' ? '重複あ
 .pity .qty { width: 72px; flex: none; }
 .add-btn { justify-self: start; }
 .foot { margin-top: var(--space-4); }
+.ropt > summary { display: flex; gap: var(--space-2); align-items: center; min-height: 44px; font-size: var(--text-sm); font-weight: 600; color: var(--color-muted-foreground); cursor: pointer; }
+.ropt .val { margin-left: auto; font-weight: 400; }
+.ropt .check { display: flex; align-items: center; gap: var(--space-3); min-height: 44px; }
 </style>

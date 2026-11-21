@@ -34,7 +34,9 @@ export interface PrizeTag { id: number; project_id: number; name: string; color:
 
 // ---- ガチャ（GachaSetResponse ＋ 仕様 3 章の pt 設定と 3.1 の天井）
 export type ServerPityReward = { kind: 'tag_at_least'; tag_id: number } | { kind: 'prize'; prize_id: number } | { kind: 'choice' }
-export interface ServerPityRule { type: 'per_draw' | 'every_n' | 'total_count' | 'total_pt'; n: number; quantity: number; reward: ServerPityReward }
+export interface ServerPityRule { type: 'per_draw' | 'every_n' | 'total_count' | 'total_pt'; n: number; quantity: number; reward: ServerPityReward; include_haipos?: boolean }
+/** 回す画面用: そのリスナーのこのガチャの全履歴から（#122） */
+export interface GachaProgress { target_id: number | null; rolls: number; pt_spent: number; owned_prize_ids: number[]; remaining: number | null }
 export interface GachaPrize {
   id: number; gacha_set_id: number; name: string; description: string | null; weight: number; is_lose: boolean; lose_message: string | null
   file_id: number | null; tag_id: number | null; created_at: Iso; calculated_probability: number | null
@@ -165,6 +167,7 @@ export interface Api {
 
   // 履歴
   /** GET /api/projects/{pid}/gacha-history */ history(pid: number, q?: HistoryQuery): Promise<HistoryPage>
+  /** GET /api/projects/{pid}/gacha-sets/{sid}/progress */ progress(pid: number, sid: number, tid: number | null): Promise<GachaProgress>
 
   // 受け取り（ログイン不要）
   /** GET /api/dl/{token} */ dlPage(token: string): Promise<DLPage>

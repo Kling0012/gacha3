@@ -16,6 +16,7 @@ function setup(g: Gacha): Workspace {
 
 test('pt 指定は換算した連数を引く', () => {
   const g = fromTemplate('digital')
+  g.pt.bundles = [{ pt: 3000, rolls: 11 }] // 新しいガチャのまとめ買いは空（配信者が足す）
   const ws = setup(g)
   const o = roll(ws, g, 'l1', { mode: 'pt', pt: 3300 }, seeded(1))
   assert.equal(o.paid_rolls, 12)
@@ -93,4 +94,26 @@ test('X 用の文は 140 字に収める', () => {
   assert.ok([...t].length <= 140, t)
   assert.match(t, /ほか \d+ 件/)
   assert.equal(shareText('A', 'G', 2, ['x', 'x'], null), 'Aさん G 2連 の結果: x×2')
+})
+
+test('連数で引くと pt は一番安い組み合わせで記録（値段が無ければ 0）', () => {
+  const g = fromTemplate('digital')
+  g.pt.bundles = [{ pt: 3000, rolls: 11 }]
+  const ws = setup(g)
+  assert.equal(roll(ws, g, 'l1', { mode: 'count', count: 12 }, seeded(3)).pt_spent, 3300)
+  assert.equal(roll(ws, g, 'l1', { mode: 'count', count: 10 }, seeded(3)).pt_spent, 3000)
+  g.pt.pt_per_roll = null
+  assert.equal(roll(ws, g, 'l1', { mode: 'count', count: 12 }, seeded(3)).pt_spent, 0)
+})
+
+test('確定枠: 配ポスの無料分は既定では連数に入れない、ルールで入れられる', () => {
+  const g = fromTemplate('digital')
+  g.pt.haipos_free_rolls = 1
+  // SSR はふだん出ない（重み 0）。出たら確定枠のおかげ
+  for (const p of g.prizes) if (p.tag_local_id === 't-ssr') p.weight = 0
+  g.pity_rules = [{ type: 'per_draw', n: 3, quantity: 1, reward: { kind: 'tag_at_least', tag_local_id: 't-ssr' } }]
+  const ssr = (o: ReturnType<typeof roll>) => o.results.filter((r) => g.prizes.find((p) => p.local_id === r.prize_local_id)?.tag_local_id === 't-ssr').length
+  assert.equal(ssr(roll(setup(g), g, 'l1', { mode: 'count', count: 2, haipos: true }, seeded(4))), 0)
+  g.pity_rules[0].include_haipos = true
+  assert.equal(ssr(roll(setup(g), g, 'l1', { mode: 'count', count: 2, haipos: true }, seeded(4))), 1)
 })

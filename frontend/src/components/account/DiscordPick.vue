@@ -11,6 +11,8 @@ const model = defineModel<DiscordForTarget | null>({ default: null })
 const uid = `dp${Math.random().toString(36).slice(2, 8)}`
 const mode = ref<'none' | 'pick' | 'create'>(props.current ? 'pick' : 'none')
 const picked = ref(props.current ?? '')
+// 出るたびに今の値（作る場面なら「付けない」）から始める（#122: 前の選択が残らない）
+model.value = props.current ? { channel_id: props.current } : null
 const chans = ref<DiscordChannel[] | null>(null)
 const loadErr = ref('')
 const q = ref('')

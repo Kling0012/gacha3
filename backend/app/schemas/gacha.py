@@ -76,6 +76,7 @@ class PityRule(BaseModel):
     minimum_count: Optional[int] = Field(None, ge=0)
     prize_ids: Optional[List[int]] = None
     tag_ids: Optional[List[int]] = None
+    include_haipos: bool = False  # 確定枠: 配ポスの無料分も連数に入れる（既定は入れない）
 
     @model_validator(mode="after")
     def validate_rule(self) -> "PityRule":

@@ -2,6 +2,7 @@
 import { computed, onMounted, ref } from 'vue'
 import Icon from '../Icon.vue'
 import DiscordPick from './DiscordPick.vue'
+import { nameKey, sameName, searchNames } from '../../domain/names.ts'
 import { api, type DiscordForTarget, type DiscordState, type Target } from '../../api/index.ts'
 import { copyText, toast } from '../../toast.ts'
 import { dateText, errText, num } from './util.ts'
@@ -51,8 +52,7 @@ onMounted(async () => {
 const active = computed(() => (all.value ?? []).filter((t) => !t.is_archived))
 const archived = computed(() => (all.value ?? []).filter((t) => t.is_archived))
 const shown = computed(() => {
-  const s = q.value.trim().toLowerCase()
-  return s ? active.value.filter((t) => t.name.toLowerCase().includes(s)) : active.value
+  return nameKey(q.value) ? searchNames(active.value, q.value) : active.value
 })
 // 景品があって、最後に引いた後に受け取りページを開いていない
 const unopened = (t: Target) => {
@@ -63,7 +63,10 @@ const unopened = (t: Target) => {
 
 async function add() {
   error.value = ''
-  if (!name.value.trim()) { error.value = '名前を入れてください'; return }
+  if (!nameKey(name.value)) { error.value = '名前を入れてください'; return }
+  // 空白・全角半角・大文字小文字だけ違う名前は同じ人として止める（サーバーでも止める）
+  const same = sameName(active.value, name.value)
+  if (same) { error.value = `「${same.name}」と同じ名前のリスナーがいます`; q.value = same.name; return }
   const d = bot.value ? dpick.value : null
   if (d && 'channel_id' in d && !d.channel_id) { error.value = '送り先のチャンネルを選んでください'; return }
   busy.value = true
