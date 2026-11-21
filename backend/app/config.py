@@ -102,9 +102,6 @@ class Settings(BaseSettings):
     SMTP_FROM: str = ""
     SMTP_ENABLED: bool = False
     SMTP_STARTTLS: bool = True  # mailpit など TLS の無い開発用 SMTP は false
-    # Discord の Webhook として受け付ける先（SSRF を防ぐため Discord の host だけ）。開発で偽の受け口を使うときだけ足す
-    DISCORD_WEBHOOK_HOSTS: str = "discord.com,discordapp.com,ptb.discord.com,canary.discord.com"
-    DISCORD_WEBHOOK_ALLOW_HTTP: bool = False
     # Discord の Bot（#113）。トークンと client secret は秘密。Developer Portal で作って .env に入れる。3 つそろうと使える
     DISCORD_BOT_TOKEN: str = ""
     DISCORD_CLIENT_ID: str = ""

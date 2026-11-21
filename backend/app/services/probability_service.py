@@ -125,7 +125,7 @@ def validate_weight_mode(
     Validate weight mode configuration.
     
     Requirements:
-    - All prizes must have weight >= 1
+    - Weights must be >= 0 (0 = never in the normal draw, only by pity), and at least one > 0
     - At least one prize must exist
     """
     result = ProbabilityValidationResult()
@@ -136,8 +136,8 @@ def validate_weight_mode(
     
     total_weight = 0
     for prize in prizes:
-        if prize.weight < 1:
-            result.add_error(f"賞品「{prize.name}」の重みが1未満です")
+        if prize.weight < 0:
+            result.add_error(f"賞品「{prize.name}」の重みが0未満です")
             continue
         total_weight += prize.weight
     

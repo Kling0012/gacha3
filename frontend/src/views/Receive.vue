@@ -4,7 +4,7 @@ import AdSlot from '../components/AdSlot.vue'
 import Icon from '../components/Icon.vue'
 import Rarity from '../components/Rarity.vue'
 import { api, ApiError, type DLHistorySet, type DLPage, type DLTagColor, type DownloadInfo } from '../api/index.ts'
-import { fmtSize, groupItems, isUrl, kindIcon, layout, saveBlob, type RecvRow } from '../domain/receive.ts'
+import { fmtSize, groupItems, isUrl, kindIcon, saveBlob, type RecvRow } from '../domain/receive.ts'
 import { user } from '../store/session.ts'
 import { copyText, toast } from '../toast.ts'
 
@@ -44,7 +44,6 @@ const shown = computed(() => {
   const s = q.value.trim().toLowerCase()
   return s ? groups.value.map((g) => ({ ...g, rows: g.rows.filter((r) => r.name.toLowerCase().includes(s)) })).filter((g) => g.rows.length) : groups.value
 })
-const blocks = computed(() => layout(shown.value))
 const anchor = (key: string) => `grp-${key}`
 const date = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString('ja-JP', { month: 'numeric', day: 'numeric' }) : '')
 const time = (iso: string) => new Date(iso).toLocaleString('ja-JP', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })
@@ -90,7 +89,7 @@ const histTotal = computed(() => hist.value?.reduce((a, s) => a + s.total_rolls,
 </script>
 
 <template>
-  <main id="main" class="page recv" :class="{ 'has-action': page && total }" tabindex="-1">
+  <main id="main" class="page recv" :class="{ 'has-action': !!page?.total_files }" tabindex="-1">
     <template v-if="loading">
       <div class="head" aria-busy="true">
         <div class="sk sk-pre" />
@@ -135,14 +134,13 @@ const histTotal = computed(() => hist.value?.reduce((a, s) => a + s.total_rolls,
         </label>
         <p v-if="!shown.length" class="muted small">見つかりません</p>
 
-        <section v-for="(g, gi) in shown" :key="g.key" class="section grp" :class="{ spaced: blocks[gi][0]?.spaced }" :aria-labelledby="anchor(g.key)">
+        <section v-for="g in shown" :key="g.key" class="section grp" :aria-labelledby="anchor(g.key)">
           <div class="row ghead">
             <h2 :id="anchor(g.key)" class="grow gname" tabindex="-1">{{ g.name }}<span class="muted num small"> · {{ g.rows.length }} 件<template v-if="g.at"> · {{ date(g.at) }}</template></span></h2>
             <button v-if="g.set_id != null && g.rows.some((x) => x.text == null)" class="btn quiet gsave" type="button" :aria-label="`${g.name} を保存`" @click="save(() => api.downloadZip(token, g.set_id!))"><Icon name="download" size="sm" />保存</button>
           </div>
-          <template v-for="(b, bi) in blocks[gi]" :key="bi">
-            <ul class="list" :class="{ spaced: b.spaced && !b.first }">
-              <li v-for="r in b.rows" :key="r.key" class="item">
+          <ul class="list">
+              <li v-for="r in g.rows" :key="r.key" class="item">
                 <Rarity class="rar" :name="r.tag" :color="r.tag ? colors[r.tag] : null" />
                 <Icon :name="r.text == null ? kindIcon(r.mime) : isUrl(r.text) ? 'link' : 'text'" class="kind" />
                 <span class="grow">
@@ -154,9 +152,7 @@ const histTotal = computed(() => hist.value?.reduce((a, s) => a + s.total_rolls,
                 <button v-else-if="r.text != null" class="btn quiet" type="button" :aria-label="`${r.name} をコピー`" @click="copy(r)"><Icon name="copy" size="sm" />コピー</button>
                 <button v-else class="btn icon quiet" type="button" :aria-label="`${r.name} を保存`" @click="save(() => api.downloadFile(token, r.id))"><Icon name="download" /></button>
               </li>
-            </ul>
-            <AdSlot v-if="b.ad" :name="gi === shown.length - 1 && bi === blocks[gi].length - 1 ? 'end' : 'list'" :n="b.ad" />
-          </template>
+          </ul>
           <details v-if="g.set_id != null && rateOf(g.set_id)" class="folds rates">
             <summary>排出率</summary>
             <ul class="list">
@@ -167,6 +163,7 @@ const histTotal = computed(() => hist.value?.reduce((a, s) => a + s.total_rolls,
             </ul>
           </details>
         </section>
+        <AdSlot name="end" />
       </template>
 
       <details class="fold hist" @toggle="openHist">
@@ -231,7 +228,6 @@ const histTotal = computed(() => hist.value?.reduce((a, s) => a + s.total_rolls,
 .rar { width: 52px; flex: none; }
 .kind { color: var(--color-muted-foreground); }
 .txt { overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-.spaced { margin-top: max(0px, calc(100lvh - 12 * 61px - 24px)); }
 .hist { border-radius: var(--radius-lg); }
 .hset { display: grid; gap: var(--space-2); }
 .hname { font-size: var(--text-md); }

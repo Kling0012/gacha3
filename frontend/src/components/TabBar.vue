@@ -11,7 +11,8 @@ const tabs = computed(() => [
   { to: user.value ? '/p' : '/local', label: 'ガチャ', icon: 'box', paths: ['/p', '/local', '/local/history'] },
   { to: '/me', label: '自分の景品', icon: 'gift', paths: ['/me'] },
 ])
-const current = (paths: string[]) => paths.includes(route.path)
+// /p/12/g/3 のような下の画面でも選択中にする
+const current = (paths: string[]) => paths.some((p) => route.path === p || route.path.startsWith(`${p}/`))
 </script>
 
 <template>

@@ -5,7 +5,7 @@ import BackLink from '../components/BackLink.vue'
 import Icon from '../components/Icon.vue'
 import { TEMPLATES, type TemplateId } from '../domain/templates.ts'
 import { addGacha, exportJson, importJson, ready, storage, ws } from '../store/workspace.ts'
-import { user } from '../store/session.ts'
+import { registrationOpen, user } from '../store/session.ts'
 import { toast } from '../toast.ts'
 
 const router = useRouter()
@@ -52,8 +52,8 @@ function price(g: (typeof ws.gachas)[number]) {
     <header class="bar">
       <BackLink to="/" label="トップへ" />
       <h1>ガチャ</h1>
-      <RouterLink v-if="!user" class="btn quiet" to="/signup">アカウントを作る</RouterLink>
-      <span v-else class="badge">{{ user.username ?? user.email }}</span>
+      <RouterLink v-if="!user && registrationOpen" class="btn quiet" to="/signup">アカウントを作る</RouterLink>
+      <span v-else-if="user" class="badge">{{ user.username ?? user.email }}</span>
     </header>
 
     <p v-if="storage === 'memory'" class="err" role="status"><Icon name="alert" size="sm" />この端末では保存できません。閉じると消えます</p>

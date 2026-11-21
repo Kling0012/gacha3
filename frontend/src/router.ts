@@ -36,6 +36,8 @@ export const router = createRouter({
     // 旧い URL
     { path: '/site-admin/:rest(.*)*', redirect: '/admin' },
     { path: '/invitations', redirect: '/invites' },
+    // 旧いフロントのプロジェクトの URL（/projects/:id・/projects/:id/admin/…）
+    { path: '/projects/:id(\\d+)/:rest(.*)*', redirect: (to) => `/p/${to.params.id}` },
     { path: '/my-projects', redirect: '/p' },
     { path: '/forgot-password', redirect: (to) => ({ path: '/forgot', query: to.query }) },
     { path: '/reset-password', redirect: (to) => ({ path: '/reset', query: to.query }) },

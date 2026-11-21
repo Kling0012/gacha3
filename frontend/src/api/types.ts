@@ -178,11 +178,6 @@ export interface Api {
   pityGrants(pid: number, sid: number): Promise<PityGrant[]>
   choosePityGrant(pid: number, sid: number, gid: number, prize_id: number): Promise<void>
 
-  // Discord（リスナーの個人チャンネルへ結果を送る。URL そのものは返らない）
-  /** GET .../targets/{tid}/discord */ targetDiscord(pid: number, tid: number): Promise<{ set: boolean; hint: string | null }>
-  /** PUT .../targets/{tid}/discord */ setTargetDiscord(pid: number, tid: number, webhook_url: string): Promise<{ set: boolean; hint: string | null }>
-  /** DELETE .../targets/{tid}/discord */ deleteTargetDiscord(pid: number, tid: number): Promise<void>
-  /** POST .../targets/{tid}/discord/test */ testTargetDiscord(pid: number, tid: number): Promise<void>
 
   // 招待（ログインした人。normal の招待だけ）
   /** GET /api/auth/invitations */ myInvitations(): Promise<Invitation[]>

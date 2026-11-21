@@ -12,7 +12,7 @@ import hashlib
 
 from app.models.project import Project, ProjectStatus
 from app.models.user import User
-from app.models.gacha import GachaSet, GachaPrize, GachaRoll, GachaDraw, GachaSetStatus
+from app.models.gacha import GachaSet, GachaPrize, GachaRoll, GachaDraw, GachaSetStatus, GachaPityGrant
 from app.models.target import Target
 from app.models.file import File
 from app.models.distribution import Distribution
@@ -110,9 +110,9 @@ async def create_project(
     name: str,
     owner_user_id: int,
     description: Optional[str] = None,
-    is_public: bool = True,
+    is_public: bool = False,
     password: Optional[str] = None,
-    allow_search: bool = True
+    allow_search: bool = False
 ) -> Project:
     """
     Create a new project.
@@ -305,6 +305,8 @@ async def import_local_project(
     gacha_id_map = {}
     prize_id_map = {}
     prize_file_map = {}
+    file_objs: dict = {}
+    choice_placeholder: dict = {}  # 交換待ちの仮の景品（選ぶまでの値、サーバーで回したときと同じ）
     for gacha_data in payload.gachas:
         gacha_set = GachaSet(
             project_id=project.id,
@@ -322,7 +324,8 @@ async def import_local_project(
             bundles=_validate_bundles(gacha_data.pt_per_roll, gacha_data.bundles),
             completion_pt=gacha_data.completion_pt,
             free_roll_count=gacha_data.free_roll_count or 0,
-            status=(GachaSetStatus.ACTIVE.value if gacha_data.activate else GachaSetStatus.DRAFT.value),
+            # 景品 0 個のガチャは回せないので下書きで取り込む（#123-6）
+            status=(GachaSetStatus.ACTIVE.value if gacha_data.activate and gacha_data.prizes else GachaSetStatus.DRAFT.value),
         )
         db.add(gacha_set)
         await db.flush()
@@ -356,9 +359,12 @@ async def import_local_project(
                 await db.flush()
                 prize.file_id = text_file.id
                 prize_file_map[prize_data.local_id] = text_file.id
+                file_objs[text_file.id] = text_file
             db.add(prize)
             await db.flush()
             prize_id_map[prize_data.local_id] = prize.id
+            if not prize_data.is_lose and prize.file_id and gacha_data.local_id not in choice_placeholder:
+                choice_placeholder[gacha_data.local_id] = prize.id
 
         if gacha_data.pity_rules:
             rules = []
@@ -382,7 +388,10 @@ async def import_local_project(
     # 引いた記録（ローカルで引いた分）をそのままリスナーの履歴に入れる
     roll_counters: dict = {}
     won_by_target: dict = {}
-    for draw_data in payload.draws:
+    used_stock: dict = {}
+    # 古い順に番号を振る（端末は新しい順に持っている、#123-5）
+    ordered = sorted(enumerate(payload.draws), key=lambda x: (x[1].at is None, x[1].at.timestamp() if x[1].at else 0, -x[0]))
+    for _, draw_data in ordered:
         set_id = gacha_id_map[draw_data.gacha_local_id]
         target_id = listener_id_map[draw_data.listener_local_id]
         draw = GachaDraw(gacha_set_id=set_id, target_id=target_id, kind=draw_data.kind)
@@ -393,12 +402,16 @@ async def import_local_project(
         first = True
         for result in draw_data.results:
             if result.prize_local_id is None:
+                # 好きな物と交換の権利（#123-3）。配信者が回す画面の「交換待ち」で選ぶ
+                if result.is_pity and draw_data.gacha_local_id in choice_placeholder:
+                    db.add(GachaPityGrant(gacha_set_id=set_id, target_id=target_id, gacha_prize_id=choice_placeholder[draw_data.gacha_local_id]))
                 continue
             key = (set_id, target_id)
             roll_counters[key] = roll_counters.get(key, 0) + 1
             fid = prize_file_map.get(result.prize_local_id)
             if fid:
                 won_by_target.setdefault((target_id, set_id), set()).add(fid)
+                used_stock[fid] = used_stock.get(fid, 0) + 1
             db.add(GachaRoll(
                 gacha_set_id=set_id,
                 target_id=target_id,
@@ -411,6 +424,12 @@ async def import_local_project(
                 rolled_at=draw_data.at,
             ))
             first = False
+
+    # 在庫: 端末は上限を持ち、サーバーは残りを持つ。配った分を引く（#123-1）
+    for fid, n in used_stock.items():
+        f = file_objs.get(fid)
+        if f is not None and f.stock_quantity is not None:
+            f.stock_quantity = max(0, f.stock_quantity - n)
 
     await db.commit()
     from app.services.gacha_engine import sync_target_distribution

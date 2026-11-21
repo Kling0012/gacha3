@@ -973,7 +973,10 @@ def apply_total_count_pity(
 def _pick(candidates: List[GachaPrize]) -> Optional[GachaPrize]:
     if not candidates:
         return None
-    return random.choices(candidates, weights=[max(1, p.weight or 1) for p in candidates])[0]
+    weights = [max(0, p.weight or 0) for p in candidates]
+    if sum(weights) <= 0:  # 重み 0 だけ（天井で名指し）なら等しく
+        return random.choice(candidates)
+    return random.choices(candidates, weights=weights)[0]
 
 
 def apply_pity_rules(
@@ -1503,6 +1506,12 @@ async def roll_gacha(
             # Repeatable - all prizes available
             current_available = [p for p in gacha_set.prizes if _has_available_stock(p)]
 
+            if not current_available:
+                break
+
+        if getattr(gacha_set.probability_mode, "value", gacha_set.probability_mode) == "weight":
+            # 重み 0 はふだんの抽選には出ない（天井で名指ししたときだけ）
+            current_available = [p for p in current_available if (p.weight or 0) > 0]
             if not current_available:
                 break
 

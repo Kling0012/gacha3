@@ -1,38 +1,8 @@
-"""リスナーの Discord 個人チャンネルへ、引いた結果と受け取りリンクを送る（Webhook）。"""
+"""Discord に送る結果の本文と受け取りリンク（Bot が使う、#115）。Webhook（#105）は 2026-11-21 に外した。"""
 
-import logging
 from typing import Optional
-from urllib.parse import urlsplit
-
-import httpx
 
 from app.config import settings
-
-log = logging.getLogger(__name__)
-
-
-def validate_webhook_url(url: str) -> Optional[str]:
-    """正しければ None、だめなら理由。Discord の host の /api/webhooks/{id}/{token} だけ。"""
-    u = urlsplit(url.strip())
-    hosts = {h.strip().lower() for h in settings.DISCORD_WEBHOOK_HOSTS.split(",") if h.strip()}
-    if u.scheme != "https" and not (settings.DISCORD_WEBHOOK_ALLOW_HTTP and u.scheme == "http"):
-        return "https の URL を入れてください"
-    if (u.hostname or "").lower() not in hosts:
-        return "Discord の Webhook URL を入れてください（https://discord.com/api/webhooks/…）"
-    parts = [p for p in u.path.split("/") if p]
-    if len(parts) < 4 or parts[0] != "api" or parts[1] != "webhooks" or not parts[2].isdigit():
-        return "Discord の Webhook URL を入れてください（https://discord.com/api/webhooks/…）"
-    if u.query or u.fragment or u.username or u.password:
-        return "Webhook URL に余計な物が付いています"
-    return None
-
-
-def webhook_hint(url: Optional[str]) -> Optional[str]:
-    """画面に出す目印（秘密の部分は出さない）。"""
-    if not url:
-        return None
-    parts = [p for p in urlsplit(url).path.split("/") if p]
-    return f"…/webhooks/{parts[2]}" if len(parts) >= 3 else "設定済み"
 
 
 def roll_message(result: dict, dl_url: Optional[str]) -> dict:
@@ -68,22 +38,6 @@ def roll_message(result: dict, dl_url: Optional[str]) -> dict:
         "allowed_mentions": {"parse": []},
         "username": "ガチャボックス",
     }
-
-
-async def send(url: str, payload: dict) -> bool:
-    """送れたら True。失敗しても抽選は止めない（記録だけ）。リダイレクトは追わない。"""
-    if validate_webhook_url(url):
-        return False
-    try:
-        async with httpx.AsyncClient(timeout=5.0, follow_redirects=False) as c:
-            r = await c.post(url, json=payload)
-        if r.status_code >= 300:
-            log.warning("discord webhook %s", r.status_code)
-            return False
-        return True
-    except httpx.HTTPError as e:
-        log.warning("discord webhook error %s", type(e).__name__)
-        return False
 
 
 def full_dl_url(dl_token: str) -> str:

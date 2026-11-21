@@ -10,7 +10,7 @@ import { uid } from '../domain/templates.ts'
 import { rank } from '../domain/tags.ts'
 import type { Draw } from '../domain/types.ts'
 import { addDraw, findGacha, listenerByName, ready, snapshot, ws } from '../store/workspace.ts'
-import { user } from '../store/session.ts'
+import { registrationOpen, user } from '../store/session.ts'
 import { copyText, toast } from '../toast.ts'
 import { drawCard, shareCard } from '../domain/card.ts'
 
@@ -228,7 +228,7 @@ const names = computed(() => [...ws.listeners].reverse().slice(0, 50))
         <button class="btn" type="button" @click="copyShare"><Icon name="copy" size="sm" />X 用にコピー</button>
         <button class="btn" type="button" :disabled="carding" @click="saveCard"><Icon name="image" size="sm" />画像で共有</button>
       </div>
-      <p v-if="!shown.trial && !user" class="small muted">受け取りリンクは<RouterLink to="/signup">アカウントを作る</RouterLink>と出せます（このガチャはそのまま引き継げます）</p>
+      <p v-if="!shown.trial && !user && registrationOpen" class="small muted">受け取りリンクは<RouterLink to="/signup">アカウントを作る</RouterLink>と出せます（このガチャはそのまま引き継げます）</p>
       <p v-if="link" class="small muted link"><a :href="link" target="_blank" rel="noopener">{{ link }}</a></p>
     </section>
 

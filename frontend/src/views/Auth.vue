@@ -4,7 +4,8 @@ import { useRoute, useRouter } from 'vue-router'
 import BackLink from '../components/BackLink.vue'
 import Icon from '../components/Icon.vue'
 import { api, ApiError } from '../api/index.ts'
-import { user } from '../store/session.ts'
+import { registrationOpen, user } from '../store/session.ts'
+import { rememberImport } from '../domain/imported.ts'
 import { ws, ready, snapshot } from '../store/workspace.ts'
 import { toast } from '../toast.ts'
 
@@ -41,6 +42,7 @@ async function doImport() {
   busy.value = true
   try {
     const r = await api.importLocal(snapshot())
+    if (user.value) rememberImport(localStorage, user.value.id, r.project_id)
     toast(`${Object.keys(r.gacha_set_ids).length} 個のガチャを取り込みました`)
     router.replace(`/p/${r.project_id}`)
   } catch (e) {
@@ -80,7 +82,7 @@ async function doImport() {
       <p v-if="mode === 'signup'" class="small muted center">登録すると<RouterLink to="/privacy">プライバシーポリシー</RouterLink>に同意したことになります</p>
       <p class="small muted center">
         <RouterLink v-if="mode === 'signup'" class="btn quiet" :to="{ path: '/login', query: route.query }">アカウントがある</RouterLink>
-        <RouterLink v-else class="btn quiet" :to="{ path: '/signup', query: route.query }">アカウントを作る</RouterLink>
+        <RouterLink v-else-if="registrationOpen" class="btn quiet" :to="{ path: '/signup', query: route.query }">アカウントを作る</RouterLink>
       </p>
     </form>
 
