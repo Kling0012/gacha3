@@ -73,7 +73,7 @@ async function del() {
           </label>
           <button class="btn" type="submit" :disabled="busy || !newName.trim() || newName.trim() === project.name">変える</button>
         </form>
-        <label class="check"><input type="checkbox" :checked="project.allow_search !== false" :disabled="busy" @change="setPublic(($event.target as HTMLInputElement).checked)" />公開一覧に出す</label>
+        <label class="check"><input type="checkbox" :checked="project.allow_search === true" :disabled="busy" @change="setPublic(($event.target as HTMLInputElement).checked)" />公開一覧に出す</label>
         <RouterLink class="btn quiet" :to="`/p/${pid}/discord`"><Icon name="link" size="sm" />Discord Bot</RouterLink>
         <p id="pj-err" class="err" role="alert"><template v-if="error"><Icon name="alert" size="sm" />{{ error }}</template></p>
         <button class="btn quiet danger del" type="button" @click="del"><Icon name="trash" size="sm" />このプロジェクトを消す</button>

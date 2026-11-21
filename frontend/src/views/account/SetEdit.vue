@@ -52,7 +52,9 @@ async function updatePrize(p: GachaPrize, body: Parameters<typeof api.updatePriz
   try { await api.updatePrize(props.pid, props.sid, p.id, body); if (reloadAfter) await reload() } catch (e) { toast(errText(e, '保存できませんでした')); await reload() }
 }
 function setTag(p: GachaPrize, v: string) {
+  if (v === LOSE && p.file_id && !confirm(`ハズレにすると、付いているファイル「${fileName(p.file_id)}」が外れます。`)) { void reload(); return }
   void updatePrize(p, v === LOSE ? { is_lose: true, tag_id: null, file_id: null, lose_message: p.lose_message ?? loseMessage.value ?? null } : { is_lose: false, tag_id: v ? Number(v) : null })
+  if (v === LOSE && p.file_id) toast('ハズレにして、ファイルを外しました')
 }
 function rename(p: GachaPrize, v: string) {
   if (v.trim() && v.trim() !== p.name) void updatePrize(p, { name: v.trim() })
@@ -62,10 +64,21 @@ async function removePrize(p: GachaPrize) {
   try {
     await api.removePrize(props.pid, props.sid, p.id)
     // 天井で名指ししていた景品は外す（サーバーには残らない id になるため）
-    const rules = g.value!.pity_rules.filter((r) => !(r.reward.kind === 'prize' && r.reward.prize_id === p.id))
-    if (rules.length !== g.value!.pity_rules.length) await patch({ pity_rules: rules })
+    const before = g.value!.pity_rules
+    const named = (r: (typeof before)[number]) => r.reward.kind === 'prize' && r.reward.prize_id === p.id
+    const rules = before.filter((r) => !named(r))
+    if (rules.length !== before.length) await patch({ pity_rules: rules })
     else await reload()
-    toast(`「${p.name}」を消しました`, { label: '元に戻す', run: () => void api.addPrize(props.pid, props.sid, body).then(reload) })
+    // 元に戻すときは、名指ししていた天井も新しい景品の id で元の位置に戻す
+    const undo = async () => {
+      const np = await api.addPrize(props.pid, props.sid, body)
+      if (rules.length !== before.length) {
+        const now = [...g.value!.pity_rules]
+        before.forEach((r, i) => { if (named(r)) now.splice(Math.min(i, now.length), 0, { ...r, reward: { ...r.reward, prize_id: np.id } } as typeof r) })
+        await patch({ pity_rules: now })
+      } else await reload()
+    }
+    toast(`「${p.name}」を消しました`, { label: '元に戻す', run: () => void undo().catch((e) => toast(errText(e, '戻せませんでした'))) })
   } catch (e) { toast(errText(e, '消せませんでした')) }
 }
 

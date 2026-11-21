@@ -11,7 +11,7 @@ from pydantic import BaseModel, Field, field_validator, model_validator
 class GachaPrizeBase(BaseModel):
     """Base gacha prize schema."""
     description: Optional[str] = None
-    weight: int = Field(..., ge=1, description="比重（大きいほど当たりやすい） - WEIGHTモードでのみ使用")
+    weight: int = Field(..., ge=0, description="比重（大きいほど当たりやすい。0 = ふだんは出ない） - WEIGHTモードでのみ使用")
     is_lose: bool = False
     lose_message: Optional[str] = None
     point_value: int = Field(0, ge=0)
@@ -28,7 +28,7 @@ class GachaPrizeUpdate(BaseModel):
     """Schema for updating a gacha prize."""
     name: Optional[str] = Field(None, min_length=1, max_length=255)
     description: Optional[str] = None
-    weight: Optional[int] = Field(None, ge=1)
+    weight: Optional[int] = Field(None, ge=0)
     is_lose: Optional[bool] = None
     lose_message: Optional[str] = None
     point_value: Optional[int] = Field(None, ge=0)

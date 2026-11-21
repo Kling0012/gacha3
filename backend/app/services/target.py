@@ -266,6 +266,13 @@ async def get_target_dl_page_data(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="無効なダウンロードリンクです"
         )
+    if target.is_archived:
+        # 保管したリスナーのリンクは止めたリンク。名前だけ返し、景品（テキストの本文を含む）は出さない（#121）
+        return {
+            "target_name": target.archived_name or target.name, "is_archived": True,
+            "files": [], "text_entries": [], "common_files": [], "common_text_entries": [],
+            "total_files": 0, "total_size": 0,
+        }
 
     # Get all non-lose rolls (file-linked and file-less prizes alike)
     result = await db.execute(

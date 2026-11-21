@@ -57,7 +57,7 @@ onMounted(() => load())
 const rows = computed<Row[]>(() => (all.value ?? []).map((h) => ({ at: timeText(h.rolled_at), listener: h.target_name ?? '', gacha: h.gacha_set_name ?? '', prize: h.prize_name ?? '', tag: tagOf(h)?.name ?? null, is_lose: h.is_lose, is_pity: h.is_pity })))
 const sum = computed(() => summarize(rows.value, tagRank))
 const colorOf = (name: string | null) => tags.value.find((t) => t.name === name)?.color ?? null
-const csv = (kind: 'listener' | 'rows') => downloadText(`${props.projectName}-集計.csv`, kind === 'listener' ? toCsv(rows.value, tagRank) : historyCsv(rows.value))
+const csv = (kind: 'listener' | 'rows') => downloadText(`${props.projectName}-${kind === 'listener' ? 'リスナー別' : '1行ずつ'}.csv`, kind === 'listener' ? toCsv(rows.value, tagRank) : historyCsv(rows.value))
 </script>
 
 <template>

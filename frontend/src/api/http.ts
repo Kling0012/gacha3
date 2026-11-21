@@ -243,11 +243,11 @@ export const http: Api = {
           else out.n = r.n
           return out
         }).filter((r) => r.reward !== 'choice' || r.type !== 'per_draw'),
-        activate: true,
+        activate: g.prizes.length > 0,
         prizes: g.prizes.map((p) => ({ local_id: p.local_id, name: p.name, tag_local_id: p.tag_local_id && tagIds.has(p.tag_local_id) && !p.is_lose ? p.tag_local_id : null,
-          weight: Math.max(1, Math.round(p.weight * 100)), is_lose: p.is_lose, lose_message: p.lose_message, stock_quantity: p.stock_quantity })),
-      })).filter((g) => g.prizes.length > 0),
-      draws: ws.draws.filter((d) => ws.gachas.some((g) => g.local_id === d.gacha_local_id && g.prizes.length)).map((d) => ({
+          weight: p.weight > 0 ? Math.max(1, Math.round(p.weight * 100)) : 0, is_lose: p.is_lose, lose_message: p.lose_message, stock_quantity: p.stock_quantity })),
+      })), // 景品 0 個のガチャも下書きで取り込む（#123-6）
+      draws: ws.draws.filter((d) => ws.gachas.some((g) => g.local_id === d.gacha_local_id)).map((d) => ({
         local_id: d.local_id, gacha_local_id: d.gacha_local_id, listener_local_id: d.listener_local_id, kind: d.kind, pt_spent: d.pt_spent, at: d.at,
         results: d.results.map((r) => ({ prize_local_id: r.prize_local_id, is_pity: r.is_pity })),
       })),
@@ -341,10 +341,6 @@ export const http: Api = {
   async choosePityGrant(pid, sid, gid, prize_id) { await post(`/api/projects/${pid}/gacha-sets/${sid}/pity-grants/${gid}/choose`, { prize_id }) },
 
   // Discord
-  targetDiscord: (pid, tid) => get(`/api/projects/${pid}/targets/${tid}/discord`),
-  setTargetDiscord: (pid, tid, webhook_url) => req('PUT', `/api/projects/${pid}/targets/${tid}/discord`, { webhook_url }),
-  deleteTargetDiscord: (pid, tid) => del(`/api/projects/${pid}/targets/${tid}/discord`),
-  async testTargetDiscord(pid, tid) { await post(`/api/projects/${pid}/targets/${tid}/discord/test`) },
 
   // 招待
   myInvitations: () => get('/api/auth/invitations'),

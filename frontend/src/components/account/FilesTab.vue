@@ -63,7 +63,7 @@ async function upload(e: Event) {
   uploading.value = null
   input.value = ''
   if (failed.length) addErr.value = failed.join(' / ')
-  toast(`${list.length - failed.length} 件を足しました`)
+  if (list.length > failed.length) toast(`${list.length - failed.length} 件を足しました`)
   await load()
 }
 async function createText() {

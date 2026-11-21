@@ -609,7 +609,8 @@ async def test_list_projects_pagination(
             db=db_session,
             name=f"Page Test Project {i}",
             owner_user_id=test_user.id,
-            is_public=True
+            is_public=True,
+            allow_search=True,  # 公開一覧は既定で出さない（2026-11-21）ので明示する
         )
 
     # Get first page

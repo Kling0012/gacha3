@@ -1,7 +1,7 @@
 <script setup lang="ts">
 const isMock = import.meta.env.VITE_API === 'mock'
 import Icon from '../components/Icon.vue'
-import { registrationOpen, user } from '../store/session.ts'
+import { registrationOpen, sessionReady, user } from '../store/session.ts'
 </script>
 
 <template>
@@ -20,7 +20,7 @@ import { registrationOpen, user } from '../store/session.ts'
       </figure>
     </div>
 
-    <nav class="actions" aria-label="はじめかた">
+    <nav class="actions" aria-label="はじめかた" :aria-busy="!sessionReady" :class="{ wait: !sessionReady }">
       <RouterLink v-if="user" class="btn primary big" to="/p">{{ user.username ?? user.email }} のガチャ<Icon name="chevron" /></RouterLink>
       <RouterLink v-else class="btn primary big" to="/local">登録なしで試す<Icon name="chevron" /></RouterLink>
       <div class="sub">
@@ -49,4 +49,5 @@ import { registrationOpen, user } from '../store/session.ts'
 .foot { text-align: center; }
 .foot a { display: inline-flex; align-items: center; min-height: 44px; color: var(--color-muted-foreground); }
 .sub { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--space-2); }
+.wait { visibility: hidden; }
 </style>

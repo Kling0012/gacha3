@@ -2,8 +2,6 @@
 Target router for managing gacha recipients.
 """
 from fastapi import APIRouter, Depends, HTTPException, status, Request, Response
-from pydantic import BaseModel, Field
-from app.services import discord
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from app.models.target import Target
@@ -450,63 +448,3 @@ async def remove_common_file(
         prize_count=stats["prize_count"],
         file_count=stats["file_count"]
     )
-
-
-# ============== Discord（リスナーの個人チャンネルへ結果を送る） ==============
-
-class DiscordWebhookSet(BaseModel):
-    webhook_url: str = Field(..., min_length=1, max_length=512)
-
-
-async def _owned_target(db: AsyncSession, user: User, project_id: int, target_id: int):
-    if not await is_project_owner(db, user.id, project_id):
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="この操作にはプロジェクトオーナー権限が必要です")
-    target = await get_target_by_id(db, target_id, project_id)
-    if not target:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="リスナーが見つかりません")
-    return target
-
-
-def _discord_state(target) -> dict:
-    return {"set": bool(target.discord_webhook_url), "hint": discord.webhook_hint(target.discord_webhook_url)}
-
-
-@router.get("/projects/{project_id}/targets/{target_id}/discord")
-async def get_target_discord(project_id: int, target_id: int, current_user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
-    """送り先が設定済みか（URL そのものは返さない）。"""
-    return _discord_state(await _owned_target(db, current_user, project_id, target_id))
-
-
-@router.put("/projects/{project_id}/targets/{target_id}/discord")
-async def set_target_discord(project_id: int, target_id: int, data: DiscordWebhookSet, current_user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
-    target = await _owned_target(db, current_user, project_id, target_id)
-    reason = discord.validate_webhook_url(data.webhook_url)
-    if reason:
-        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=reason)
-    target.discord_webhook_url = data.webhook_url.strip()
-    await db.commit()
-    return _discord_state(target)
-
-
-@router.delete("/projects/{project_id}/targets/{target_id}/discord", status_code=status.HTTP_204_NO_CONTENT)
-async def delete_target_discord(project_id: int, target_id: int, current_user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
-    target = await _owned_target(db, current_user, project_id, target_id)
-    target.discord_webhook_url = None
-    await db.commit()
-    return Response(status_code=status.HTTP_204_NO_CONTENT)
-
-
-@router.post("/projects/{project_id}/targets/{target_id}/discord/test")
-async def test_target_discord(project_id: int, target_id: int, current_user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
-    """試しに 1 通送る。届かなければ 502。"""
-    target = await _owned_target(db, current_user, project_id, target_id)
-    if not target.discord_webhook_url:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="送り先がありません")
-    dl = discord.full_dl_url(target.dl_token) if not target.is_archived else None
-    ok = await discord.send(target.discord_webhook_url, {
-        "content": f"{target.name} さんへの送り先を設定しました。ガチャの結果はここに届きます。" + (f"\n{dl}" if dl else ""),
-        "allowed_mentions": {"parse": []}, "username": "ガチャボックス",
-    })
-    if not ok:
-        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail="Discord に送れませんでした。URL を確かめてください")
-    return {"ok": True}

@@ -5,6 +5,8 @@ import BackLink from '../../components/BackLink.vue'
 import Icon from '../../components/Icon.vue'
 import { api, ApiError } from '../../api/index.ts'
 import { user } from '../../store/session.ts'
+
+const isMock = import.meta.env.VITE_API === 'mock'
 import { toast } from '../../toast.ts'
 
 const route = useRoute()
@@ -46,8 +48,8 @@ async function submit() {
       </label>
       <label class="field">認証コード
         <input v-model="code" name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="\d{6}" required
-          class="num" aria-describedby="code-hint" />
-        <span id="code-hint" class="hint">デモの認証コード: 123456</span>
+          class="num" :aria-describedby="isMock ? 'code-hint' : undefined" />
+        <span v-if="isMock" id="code-hint" class="hint">デモの認証コード: 123456</span>
       </label>
       <label class="field">新しいパスワード
         <span class="pw">

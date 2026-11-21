@@ -4,7 +4,7 @@ import BackLink from '../components/BackLink.vue'
 import Icon from '../components/Icon.vue'
 import MergedPrizes from '../components/MergedPrizes.vue'
 import { api, ApiError, type MyLink } from '../api/index.ts'
-import { user } from '../store/session.ts'
+import { registrationOpen, sessionReady, user } from '../store/session.ts'
 import { toast } from '../toast.ts'
 
 const links = ref<MyLink[]>([])
@@ -13,7 +13,11 @@ const error = ref('')
 const busy = ref(false)
 const view = ref<'links' | 'all'>('links')
 
-watch(user, async (u) => { links.value = u ? await api.myLinks() : [] }, { immediate: true })
+const loadErr = ref('')
+watch(user, async (u) => {
+  loadErr.value = ''
+  try { links.value = u ? await api.myLinks() : [] } catch (e) { links.value = []; loadErr.value = e instanceof ApiError ? e.message : '読み込めませんでした' }
+}, { immediate: true })
 
 async function add() {
   error.value = ''
@@ -31,9 +35,11 @@ async function add() {
   }
 }
 async function remove(l: MyLink) {
-  await api.removeMyLink(l.id)
-  links.value = links.value.filter((x) => x.id !== l.id)
-  toast('外しました')
+  try {
+    await api.removeMyLink(l.id)
+    links.value = links.value.filter((x) => x.id !== l.id)
+    toast('外しました')
+  } catch (e) { toast(e instanceof ApiError ? e.message : '外せませんでした') }
 }
 async function logout() {
   await api.logout()
@@ -49,11 +55,13 @@ async function logout() {
       <button v-if="user" class="btn quiet" type="button" @click="logout">ログアウト</button>
     </header>
 
-    <div v-if="!user" class="empty">
+    <div v-if="!sessionReady" class="sk" style="height: 56px" aria-busy="true"><span class="sr-only">読み込み中</span></div>
+
+    <div v-else-if="!user" class="empty">
       <Icon name="gift" />
       <div class="grid2 w">
         <RouterLink class="btn primary" :to="{ path: '/login', query: { next: '/me' } }">ログイン</RouterLink>
-        <RouterLink class="btn" :to="{ path: '/signup', query: { next: '/me' } }">アカウントを作る</RouterLink>
+        <RouterLink v-if="registrationOpen" class="btn" :to="{ path: '/signup', query: { next: '/me' } }">アカウントを作る</RouterLink>
       </div>
     </div>
 
@@ -65,6 +73,7 @@ async function logout() {
           <button class="btn primary" type="submit" :disabled="busy || !input.trim()"><Icon name="plus" size="sm" />追加</button>
         </div>
         <p id="add-err" class="err" role="alert"><template v-if="error"><Icon name="alert" size="sm" />{{ error }}</template></p>
+        <p v-if="loadErr" class="err" role="alert"><Icon name="alert" size="sm" />{{ loadErr }}</p>
       </form>
 
       <fieldset v-if="links.length > 1" class="seg tabs" aria-label="見かた">

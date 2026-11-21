@@ -18,9 +18,9 @@ class ProjectBase(BaseModel):
 
 class ProjectCreate(ProjectBase):
     """Schema for creating a project."""
-    is_public: bool = True
+    is_public: bool = False
     password: Optional[str] = None
-    allow_search: bool = True
+    allow_search: bool = False
 
 
 class ProjectUpdate(BaseModel):
@@ -106,8 +106,8 @@ class LocalImportPayload(BaseModel):
 class LocalProjectImportProject(BaseModel):
     name: str = Field(..., min_length=1, max_length=255)
     description: Optional[str] = None
-    is_public: bool = True
-    allow_search: bool = True
+    is_public: bool = False
+    allow_search: bool = False
 
     class Config:
         extra = "forbid"
@@ -137,7 +137,7 @@ class LocalProjectImportPrize(BaseModel):
     tag_local_id: Optional[str] = None
     name: str = Field(..., min_length=1, max_length=255)
     description: Optional[str] = None
-    weight: int = Field(..., gt=0)
+    weight: int = Field(..., ge=0)  # 0 = ふだんは出ない（天井で名指しすれば出る）
     is_lose: bool
     lose_message: Optional[str] = None
     point_value: int = 0
@@ -167,7 +167,7 @@ class LocalProjectImportGacha(BaseModel):
     free_roll_count: Optional[int] = Field(None, ge=1)
     pity_rules: Optional[List[Dict[str, Any]]] = None
     activate: bool = False  # true なら取り込んだ直後から回せる（active）
-    prizes: List[LocalProjectImportPrize] = Field(..., min_length=1)
+    prizes: List[LocalProjectImportPrize] = Field(default_factory=list)  # 景品 0 個のガチャも下書きとして取り込む
 
     @model_validator(mode="after")
     def validate_conditional_counts(self) -> "LocalProjectImportGacha":
@@ -186,7 +186,7 @@ class LocalProjectImportGacha(BaseModel):
 
 
 class LocalProjectImportDrawResult(BaseModel):
-    prize_local_id: Optional[str] = None  # None = 好きな物と交換（取り込まない）
+    prize_local_id: Optional[str] = None  # None = 好きな物と交換（交換待ちとして取り込む）
     is_pity: bool = False
 
     class Config:

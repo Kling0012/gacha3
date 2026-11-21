@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { nextTick, onMounted, ref } from 'vue'
+import { computed, nextTick, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import BackLink from '../../components/BackLink.vue'
 import Icon from '../../components/Icon.vue'
@@ -9,6 +9,7 @@ import { ready, snapshot, ws } from '../../store/workspace.ts'
 import { user } from '../../store/session.ts'
 import { toast } from '../../toast.ts'
 import { errText, num } from '../../components/account/util.ts'
+import { importedProject, rememberImport } from '../../domain/imported.ts'
 
 const router = useRouter()
 const projects = ref<Project[] | null>(null)
@@ -18,6 +19,9 @@ const name = ref('')
 const error = ref('')
 const busy = ref(false)
 const nameEl = ref<HTMLInputElement>()
+const importedId = computed(() => (user.value ? importedProject(localStorage, user.value.id) : null))
+// 取り込んだ先がまだあれば「開く」にする（消していたらまた取り込める）
+const imported = computed(() => projects.value?.find((p) => p.id === importedId.value) ?? null)
 
 onMounted(async () => {
   try { projects.value = await api.myProjects() } catch (e) { loadErr.value = e }
@@ -41,7 +45,8 @@ async function importLocal() {
   busy.value = true
   try {
     const r = await api.importLocal(snapshot())
-    toast(`${ws.gachas.length} 個のガチャを取り込みました`)
+    if (user.value) rememberImport(localStorage, user.value.id, r.project_id)
+    toast(`${Object.keys(r.gacha_set_ids).length} 個のガチャを取り込みました`)
     router.push(`/p/${r.project_id}`)
   } catch (e) { toast(errText(e, '取り込めませんでした')) } finally { busy.value = false }
 }
@@ -83,7 +88,8 @@ async function importLocal() {
           </div>
         </form>
         <button v-else class="btn primary block" type="button" @click="openCreate"><Icon name="plus" size="sm" />新しいプロジェクト</button>
-        <button v-if="ready && ws.gachas.length" class="btn quiet block" type="button" :disabled="busy" @click="importLocal">
+        <RouterLink v-if="imported" class="btn quiet block" :to="`/p/${imported.id}`"><Icon name="chevron" size="sm" />取り込んだ「{{ imported.name }}」を開く</RouterLink>
+        <button v-else-if="ready && ws.gachas.length && projects" class="btn quiet block" type="button" :disabled="busy" @click="importLocal">
           <Icon name="upload" size="sm" />この端末のガチャ {{ ws.gachas.length }} 個を取り込む
         </button>
       </div>

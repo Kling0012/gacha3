@@ -4,7 +4,7 @@ import { useRoute, useRouter } from 'vue-router'
 import BackLink from '../../components/BackLink.vue'
 import Icon from '../../components/Icon.vue'
 import { api, ApiError, type InviteValidate } from '../../api/index.ts'
-import { user } from '../../store/session.ts'
+import { registrationOpen, user } from '../../store/session.ts'
 import { toast } from '../../toast.ts'
 
 const route = useRoute()
@@ -63,7 +63,7 @@ async function submit() {
     <div v-else-if="loadError" class="empty">
       <Icon name="mail" />
       <p>{{ loadError }}</p>
-      <RouterLink class="btn primary" to="/signup">アカウントを作る</RouterLink>
+      <RouterLink v-if="registrationOpen" class="btn primary" to="/signup">アカウントを作る</RouterLink>
     </div>
 
     <form v-else-if="inv" class="stack" novalidate @submit.prevent="submit">
