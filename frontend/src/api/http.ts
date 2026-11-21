@@ -322,6 +322,12 @@ export const http: Api = {
   // 公開一覧
   async publicProjects(search) { const r = await get<{ items: PublicProject[] }>(`/api/projects${qs({ search, page_size: 100 })}`); return r.items },
 
+  // Discord
+  targetDiscord: (pid, tid) => get(`/api/projects/${pid}/targets/${tid}/discord`),
+  setTargetDiscord: (pid, tid, webhook_url) => req('PUT', `/api/projects/${pid}/targets/${tid}/discord`, { webhook_url }),
+  deleteTargetDiscord: (pid, tid) => del(`/api/projects/${pid}/targets/${tid}/discord`),
+  async testTargetDiscord(pid, tid) { await post(`/api/projects/${pid}/targets/${tid}/discord/test`) },
+
   // 招待
   myInvitations: () => get('/api/auth/invitations'),
   async createInvitation(body) { return inviteUrl(await post('/api/auth/invitations', body)) },

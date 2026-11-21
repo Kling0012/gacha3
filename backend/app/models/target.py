@@ -21,6 +21,8 @@ class Target(Base):
     archived_at = Column(DateTime(timezone=True), nullable=True)
     archived_name = Column(String(255), nullable=True)  # Original name when archived (with date suffix)
     receive_last_opened_at = Column(DateTime(timezone=True), nullable=True)
+    # リスナーの Discord 個人チャンネルの Webhook。あれば回すたびに結果を送る（秘密なので API では返さない）
+    discord_webhook_url = Column(String(512), nullable=True)
     common_files = Column(JSON, nullable=True, default=list)  # List of file IDs added as "common files" (not from gacha)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     updated_at = Column(DateTime(timezone=True), onupdate=func.now())
