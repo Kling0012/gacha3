@@ -1,6 +1,6 @@
 import type { Draw, DrawKind, DrawResult, Gacha, PityReward, Prize, Tag, Workspace } from './types.ts'
 import { MAX_ROLLS } from './types.ts'
-import { convertPtToRolls, PtError } from './pt.ts'
+import { convertPtToRolls, PtError, costForRolls } from './pt.ts'
 import { rank } from './tags.ts'
 
 export type Rng = () => number
@@ -132,6 +132,7 @@ export function roll(ws: Workspace, g: Gacha, listenerId: string, req: RollReque
   } else if (req.mode === 'count') {
     if (!Number.isInteger(req.count) || req.count < 1) throw new RollError('1 回以上にしてください')
     paid = req.count
+    spent = costForRolls(paid, ptSet.pt_per_roll, ptSet.bundles) // 連数から記録する pt（値段が無ければ 0）
   } else if (req.mode === 'haipos') {
     kind = 'pt'
   }
@@ -186,10 +187,12 @@ export function roll(ws: Workspace, g: Gacha, listenerId: string, req: RollReque
   g.pity_rules.forEach((rule, idx) => {
     if (rule.n < 1) return
     if (rule.type === 'per_draw') {
-      if (rollsNow < rule.n || rule.reward.kind === 'choice') return
+      // 配ポスの無料分を連数に入れるかはルールごと（既定は入れない＝サーバーと同じ）。有料分は前、無料分は後ろに並ぶ
+      const drawn = Math.min(results.length, paid + (rule.include_haipos ? haipos : 0))
+      if (drawn < rule.n || rule.reward.kind === 'choice') return
       const ok = new Set(rewardCandidates(g, ws.tags, rule.reward, () => true).map((p) => p.local_id))
-      let have = results.filter((r) => r.prize_local_id && ok.has(r.prize_local_id)).length
-      for (let j = results.length - 1; j >= 0 && have < rule.quantity; j--) {
+      let have = results.slice(0, drawn).filter((r) => r.prize_local_id && ok.has(r.prize_local_id)).length
+      for (let j = drawn - 1; j >= 0 && have < rule.quantity; j--) {
         const r = results[j]
         if (r.prize_local_id && ok.has(r.prize_local_id)) continue
         const p = pickWeighted(rewardCandidates(g, ws.tags, rule.reward, available), rng)

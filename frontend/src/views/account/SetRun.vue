@@ -4,8 +4,9 @@ import BackLink from '../../components/BackLink.vue'
 import Icon from '../../components/Icon.vue'
 import Rarity from '../../components/Rarity.vue'
 import LoadError from '../../components/account/LoadError.vue'
-import { api, type GachaSet, type HistoryItem, type RollBody, type RollResponse, type Target } from '../../api/index.ts'
-import { convertPtToRolls, PtError } from '../../domain/pt.ts'
+import { api, type GachaProgress, type GachaSet, type HistoryItem, type RollBody, type RollResponse, type Target } from '../../api/index.ts'
+import { costForRolls } from '../../domain/pt.ts'
+import ListenerPicker from '../../components/ListenerPicker.vue'
 import { shareText } from '../../domain/draw.ts'
 import { copyText, toast } from '../../toast.ts'
 import { drawCard, shareCard } from '../../domain/card.ts'
@@ -25,10 +26,11 @@ async function loadRecent() {
   try { recent.value = (await api.history(props.pid, { gacha_set_id: props.sid, page_size: 200 })).items } catch { /* さっき引いたが出ないだけ */ }
 }
 
-type Mode = 'pt' | 'count' | 'comp'
+// 引き方: 連数を打つ（pt は連数から記録する、2026-11-21）・コンプ
+type Mode = 'count' | 'comp'
 const name = ref('')
-const mode = ref<Mode>('pt')
-const pt = ref<number | null>(null)
+const targetId = ref<number | null>(null)
+const mode = ref<Mode>('count')
 const count = ref<number | null>(null)
 const haipos = ref(false)
 const trial = ref(false)
@@ -36,41 +38,32 @@ const error = ref('')
 const nameError = ref('')
 const busy = ref(false)
 const resultEl = ref<HTMLElement>()
-const nameEl = ref<HTMLInputElement>()
-watch(g, (v) => { if (v && v.pt_per_roll == null && mode.value === 'pt') mode.value = 'count' })
 
-const target = computed(() => targets.value.find((t) => t.name === name.value.trim()))
-// 打った名前が既存に無ければ、回すときに新しいリスナーを作る。Bot をつないでいればその場で送り先を選ぶ（#114）
-const isNew = computed(() => !!name.value.trim() && !target.value)
+// 選んだリスナー（名前ではなく ID で持つ）。作るのは「新しく作る」を押したときだけ
+const target = computed(() => targets.value.find((t) => t.id === targetId.value))
+const creating = ref(false)
 const dstate = ref<DiscordState | null>(null)
 const dpick = ref<DiscordForTarget | null>(null)
 const bot = computed(() => !!dstate.value?.enabled && !!dstate.value.guild)
-// そのリスナーのこのガチャの履歴（さっき引いた ＋ NEW の判定 ＋ 天井の残り）
-const mine = computed(() => (target.value ? recent.value.filter((h) => h.target_id === target.value!.id) : []))
-// shortcut: 配ポスの使用済みは履歴に無いので、サーバーの 409 で知らせる（GachaRun のように前もって消さない）。
-const pities = computed(() => (g.value && name.value.trim() ? nextPitiesServer(g.value, mine.value.length).slice(0, 2) : []))
+// そのリスナーのこのガチャの全履歴から（サーバーが数える、#122）: 天井の累計・持っている景品・引切の残り
+const prog = ref<GachaProgress | null>(null)
+async function loadProgress() {
+  if (!g.value) return
+  const tid = targetId.value
+  if (tid == null && g.value.draw_mode !== 'exhaustible_set') { prog.value = null; return }
+  try { const p = await api.progress(props.pid, props.sid, tid); if (targetId.value === tid) prog.value = p } catch { prog.value = null }
+}
+watch([targetId, g], loadProgress)
+// shortcut: 配ポスの使用済みはここに無いので、サーバーの 409 で知らせる（GachaRun のように前もって消さない）。
+const pities = computed(() => (g.value && target.value && prog.value?.target_id === target.value.id ? nextPitiesServer(g.value, prog.value.rolls, prog.value.pt_spent).slice(0, 2) : []))
 const last = ref<RollResponse | null>(null)
-const remaining = computed(() => {
-  if (!g.value || g.value.draw_mode === 'repeatable') return null
-  if (last.value && (g.value.draw_mode === 'exhaustible_set' || last.value.target_id === target.value?.id)) return last.value.remaining_rolls
-  const used = new Set((g.value.draw_mode === 'exhaustible_set' ? recent.value : mine.value).map((h) => h.prize_id))
-  return g.value.prizes.filter((p) => !used.has(p.id)).length
-})
-
-const ptButtons = computed(() => {
-  const s = g.value
-  if (!s?.pt_per_roll) return []
-  return [{ label: '1回', pt: s.pt_per_roll }, ...s.bundles.map((b) => ({ label: `${b.rolls}連`, pt: b.pt }))]
-})
-const preview = computed(() => {
-  const s = g.value
-  if (mode.value !== 'pt' || !s?.pt_per_roll || !pt.value) return null
-  try { return convertPtToRolls(pt.value, s.pt_per_roll, s.bundles) } catch (e) { return e instanceof PtError ? e.message : null }
-})
+const remaining = computed(() => (!g.value || g.value.draw_mode === 'repeatable' ? null : prog.value?.remaining ?? null))
+const quick = computed(() => [...new Set([1, 10, 11, ...(g.value?.bundles ?? []).map((b) => b.rolls)])].sort((a, b) => a - b).slice(0, 6))
+// 記録される pt（1 回の値段×連数、まとめ買いがあれば一番安い組み合わせ）
+const cost = computed(() => (g.value && count.value ? costForRolls(count.value, g.value.pt_per_roll, g.value.bundles) : 0))
 const canDraw = computed(() => {
-  if (!g.value || !name.value.trim() || !g.value.prizes.length) return false
+  if (!g.value || !target.value || !g.value.prizes.length) return false
   if (mode.value === 'comp') return true
-  if (mode.value === 'pt') return (typeof preview.value === 'object' && preview.value !== null) || (haipos.value && !pt.value)
   return (count.value ?? 0) >= 1 || haipos.value
 })
 
@@ -87,30 +80,35 @@ watch(() => props.sid, async () => {
   } catch (e) { loadErr.value = e }
 }, { immediate: true })
 
+async function createListener(n: string) {
+  error.value = ''; nameError.value = ''
+  const d = bot.value ? dpick.value : null
+  if (d && 'channel_id' in d && !d.channel_id) { nameError.value = '送り先のチャンネルを選んでください'; return }
+  creating.value = true
+  try {
+    const t = await api.createTarget(props.pid, n, d)
+    targets.value = [t, ...targets.value]; targetId.value = t.id; name.value = t.name; dpick.value = null
+    toast(t.discord_channel_id ? `${t.name} さんを作って、Discord の送り先を付けました` : `${t.name} さんを作りました`)
+  } catch (e) { nameError.value = errText(e, '作れませんでした') } finally { creating.value = false }
+}
+
 async function draw() {
   error.value = ''; nameError.value = ''
   if (!g.value || busy.value) return
-  if (!name.value.trim()) { nameError.value = 'リスナーの名前を入れてください'; nameEl.value?.focus(); return }
-  if (!canDraw.value) { error.value = mode.value === 'pt' ? 'pt を入れてください' : '連数を入れてください'; return }
+  const t = target.value
+  if (!t) { nameError.value = name.value.trim() ? 'リスナーを選ぶか、新しく作ってください' : 'リスナーの名前を入れてください'; return }
+  if (!canDraw.value) { error.value = '連数を入れてください'; return }
   busy.value = true
   try {
-    let t = target.value
-    if (!t) {
-      const d = bot.value ? dpick.value : null
-      if (d && 'channel_id' in d && !d.channel_id) { error.value = '送り先のチャンネルを選んでください'; return }
-      t = await api.createTarget(props.pid, name.value, d); targets.value = [t, ...targets.value]; dpick.value = null
-      if (t.discord_channel_id) toast(`${t.name} さんに Discord の送り先を付けました`)
-    }
     let body: RollBody
     if (mode.value === 'comp') body = { target_id: t.id, comp: true }
-    else if (mode.value === 'pt') body = pt.value ? { target_id: t.id, pt: pt.value, haipos: haipos.value } : { target_id: t.id, haipos: true }
     else body = count.value ? { target_id: t.id, count: count.value, haipos: haipos.value } : { target_id: t.id, haipos: true }
-    const owned = new Set(recent.value.filter((h) => h.target_id === t!.id && !h.is_lose && h.prize_id).map((h) => h.prize_id!))
+    const owned = new Set(prog.value?.target_id === t.id ? prog.value.owned_prize_ids : [])
     const res = await (trial.value ? api.testRoll(props.pid, props.sid, body) : api.roll(props.pid, props.sid, body))
     shown.value = { res, trial: trial.value, owned, at: new Date().toISOString(), comp: mode.value === 'comp' }
     last.value = res
     haipos.value = false
-    if (!trial.value) void loadRecent()
+    if (!trial.value) { void loadRecent(); void loadProgress() }
     void nextTick(() => resultEl.value?.focus())
   } catch (e) {
     error.value = errText(e, '引けませんでした')
@@ -166,7 +164,8 @@ const draws = computed(() => {
   return [...m.values()].slice(0, 8)
 })
 const time = (iso: string) => new Date(iso).toLocaleTimeString('ja-JP', { hour: '2-digit', minute: '2-digit' })
-const names = computed(() => targets.value.slice(0, 50))
+const pickItems = computed(() => targets.value.map((t) => ({ id: t.id, name: t.name })))
+const lineHint = computed(() => [remaining.value != null ? `残り ${num(remaining.value)} 回` : '', pities.value.length ? `次の天井まで: ${pities.value.map((p) => `${p.label} あと ${num(p.left)} ${p.unit}`).join('、')}` : ''].filter(Boolean).join(' · '))
 </script>
 
 <template>
@@ -181,39 +180,19 @@ const names = computed(() => targets.value.slice(0, 50))
     <div v-else-if="!g.prizes.length" class="empty"><Icon name="gift" /><p>景品がありません</p><RouterLink class="btn primary" :to="`/p/${pid}/g/${sid}`">景品を足す</RouterLink></div>
 
     <form v-if="g && g.prizes.length" id="draw-form" class="stack" novalidate @submit.prevent="draw">
-      <label class="field">リスナー
-        <input ref="nameEl" v-model="name" name="listener" list="listeners" autocomplete="off" maxlength="40" enterkeyhint="next" required
-          :aria-invalid="!!nameError" aria-describedby="name-err pity-line" @input="nameError = ''" />
-        <datalist id="listeners"><option v-for="t in names" :key="t.id" :value="t.name" /></datalist>
-        <span id="name-err" class="err" role="alert"><template v-if="nameError"><Icon name="alert" size="sm" />{{ nameError }}</template></span>
-        <span v-if="isNew" class="badge newl">新しいリスナー</span>
-      </label>
-      <DiscordPick v-if="isNew && bot" v-model="dpick" :pid="pid" :can-create="!!dstate?.can_create" :name="name" />
-      <p id="pity-line" class="small muted num line">
-        <template v-if="remaining != null">残り {{ num(remaining) }} 回<template v-if="pities.length"> · </template></template>
-        <template v-if="pities.length">次の天井まで: {{ pities.map((p) => `${p.label} あと ${num(p.left)} 連`).join('、') }}</template>
-      </p>
+      <ListenerPicker v-model:query="name" v-model:selected="targetId" :items="pickItems" :busy="creating" :error="nameError" :hint="lineHint" @create="createListener">
+        <template #create><DiscordPick v-if="bot" v-model="dpick" :pid="pid" :can-create="!!dstate?.can_create" :name="name" /></template>
+      </ListenerPicker>
 
-      <fieldset class="seg" aria-label="引き方">
-        <label v-if="g.pt_per_roll != null"><input v-model="mode" type="radio" value="pt" />pt</label>
+      <fieldset v-if="g.comp_pt != null" class="seg" aria-label="引き方">
         <label><input v-model="mode" type="radio" value="count" />連数</label>
-        <label v-if="g.comp_pt != null"><input v-model="mode" type="radio" value="comp" />コンプ</label>
+        <label><input v-model="mode" type="radio" value="comp" />コンプ</label>
       </fieldset>
 
-      <div v-if="mode === 'pt'" class="amount">
-        <span class="unit"><input v-model.number="pt" class="pt big-in" type="number" inputmode="numeric" min="0" step="1" aria-label="pt" aria-describedby="conv" /><span>pt</span></span>
-        <div class="quick" role="group" aria-label="pt を足す">
-          <button v-for="b in ptButtons" :key="b.label" class="btn" type="button" @click="pt = (pt ?? 0) + b.pt">
-            <span>+{{ b.label }}</span><span class="muted num small">{{ num(b.pt) }}</span>
-          </button>
-          <button class="btn quiet" type="button" :disabled="!pt" @click="pt = null">クリア</button>
-        </div>
-      </div>
-
-      <div v-else-if="mode === 'count'" class="amount">
+      <div v-if="mode === 'count'" class="amount">
         <span class="unit"><input v-model.number="count" class="pt big-in" type="number" inputmode="numeric" min="1" max="1000" step="1" aria-label="連数" /><span>連</span></span>
         <div class="quick" role="group" aria-label="連数">
-          <button v-for="n in [1, 10, 11]" :key="n" class="btn" type="button" :aria-pressed="count === n" @click="count = n">{{ n }}連</button>
+          <button v-for="n in quick" :key="n" class="btn" type="button" :aria-pressed="count === n" @click="count = n">{{ n }}連</button>
         </div>
       </div>
 
@@ -265,14 +244,12 @@ const names = computed(() => targets.value.slice(0, 50))
       <div class="inner">
         <p id="conv" class="conv num" aria-live="polite">
           <template v-if="mode === 'comp'"><strong>当たり {{ g.prizes.filter((p) => !p.is_lose).length }} 個</strong><span class="muted"> · {{ num(g.comp_pt ?? 0) }}pt</span></template>
-          <template v-else-if="mode === 'pt' && preview && typeof preview === 'object'"><strong>{{ preview.rolls }}連</strong><span class="muted"> · {{ num(preview.spent) }}pt<template v-if="preview.leftover"> · 余り {{ num(preview.leftover) }}pt</template></span></template>
-          <span v-else-if="mode === 'pt' && typeof preview === 'string'" class="err">{{ preview }}</span>
-          <template v-else-if="mode === 'count' && count"><strong>{{ count }}連</strong></template>
-          <span v-else class="muted">{{ mode === 'pt' ? 'pt を入れる' : '連数を入れる' }}</span>
+          <template v-else-if="count"><strong>{{ count }}連</strong><span v-if="cost" class="muted"> · {{ num(cost) }}pt</span></template>
+          <span v-else class="muted">{{ target ? '連数を入れる' : 'リスナーを選ぶ' }}</span>
           <template v-if="haipos && mode !== 'comp'"><span class="muted"> + 配ポス {{ g.haipos_free_rolls }}回</span></template>
         </p>
         <p class="err" role="alert"><template v-if="error"><Icon name="alert" size="sm" />{{ error }}</template></p>
-        <button class="btn primary big" type="submit" form="draw-form" :disabled="busy" :aria-busy="busy">{{ busy ? '引いています…' : '引く' }}</button>
+        <button class="btn primary big" type="submit" form="draw-form" :disabled="busy || !target" :aria-busy="busy">{{ busy ? '引いています…' : '引く' }}</button>
       </div>
     </div>
   </main>
@@ -304,5 +281,4 @@ const names = computed(() => targets.value.slice(0, 50))
 .share .btn { white-space: normal; text-align: center; }
 .link { overflow-wrap: anywhere; }
 .span2 { grid-column: 1 / -1; }
-.newl { align-self: flex-start; justify-self: start; width: fit-content; margin-top: var(--space-1); }
 </style>

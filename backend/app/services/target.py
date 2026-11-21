@@ -7,6 +7,7 @@ from sqlalchemy import select, func, or_
 from sqlalchemy.orm import selectinload
 from typing import Optional, List
 from fastapi import HTTPException, status
+from app.services.names import name_key
 
 from app.models.target import Target
 from app.models.gacha import GachaRoll, GachaPrize, GachaSet
@@ -56,25 +57,31 @@ async def get_project_targets(
     return list(result.scalars().all())
 
 
+async def find_same_name(db: AsyncSession, project_id: int, name: str, exclude_id: Optional[int] = None) -> Optional[Target]:
+    """有効なリスナーのうち、空白・全角半角・大文字小文字の違いを除いて同じ名前の人（2026-11-21）。"""
+    key = name_key(name)
+    rows = (await db.execute(select(Target).where(Target.project_id == project_id, Target.is_archived == False))).scalars().all()  # noqa: E712
+    return next((t for t in rows if t.id != exclude_id and name_key(t.name) == key), None)
+
+
+async def ensure_name_free(db: AsyncSession, project_id: int, name: str, exclude_id: Optional[int] = None) -> None:
+    if not name_key(name):
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="リスナーの名前を入れてください")
+    same = await find_same_name(db, project_id, name, exclude_id)
+    if same is not None:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"「{same.name}」と同じ名前のリスナーがいます。その人を選ぶか、別の名前にしてください。",
+        )
+
+
 async def create_target(
     db: AsyncSession,
     project_id: int,
     name: str
 ) -> Target:
     """Create a new target with a unique name in the project."""
-    # Check for duplicate name in active targets
-    existing = await db.execute(
-        select(Target).where(
-            Target.project_id == project_id,
-            Target.name == name,
-            Target.is_archived == False
-        )
-    )
-    if existing.scalar_one_or_none():
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail=f"「{name}」は既に存在します。別の名前を使用してください。"
-        )
+    await ensure_name_free(db, project_id, name)
 
     target = Target(
         project_id=project_id,
@@ -110,20 +117,7 @@ async def update_target_name(
             detail="アーカイブされた対象者の名前は変更できません"
         )
 
-    # Check for duplicate name in active targets
-    existing = await db.execute(
-        select(Target).where(
-            Target.project_id == target.project_id,
-            Target.name == new_name,
-            Target.is_archived == False,
-            Target.id != target_id
-        )
-    )
-    if existing.scalar_one_or_none():
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail=f"「{new_name}」は既に存在します。別の名前を使用してください。"
-        )
+    await ensure_name_free(db, target.project_id, new_name, exclude_id=target_id)
 
     target.name = new_name
     await db.commit()

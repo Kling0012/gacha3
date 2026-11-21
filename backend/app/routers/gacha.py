@@ -47,9 +47,11 @@ from app.services.gacha_engine import (
     sync_target_distribution,
     _load_tags_for_set,
     use_distribution_bonus,
+    get_set_drawn_prize_ids,
+    get_target_won_prize_ids,
 )
 from app.services.probability_service import validate_gacha_set_probability
-from app.services.pt import convert_pt_to_rolls
+from app.services.pt import convert_pt_to_rolls, cost_for_rolls
 from app.services.gacha_engine import effective_bundles
 from app.services.project import is_project_owner
 from app.models.gacha import DeferredPityGrant, GachaPityGrant, GachaSet, GachaSetStatus
@@ -716,8 +718,14 @@ async def _get_roll_target(
 async def _resolve_roll_quantity(db: AsyncSession, gacha_set_id: int, roll_data: GachaRollRequest) -> dict:
     """pt で回すとき、pt_per_roll があれば連数に換算する（無ければ従来の 1pt=1 連）。"""
     if roll_data.pt is None:
-        return {"count": roll_data.count or 0, "pt_spent": 0, "pt_on_first_roll": False,
-                "pt_leftover": None, "draw_kind": "comp" if roll_data.comp else "count"}
+        if roll_data.comp or not roll_data.count:
+            return {"count": roll_data.count or 0, "pt_spent": 0, "pt_on_first_roll": False,
+                    "pt_leftover": None, "draw_kind": "comp" if roll_data.comp else "count"}
+        # 連数で回す: 記録する pt は 1 回の値段×連数（まとめ買いがあれば一番安い組み合わせ）、値段が無ければ 0
+        gs = await db.get(GachaSet, gacha_set_id)
+        spent = cost_for_rolls(roll_data.count, gs.pt_per_roll if gs else None, effective_bundles(gs) if gs else [])
+        return {"count": roll_data.count, "pt_spent": spent, "pt_on_first_roll": spent > 0,
+                "pt_leftover": None, "draw_kind": "count"}
     gacha_set = await db.get(GachaSet, gacha_set_id)
     if gacha_set is None or not gacha_set.pt_per_roll:
         if roll_data.pt > 1000:
@@ -969,3 +977,51 @@ async def get_target_summary(
     else:
         # TODO: Get summary across all gacha sets
         return {"message": "Please specify gacha_set_id"}
+
+
+@router.get("/projects/{project_id}/gacha-sets/{gacha_set_id}/progress")
+async def gacha_progress(
+    project_id: int,
+    gacha_set_id: int,
+    target_id: Optional[int] = None,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """回す画面用: そのリスナーのこのガチャの全履歴から、天井の累計（連数・pt）・持っている景品・引切の残り（#122）。
+    連数は天井と同じ数え方（天井のおまけ・コンプを除く）。"""
+    from sqlalchemy import func
+    from app.models.file import File
+    from app.models.gacha import GachaDraw, GachaPrize, GachaRoll
+
+    if not await is_project_owner(db, current_user.id, project_id):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="この操作にはプロジェクトオーナー権限が必要です")
+    gs = await db.scalar(select(GachaSet).options(selectinload(GachaSet.prizes)).where(GachaSet.id == gacha_set_id, GachaSet.project_id == project_id))
+    if gs is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="ガチャセットが見つかりません")
+    if target_id is not None:
+        t = await db.get(Target, target_id)
+        if t is None or t.project_id != project_id:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="リスナーが見つかりません")
+
+    rolls = pt = 0
+    owned: list = []
+    if target_id is not None:
+        base = (GachaRoll.gacha_set_id == gacha_set_id, GachaRoll.target_id == target_id)
+        rolls = await db.scalar(
+            select(func.count(GachaRoll.id)).outerjoin(GachaDraw, GachaRoll.draw_id == GachaDraw.id)
+            .where(*base, GachaRoll.is_pity == False, GachaDraw.id.is_(None) | (GachaDraw.kind != "comp"))  # noqa: E712
+        ) or 0
+        pt = await db.scalar(select(func.coalesce(func.sum(GachaRoll.pt_spent), 0)).where(*base)) or 0
+        owned = sorted(set((await db.execute(
+            select(GachaRoll.gacha_prize_id).join(GachaPrize, GachaRoll.gacha_prize_id == GachaPrize.id)
+            .where(*base, GachaPrize.is_lose == False)  # noqa: E712
+        )).scalars().all()))
+
+    remaining = None
+    if gs.is_exhaustible and (target_id is not None or gs.is_exhaustible_set):
+        used = set(await get_set_drawn_prize_ids(db, gacha_set_id)) if gs.is_exhaustible_set else set(owned) | set(
+            await get_target_won_prize_ids(db, gacha_set_id, target_id))
+        fids = [p.file_id for p in gs.prizes if p.file_id]
+        stock = dict((await db.execute(select(File.id, File.stock_quantity).where(File.id.in_(fids)))).all()) if fids else {}
+        remaining = sum(1 for p in gs.prizes if p.id not in used and (p.file_id is None or stock.get(p.file_id) is None or stock[p.file_id] > 0))
+    return {"target_id": target_id, "rolls": int(rolls), "pt_spent": int(pt), "owned_prize_ids": owned, "remaining": remaining}

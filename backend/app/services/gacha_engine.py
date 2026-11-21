@@ -989,6 +989,7 @@ def apply_pity_rules(
     pt_after: int,
     won_prize_ids: set,
     has_stock,
+    free_count: int = 0,
 ):
     """pity_rules を今回の引きに当てる。(rule, (置き換える results の位置 or None=追加, 景品)) を順に返す。
 
@@ -1031,13 +1032,15 @@ def apply_pity_rules(
                 need = qty
             tags = set(rule.get("tag_ids") or [])
             pids = set(rule.get("prize_ids") or [])
-            if not n or paid_count < n or not (tags or pids):
+            # 配ポスの無料分も連数に入れるかはルールごとに配信者が選ぶ（既定は入れない）
+            drawn = paid_count + (free_count if rule.get("include_haipos") else 0)
+            if not n or drawn < n or not (tags or pids):
                 continue
 
             def ok(r):
                 return (r.get("tag") or {}).get("id") in tags or r.get("prize_id") in pids
 
-            window = [i for i, r in enumerate(results) if not r.get("is_pity")][:paid_count]
+            window = [i for i, r in enumerate(results) if not r.get("is_pity")][:drawn]
             have = sum(1 for i in window if ok(results[i]))
             for i in reversed(window):
                 if have >= need:
@@ -1633,6 +1636,7 @@ async def roll_gacha(
             pt_after=cum_pt_before + (pt_spent or 0),
             won_prize_ids=set(won_prize_ids) if gacha_set.is_exhaustible else set(),
             has_stock=_has_available_stock,
+            free_count=free_roll_count,
         ):
             idx, prize = roll_item
             if idx == "choice":

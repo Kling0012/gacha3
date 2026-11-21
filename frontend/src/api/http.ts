@@ -80,7 +80,7 @@ function ruleToServer(r: ServerPityRule, index: number, tags: PrizeTag[]): BackR
     if (r.type === 'per_draw') throw new ApiError(422, '確定枠では「好きな物と交換」を選べません')
     out.reward = 'choice'
   }
-  if (r.type === 'per_draw') { out.draw_count = r.n; out.minimum_count = r.quantity }
+  if (r.type === 'per_draw') { out.draw_count = r.n; out.minimum_count = r.quantity; if (r.include_haipos) out.include_haipos = true }
   else if (r.type === 'every_n') out.every_n = r.n
   else if (r.type === 'total_count') out.total_count = r.n
   else out.n = r.n
@@ -99,7 +99,7 @@ function ruleFromServer(r: BackRule, tags: PrizeTag[]): ServerPityRule {
       if (low) reward = { kind: 'tag_at_least', tag_id: low.id }
     }
   }
-  return { type: r.type as ServerPityRule['type'], n, quantity, reward }
+  return { type: r.type as ServerPityRule['type'], n, quantity, reward, ...(r.type === 'per_draw' && r.include_haipos ? { include_haipos: true } : {}) }
 }
 
 function setFromServer(s: Json, tags: PrizeTag[]): GachaSet {
@@ -238,7 +238,7 @@ export const http: Api = {
             out.tag_local_ids = base ? tagsSorted.filter((t) => t.sort_order >= base.sort_order).map((t) => t.local_id) : []
           } else if (r.reward.kind === 'prize') out.prize_local_ids = [r.reward.prize_local_id]
           else out.reward = 'choice'
-          if (r.type === 'per_draw') { out.draw_count = r.n; out.minimum_count = r.quantity } else if (r.type === 'every_n') out.every_n = r.n
+          if (r.type === 'per_draw') { out.draw_count = r.n; out.minimum_count = r.quantity; if (r.include_haipos) out.include_haipos = true } else if (r.type === 'every_n') out.every_n = r.n
           else if (r.type === 'total_count') out.total_count = r.n
           else out.n = r.n
           return out
@@ -307,6 +307,7 @@ export const http: Api = {
   async testRoll(pid, sid, body) { await ensureActive(pid, sid); return rollOut(await post(`/api/projects/${pid}/gacha-sets/${sid}/test-roll`, rollBody(body))) },
 
   // リスナー
+  progress: (pid, sid, tid) => get(`/api/projects/${pid}/gacha-sets/${sid}/progress${qs({ target_id: tid ?? undefined })}`),
   async listTargets(pid, include_archived = false) { const r = await get<{ items: Json[] }>(`/api/projects/${pid}/targets${qs({ include_archived: include_archived || undefined })}`); return r.items.map(targetFromServer) },
   async createTarget(pid, name, discord) { return targetFromServer(await post(`/api/projects/${pid}/targets`, discord ? { name, discord } : { name })) },
   // Discord の Bot

@@ -369,6 +369,10 @@ function del() {
                 </button>
               </div>
               <p v-if="pityProblem(r)" class="err">{{ pityProblem(r) }}</p>
+              <details v-if="r.type === 'per_draw' && g.pt.haipos_free_rolls" class="ropt">
+                <summary>細かい設定<span class="val">{{ r.include_haipos ? '配ポスも数える' : '' }}</span></summary>
+                <label class="check"><input v-model="r.include_haipos" type="checkbox" /><span class="grow">配ポスの無料分も連数に入れる</span></label>
+              </details>
             </fieldset>
             <button class="btn quiet add-btn" type="button" :disabled="g.pity_rules.length >= 5" @click="addPity">天井を足す</button>
           </div>
@@ -424,4 +428,7 @@ function del() {
 .rty { display: flex; align-items: center; gap: var(--space-1); min-height: 56px; padding: 4px 4px 4px 8px; }
 .rty .grow { flex: 1; min-width: 0; }
 .swatch { width: 44px; min-height: 44px; padding: 4px; flex: none; }
+.ropt > summary { display: flex; gap: var(--space-2); align-items: center; min-height: 44px; font-size: var(--text-sm); font-weight: 600; color: var(--color-muted-foreground); cursor: pointer; }
+.ropt .val { margin-left: auto; font-weight: 400; }
+.ropt .check { display: flex; align-items: center; gap: var(--space-3); min-height: 44px; }
 </style>

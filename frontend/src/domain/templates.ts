@@ -69,7 +69,7 @@ export function fromTemplate(id: TemplateId): Gacha {
     return {
       ...base,
       name: 'デジタルガチャ',
-      pt: { pt_per_roll: 300, bundles: [{ pt: 3000, rolls: 11 }], comp_pt: 30000, haipos_free_rolls: 1 },
+      pt: { pt_per_roll: 300, bundles: [], comp_pt: 30000, haipos_free_rolls: 1 },
       pity_rules: [{ type: 'per_draw', n: 11, quantity: 1, reward: { kind: 'tag_at_least', tag_local_id: 't-sr' } }],
       prizes: [
         prize('ボイス「ただいま」', 't-ssr', 3),
@@ -85,7 +85,7 @@ export function fromTemplate(id: TemplateId): Gacha {
     return {
       ...base,
       name: 'リアグガチャ',
-      pt: { pt_per_roll: 500, bundles: [{ pt: 5000, rolls: 11 }], comp_pt: null, haipos_free_rolls: null },
+      pt: { pt_per_roll: 500, bundles: [], comp_pt: null, haipos_free_rolls: null },
       pity_rules: [{ type: 'total_count', n: 50, quantity: 1, reward: { kind: 'tag_at_least', tag_local_id: 't-ssr' } }],
       prizes: [
         { ...prize('アクスタ', 't-ssr', 5), stock_quantity: 3 },
@@ -99,7 +99,7 @@ export function fromTemplate(id: TemplateId): Gacha {
     return {
       ...base,
       name: '役職ガチャ',
-      pt: { pt_per_roll: 100, bundles: [{ pt: 1000, rolls: 11 }], comp_pt: null, haipos_free_rolls: null },
+      pt: { pt_per_roll: 100, bundles: [], comp_pt: null, haipos_free_rolls: null },
       prizes: [
         prize('推しの盾', 't-ssr', 3),
         prize('特攻隊長', 't-sr', 12),

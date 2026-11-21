@@ -1,3 +1,4 @@
+import { sameName } from '../domain/names.ts'
 import { normalizeTagOrder } from '../domain/tags.ts'
 import { reactive, ref, watch } from 'vue'
 import type { Draw, Gacha, Listener, Workspace } from '../domain/types.ts'
@@ -55,6 +56,15 @@ export function removeGacha(id: string) {
   const i = ws.gachas.findIndex((g) => g.local_id === id)
   if (i >= 0) ws.gachas.splice(i, 1)
   ws.draws = ws.draws.filter((d) => d.gacha_local_id !== id)
+}
+
+/** リスナーを作る（打った名前のまま）。比べて同じ名前の人がいれば作らずにその人を返す（2026-11-21）。 */
+export function addListener(name: string): { listener: Listener; existed: boolean } {
+  const same = sameName(ws.listeners, name)
+  if (same) return { listener: same, existed: true }
+  const l = { local_id: uid('l'), name }
+  ws.listeners.push(l)
+  return { listener: l, existed: false }
 }
 
 export function listenerByName(name: string): Listener {

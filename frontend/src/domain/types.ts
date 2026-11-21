@@ -31,6 +31,7 @@ export interface PityRule {
   n: number
   quantity: number
   reward: PityReward
+  include_haipos?: boolean // 確定枠: 配ポスの無料分も連数に入れる（既定は入れない）
 }
 
 export interface Bundle {

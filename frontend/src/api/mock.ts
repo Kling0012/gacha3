@@ -2,7 +2,8 @@
 // 決まりは gacha3 master の backend と docs/spec-p0.md に合わせてある（抽選は src/domain/draw.ts をそのまま使う）。
 // 見本: demo@example.com / password1234（プロジェクト・ガチャ・リスナー・履歴入り）、受け取り /#/dl/demo、招待 /#/invite?token=demo、再設定の認証コード 123456。
 import type { Draw, Gacha, PityRule, Prize, Tag, Workspace } from '../domain/types.ts'
-import { exhaustibleLeft, roll as rollLocal, RollError, toDraw, type RollRequest } from '../domain/draw.ts'
+import { exhaustibleLeft, listenerState, roll as rollLocal, RollError, toDraw, type RollRequest } from '../domain/draw.ts'
+import { nameKey, sameName } from '../domain/names.ts'
 import { LOSE_TAG_ID, tagsForServer } from '../domain/tags.ts'
 import {
   ApiError, type Api, type AuthUser, type DLFile, type DLHistorySet, type DLPage, type DLText, type FileItem, type GachaPrize, type GachaSet,
@@ -94,7 +95,7 @@ function toLocal(s: DBSet): { ws: Workspace; g: Gacha } {
     local_id: pl(p.id), name: p.name, tag_local_id: p.is_lose ? LOSE_TAG_ID : p.tag_id ? tl(p.tag_id) : null, weight: p.weight, is_lose: p.is_lose, lose_message: p.lose_message,
     stock_quantity: p.file_id ? db.files.find((f) => f.id === p.file_id)?.stock_quantity ?? null : null,
   }))
-  const pity_rules: PityRule[] = s.pity_rules.map((r) => ({ type: r.type, n: r.n, quantity: r.quantity,
+  const pity_rules: PityRule[] = s.pity_rules.map((r) => ({ type: r.type, n: r.n, quantity: r.quantity, include_haipos: !!r.include_haipos,
     reward: r.reward.kind === 'tag_at_least' ? { kind: 'tag_at_least', tag_local_id: tl(r.reward.tag_id) } : r.reward.kind === 'prize' ? { kind: 'prize', prize_local_id: pl(r.reward.prize_id) } : { kind: 'choice' } }))
   const g: Gacha = { local_id: `g${s.id}`, name: s.name, draw_mode: s.draw_mode, probability_mode: s.probability_mode, pity_count: s.pity_enabled ? s.pity_count : null, pity_rules,
     pt: { pt_per_roll: s.pt_per_roll, bundles: s.bundles, comp_pt: s.comp_pt, haipos_free_rolls: s.haipos_free_rolls }, prizes }
@@ -474,6 +475,14 @@ export const api: Api = {
   },
   async removePrize(pid, sid, prid) { await wait(60); setOf(pid, sid); db.prizes = db.prizes.filter((p) => !(p.id === prid && p.gacha_set_id === sid)); save() },
   async roll(pid, sid, body) { await wait(160); return doRoll(pid, sid, body, true) },
+  async progress(pid, sid, tid) {
+    await wait()
+    const s = setOf(pid, sid)
+    const { ws, g } = toLocal(s)
+    const st = tid != null ? listenerState(ws, g.local_id, ll(tid)) : null
+    return { target_id: tid, rolls: st?.rolls ?? 0, pt_spent: st?.pt ?? 0, owned_prize_ids: st ? [...st.owned].map((x) => Number(x.slice(1))) : [],
+      remaining: tid != null || s.draw_mode === 'exhaustible_set' ? exhaustibleLeft(ws, g, tid != null ? ll(tid) : null) : null }
+  },
   async testRoll(pid, sid, body) { await wait(160); return doRoll(pid, sid, body, false) },
 
   // ---- リスナー
@@ -490,17 +499,20 @@ export const api: Api = {
   async linkTargetChannel() { throw new ApiError(503, 'デモでは Discord を使えません') },
   async createTarget(pid, name) {
     await wait(); owned(pid)
-    const n = name.trim()
-    if (!n) throw new ApiError(422, '名前を入れてください')
-    if (db.targets.some((t) => t.project_id === pid && !t.is_archived && t.name === n)) throw new ApiError(400, '同じ名前の対象者がいます')
+    const n = name
+    if (!nameKey(n)) throw new ApiError(422, 'リスナーの名前を入れてください')
+    const same = sameName(db.targets.filter((t) => t.project_id === pid && !t.is_archived), n)
+    if (same) throw new ApiError(400, `「${same.name}」と同じ名前のリスナーがいます。その人を選ぶか、別の名前にしてください。`)
     const t: DBTarget = { id: nid(), project_id: pid, name: n, dl_token: token(), is_archived: false, archived_at: null, archived_name: null, created_at: now(), updated_at: null, receive_last_opened_at: null, common: [] }
     db.targets.push(t); save(); return targetOut(t)
   },
   async renameTarget(pid, tid, name) {
     await wait()
     const t = targetOf(pid, tid)
-    if (!name.trim()) throw new ApiError(422, '名前を入れてください')
-    t.name = name.trim(); t.updated_at = now(); save(); return targetOut(t)
+    if (!nameKey(name)) throw new ApiError(422, 'リスナーの名前を入れてください')
+    const same = sameName(db.targets.filter((x) => x.project_id === pid && !x.is_archived && x.id !== tid), name)
+    if (same) throw new ApiError(400, `「${same.name}」と同じ名前のリスナーがいます。その人を選ぶか、別の名前にしてください。`)
+    t.name = name; t.updated_at = now(); save(); return targetOut(t)
   },
   async archiveTarget(pid, tid) {
     await wait()

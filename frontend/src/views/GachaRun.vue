@@ -4,12 +4,13 @@ import BackLink from '../components/BackLink.vue'
 import Icon from '../components/Icon.vue'
 import Rarity from '../components/Rarity.vue'
 import { api, ApiError } from '../api/index.ts'
-import { convertPtToRolls, PtError } from '../domain/pt.ts'
+import { costForRolls } from '../domain/pt.ts'
+import ListenerPicker from '../components/ListenerPicker.vue'
 import { exhaustibleLeft, listenerState, nextPities, roll, RollError, shareText, toDraw, type RollOutcome, type RollRequest } from '../domain/draw.ts'
 import { uid } from '../domain/templates.ts'
 import { rank } from '../domain/tags.ts'
 import type { Draw } from '../domain/types.ts'
-import { addDraw, findGacha, listenerByName, ready, snapshot, ws } from '../store/workspace.ts'
+import { addDraw, addListener, findGacha, ready, snapshot, ws } from '../store/workspace.ts'
 import { registrationOpen, user } from '../store/session.ts'
 import { copyText, toast } from '../toast.ts'
 import { drawCard, shareCard } from '../domain/card.ts'
@@ -18,21 +19,27 @@ const props = defineProps<{ id: string }>()
 const g = computed(() => findGacha(props.id))
 const tagMap = computed(() => new Map(ws.tags.map((t) => [t.local_id, t])))
 
-type Mode = 'pt' | 'count' | 'comp'
+// 引き方: 連数を打つ（pt は連数から記録する、2026-11-21）・コンプ
+type Mode = 'count' | 'comp'
 const name = ref('')
-const mode = ref<Mode>('pt')
-const pt = ref<number | null>(null)
+const listenerId = ref<string | null>(null)
+const mode = ref<Mode>('count')
 const count = ref<number | null>(null)
 const haipos = ref(false)
 const trial = ref(false)
 const error = ref('')
 const nameError = ref('')
 const resultEl = ref<HTMLElement>()
-const nameEl = ref<HTMLInputElement>()
 
-watch(g, (v) => { if (v && v.pt.pt_per_roll == null && mode.value === 'pt') mode.value = 'count' }, { immediate: true })
-
-const listener = computed(() => ws.listeners.find((l) => l.name === name.value.trim()))
+// 選んだリスナー（名前ではなく ID で持つ）。作るのは「新しく作る」を押したときだけ
+const listener = computed(() => ws.listeners.find((l) => l.local_id === listenerId.value))
+function createListener(n: string) {
+  nameError.value = ''
+  const { listener: l, existed } = addListener(n)
+  listenerId.value = l.local_id; name.value = l.name
+  toast(existed ? `${l.name} さんを選びました` : `${l.name} さんを作りました`)
+}
+const pickItems = computed(() => [...ws.listeners].reverse().map((l) => ({ id: l.local_id, name: l.name })))
 const state = computed(() => (g.value && listener.value ? listenerState(ws, g.value.local_id, listener.value.local_id) : null))
 const left = computed(() => {
   if (!g.value) return ''
@@ -44,28 +51,11 @@ const left = computed(() => {
 const haiposUsed = computed(() => state.value?.haiposUsed ?? false)
 watch(haiposUsed, (u) => { if (u) haipos.value = false })
 
-const ptButtons = computed(() => {
-  const s = g.value?.pt
-  if (!s?.pt_per_roll) return []
-  const list = [{ label: '1回', pt: s.pt_per_roll }]
-  for (const b of s.bundles) list.push({ label: `${b.rolls}連`, pt: b.pt })
-  return list
-})
-
-const preview = computed(() => {
-  const s = g.value?.pt
-  if (mode.value !== 'pt' || !s?.pt_per_roll || !pt.value) return null
-  try {
-    return convertPtToRolls(pt.value, s.pt_per_roll, s.bundles)
-  } catch (e) {
-    return e instanceof PtError ? e.message : null
-  }
-})
-
+const quick = computed(() => [...new Set([1, 10, 11, ...(g.value?.pt.bundles ?? []).map((b) => b.rolls)])].sort((a, b) => a - b).slice(0, 6))
+const cost = computed(() => (g.value && count.value ? costForRolls(count.value, g.value.pt.pt_per_roll, g.value.pt.bundles) : 0))
 const canDraw = computed(() => {
-  if (!g.value || !name.value.trim() || !g.value.prizes.length) return false
+  if (!g.value || !listener.value || !g.value.prizes.length) return false
   if (mode.value === 'comp') return true
-  if (mode.value === 'pt') return (typeof preview.value === 'object' && preview.value !== null) || (haipos.value && !pt.value)
   return (count.value ?? 0) >= 1 || haipos.value
 })
 
@@ -77,13 +67,12 @@ function draw() {
   error.value = ''
   nameError.value = ''
   if (!g.value) return
-  if (!name.value.trim()) { nameError.value = 'リスナーの名前を入れてください'; nameEl.value?.focus(); return }
-  if (!canDraw.value) { error.value = mode.value === 'pt' ? 'pt を入れてください' : '連数を入れてください'; return }
+  const l = listener.value
+  if (!l) { nameError.value = name.value.trim() ? 'リスナーを選ぶか、新しく作ってください' : 'リスナーの名前を入れてください'; return }
+  if (!canDraw.value) { error.value = '連数を入れてください'; return }
   let req: RollRequest
   if (mode.value === 'comp') req = { mode: 'comp' }
-  else if (mode.value === 'pt') req = pt.value ? { mode: 'pt', pt: pt.value, haipos: haipos.value } : { mode: 'haipos' }
   else req = count.value ? { mode: 'count', count: count.value, haipos: haipos.value } : { mode: 'haipos' }
-  const l = listenerByName(name.value)
   try {
     const o = roll(ws, g.value, l.local_id, req)
     const at = new Date().toISOString()
@@ -153,7 +142,6 @@ const listenerName = (id: string) => ws.listeners.find((l) => l.local_id === id)
 // 端末のガチャには受け取りリンクが無いので「未開封」は出さない（アカウントの画面で出す）
 const unopened = (_d: Draw) => false
 const time = (iso: string) => new Date(iso).toLocaleTimeString('ja-JP', { hour: '2-digit', minute: '2-digit' })
-const names = computed(() => [...ws.listeners].reverse().slice(0, 50))
 </script>
 
 <template>
@@ -167,34 +155,17 @@ const names = computed(() => [...ws.listeners].reverse().slice(0, 50))
     <div v-else-if="g && !g.prizes.length" class="empty"><Icon name="gift" /><p>景品がありません</p><RouterLink class="btn primary" :to="`/local/g/${id}`">景品を足す</RouterLink></div>
 
     <form v-if="g && g.prizes.length" id="draw-form" class="stack" novalidate @submit.prevent="draw">
-      <label class="field">リスナー
-        <input ref="nameEl" v-model="name" name="listener" list="listeners" autocomplete="off" maxlength="40" enterkeyhint="next" required
-          :aria-invalid="!!nameError" aria-describedby="name-err" @input="nameError = ''" />
-        <datalist id="listeners"><option v-for="l in names" :key="l.local_id" :value="l.name" /></datalist>
-        <span v-if="left" class="hint num">{{ left }}</span>
-        <span id="name-err" class="err" role="alert"><template v-if="nameError"><Icon name="alert" size="sm" />{{ nameError }}</template></span>
-      </label>
+      <ListenerPicker v-model:query="name" v-model:selected="listenerId" :items="pickItems" :error="nameError" :hint="left" @create="createListener" />
 
-      <fieldset class="seg" aria-label="引き方">
-        <label v-if="g.pt.pt_per_roll != null"><input v-model="mode" type="radio" value="pt" />pt</label>
+      <fieldset v-if="g.pt.comp_pt != null" class="seg" aria-label="引き方">
         <label><input v-model="mode" type="radio" value="count" />連数</label>
-        <label v-if="g.pt.comp_pt != null"><input v-model="mode" type="radio" value="comp" />コンプ</label>
+        <label><input v-model="mode" type="radio" value="comp" />コンプ</label>
       </fieldset>
 
-      <div v-if="mode === 'pt'" class="amount">
-        <span class="unit"><input v-model.number="pt" class="pt big-in" type="number" inputmode="numeric" min="0" step="1" aria-label="pt" aria-describedby="conv" /><span>pt</span></span>
-        <div class="quick" role="group" aria-label="pt を足す">
-          <button v-for="b in ptButtons" :key="b.label" class="btn" type="button" @click="pt = (pt ?? 0) + b.pt">
-            <span>+{{ b.label }}</span><span class="muted num small">{{ b.pt.toLocaleString('ja-JP') }}</span>
-          </button>
-          <button class="btn quiet" type="button" :disabled="!pt" @click="pt = null">クリア</button>
-        </div>
-      </div>
-
-      <div v-else-if="mode === 'count'" class="amount">
+      <div v-if="mode === 'count'" class="amount">
         <span class="unit"><input v-model.number="count" class="pt big-in" type="number" inputmode="numeric" min="1" max="1000" step="1" aria-label="連数" /><span>連</span></span>
         <div class="quick" role="group" aria-label="連数">
-          <button v-for="n in [1, 10, 11]" :key="n" class="btn" type="button" :aria-pressed="count === n" @click="count = n">{{ n }}連</button>
+          <button v-for="n in quick" :key="n" class="btn" type="button" :aria-pressed="count === n" @click="count = n">{{ n }}連</button>
         </div>
       </div>
 
@@ -248,14 +219,12 @@ const names = computed(() => [...ws.listeners].reverse().slice(0, 50))
       <div class="inner">
         <p id="conv" class="conv num" aria-live="polite">
           <template v-if="mode === 'comp'"><strong>当たり {{ g.prizes.filter((p) => !p.is_lose).length }} 個</strong><span class="muted"> · {{ g.pt.comp_pt?.toLocaleString('ja-JP') }}pt</span></template>
-          <template v-else-if="mode === 'pt' && preview && typeof preview === 'object'"><strong>{{ preview.rolls }}連</strong><span class="muted"> · {{ preview.spent.toLocaleString('ja-JP') }}pt<template v-if="preview.leftover"> · 余り {{ preview.leftover.toLocaleString('ja-JP') }}pt</template></span></template>
-          <span v-else-if="mode === 'pt' && typeof preview === 'string'" class="err">{{ preview }}</span>
-          <template v-else-if="mode === 'count' && count"><strong>{{ count }}連</strong></template>
-          <span v-else class="muted">{{ mode === 'pt' ? 'pt を入れる' : '連数を入れる' }}</span>
+          <template v-else-if="count"><strong>{{ count }}連</strong><span v-if="cost" class="muted"> · {{ cost.toLocaleString('ja-JP') }}pt</span></template>
+          <span v-else class="muted">{{ listener ? '連数を入れる' : 'リスナーを選ぶ' }}</span>
           <template v-if="haipos && mode !== 'comp'"><span class="muted"> + 配ポス {{ g.pt.haipos_free_rolls }}回</span></template>
         </p>
         <p v-if="error" class="err" role="alert"><Icon name="alert" size="sm" />{{ error }}</p>
-        <button class="btn primary big" type="submit" form="draw-form">引く</button>
+        <button class="btn primary big" type="submit" form="draw-form" :disabled="!listener">引く</button>
       </div>
     </div>
   </main>
