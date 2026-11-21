@@ -95,6 +95,7 @@ async function importLocal() {
       </div>
 
       <nav class="section more" aria-label="ほかの設定">
+        <RouterLink class="btn quiet" to="/listeners"><Icon name="users" size="sm" />リスナー（全部のプロジェクト）</RouterLink>
         <RouterLink class="btn quiet" to="/invites"><Icon name="mail" size="sm" />招待</RouterLink>
         <RouterLink v-if="user?.site_role === 'super_admin'" class="btn quiet" to="/admin"><Icon name="settings" size="sm" />サイト管理</RouterLink>
       </nav>

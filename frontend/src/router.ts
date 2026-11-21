@@ -30,6 +30,8 @@ export const router = createRouter({
     { path: '/p/:pid/discord', component: () => import('./views/account/DiscordSettings.vue'), props: num('pid'), meta: { title: 'Discord' } },
     { path: '/discord/callback', component: () => import('./views/account/DiscordCallback.vue'), meta: { title: 'Discord' } },
     { path: '/p/:pid/t/:tid', component: () => import('./views/account/TargetDetail.vue'), props: nums('pid', 'tid'), meta: { title: 'リスナー' } },
+    { path: '/listeners', component: () => import('./views/people/People.vue'), meta: { title: 'リスナー' } },
+    { path: '/listeners/:lid', component: () => import('./views/people/PersonDetail.vue'), props: num('lid'), meta: { title: 'リスナー' } },
     { path: '/invites', component: () => import('./views/account/Invites.vue'), meta: { title: '招待' } },
     { path: '/admin', component: () => import('./views/admin/SiteAdmin.vue'), meta: { title: 'サイト管理' } },
     { path: '/projects', component: () => import('./views/Explore.vue'), meta: { title: '公開中のプロジェクト' } },
@@ -42,6 +44,7 @@ export const router = createRouter({
     { path: '/forgot-password', redirect: (to) => ({ path: '/forgot', query: to.query }) },
     { path: '/reset-password', redirect: (to) => ({ path: '/reset', query: to.query }) },
     // リスナー・視聴者
+    { path: '/dl/all/:token', component: () => import('./views/ReceiveAll.vue'), props: true, meta: { title: '受け取り' } },
     { path: '/dl/:token', component: Receive, props: true, meta: { title: '受け取り' } },
     { path: '/me', component: () => import('./views/MyPrizes.vue'), meta: { title: '自分の景品' } },
     { path: '/:rest(.*)*', redirect: '/' },

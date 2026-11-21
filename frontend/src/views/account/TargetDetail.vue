@@ -100,6 +100,7 @@ const won = computed(() => {
         <div><dt class="small muted">景品</dt><dd class="num">{{ num(t.prize_count) }}</dd></div>
         <div><dt class="small muted">使った pt</dt><dd class="num">{{ num(t.total_pt_spent) }}</dd></div>
       </dl>
+      <RouterLink v-if="t.listener_id" class="btn quiet start" :to="`/listeners/${t.listener_id}`"><Icon name="users" size="sm" />この人の全部のプロジェクト</RouterLink>
 
       <details class="fold manage">
         <summary>管理</summary>
