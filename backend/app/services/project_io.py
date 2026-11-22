@@ -9,7 +9,7 @@
 """
 import copy
 import secrets
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Any, Optional
 
 from fastapi import HTTPException, status
@@ -95,7 +95,9 @@ async def export_project(db: AsyncSession, project: Project, include_participant
     if include_records:
         ids = set_ids or [0]
         draws = (await db.scalars(select(GachaDraw).where(GachaDraw.gacha_set_id.in_(ids)).order_by(GachaDraw.id))).all()
-        rolls = (await db.scalars(select(GachaRoll).where(GachaRoll.gacha_set_id.in_(ids)).order_by(GachaRoll.id))).all()
+        # 書き出しの形は前と同じ 1 連 1 行（新しい形の引きは広げる、2026-11-22）
+        from app.services import roll_store
+        rolls = await roll_store.rolls_for(db, gacha_set_ids=ids, order="id")
         grants = (await db.scalars(select(GachaPityGrant).where(GachaPityGrant.gacha_set_id.in_(ids)).order_by(GachaPityGrant.id))).all()
         deferred = (await db.scalars(select(DeferredPityGrant).where(DeferredPityGrant.gacha_set_id.in_(ids)).order_by(DeferredPityGrant.id))).all()
         bonus = (await db.scalars(select(DistributionBonusUse).where(DistributionBonusUse.gacha_set_id.in_(ids)).order_by(DistributionBonusUse.id))).all()
@@ -256,16 +258,29 @@ async def import_project(db: AsyncSession, user_id: int, doc: dict, include_part
     if include_records:
         dmap = {}
         for d in records.get("draws", []):
-            nd = GachaDraw(gacha_set_id=set_map[str(d["gacha_id"])], target_id=part_map[str(d["participant_id"])], kind=d.get("kind"))
-            if d.get("at"):
-                nd.created_at = _dt(d["at"])
+            nd = GachaDraw(gacha_set_id=set_map[str(d["gacha_id"])], target_id=part_map[str(d["participant_id"])], kind=d.get("kind"),
+                           created_at=_dt(d["at"]) if d.get("at") else datetime.now(timezone.utc))
             db.add(nd)
             await db.flush()
             dmap[str(d["id"])] = nd.id
+        # 引きのある行は 1 回の引き 1 行の新しい形で、引きの無い古い行はそのまま 1 連 1 行で入れる（2026-11-22）
+        from app.services import roll_store
+        by_draw: dict = {}
         for r in records.get("rolls", []):
-            db.add(GachaRoll(gacha_set_id=set_map[str(r["gacha_id"])], target_id=part_map[str(r["participant_id"])], gacha_prize_id=prize_map[str(r["prize_id"])],
-                             roll_number=r["roll_number"], is_pity=bool(r.get("is_pity")), is_free_draw=bool(r.get("is_free_draw")), is_comp=bool(r.get("is_comp")),
-                             pt_spent=r.get("pt_spent") or 0, draw_id=dmap.get(str(r["draw_id"])) if r.get("draw_id") is not None else None, rolled_at=_dt(r.get("at"))))
+            nd_id = dmap.get(str(r["draw_id"])) if r.get("draw_id") is not None else None
+            row = dict(gacha_prize_id=prize_map[str(r["prize_id"])], roll_number=r["roll_number"], is_pity=bool(r.get("is_pity")),
+                       is_free_draw=bool(r.get("is_free_draw")), is_comp=bool(r.get("is_comp")), pt_spent=r.get("pt_spent") or 0)
+            if nd_id is None:
+                db.add(GachaRoll(gacha_set_id=set_map[str(r["gacha_id"])], target_id=part_map[str(r["participant_id"])],
+                                 draw_id=None, rolled_at=_dt(r.get("at")), **row))
+            else:
+                by_draw.setdefault(nd_id, []).append(row)
+        if by_draw:
+            ndraws = {d.id: d for d in (await db.scalars(select(GachaDraw).where(GachaDraw.id.in_(list(by_draw))))).all()}
+            for nd_id, rows in by_draw.items():
+                d = ndraws[nd_id]
+                rows.sort(key=lambda x: x["roll_number"])
+                await roll_store.write_draw(db, gacha_set_id=d.gacha_set_id, target_id=d.target_id, rolls=rows, draw=d)
         for g in records.get("pity_grants", []):
             db.add(GachaPityGrant(gacha_set_id=set_map[str(g["gacha_id"])], target_id=part_map[str(g["participant_id"])], gacha_prize_id=prize_map[str(g["prize_id"])],
                                   status=g.get("status") or "pending", granted_at=_dt(g.get("granted_at")), created_at=_dt(g.get("at"))))

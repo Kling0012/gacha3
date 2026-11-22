@@ -11,7 +11,8 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import get_db
-from app.models.gacha import GachaRoll, GachaSet, GachaSetStatus
+from app.models.gacha import GachaDrawItem, GachaPrize, GachaRoll, GachaSet, GachaSetStatus
+from app.services import roll_store
 from app.models.project import Project
 from app.models.user import User
 
@@ -30,9 +31,8 @@ async def _public(db: AsyncSession, project_id: int) -> Project:
 async def public_project(project_id: int, db: AsyncSession = Depends(get_db)):
     p = await _public(db, project_id)
     owner = await db.get(User, p.created_by)
-    counts = dict((await db.execute(
-        select(GachaRoll.gacha_set_id, func.count(GachaRoll.id)).join(GachaSet, GachaRoll.gacha_set_id == GachaSet.id)
-        .where(GachaSet.project_id == project_id).group_by(GachaRoll.gacha_set_id))).all())
+    set_ids = (await db.scalars(select(GachaSet.id).where(GachaSet.project_id == project_id))).all()
+    counts = await roll_store.set_roll_counts(db, list(set_ids))
     sets = (await db.execute(select(GachaSet).where(GachaSet.project_id == project_id, GachaSet.status.in_(SHOWN))
                              .order_by(GachaSet.created_at.desc()))).scalars().all()
     return {
@@ -52,16 +52,22 @@ async def public_history(
     db: AsyncSession = Depends(get_db),
 ):
     await _public(db, project_id)
-    conds = [GachaSet.project_id == project_id, GachaSet.status.in_(SHOWN)]
-    if gacha_set_id:
-        conds.append(GachaRoll.gacha_set_id == gacha_set_id)
-    base = select(GachaRoll).join(GachaSet, GachaRoll.gacha_set_id == GachaSet.id).where(*conds)
-    total = int(await db.scalar(select(func.count()).select_from(base.subquery())) or 0)
-    rows = (await db.execute(base.add_columns(GachaSet.name)
-                             .order_by(GachaRoll.rolled_at.desc(), GachaRoll.id.desc())
-                             .offset((page - 1) * page_size).limit(page_size))).all()
+    def _conds(R):
+        conds = [GachaSet.project_id == project_id, GachaSet.status.in_(SHOWN)]
+        if gacha_set_id:
+            conds.append(R.gacha_set_id == gacha_set_id)
+        return conds
+    I = GachaDrawItem
+    total = int(await db.scalar(select(func.count(GachaRoll.id)).join(GachaSet, GachaRoll.gacha_set_id == GachaSet.id).where(*_conds(GachaRoll))) or 0)
+    total += int(await db.scalar(select(func.coalesce(func.sum(I.count), 0)).join(GachaSet, I.gacha_set_id == GachaSet.id).where(*_conds(I))) or 0)
+    legacy_q = select(GachaRoll.id, GachaRoll.rolled_at).join(GachaSet, GachaRoll.gacha_set_id == GachaSet.id).where(*_conds(GachaRoll))
+    items_q = (select(I.draw_id, I.gacha_prize_id, I.is_pity, I.is_free_draw, I.is_comp, I.count, I.created_at)
+               .join(GachaSet, I.gacha_set_id == GachaSet.id).where(*_conds(I)))
+    rows = await roll_store.page_new_first(db, legacy_q, items_q, (page - 1) * page_size, page_size)
+    await roll_store.hydrate(db, rows, target=True, gacha_set=True)
     items = []
-    for r, set_name in rows:
+    for r in rows:
+        set_name = r.gacha_set.name if r.gacha_set else None
         t, pz = r.target, r.prize
         tag = pz.tag if pz else None
         items.append({

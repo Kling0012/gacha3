@@ -134,7 +134,7 @@ def _build_set_response(gs, prizes_list=None, prizes_copied: int = None) -> Gach
                 prob_map = {}
             prizes = [_build_prize_response(p, calculated_probability=prob_map.get(p.id)) for p in prizes_orm]
     total_weight = sum(p.weight for p in gs.prizes) if gs.prizes else 0
-    roll_count = len(gs.rolls) if gs.rolls else 0
+    roll_count = int(getattr(gs, "_roll_count", 0) or 0)
     has_rolls = roll_count > 0
     return GachaSetResponse(
         id=gs.id,
@@ -470,7 +470,7 @@ async def fixed_to_weight(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="ガチャセットが見つかりません")
     if not gs.is_fixed_probability:
         return _build_set_response(gs)
-    if gs.rolls:
+    if gs._roll_count:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST,
                             detail="既にガチャ実行履歴があるため編集できません。複製して新しいセットを作成してください。")
     prizes = list(gs.prizes)
@@ -523,14 +523,19 @@ async def get_gacha_history(
         )
 
     all_sets = await get_project_gacha_sets(db, project_id)
-    history_sets = [gs for gs in all_sets if gs.rolls and len(gs.rolls) > 0]
+    history_sets = [gs for gs in all_sets if gs._roll_count > 0]
+    from app.services import roll_store
+    all_rolls = await roll_store.hydrate(db, await roll_store.rolls_for(db, gacha_set_ids=[gs.id for gs in history_sets], order="id"), target=True)
+    by_set: dict = {}
+    for r in all_rolls:
+        by_set.setdefault(r.gacha_set_id, []).append(r)
 
     items = []
     for gs in history_sets:
-        roll_count = len(gs.rolls) if gs.rolls else 0
+        roll_count = gs._roll_count
         # Build rolls detail
         rolls_detail = []
-        for r in gs.rolls:
+        for r in by_set.get(gs.id, []):
             tag_dict = None
             if r.prize and r.prize.tag:
                 tag_dict = {"id": r.prize.tag.id, "name": r.prize.tag.name, "color": r.prize.tag.color}
@@ -667,7 +672,7 @@ async def update_prize(
     gacha_set = await get_gacha_set_by_id(db, gacha_set_id, project_id)
     if not gacha_set:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="ガチャセットが見つかりません")
-    if gacha_set.rolls:
+    if gacha_set._roll_count:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="既にガチャ実行履歴があるため景品を編集できません"
@@ -1130,7 +1135,8 @@ async def gacha_progress(
     連数は天井と同じ数え方（天井のおまけ・コンプを除く）。"""
     from sqlalchemy import func
     from app.models.file import File
-    from app.models.gacha import GachaDraw, GachaPrize, GachaRoll
+    from app.models.gacha import GachaPrize
+    from app.services import roll_store
 
     if not await is_project_owner(db, current_user.id, project_id):
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="この操作にはプロジェクトオーナー権限が必要です")
@@ -1145,15 +1151,13 @@ async def gacha_progress(
     rolls = pt = 0
     owned: list = []
     if target_id is not None:
-        base = (GachaRoll.gacha_set_id == gacha_set_id, GachaRoll.target_id == target_id)
-        rolls = await db.scalar(
-            select(func.count(GachaRoll.id)).outerjoin(GachaDraw, GachaRoll.draw_id == GachaDraw.id)
-            .where(*base, GachaRoll.is_pity == False, GachaDraw.id.is_(None) | (GachaDraw.kind != "comp"))  # noqa: E712
-        ) or 0
-        pt = await db.scalar(select(func.coalesce(func.sum(GachaRoll.pt_spent), 0)).where(*base)) or 0
+        base = (lambda L: L.c.gacha_set_id == gacha_set_id, lambda L: L.c.target_id == target_id)
+        rolls = await roll_store.count_rolls(db, *base, cum_only=True, no_pity=True)
+        pt = await roll_store.sum_pt(db, *base)
+        L = roll_store.lines()
         owned = sorted(set((await db.execute(
-            select(GachaRoll.gacha_prize_id).join(GachaPrize, GachaRoll.gacha_prize_id == GachaPrize.id)
-            .where(*base, GachaPrize.is_lose == False)  # noqa: E712
+            select(L.c.gacha_prize_id).join(GachaPrize, L.c.gacha_prize_id == GachaPrize.id)
+            .where(L.c.gacha_set_id == gacha_set_id, L.c.target_id == target_id, GachaPrize.is_lose == False)  # noqa: E712
         )).scalars().all()))
 
     remaining = None

@@ -359,39 +359,48 @@ async def get_project_gacha_history(
     if not await is_project_owner(db, current_user.id, project_id):
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="このプロジェクトの履歴にアクセスする権限がありません")
 
-    conds = [GachaSet.project_id == project_id]
-    if target_id:
-        conds.append(GachaRoll.target_id == target_id)
-    sids = _ids(gacha_set_ids) + ([gacha_set_id] if gacha_set_id else [])
-    if sids:
-        conds.append(GachaRoll.gacha_set_id.in_(sids))
-    if target_name:
-        conds.append(or_(Target.name.ilike(f"%{target_name}%"), Target.archived_name.ilike(f"%{target_name}%")))
-    tids = _ids(tag_ids)
-    if tids:
-        conds.append(GachaPrize.tag_id.in_(tids))
-    if q and q.strip():
-        like = f"%{q.strip()}%"
-        conds.append(or_(GachaPrize.name.ilike(like), Target.name.ilike(like), Target.archived_name.ilike(like), GachaSet.name.ilike(like)))
-    if draw_mode:
-        conds.append(GachaSet.draw_mode == draw_mode)
-    if date_from:
-        conds.append(GachaRoll.rolled_at >= date_from)
-    if date_to:
-        conds.append(GachaRoll.rolled_at < date_to)
-    if exclude_lose:
-        conds.append(GachaPrize.is_lose == False)  # noqa: E712
+    from app.models.gacha import GachaDrawItem
+    from app.services import roll_store
 
-    def _from(sel):
-        return (sel.join(GachaSet, GachaRoll.gacha_set_id == GachaSet.id)
-                .join(Target, GachaRoll.target_id == Target.id)
-                .join(GachaPrize, GachaRoll.gacha_prize_id == GachaPrize.id)
-                .where(*conds))
+    def _conds(R, at):
+        # R は GachaRoll（古い形）か GachaDrawItem（新しい形）。at はその時刻の列
+        conds = [GachaSet.project_id == project_id]
+        if target_id:
+            conds.append(R.target_id == target_id)
+        sids = _ids(gacha_set_ids) + ([gacha_set_id] if gacha_set_id else [])
+        if sids:
+            conds.append(R.gacha_set_id.in_(sids))
+        if target_name:
+            conds.append(or_(Target.name.ilike(f"%{target_name}%"), Target.archived_name.ilike(f"%{target_name}%")))
+        tids = _ids(tag_ids)
+        if tids:
+            conds.append(GachaPrize.tag_id.in_(tids))
+        if q and q.strip():
+            like = f"%{q.strip()}%"
+            conds.append(or_(GachaPrize.name.ilike(like), Target.name.ilike(like), Target.archived_name.ilike(like), GachaSet.name.ilike(like)))
+        if draw_mode:
+            conds.append(GachaSet.draw_mode == draw_mode)
+        if date_from:
+            conds.append(at >= date_from)
+        if date_to:
+            conds.append(at < date_to)
+        if exclude_lose:
+            conds.append(GachaPrize.is_lose == False)  # noqa: E712
+        return conds
 
-    total = int(await db.scalar(_from(select(func.count(GachaRoll.id)))) or 0)
-    query = _from(select(GachaRoll).options(selectinload(GachaRoll.target), selectinload(GachaRoll.gacha_set), selectinload(GachaRoll.prize)))
-    query = query.order_by(GachaRoll.rolled_at.desc(), GachaRoll.id.desc()).offset((page - 1) * page_size).limit(page_size)
-    rolls = list((await db.execute(query)).scalars().all())
+    def _from(sel, R, at):
+        return (sel.join(GachaSet, R.gacha_set_id == GachaSet.id)
+                .join(Target, R.target_id == Target.id)
+                .join(GachaPrize, R.gacha_prize_id == GachaPrize.id)
+                .where(*_conds(R, at)))
+
+    I = GachaDrawItem
+    total = int(await db.scalar(_from(select(func.count(GachaRoll.id)).select_from(GachaRoll), GachaRoll, GachaRoll.rolled_at)) or 0)
+    total += int(await db.scalar(_from(select(func.coalesce(func.sum(I.count), 0)).select_from(I), I, I.created_at)) or 0)
+    legacy_q = _from(select(GachaRoll.id, GachaRoll.rolled_at).select_from(GachaRoll), GachaRoll, GachaRoll.rolled_at)
+    items_q = _from(select(I.draw_id, I.gacha_prize_id, I.is_pity, I.is_free_draw, I.is_comp, I.count, I.created_at).select_from(I), I, I.created_at)
+    rolls = await roll_store.page_new_first(db, legacy_q, items_q, (page - 1) * page_size, page_size)
+    await roll_store.hydrate(db, rolls, target=True, gacha_set=True)
 
     def _name(t):
         # アーカイブした人は書き換え前の名前で出す（#131）
@@ -413,6 +422,7 @@ async def get_project_gacha_history(
         "file_id": roll.prize.file_id if roll.prize and not roll.prize.is_lose else None,
         "roll_number": roll.roll_number,
         "rolled_at": roll.rolled_at.isoformat() if roll.rolled_at else None,
+        "draw_id": roll.draw_id,
     } for roll in rolls]
     return {"items": items, "total": total, "page": page, "page_size": page_size,
             "pages": math.ceil(total / page_size) if total > 0 else 0}
@@ -446,11 +456,12 @@ async def get_project_gacha_sets_for_filter(
     # Get all gacha sets for this project
     result = await db.execute(
         select(GachaSet)
-        .options(selectinload(GachaSet.rolls))
         .where(GachaSet.project_id == project_id)
         .order_by(GachaSet.created_at.desc())
     )
     gacha_sets = list(result.scalars().all())
+    from app.services import roll_store
+    counts = await roll_store.set_roll_counts(db, [gs.id for gs in gacha_sets])
 
     return {
         "items": [
@@ -458,7 +469,7 @@ async def get_project_gacha_sets_for_filter(
                 "id": gs.id,
                 "name": gs.name,
                 "status": gs.status,
-                "roll_count": len(gs.rolls) if gs.rolls else 0,
+                "roll_count": counts.get(gs.id, 0),
             }
             for gs in gacha_sets
         ]
@@ -491,10 +502,12 @@ async def get_project_targets_for_filter(
         )
 
     # Get targets that have rolls in this project
+    from app.services import roll_store
+    L = roll_store.lines()
     result = await db.execute(
         select(Target)
-        .join(GachaRoll, Target.id == GachaRoll.target_id)
-        .join(GachaSet, GachaRoll.gacha_set_id == GachaSet.id)
+        .join(L, Target.id == L.c.target_id)
+        .join(GachaSet, L.c.gacha_set_id == GachaSet.id)
         .where(GachaSet.project_id == project_id)
         .distinct()
         .order_by(Target.name)

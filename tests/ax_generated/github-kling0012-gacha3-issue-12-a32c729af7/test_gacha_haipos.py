@@ -61,12 +61,9 @@ async def _request_roll(
 
 
 async def _select_rolls(db_session, gacha_set_id: int) -> list[GachaRoll]:
-    result = await db_session.execute(
-        select(GachaRoll)
-        .where(GachaRoll.gacha_set_id == gacha_set_id)
-        .order_by(GachaRoll.roll_number)
-    )
-    return list(result.scalars())
+    # 1 回の引きを 1 行にまとめた（2026-11-22）後は、古い形・新しい形の両方の 1 連を roll_store で読む
+    from app.services import roll_store
+    return await roll_store.rolls_for(db_session, gacha_set_ids=[gacha_set_id])
 
 
 async def test_roll_without_haipos_keeps_existing_roll_count(

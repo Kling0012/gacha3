@@ -35,7 +35,8 @@ async def test_pt_converts_with_bundle_and_records_spent_once(client, test_user_
     assert r.status_code == 200, r.text
     d = r.json()
     assert (d["total_rolls"], d["pt_spent"], d["pt_leftover"], d["paid_rolls"]) == (23, 2100, 50, 23)
-    rolls = (await db_session.execute(select(GachaRoll).where(GachaRoll.target_id == test_target.id))).scalars().all()
+    from app.services import roll_store
+    rolls = await roll_store.rolls_for(db_session, target_id=test_target.id)
     assert sum(x.pt_spent for x in rolls) == 2100 and len(rolls) == 23
     t = (await client.get(f"/api/projects/{test_project.id}/targets", headers=h)).json()
     assert t["items"][0]["total_pt_spent"] == 2100

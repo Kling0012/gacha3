@@ -1,0 +1,335 @@
+"""引いた記録の置き場（2026-11-22、1 回の引きを 1 行にまとめる）。
+
+形は 2 つあり、読む側はどちらも同じ結果になるよう、必ずこの部品を通す。
+- 古い形: gacha_rolls に 1 連 1 行（今ある記録はそのまま）。
+- 新しい形: gacha_draws の 1 行（seq に引いた順）＋ gacha_draw_items（景品ごと・印ごとの個数）。
+  新しく引いた分はすべてこちら。
+
+集計は lines()（2 つの形を同じ列で並べた SQL、1 行 = n 連）を使い、COUNT の代わりに SUM(n) を取る。
+1 連ずつの一覧が要る所は expand()／rolls_for() で 1 連 1 個に広げる。
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from datetime import datetime, timezone
+from typing import Any, Dict, Iterable, List, Optional, Sequence
+
+from sqlalchemy import and_, case, false, func, insert, literal, or_, select, union_all
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.models.gacha import GachaDraw, GachaDrawItem, GachaRoll
+
+PITY, FREE, COMP = 1, 2, 4
+
+
+def _flags(is_pity: bool, is_free: bool, is_comp: bool) -> int:
+    return (PITY if is_pity else 0) | (FREE if is_free else 0) | (COMP if is_comp else 0)
+
+
+_COLS = ("rid", "gacha_set_id", "target_id", "gacha_prize_id", "is_pity", "is_free_draw", "is_comp",
+         "pt_spent", "draw_id", "rolled_at", "n", "in_cum")
+
+
+def lines(name: str = "roll_lines", cols: Optional[Sequence[str]] = None):
+    """2 つの形を同じ列で並べた SQL。列: rid（古い形は gacha_rolls.id、新しい形は -items.id）・gacha_set_id・target_id・
+    gacha_prize_id・is_pity・is_free_draw・is_comp・pt_spent・draw_id・rolled_at・n（何連分か）・
+    in_cum（天井の累計に入るか＝引きが無いかコンプ以外。今までの `GachaDraw.id IS NULL OR kind != 'comp'` と同じ）。
+    cols で要る列だけに絞れる（n は必ず入る）。"""
+    want = [c for c in _COLS if cols is None or c in cols or c == "n"]
+    old = {
+        "rid": GachaRoll.id, "gacha_set_id": GachaRoll.gacha_set_id, "target_id": GachaRoll.target_id,
+        "gacha_prize_id": GachaRoll.gacha_prize_id, "is_pity": GachaRoll.is_pity, "is_free_draw": GachaRoll.is_free_draw,
+        "is_comp": GachaRoll.is_comp, "pt_spent": GachaRoll.pt_spent, "draw_id": GachaRoll.draw_id,
+        "rolled_at": GachaRoll.rolled_at, "n": literal(1),
+        "in_cum": case((or_(GachaDraw.id.is_(None), GachaDraw.kind != "comp"), True), else_=False),
+    }
+    new = {
+        "rid": -GachaDrawItem.id, "gacha_set_id": GachaDrawItem.gacha_set_id, "target_id": GachaDrawItem.target_id,
+        "gacha_prize_id": GachaDrawItem.gacha_prize_id, "is_pity": GachaDrawItem.is_pity, "is_free_draw": GachaDrawItem.is_free_draw,
+        "is_comp": GachaDrawItem.is_comp, "pt_spent": GachaDrawItem.pt_spent, "draw_id": GachaDrawItem.draw_id,
+        "rolled_at": GachaDrawItem.created_at, "n": GachaDrawItem.count,
+        "in_cum": case((GachaDraw.kind != "comp", True), else_=False),
+    }
+    legacy = select(*[old[c].label(c) for c in want]).select_from(GachaRoll)
+    compact = select(*[new[c].label(c) for c in want]).select_from(GachaDrawItem)
+    if "in_cum" in want:
+        legacy = legacy.outerjoin(GachaDraw, GachaRoll.draw_id == GachaDraw.id)
+        compact = compact.join(GachaDraw, GachaDrawItem.draw_id == GachaDraw.id)
+    return union_all(legacy, compact).subquery(name)
+
+
+def total(L):
+    """何連か（COUNT の代わり）。"""
+    return func.coalesce(func.sum(L.c.n), 0)
+
+
+async def count_rolls(db: AsyncSession, *conds, cum_only: bool = False, no_pity: bool = False) -> int:
+    L = lines()
+    where = [c(L) if callable(c) else c for c in conds]
+    if cum_only:
+        where.append(L.c.in_cum == True)  # noqa: E712
+    if no_pity:
+        where.append(L.c.is_pity == False)  # noqa: E712
+    return int(await db.scalar(select(total(L)).where(*where)) or 0)
+
+
+async def sum_pt(db: AsyncSession, *conds) -> int:
+    L = lines()
+    where = [c(L) if callable(c) else c for c in conds]
+    return int(await db.scalar(select(func.coalesce(func.sum(L.c.pt_spent), 0)).where(*where)) or 0)
+
+
+async def max_roll_number(db: AsyncSession, gacha_set_id: int, target_id: int) -> int:
+    old = await db.scalar(select(func.coalesce(func.max(GachaRoll.roll_number), 0)).where(
+        GachaRoll.gacha_set_id == gacha_set_id, GachaRoll.target_id == target_id)) or 0
+    new = await db.scalar(select(func.coalesce(func.max(GachaDraw.first_roll + GachaDraw.roll_count - 1), 0)).where(
+        GachaDraw.gacha_set_id == gacha_set_id, GachaDraw.target_id == target_id, GachaDraw.seq.isnot(None))) or 0
+    return int(max(old, new))
+
+
+async def set_roll_counts(db: AsyncSession, gacha_set_ids: Sequence[int]) -> Dict[int, int]:
+    """ガチャごとの連数（gacha_set.rolls の数の代わり。全部の行を読まない）。"""
+    if not gacha_set_ids:
+        return {}
+    L = lines()
+    rows = await db.execute(select(L.c.gacha_set_id, total(L)).where(L.c.gacha_set_id.in_(list(gacha_set_ids))).group_by(L.c.gacha_set_id))
+    return {int(s): int(n) for s, n in rows.all()}
+
+
+async def set_has_rolls(db: AsyncSession, gacha_set_id: int) -> bool:
+    if await db.scalar(select(GachaRoll.id).where(GachaRoll.gacha_set_id == gacha_set_id).limit(1)):
+        return True
+    return bool(await db.scalar(select(GachaDrawItem.id).where(GachaDrawItem.gacha_set_id == gacha_set_id).limit(1)))
+
+
+# ---- 書く ----
+
+def build_seq(rolls: Sequence[dict]) -> tuple[dict, Optional[int]]:
+    """1 連ずつの dict（gacha_prize_id・roll_number・is_pity・is_free_draw・is_comp・pt_spent）から seq を作る。"""
+    pal: List[int] = []
+    pos: Dict[int, int] = {}
+    idx: List[int] = []
+    flags: Dict[str, int] = {}
+    pts: Dict[str, int] = {}
+    first = rolls[0]["roll_number"] if rolls else None
+    contiguous = True
+    for k, r in enumerate(rolls):
+        pid = int(r["gacha_prize_id"])
+        j = pos.get(pid)
+        if j is None:
+            j = pos[pid] = len(pal)
+            pal.append(pid)
+        idx.append(j)
+        f = _flags(r.get("is_pity"), r.get("is_free_draw"), r.get("is_comp"))
+        if f:
+            flags[str(k)] = f
+        pt = int(r.get("pt_spent") or 0)
+        if pt:
+            pts[str(k)] = pt
+        if r["roll_number"] != first + k:
+            contiguous = False
+    seq: Dict[str, Any] = {"v": 1, "p": pal, "i": idx}
+    if flags:
+        seq["f"] = flags
+    if pts:
+        seq["pt"] = pts
+    if not contiguous:
+        seq["r"] = [int(r["roll_number"]) for r in rolls]  # 番号が飛ぶとき（今の書き方では出ない）
+    return seq, first
+
+
+async def write_draw(
+    db: AsyncSession,
+    *,
+    gacha_set_id: int,
+    target_id: int,
+    rolls: Sequence[dict],
+    draw: Optional[GachaDraw] = None,
+    kind: Optional[str] = None,
+    local_id: Optional[str] = None,
+    created_at: Optional[datetime] = None,
+) -> Optional[GachaDraw]:
+    """1 回の引きを新しい形で書く。rolls が空なら何も書かない（draw を渡されていたら、そのまま返す）。"""
+    if not rolls:
+        return draw
+    now = created_at or datetime.now(timezone.utc)
+    if draw is None:
+        draw = GachaDraw(gacha_set_id=gacha_set_id, target_id=target_id, kind=kind, local_id=local_id, created_at=now)
+        db.add(draw)
+        await db.flush()
+    elif draw.created_at is None:
+        draw.created_at = now
+        await db.flush()
+    seq, first = build_seq(rolls)
+    draw.seq = seq
+    draw.first_roll = first
+    draw.roll_count = len(rolls)
+    draw.pt_total = sum(int(r.get("pt_spent") or 0) for r in rolls)
+    at = draw.created_at or now
+    groups: Dict[tuple, List[int]] = {}
+    for r in rolls:
+        key = (int(r["gacha_prize_id"]), bool(r.get("is_pity")), bool(r.get("is_free_draw")), bool(r.get("is_comp")))
+        g = groups.get(key)
+        if g is None:
+            groups[key] = [1, int(r.get("pt_spent") or 0)]
+        else:
+            g[0] += 1
+            g[1] += int(r.get("pt_spent") or 0)
+    await db.execute(insert(GachaDrawItem), [
+        dict(draw_id=draw.id, gacha_set_id=gacha_set_id, target_id=target_id, gacha_prize_id=pid,
+             is_pity=p, is_free_draw=fr, is_comp=c, count=n, pt_spent=pt, created_at=at)
+        for (pid, p, fr, c), (n, pt) in groups.items()
+    ])
+    return draw
+
+
+# ---- 1 連ずつに広げる ----
+
+@dataclass
+class RollView:
+    """1 連の記録（古い形の GachaRoll と同じ名前の属性）。新しい形では id は "d<引きの id>-<順番>"。"""
+    id: Any
+    gacha_set_id: int
+    target_id: int
+    gacha_prize_id: int
+    roll_number: int
+    is_pity: bool
+    is_free_draw: bool
+    is_comp: bool
+    pt_spent: int
+    draw_id: Optional[int]
+    rolled_at: Optional[datetime]
+    draw_index: Optional[int] = None
+    prize: Any = None
+    target: Any = None
+    gacha_set: Any = None
+    extra: Dict[str, Any] = field(default_factory=dict)
+
+
+def expand(draw: GachaDraw) -> List[RollView]:
+    seq = draw.seq or {}
+    pal, idx = seq.get("p") or [], seq.get("i") or []
+    flags, pts, nums = seq.get("f") or {}, seq.get("pt") or {}, seq.get("r")
+    first = draw.first_roll or 1
+    out = []
+    for k, j in enumerate(idx):
+        f = int(flags.get(str(k), 0))
+        out.append(RollView(
+            id=f"d{draw.id}-{k}", gacha_set_id=draw.gacha_set_id, target_id=draw.target_id, gacha_prize_id=int(pal[j]),
+            roll_number=int(nums[k]) if nums else first + k, is_pity=bool(f & PITY), is_free_draw=bool(f & FREE),
+            is_comp=bool(f & COMP), pt_spent=int(pts.get(str(k), 0)), draw_id=draw.id, rolled_at=draw.created_at, draw_index=k,
+        ))
+    return out
+
+
+def from_legacy(r: GachaRoll) -> RollView:
+    return RollView(
+        id=r.id, gacha_set_id=r.gacha_set_id, target_id=r.target_id, gacha_prize_id=r.gacha_prize_id,
+        roll_number=r.roll_number, is_pity=bool(r.is_pity), is_free_draw=bool(r.is_free_draw), is_comp=bool(r.is_comp),
+        pt_spent=int(r.pt_spent or 0), draw_id=r.draw_id, rolled_at=r.rolled_at,
+    )
+
+
+async def rolls_for(db: AsyncSession, *, gacha_set_ids: Optional[Iterable[int]] = None, target_id: Optional[int] = None,
+                    order: str = "roll") -> List[RollView]:
+    """条件に合う全部の 1 連（古い形＋新しい形）。order="roll" はガチャ・人・番号順、"new" は新しい順。"""
+    lq = select(GachaRoll)
+    dq = select(GachaDraw).where(GachaDraw.seq.isnot(None))
+    if gacha_set_ids is not None:
+        ids = list(gacha_set_ids)
+        if not ids:
+            return []
+        lq = lq.where(GachaRoll.gacha_set_id.in_(ids))
+        dq = dq.where(GachaDraw.gacha_set_id.in_(ids))
+    if target_id is not None:
+        lq = lq.where(GachaRoll.target_id == target_id)
+        dq = dq.where(GachaDraw.target_id == target_id)
+    out = [from_legacy(r) for r in (await db.scalars(lq.order_by(GachaRoll.id))).all()]
+    for d in (await db.scalars(dq.order_by(GachaDraw.id))).all():
+        out.extend(expand(d))
+    if order == "id":
+        return out  # 書いた順（古い形の id 順、その後に新しい形の引きの順）
+    if order == "new":
+        far = datetime.min.replace(tzinfo=timezone.utc)
+        out.sort(key=lambda r: (_aware(r.rolled_at) or far, _sort_id(r)), reverse=True)
+    else:
+        out.sort(key=lambda r: (r.gacha_set_id, r.target_id, r.roll_number, _sort_id(r)))
+    return out
+
+
+def _aware(dt: Optional[datetime]) -> Optional[datetime]:
+    if dt is None:
+        return None
+    return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
+
+
+def _sort_id(r: RollView):
+    # 同じ時刻の中: 古い形は id、新しい形は（引きの id, 順番）。新しい形を後ろに置く
+    return (1, r.draw_id or 0, r.draw_index or 0) if r.draw_index is not None else (0, r.id, 0)
+
+
+async def hydrate(db: AsyncSession, rolls: List[RollView], *, prize: bool = True, target: bool = False, gacha_set: bool = False) -> List[RollView]:
+    """景品・人・ガチャをまとめて読んで付ける（1 連ごとに読まない）。"""
+    from sqlalchemy.orm import selectinload
+    from app.models.gacha import GachaPrize, GachaSet
+    from app.models.target import Target
+    if prize:
+        ids = {r.gacha_prize_id for r in rolls}
+        m = {p.id: p for p in (await db.scalars(select(GachaPrize).options(selectinload(GachaPrize.tag), selectinload(GachaPrize.file)).where(GachaPrize.id.in_(ids)))).all()} if ids else {}
+        for r in rolls:
+            r.prize = m.get(r.gacha_prize_id)
+    if target:
+        ids = {r.target_id for r in rolls}
+        m = {t.id: t for t in (await db.scalars(select(Target).where(Target.id.in_(ids)))).all()} if ids else {}
+        for r in rolls:
+            r.target = m.get(r.target_id)
+    if gacha_set:
+        ids = {r.gacha_set_id for r in rolls}
+        m = {s.id: s for s in (await db.scalars(select(GachaSet).where(GachaSet.id.in_(ids)))).all()} if ids else {}
+        for r in rolls:
+            r.gacha_set = m.get(r.gacha_set_id)
+    return rolls
+
+
+async def page_new_first(db: AsyncSession, legacy_q, items_q, offset: int, limit: int) -> List[RollView]:
+    """新しい順の 1 ページ。legacy_q は条件つきの select(GachaRoll.id, GachaRoll.rolled_at)、
+    items_q は条件つきの select(GachaDrawItem.draw_id, GachaDrawItem.gacha_prize_id, is_pity, is_free_draw, is_comp, count, created_at)。
+    どちらも絞り込みは済ませておく（景品・人・ガチャ・日時）。新しい形は条件に合う（景品・印）だけを広げる。"""
+    need = offset + limit
+    far = datetime.min.replace(tzinfo=timezone.utc)
+    old = (await db.execute(legacy_q.order_by(GachaRoll.rolled_at.desc(), GachaRoll.id.desc()).limit(need))).all()
+    items = (await db.execute(items_q)).all()
+    by_draw: Dict[int, dict] = {}
+    for draw_id, pid, p, fr, c, n, at in items:
+        b = by_draw.setdefault(draw_id, {"at": at, "n": 0, "keys": set()})
+        b["n"] += int(n)
+        b["keys"].add((int(pid), bool(p), bool(fr), bool(c)))
+    blocks = sorted(by_draw.items(), key=lambda kv: (_aware(kv[1]["at"]) or far, kv[0]), reverse=True)
+    # 時刻で 2 本を合わせる（新しい形の引きは 1 塊、中は順番の新しい方から）
+    seq_out: List[tuple] = []
+    oi = bi = 0
+    got = 0
+    while got < need and (oi < len(old) or bi < len(blocks)):
+        o_at = _aware(old[oi][1]) if oi < len(old) else None
+        b_at = _aware(blocks[bi][1]["at"]) if bi < len(blocks) else None
+        take_block = b_at is not None and (o_at is None or b_at >= o_at)
+        if take_block:
+            seq_out.append(("d", blocks[bi][0], blocks[bi][1]))
+            got += blocks[bi][1]["n"]
+            bi += 1
+        else:
+            seq_out.append(("o", old[oi][0], None))
+            got += 1
+            oi += 1
+    draw_ids = [x[1] for x in seq_out if x[0] == "d"]
+    draws = {d.id: d for d in (await db.scalars(select(GachaDraw).where(GachaDraw.id.in_(draw_ids)))).all()} if draw_ids else {}
+    old_ids = [x[1] for x in seq_out if x[0] == "o"]
+    olds = {r.id: r for r in (await db.scalars(select(GachaRoll).where(GachaRoll.id.in_(old_ids)))).all()} if old_ids else {}
+    flat: List[RollView] = []
+    for kind, key, b in seq_out:
+        if kind == "o":
+            flat.append(from_legacy(olds[key]))
+        else:
+            rs = [r for r in expand(draws[key]) if (r.gacha_prize_id, r.is_pity, r.is_free_draw, r.is_comp) in b["keys"]]
+            flat.extend(reversed(rs))
+    return flat[offset:offset + limit]

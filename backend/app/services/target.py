@@ -11,6 +11,7 @@ from app.services.names import name_key
 
 from app.models.target import Target
 from app.models.gacha import GachaRoll, GachaPrize, GachaSet
+from app.services import roll_store
 from app.models.distribution import Distribution
 from app.models.file import File
 
@@ -203,20 +204,14 @@ async def get_target_prize_stats(
     target_id: int
 ) -> dict:
     """Get prize statistics for a target."""
-    # Get all rolls for this target
-    result = await db.execute(
-        select(GachaRoll)
-        .options(selectinload(GachaRoll.prize))
-        .where(GachaRoll.target_id == target_id)
-    )
-    rolls = list(result.scalars().all())
-
-    prize_count = len(rolls)
-    file_ids = set()
-
-    for roll in rolls:
-        if not roll.prize.is_lose and roll.prize.file_id:
-            file_ids.add(roll.prize.file_id)
+    # 数は SQL で（古い形と新しい形を roll_store.lines で同じに数える）
+    L = roll_store.lines(cols=("target_id", "gacha_prize_id"))
+    prize_count = int(await db.scalar(select(roll_store.total(L)).where(L.c.target_id == target_id)) or 0)
+    file_ids = set((await db.execute(
+        select(GachaPrize.file_id).join(L, L.c.gacha_prize_id == GachaPrize.id)
+        .where(L.c.target_id == target_id, GachaPrize.is_lose == False, GachaPrize.file_id.isnot(None))  # noqa: E712
+        .distinct()
+    )).scalars().all())
 
     return {
         "prize_count": prize_count,
@@ -230,14 +225,15 @@ async def get_project_target_pt_totals(
     project_id: int
 ) -> dict[int, int]:
     """Get total spent points per target for all gacha sets in a project."""
+    L = roll_store.lines()
     result = await db.execute(
         select(
-            GachaRoll.target_id,
-            func.coalesce(func.sum(GachaRoll.pt_spent), 0).label("total_pt_spent"),
+            L.c.target_id,
+            func.coalesce(func.sum(L.c.pt_spent), 0).label("total_pt_spent"),
         )
-        .join(GachaSet, GachaRoll.gacha_set_id == GachaSet.id)
+        .join(GachaSet, L.c.gacha_set_id == GachaSet.id)
         .where(GachaSet.project_id == project_id)
-        .group_by(GachaRoll.target_id)
+        .group_by(L.c.target_id)
     )
     return {
         target_id: total_pt_spent
@@ -269,20 +265,21 @@ async def get_target_dl_page_data(
         }
 
     # Get all non-lose rolls (file-linked and file-less prizes alike)
-    result = await db.execute(
-        select(GachaRoll)
-        .options(
-            selectinload(GachaRoll.prize),
-            selectinload(GachaRoll.gacha_set)
-        )
-        .where(
-            GachaRoll.target_id == target.id,
-            GachaPrize.is_lose == False
-        )
-        .join(GachaPrize)
-        .order_by(GachaRoll.rolled_at.desc())
-    )
-    rolls = list(result.scalars().all())
+    # 景品（とガチャ）ごとに一番新しく引いた時刻。1 連ずつは読まない（古い形・新しい形とも roll_store.lines）
+    L = roll_store.lines()
+    got = (await db.execute(
+        select(L.c.gacha_set_id, L.c.gacha_prize_id, func.max(L.c.rolled_at).label("at"))
+        .join(GachaPrize, L.c.gacha_prize_id == GachaPrize.id)
+        .where(L.c.target_id == target.id, GachaPrize.is_lose == False)  # noqa: E712
+        .group_by(L.c.gacha_set_id, L.c.gacha_prize_id)
+    )).all()
+    rolls = [roll_store.RollView(id=None, gacha_set_id=s, target_id=target.id, gacha_prize_id=p, roll_number=0,
+                                 is_pity=False, is_free_draw=False, is_comp=False, pt_spent=0, draw_id=None, rolled_at=at)
+             for s, p, at in got]
+    from datetime import datetime as _dt, timezone as _tz
+    _far = _dt.min.replace(tzinfo=_tz.utc)
+    rolls.sort(key=lambda r: roll_store._aware(r.rolled_at) or _far, reverse=True)
+    await roll_store.hydrate(db, rolls, gacha_set=True)
 
     # Build the entry list per won column (gacha set × tag).
     # 同一ファイルを別タグ/別セットで獲得した場合、それぞれの欄に表示する

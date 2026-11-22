@@ -7,7 +7,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import get_db
 from app.models.file import File
-from app.models.gacha import GachaRoll, GachaSet
+from app.models.gacha import GachaSet
+from app.services import roll_store
 from app.models.target import Target
 from app.models.user import User
 from app.routers.auth import get_current_user
@@ -25,10 +26,11 @@ async def dashboard(pid: int, tz_offset_min: int = Query(540, ge=-840, le=840), 
     sets = dict((await db.execute(select(GachaSet.status, func.count(GachaSet.id)).where(GachaSet.project_id == pid).group_by(GachaSet.status))).all())
     tz = timezone(timedelta(minutes=tz_offset_min))
     start = datetime.now(tz).replace(hour=0, minute=0, second=0, microsecond=0).astimezone(timezone.utc)
-    rolls = select(func.count(GachaRoll.id)).join(GachaSet, GachaSet.id == GachaRoll.gacha_set_id).where(GachaSet.project_id == pid)
+    L = roll_store.lines()
+    rolls = select(roll_store.total(L)).join(GachaSet, GachaSet.id == L.c.gacha_set_id).where(GachaSet.project_id == pid)
     targets = (await db.execute(select(Target.id, Target.receive_last_opened_at).where(Target.project_id == pid, Target.is_archived == False))).all()  # noqa: E712
-    last = dict((await db.execute(select(GachaRoll.target_id, func.max(GachaRoll.rolled_at)).join(Target, Target.id == GachaRoll.target_id)
-                                  .where(Target.project_id == pid).group_by(GachaRoll.target_id))).all())
+    last = dict((await db.execute(select(L.c.target_id, func.max(L.c.rolled_at)).join(Target, Target.id == L.c.target_id)
+                                  .where(Target.project_id == pid).group_by(L.c.target_id))).all())
 
     def _aware(d):
         return d.replace(tzinfo=timezone.utc) if d is not None and d.tzinfo is None else d
@@ -41,6 +43,6 @@ async def dashboard(pid: int, tz_offset_min: int = Query(540, ge=-840, le=840), 
         "unopened": unopened,
         "files": int(files[0]), "file_bytes": int(files[1]), "out_of_stock": int(files[2]),
         "rolls_total": int(await db.scalar(rolls) or 0),
-        "rolls_today": int(await db.scalar(rolls.where(GachaRoll.rolled_at >= start)) or 0),
-        "pt_total": int(await db.scalar(select(func.coalesce(func.sum(GachaRoll.pt_spent), 0)).join(GachaSet, GachaSet.id == GachaRoll.gacha_set_id).where(GachaSet.project_id == pid)) or 0),
+        "rolls_today": int(await db.scalar(rolls.where(L.c.rolled_at >= start)) or 0),
+        "pt_total": int(await db.scalar(select(func.coalesce(func.sum(L.c.pt_spent), 0)).join(GachaSet, GachaSet.id == L.c.gacha_set_id).where(GachaSet.project_id == pid)) or 0),
     }

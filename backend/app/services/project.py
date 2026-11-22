@@ -10,6 +10,7 @@ from fastapi import HTTPException, status
 from pathlib import Path
 import hashlib
 from datetime import datetime, timezone
+from app.services import roll_store
 
 from app.models.project import Project, ProjectStatus
 from app.models.user import User
@@ -429,12 +430,12 @@ async def import_local_project(
     for _, draw_data in ordered:
         set_id = gacha_id_map[draw_data.gacha_local_id]
         target_id = listener_id_map[draw_data.listener_local_id]
-        draw = GachaDraw(gacha_set_id=set_id, target_id=target_id, kind=draw_data.kind)
-        if draw_data.at is not None:
-            draw.created_at = draw_data.at
+        draw = GachaDraw(gacha_set_id=set_id, target_id=target_id, kind=draw_data.kind,
+                         created_at=draw_data.at if draw_data.at is not None else datetime.now(timezone.utc))
         db.add(draw)
         await db.flush()
         first = True
+        draw_rolls = []
         for result in draw_data.results:
             if result.prize_local_id is None:
                 # 好きな物と交換の権利（#123-3）。配信者が回す画面の「交換待ち」で選ぶ
@@ -447,18 +448,17 @@ async def import_local_project(
             if fid:
                 won_by_target.setdefault((target_id, set_id), set()).add(fid)
                 used_stock[fid] = used_stock.get(fid, 0) + 1
-            db.add(GachaRoll(
-                gacha_set_id=set_id,
-                target_id=target_id,
+            draw_rolls.append(dict(
                 gacha_prize_id=prize_id_map[result.prize_local_id],
                 roll_number=roll_counters[key],
                 is_pity=result.is_pity,
+                is_free_draw=False,
                 is_comp=draw_data.kind == "comp",
                 pt_spent=draw_data.pt_spent if first else 0,
-                draw_id=draw.id,
-                rolled_at=draw_data.at,
             ))
             first = False
+        # 1 回の引きは 1 行（2026-11-22）
+        await roll_store.write_draw(db, gacha_set_id=set_id, target_id=target_id, rolls=draw_rolls, draw=draw)
 
     # 在庫: 端末は上限を持ち、サーバーは残りを持つ。配った分を引く（#123-1）
     for fid, n in used_stock.items():
@@ -621,6 +621,9 @@ async def delete_project(
         prize_ids = [row[0] for row in prize_ids_result.fetchall()]
 
         # 3. Delete GachaRolls and GachaDraws
+        from sqlalchemy import delete as sa_delete
+        from app.models.gacha import GachaDrawItem
+        await db.execute(sa_delete(GachaDrawItem).where(GachaDrawItem.gacha_set_id.in_(gacha_set_ids)))
         if prize_ids:
             rolls = await db.execute(
                 select(GachaRoll).where(GachaRoll.gacha_prize_id.in_(prize_ids))

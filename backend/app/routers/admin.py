@@ -183,7 +183,7 @@ async def delete_user(
     """
     from app.models.file import File as FileModel
     from app.models.project import Project
-    from app.models.gacha import GachaSet, GachaPrize, GachaRoll
+    from app.models.gacha import GachaSet, GachaPrize, GachaRoll, GachaDraw, GachaDrawItem
     from app.models.distribution import Distribution
     from app.models.target import Target
     from app.models.prize_tag import PrizeTag
@@ -213,6 +213,8 @@ async def delete_user(
 
         if gacha_set_ids:
             await db.execute(sa_delete(GachaRoll).where(GachaRoll.gacha_set_id.in_(gacha_set_ids)))
+            await db.execute(sa_delete(GachaDrawItem).where(GachaDrawItem.gacha_set_id.in_(gacha_set_ids)))
+            await db.execute(sa_delete(GachaDraw).where(GachaDraw.gacha_set_id.in_(gacha_set_ids)))
             await db.execute(sa_delete(GachaPrize).where(GachaPrize.gacha_set_id.in_(gacha_set_ids)))
             await db.execute(sa_delete(GachaSet).where(GachaSet.id.in_(gacha_set_ids)))
 

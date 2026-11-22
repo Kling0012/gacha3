@@ -150,11 +150,47 @@ class GachaDraw(Base):
     kind = Column(String(16), nullable=True)
     local_id = Column(String(64), nullable=True, index=True)  # 端末の Draw.local_id（同じ引きを二度入れない）
     created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    # 1 回の引きを 1 行で持つ形（2026-11-22、利用者 14:37・20:15）。seq が空なら古い形（gacha_rolls に 1 連 1 行）。
+    # seq = {"v":1, "p":[景品 ID の表], "i":[引いた順の表の番号], "f":{"順番": 印}, "pt":{"順番": pt}}
+    #   印は 1=天井 2=無料 4=コンプ。f・pt は 0 でない所だけ。roll_number は first_roll + 順番。
+    seq = Column(JSON(none_as_null=True), nullable=True)  # None は SQL の NULL（JSON の null にしない）
+    first_roll = Column(Integer, nullable=True)
+    roll_count = Column(Integer, nullable=True)
+    pt_total = Column(Integer, nullable=True)
 
     rolls = relationship("GachaRoll", back_populates="draw", lazy="raise")
+    items = relationship("GachaDrawItem", back_populates="draw", lazy="raise")
+
+    @property
+    def is_compact(self) -> bool:
+        return self.seq is not None
 
     def __repr__(self):
         return f"<GachaDraw(id={self.id}, gacha_set_id={self.gacha_set_id}, target_id={self.target_id})>"
+
+
+class GachaDrawItem(Base):
+    """1 回の引きの、景品ごと（と印ごと）の個数。集計はこの表の count を足す（2026-11-22）。"""
+
+    __tablename__ = "gacha_draw_items"
+    __table_args__ = (Index("ix_gacha_draw_items_set_target", "gacha_set_id", "target_id"),)
+
+    id = Column(Integer, primary_key=True)
+    draw_id = Column(Integer, ForeignKey("gacha_draws.id"), nullable=False, index=True)
+    gacha_set_id = Column(Integer, ForeignKey("gacha_sets.id"), nullable=False)
+    target_id = Column(Integer, ForeignKey("targets.id"), nullable=False, index=True)
+    gacha_prize_id = Column(Integer, ForeignKey("gacha_prizes.id"), nullable=False)
+    is_pity = Column(Boolean, default=False, nullable=False)
+    is_free_draw = Column(Boolean, default=False, nullable=False)
+    is_comp = Column(Boolean, default=False, nullable=False)
+    count = Column(Integer, nullable=False)
+    pt_spent = Column(Integer, default=0, nullable=False)
+    created_at = Column(DateTime(timezone=True), nullable=False)
+
+    draw = relationship("GachaDraw", back_populates="items", lazy="raise")
+
+    def __repr__(self):
+        return f"<GachaDrawItem(draw_id={self.draw_id}, prize_id={self.gacha_prize_id}, count={self.count})>"
 
 
 class GachaRoll(Base):

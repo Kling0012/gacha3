@@ -93,14 +93,9 @@ async def all_grants(db):
 
 
 async def pity_rolls(db, gacha_set, target):
-    result = await db.execute(
-        select(GachaRoll).where(
-            GachaRoll.gacha_set_id == gacha_set.id,
-            GachaRoll.target_id == target.id,
-            GachaRoll.is_pity.is_(True),
-        )
-    )
-    return list(result.scalars().all())
+    # 1 回の引きを 1 行にまとめた（2026-11-22）後は、古い形・新しい形の両方の 1 連を roll_store で読む
+    from app.services import roll_store
+    return [r for r in await roll_store.rolls_for(db, gacha_set_ids=[gacha_set.id], target_id=target.id) if r.is_pity]
 
 
 def test_deferred_pity_grant_table_has_defaults_and_duplicate_guard():

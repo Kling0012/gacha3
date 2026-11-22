@@ -56,7 +56,8 @@ async def test_import_with_records_uses_shared_listener(client, test_user_token,
     nt = (await client.get(f"/api/projects/{new}/targets", headers=h)).json()["items"]
     assert len(nt) == 1 and nt[0]["listener_id"] == t["listener_id"] and nt[0]["dl_token"] != t["dl_token"]
     assert len((await db_session.scalars(select(Listener).where(Listener.name == "ゆき"))).all()) == 1
-    rows = (await db_session.scalars(select(GachaRoll).where(GachaRoll.target_id == nt[0]["id"]))).all()
+    from app.services import roll_store
+    rows = await roll_store.rolls_for(db_session, target_id=nt[0]["id"])
     assert len(rows) == 11 and sum(x.pt_spent for x in rows) == 1000
     # 受け取りページにも同じ景品が出る
     page = (await client.get(f"/api/download/{nt[0]['dl_token']}/info")).status_code
