@@ -65,7 +65,7 @@ async def test_roll_consumes_and_void_restores(client, test_user_token, test_pro
     r = (await client.post(f"{base}/roll", json={"target_id": t["id"], "count": 12, "use_balance": True}, headers=h)).json()
     assert r["pt_spent"] == 1100 and r["balance_used"] == 500 and r["balance_short"] == 600
     assert await _bal(client, h, lid) == 0
-    e = (await client.get(f"/api/listeners/{lid}/pt-entries", headers=h)).json()["items"][0]
+    e = next(x for x in (await client.get(f"/api/listeners/{lid}/pt-entries", headers=h)).json()["items"] if x["draw_id"])
     assert e["pt"] == -500 and e["draw_id"] == r["draw_id"] and e["memo"] == "通し 12連" and e["voided"] is False
     hist = (await client.get(f"/api/projects/{pid}/gacha-history", headers=h)).json()["items"]
     mine = [x for x in hist if x["draw_id"] == r["draw_id"]]
@@ -75,7 +75,7 @@ async def test_roll_consumes_and_void_restores(client, test_user_token, test_pro
     # A-1 で取り消すと戻る・戻すとまた数える
     assert (await client.post(f"/api/projects/{pid}/draws/d{r['draw_id']}/void", headers=h)).status_code == 200
     assert await _bal(client, h, lid) == 500
-    assert (await client.get(f"/api/listeners/{lid}/pt-entries", headers=h)).json()["items"][0]["voided"] is True
+    assert [x["voided"] for x in (await client.get(f"/api/listeners/{lid}/pt-entries", headers=h)).json()["items"] if x["draw_id"]] == [True]
     assert (await client.post(f"/api/projects/{pid}/draws/d{r['draw_id']}/restore", headers=h)).status_code == 200
     assert await _bal(client, h, lid) == 0
 
