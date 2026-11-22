@@ -235,14 +235,14 @@ const time = (iso: string) => new Date(iso).toLocaleTimeString('ja-JP', { hour: 
 .big-in { min-height: 64px; font-size: var(--text-2xl); font-weight: 700; padding-right: 56px; }
 .quick { display: flex; flex-wrap: wrap; gap: var(--space-2); }
 .quick .btn { flex: 1 1 0; min-width: 76px; flex-direction: column; gap: 0; min-height: 56px; }
-.quick .btn[aria-pressed="true"] { border-color: var(--color-primary); box-shadow: inset 0 0 0 1px var(--color-primary); }
+.quick .btn[aria-pressed="true"] { border-color: var(--color-foreground); box-shadow: inset 0 0 0 1px var(--color-foreground); }
 .quick .btn.quiet { flex: 0 0 auto; }
 .conv { min-height: 26px; font-size: var(--text-md); }
 .conv strong { font-size: var(--text-lg); }
 .opts { display: grid; background: var(--color-card); border: 1px solid var(--color-border); border-radius: var(--radius-lg); }
 .opts > * + * { border-top: 1px solid var(--color-border); }
 .check { display: flex; align-items: center; gap: var(--space-3); min-height: 52px; padding: 0 var(--space-4); font-weight: 600; }
-.check input { width: 22px; height: 22px; min-height: 0; accent-color: var(--color-primary); flex: none; }
+.check input { width: 22px; height: 22px; min-height: 0; accent-color: var(--color-foreground); flex: none; }
 .check .grow { flex: 1; }
 .check.off { color: var(--color-muted-foreground); }
 .res-head { display: flex; align-items: center; justify-content: space-between; padding: 0 var(--space-1); }
