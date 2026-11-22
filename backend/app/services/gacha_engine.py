@@ -590,6 +590,9 @@ async def delete_gacha_set(
 
     from sqlalchemy import delete as sa_delete
     from app.models.gacha import GachaDrawItem
+    from app.models.gacha import GachaDrawLog
+    # 履歴から直した記録（A-1）はこのガチャの引きを指しているので、先に消す
+    await db.execute(sa_delete(GachaDrawLog).where(GachaDrawLog.draw_id.in_(select(GachaDraw.id).where(GachaDraw.gacha_set_id == gacha_set_id))))
     await db.execute(sa_delete(GachaRoll).where(GachaRoll.gacha_set_id == gacha_set_id))
     await db.execute(sa_delete(GachaDrawItem).where(GachaDrawItem.gacha_set_id == gacha_set_id))
 
