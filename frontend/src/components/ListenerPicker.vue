@@ -32,18 +32,18 @@ function onEnter() { if (!current.value && matches.value.length === 1) pick(matc
 
 <template>
   <div class="lpick">
-    <label class="field">リスナー
+    <label class="field">メンバー
       <input v-model="query" name="listener" type="search" autocomplete="off" maxlength="40" enterkeyhint="search"
         :aria-invalid="!!error" aria-describedby="lp-err" @keydown.enter.prevent="onEnter" />
     </label>
     <span v-if="current" class="lp-cur small"><Icon name="check" size="sm" />{{ current.name }}</span>
     <span v-if="hint" class="hint num">{{ hint }}</span>
     <span id="lp-err" class="err" role="alert"><template v-if="error"><Icon name="alert" size="sm" />{{ error }}</template></span>
-    <ul v-if="matches.length" class="lp-list" aria-label="見つかったリスナー">
+    <ul v-if="matches.length" class="lp-list" aria-label="見つかったメンバー">
       <li v-for="x in matches" :key="x.id"><button class="lp-item" type="button" @click="pick(x)">{{ x.name }}<span v-if="x.sub" class="lp-sub">{{ x.sub }}</span></button></li>
     </ul>
     <div v-if="canCreate" class="lp-new">
-      <span v-if="inline" class="lp-newtag small"><Icon name="plus" size="sm" />新しいリスナー</span>
+      <span v-if="inline" class="lp-newtag small"><Icon name="plus" size="sm" />新しいメンバー</span>
       <button v-else class="btn" type="button" :disabled="busy" @click="emit('create', query)"><Icon name="plus" size="sm" />「{{ query }}」を新しく作る</button>
       <slot name="create" />
     </div>

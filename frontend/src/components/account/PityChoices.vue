@@ -13,7 +13,7 @@ const pick = ref<Record<number, number | ''>>({})
 const busy = ref(false)
 
 const choices = computed(() => props.prizes.filter((p) => !p.is_lose))
-const nameOf = (tid: number) => props.targets.find((t) => t.id === tid)?.name ?? 'リスナー'
+const nameOf = (tid: number) => props.targets.find((t) => t.id === tid)?.name ?? 'メンバー'
 async function load() { try { list.value = await api.pityGrants(props.pid, props.sid) } catch { list.value = [] } }
 watch(() => [props.sid, props.stamp], load, { immediate: true })
 

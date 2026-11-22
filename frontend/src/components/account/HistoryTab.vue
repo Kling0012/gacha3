@@ -80,14 +80,14 @@ onMounted(() => load())
 const rows = computed<Row[]>(() => (all.value ?? []).map((h) => ({ at: timeText(h.rolled_at), listener: h.target_name ?? '', gacha: h.gacha_set_name ?? '', prize: h.prize_name ?? '', tag: tagOf(h)?.name ?? null, is_lose: h.is_lose, is_pity: h.is_pity })))
 const sum = computed(() => summarize(rows.value, tagRank))
 const colorOf = (name: string | null) => tags.value.find((t) => t.name === name)?.color ?? null
-const csv = (kind: 'listener' | 'rows') => downloadText(`${props.projectName}-${kind === 'listener' ? 'リスナー別' : '1行ずつ'}.csv`, kind === 'listener' ? toCsv(rows.value, tagRank) : historyCsv(rows.value))
+const csv = (kind: 'listener' | 'rows') => downloadText(`${props.projectName}-${kind === 'listener' ? 'メンバー別' : '1行ずつ'}.csv`, kind === 'listener' ? toCsv(rows.value, tagRank) : historyCsv(rows.value))
 </script>
 
 <template>
   <section class="section" aria-labelledby="hs-h">
     <h2 id="hs-h" class="sr-only">履歴</h2>
     <div class="tools stacked" role="search" aria-label="履歴を絞る">
-      <label class="field q">景品・リスナー・ガチャの名前で探す<input v-model="word" type="search" autocomplete="off" enterkeyhint="search" /></label>
+      <label class="field q">景品・メンバー・ガチャの名前で探す<input v-model="word" type="search" autocomplete="off" enterkeyhint="search" /></label>
       <fieldset v-if="sets.length > 1" class="chips"><legend class="small muted">ガチャ</legend>
         <label v-for="s in sets" :key="s.id" class="fchip"><input type="checkbox" :checked="setIds.includes(s.id)" @change="toggleSet(s.id)" />{{ s.name }}</label>
       </fieldset>
@@ -97,7 +97,7 @@ const csv = (kind: 'listener' | 'rows') => downloadText(`${props.projectName}-${
         </fieldset>
         <label v-if="tags.length" class="field">レアリティ<select v-model="tagMin"><option value="">全部</option><option v-for="t in sortedTags" :key="t.id" :value="t.id">{{ t.name }} 以上</option></select></label>
         <label class="field">引き方<select v-model="mode"><option value="">全部</option><option value="repeatable">重複あり</option><option value="exhaustible_target">1 人ごとに引切</option><option value="exhaustible_set">全体で引切</option></select></label>
-        <label class="field">リスナー<input v-model="who" type="search" autocomplete="off" /></label>
+        <label class="field">メンバー<input v-model="who" type="search" autocomplete="off" /></label>
       </div>
       <div class="row">
         <label class="check"><input v-model="noLose" type="checkbox" />ハズレを除く</label>
@@ -116,7 +116,7 @@ const csv = (kind: 'listener' | 'rows') => downloadText(`${props.projectName}-${
         <div v-if="wide" class="tablewrap">
           <table class="tbl">
             <caption class="sr-only">履歴</caption>
-            <thead><tr><th scope="col">日時</th><th scope="col">リスナー</th><th scope="col">ガチャ</th><th scope="col">レアリティ</th><th scope="col">景品</th><th scope="col"><span class="sr-only">印</span></th></tr></thead>
+            <thead><tr><th scope="col">日時</th><th scope="col">メンバー</th><th scope="col">ガチャ</th><th scope="col">レアリティ</th><th scope="col">景品</th><th scope="col"><span class="sr-only">印</span></th></tr></thead>
             <tbody>
               <tr v-for="h in items" :key="h.id">
                 <td class="num"><time :datetime="h.rolled_at">{{ timeText(h.rolled_at) }}</time></td>
@@ -149,7 +149,7 @@ const csv = (kind: 'listener' | 'rows') => downloadText(`${props.projectName}-${
       <template v-else>
         <p class="small muted num">{{ num(sum.rolls) }} 回 · 当たり {{ num(sum.wins) }} · ハズレ {{ num(sum.loses) }}</p>
         <div class="grid2">
-          <button class="btn" type="button" @click="csv('listener')"><Icon name="download" size="sm" />リスナー別の CSV</button>
+          <button class="btn" type="button" @click="csv('listener')"><Icon name="download" size="sm" />メンバー別の CSV</button>
           <button class="btn" type="button" @click="csv('rows')"><Icon name="download" size="sm" />1 回ずつの CSV</button>
         </div>
         <div class="sumgrid" :class="{ wide }">
@@ -165,7 +165,7 @@ const csv = (kind: 'listener' | 'rows') => downloadText(`${props.projectName}-${
           </ul>
         </section>
         <section class="section" aria-labelledby="sum-l">
-          <h3 id="sum-l" class="h3">リスナー別</h3>
+          <h3 id="sum-l" class="h3">メンバー別</h3>
           <ul class="list">
             <li v-for="l in sum.listeners" :key="l.listener" class="item lst">
               <span class="row"><span class="grow title">{{ l.listener }}</span><span class="num cnt">{{ num(l.total) }} 個</span></span>

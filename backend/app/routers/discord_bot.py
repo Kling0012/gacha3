@@ -55,7 +55,7 @@ async def _clear_channels(db: AsyncSession, owner_id: int) -> None:
 async def _target(db: AsyncSession, pid: int, tid: int) -> Target:
     t = await db.scalar(select(Target).where(Target.id == tid, Target.project_id == pid))
     if t is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="リスナーが見つかりません")
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="メンバーが見つかりません")
     return t
 
 
@@ -236,9 +236,9 @@ async def set_target_discord(pid: int, tid: int, data: TargetDiscordBody, user: 
     u = await _owner(db, await _project(db, user, pid))
     t = await _target(db, pid, tid)
     if t.is_archived:
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="アーカイブ済みのリスナーです")
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="アーカイブ済みのメンバーです")
     lis = await db.get(Listener, t.listener_id) if t.listener_id else None
     if lis is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="リスナーが見つかりません")
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="メンバーが見つかりません")
     await _set_listener_channel(db, u, lis, data)
     return {"id": t.id, "discord_channel_id": lis.discord_channel_id}

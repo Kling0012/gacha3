@@ -6,7 +6,7 @@ export interface NavItem { to: string; label: string; icon: string; match: (path
 export function sharedNav(): NavItem[] {
   return [
     { to: '/p', label: 'プロジェクト一覧', icon: 'box', match: (p) => p === '/p' },
-    { to: '/listeners', label: 'リスナー', icon: 'users', match: (p) => p === '/listeners' || p.startsWith('/listeners/') },
+    { to: '/listeners', label: 'メンバー', icon: 'users', match: (p) => p === '/listeners' || p.startsWith('/listeners/') },
     { to: '/files', label: '景品ファイル', icon: 'folder', match: (p) => p === '/files' },
     { to: '/discord', label: 'Discord', icon: 'mail', match: (p) => p === '/discord' || p === '/discord/callback' },
   ]

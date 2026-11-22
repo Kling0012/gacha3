@@ -90,8 +90,8 @@ async function join(p: Person) {
     const t = await api.createTarget(props.pid, p.name, null, p.id)
     all.value = [t, ...(all.value ?? [])]; name.value = ''
     p.project_ids = [...p.project_ids, props.pid]
-    toast(`${t.name} を参加者に足しました`)
-  } catch (e) { error.value = errText(e, '足せませんでした') } finally { busy.value = false }
+    toast(`${t.name} を参加者に追加しました`)
+  } catch (e) { error.value = errText(e, '追加できませんでした') } finally { busy.value = false }
 }
 
 async function add() {
@@ -107,8 +107,8 @@ async function add() {
     const t = await api.createTarget(props.pid, name.value, d)
     all.value = [t, ...(all.value ?? [])]; name.value = ''; dpick.value = null
     api.listPeople().then((ps) => (people.value = ps)).catch(() => {})
-    toast(t.discord_channel_id ? `${t.name} を名簿に作って参加者に足し、Discord の送り先を付けました` : `${t.name} を名簿に作って参加者に足しました`)
-  } catch (e) { error.value = errText(e, '足せませんでした') } finally { busy.value = false }
+    toast(t.discord_channel_id ? `${t.name} を名簿に作って参加者に追加し、Discord の送り先を付けました` : `${t.name} を名簿に作って参加者に追加しました`)
+  } catch (e) { error.value = errText(e, '追加できませんでした') } finally { busy.value = false }
 }
 async function copy(t: Target) {
   const url = t.share_url ?? t.dl_url
@@ -181,16 +181,16 @@ async function copy(t: Target) {
     <p v-else class="small muted">見つかりません</p>
 
     <form class="row end" novalidate @submit.prevent="add">
-      <label class="field grow">参加者を足す
+      <label class="field grow">参加者を追加
         <input v-model="name" type="search" maxlength="40" autocomplete="off" enterkeyhint="done" placeholder="名前で探す" :aria-invalid="!!error" aria-describedby="tg-err" @input="error = ''" />
       </label>
-      <button class="btn" type="submit" :disabled="busy">{{ exactPerson ? '足す' : nameKey(name) ? '作って足す' : '足す' }}</button>
+      <button class="btn" type="submit" :disabled="busy">{{ exactPerson ? '追加' : nameKey(name) ? '作って追加' : '追加' }}</button>
     </form>
-    <ul v-if="hits.length" class="hits" aria-label="名簿で見つかったリスナー">
+    <ul v-if="hits.length" class="hits" aria-label="名簿で見つかったメンバー">
       <li v-for="p in hits" :key="p.id">
         <button class="hit" type="button" :disabled="busy" @click="join(p)">
           <span class="grow">{{ p.name }}<span class="hsub">{{ where(p) }}</span></span>
-          <span v-if="here.has(p.id)" class="small muted">参加中</span><span v-else class="small add"><Icon name="plus" size="sm" />足す</span>
+          <span v-if="here.has(p.id)" class="small muted">参加中</span><span v-else class="small add"><Icon name="plus" size="sm" />追加</span>
         </button>
       </li>
     </ul>

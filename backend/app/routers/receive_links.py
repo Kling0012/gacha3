@@ -27,7 +27,7 @@ async def create_receive_link(
         payload.link,
     )
     if receive_link is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="この受け取りリンクは足せません。リンクを確かめてください")
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="この受け取りリンクは追加できません。リンクを確かめてください")
 
     response.status_code = (
         status.HTTP_201_CREATED if created else status.HTTP_200_OK

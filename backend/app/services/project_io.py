@@ -138,7 +138,7 @@ async def import_project(db: AsyncSession, user_id: int, doc: dict, include_part
     with_people = include_participants or include_records
     participants = (doc.get("participants") or []) if with_people else []
     if with_people and len(participants) > settings.IMPORT_MAX_LISTENERS:
-        _bad("リスナー数が上限を超えています")
+        _bad("メンバー数が上限を超えています")
     records = (doc.get("records") or {}) if include_records else {}
     if include_records and not doc.get("records"):
         _bad("このファイルには回した記録が入っていません")

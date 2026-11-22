@@ -26,7 +26,7 @@ watch(() => props.pid, async () => {
       <ul class="nums" aria-label="数">
         <li><RouterLink :to="`/p/${pid}/history`"><span class="k">今日回した</span><span class="v num">{{ num(d.rolls_today) }}</span></RouterLink></li>
         <li><RouterLink :to="`/p/${pid}/history`"><span class="k">全部で</span><span class="v num">{{ num(d.rolls_total) }}<small> · {{ num(d.pt_total) }}pt</small></span></RouterLink></li>
-        <li><RouterLink :to="`/p/${pid}/targets`"><span class="k">リスナー</span><span class="v num">{{ num(d.listeners) }}<small v-if="d.unopened"> · 未開封 {{ num(d.unopened) }}</small></span></RouterLink></li>
+        <li><RouterLink :to="`/p/${pid}/targets`"><span class="k">メンバー</span><span class="v num">{{ num(d.listeners) }}<small v-if="d.unopened"> · 未開封 {{ num(d.unopened) }}</small></span></RouterLink></li>
         <li><RouterLink :to="`/p/${pid}/sets`"><span class="k">ガチャ</span><span class="v num">{{ num(d.sets.active ?? 0) }}<small v-if="d.sets.draft"> · 下書き {{ num(d.sets.draft) }}</small></span></RouterLink></li>
         <li><RouterLink to="/files"><span class="k">景品ファイル</span><span class="v num">{{ num(d.files) }}<small v-if="d.file_bytes"> · {{ fmtBytes(d.file_bytes) }}</small></span></RouterLink></li>
         <li><RouterLink to="/files"><span class="k">在庫切れ</span><span class="v num">{{ num(d.out_of_stock) }}</span></RouterLink></li>

@@ -124,8 +124,8 @@ async function addMany(names: string[]) {
       await api.addPrize(props.pid, props.sid, { name: n, weight: newWeight(newTag.value), is_lose: lose, tag_id: lose || !newTag.value ? null : Number(newTag.value), file_id: null, lose_message: lose ? loseMessage.value ?? '残念…また来てね' : null })
       done++
     }
-    toast(`${done} 件を足しました`)
-  } catch (e) { addErr.value = `${done} 件まで足しました。${errText(e, '残りを足せませんでした')}` } finally { pasting.value = false; await reload() }
+    toast(`${done} 件を追加しました`)
+  } catch (e) { addErr.value = `${done} 件まで追加しました。${errText(e, '残りを追加できませんでした')}` } finally { pasting.value = false; await reload() }
 }
 async function addPrize(f?: FileItem) {
   addErr.value = ''
@@ -138,7 +138,7 @@ async function addPrize(f?: FileItem) {
     picking.value = null
     await reload()
     nameInput.value?.focus()
-  } catch (e) { addErr.value = errText(e, '足せませんでした') }
+  } catch (e) { addErr.value = errText(e, '追加できませんでした') }
 }
 
 // ---- レアリティごとの確率
@@ -388,7 +388,7 @@ async function del() {
                 <button class="btn quiet" type="submit">追加</button>
               </div>
               <button v-if="newTag !== LOSE" class="btn quiet attach none" type="button" :aria-expanded="picking === 'new'" aria-controls="pk-new" @click="picking = picking === 'new' ? null : 'new'">
-                <Icon name="file" size="sm" />ファイルから足す
+                <Icon name="file" size="sm" />ファイルから追加
               </button>
             </form>
             <PasteRows :existing="(g?.prizes ?? []).map((p) => p.name)" :busy="pasting" @add="addMany" />
@@ -429,7 +429,7 @@ async function del() {
               </li>
             </ul>
             <form class="stack add-tag" novalidate @submit.prevent="addRarity">
-              <label class="field">足すレアリティ
+              <label class="field">追加するレアリティ
                 <select v-model="newRarity">
                   <option v-for="r in presetLeft" :key="r.name" :value="r.name">{{ r.name }}</option>
                   <option value="">自分で決める</option>
@@ -439,7 +439,7 @@ async function del() {
                 <label class="field grow">名前<input v-model="customName" maxlength="20" autocomplete="off" /></label>
                 <label class="field">色<input v-model="customColor" type="color" class="color" /></label>
               </div>
-              <button class="btn" type="submit"><Icon name="plus" size="sm" />レアリティを足す</button>
+              <button class="btn" type="submit"><Icon name="plus" size="sm" />レアリティを追加</button>
             </form>
             <p class="err" role="alert"><template v-if="tagErr"><Icon name="alert" size="sm" />{{ tagErr }}</template></p>
           </div>
@@ -458,7 +458,7 @@ async function del() {
               </div>
               <p :id="`bd-${i}`" class="err">{{ bundleProblem(b, g.pt_per_roll) ?? '' }}</p>
             </div>
-            <button class="btn quiet add-btn" type="button" :disabled="bundles.length >= 5 || g.pt_per_roll == null" @click="addBundle">まとめ買いを足す</button>
+            <button class="btn quiet add-btn" type="button" :disabled="bundles.length >= 5 || g.pt_per_roll == null" @click="addBundle">まとめ買いを追加</button>
           </div>
         </details>
 
@@ -510,7 +510,7 @@ async function del() {
                 <label class="check"><input v-model="r.include_haipos" type="checkbox" @change="saveRules" /><span class="grow">配ポスの無料分も連数に入れる</span></label>
               </details>
             </fieldset>
-            <button class="btn quiet add-btn" type="button" :disabled="rules.length >= 6" @click="addPity">天井を足す</button>
+            <button class="btn quiet add-btn" type="button" :disabled="rules.length >= 6" @click="addPity">天井を追加</button>
           </div>
         </details>
 

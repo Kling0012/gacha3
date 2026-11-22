@@ -84,7 +84,7 @@ async function setDesc(v: string) {
   try { await api.updateProject(props.pid, { description: d }); project.value.description = d; toast('説明を保存しました') } catch (e) { error.value = errText(e, '保存できませんでした') }
 }
 async function del() {
-  if (!project.value || !confirm(`「${project.value.name}」を消します。ガチャ・レアリティ・参加者・履歴が消えます。景品ファイルとリスナーは残ります`)) return
+  if (!project.value || !confirm(`「${project.value.name}」を消します。ガチャ・レアリティ・参加者・履歴が消えます。景品ファイルとメンバーは残ります`)) return
   try { await api.deleteProject(props.pid); toast('消しました'); router.replace('/p') } catch (e) { error.value = errText(e, '消せませんでした') }
 }
 </script>

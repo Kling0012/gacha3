@@ -35,7 +35,7 @@ async function save() {
   catch (e) { toast(errText(e, '保存できませんでした')) } finally { busy.value = false }
 }
 async function unlink() {
-  if (!confirm('Bot との結び付けを外します。リスナーの送り先も外れます。')) return
+  if (!confirm('Bot との結び付けを外します。メンバーの送り先も外れます。')) return
   try { await api.discordUnlink(); await load(); toast('外しました') } catch (e) { toast(errText(e, '外せませんでした')) }
 }
 </script>
@@ -52,7 +52,7 @@ async function unlink() {
         <h2 id="bot-h" class="sr-only">Bot</h2>
         <div v-if="!st.enabled" class="empty"><Icon name="lock" /><p>準備中です</p></div>
         <template v-else-if="!st.guild">
-          <p>特典配布用のサーバーに Bot を招待すると、リスナーを作るときに送り先のチャンネルを付けられます。回した結果と受け取りリンクがそこに届きます。</p>
+          <p>特典配布用のサーバーに Bot を招待すると、メンバーを作るときに送り先のチャンネルを付けられます。回した結果と受け取りリンクがそこに届きます。</p>
           <a class="btn primary block" :href="st.invite_url!"><Icon name="external" size="sm" />Bot をサーバーに招待</a>
         </template>
         <template v-else>
@@ -69,7 +69,7 @@ async function unlink() {
 
       <section v-if="data" class="section stack" aria-labelledby="cat-h">
         <h2 id="cat-h">チャンネルを作るカテゴリ</h2>
-        <p class="small muted">リスナーを作るときに「新しく作る」を選ぶと、ここで選んだカテゴリにプライベートチャンネルを作ります。上から順に使い、{{ data.per_category }} 個で満杯になったら次へ。カテゴリは Discord で作ってください。</p>
+        <p class="small muted">メンバーを作るときに「新しく作る」を選ぶと、ここで選んだカテゴリにプライベートチャンネルを作ります。上から順に使い、{{ data.per_category }} 個で満杯になったら次へ。カテゴリは Discord で作ってください。</p>
         <p v-if="data.categories_full" class="err" role="alert"><Icon name="alert" size="sm" />カテゴリがいっぱいです。Discord で新しいカテゴリを作って選んでください</p>
         <fieldset v-if="data.categories.length" class="cats">
           <legend class="sr-only">カテゴリ</legend>
@@ -79,7 +79,7 @@ async function unlink() {
           </label>
         </fieldset>
         <p v-else class="muted">サーバーにカテゴリがありません。Discord で作ってから開き直してください</p>
-        <p v-if="ordered.length && !data.category_ids.length" class="small muted">保存したら「招待し直す」で、チャンネルを作る権限を Bot に足してください</p>
+        <p v-if="ordered.length && !data.category_ids.length" class="small muted">保存したら「招待し直す」で、チャンネルを作る権限を Bot に追加してください</p>
         <button class="btn" type="button" :disabled="!dirty || busy" @click="save">保存</button>
       </section>
     </template>

@@ -57,7 +57,7 @@ const n = (v: number) => v.toLocaleString('ja-JP')
         <label class="field">ガチャ
           <select v-model="gacha"><option value="">全部</option><option v-for="g in ws.gachas" :key="g.local_id" :value="g.local_id">{{ g.name }}</option></select>
         </label>
-        <label class="field">リスナー
+        <label class="field">メンバー
           <select v-model="listener"><option value="">全員</option><option v-for="l in usedListeners" :key="l.local_id" :value="l.local_id">{{ l.name }}</option></select>
         </label>
       </div>
@@ -99,7 +99,7 @@ const n = (v: number) => v.toLocaleString('ja-JP')
           <p v-else class="muted small">当たりはありません</p>
         </section>
         <section class="section" aria-labelledby="by-listener">
-          <h2 id="by-listener">リスナー別</h2>
+          <h2 id="by-listener">メンバー別</h2>
           <ul v-if="sum.listeners.length" class="list">
             <li v-for="l in sum.listeners" :key="l.listener" class="item">
               <span class="grow"><span class="title">{{ l.listener }}</span>

@@ -30,7 +30,7 @@ router = APIRouter()
 async def _mine(db: AsyncSession, user: User, lid: int) -> Listener:
     lis = await db.get(Listener, lid)
     if lis is None or lis.owner_id != user.id:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="リスナーが見つかりません")
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="メンバーが見つかりません")
     return lis
 
 
@@ -113,7 +113,7 @@ class RenameBody(BaseModel):
 async def rename(lid: int, data: RenameBody, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
     lis = await _mine(db, user, lid)
     if lis.is_archived:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="アーカイブしたリスナーの名前は変えられません")
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="アーカイブしたメンバーの名前は変えられません")
     await rename_listener(db, lis, data.name)
     await db.commit()
     return {"id": lis.id, "name": lis.name}
@@ -128,7 +128,7 @@ async def merge(lid: int, data: MergeBody, user: User = Depends(get_current_user
     """other を lid にまとめる（配信者が選んだときだけ）。other はアーカイブになり、参加の記録とリンクはそのまま lid に付く。"""
     keep, other = await _mine(db, user, lid), await _mine(db, user, data.other_id)
     if keep.is_archived:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="アーカイブしたリスナーにはまとめられません")
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="アーカイブしたメンバーにはまとめられません")
     await merge_listeners(db, keep, other)
     await db.commit()
     return {"id": keep.id, "merged": other.id}

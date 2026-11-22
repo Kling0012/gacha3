@@ -55,8 +55,8 @@ async function restore() {
 <template>
   <main id="main" class="page" tabindex="-1">
     <header class="bar">
-      <BackLink to="/listeners" label="リスナー一覧へ" />
-      <h1>{{ p?.name ?? 'リスナー' }}</h1>
+      <BackLink to="/listeners" label="メンバー一覧へ" />
+      <h1>{{ p?.name ?? 'メンバー' }}</h1>
     </header>
     <LoadError v-if="loadErr" :error="loadErr" />
     <div v-else-if="!p" class="stack" aria-busy="true" aria-label="読み込み中"><span class="sk a" /></div>

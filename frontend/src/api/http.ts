@@ -418,7 +418,7 @@ export const http: Api = {
   async publishDraw(ws, gachaId, listenerId) {
     const g = ws.gachas.find((x) => x.local_id === gachaId)
     const l = ws.listeners.find((x) => x.local_id === listenerId)
-    if (!g || !l) throw new ApiError(404, 'ガチャかリスナーが見つかりません')
+    if (!g || !l) throw new ApiError(404, 'ガチャかメンバーが見つかりません')
     const tags = new Map(ws.tags.map((t) => [t.local_id, t]))
     const draws = ws.draws.filter((d) => d.gacha_local_id === gachaId && d.listener_local_id === listenerId).map((d) => ({
       local_id: d.local_id, at: d.at, kind: d.kind, pt_spent: d.pt_spent,

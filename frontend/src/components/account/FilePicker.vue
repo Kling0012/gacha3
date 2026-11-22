@@ -66,7 +66,7 @@ async function createText() {
       </li>
     </ul>
     <p v-else class="small muted">ファイルがありません</p>
-    <button v-if="multiple && shown.length" class="btn primary" type="button" :disabled="!sel.length" @click="addSelected">{{ sel.length ? `選んだ ${sel.length} 件を足す` : '選んで足す' }}</button>
+    <button v-if="multiple && shown.length" class="btn primary" type="button" :disabled="!sel.length" @click="addSelected">{{ sel.length ? `選んだ ${sel.length} 件を追加` : '選んで追加' }}</button>
     <div class="row wrap">
       <label class="btn file" :aria-disabled="busy"><Icon name="upload" size="sm" />{{ busy ? '上げています…' : '新しいファイル' }}
         <input class="sr-only" type="file" :disabled="busy" @change="upload" /></label>

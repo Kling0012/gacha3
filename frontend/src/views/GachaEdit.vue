@@ -49,7 +49,7 @@ const nameInput = ref<HTMLInputElement>()
 watch(sortedTags, (ts) => { if (!ts.some((t) => t.local_id === newTag.value)) newTag.value = ts[0]?.local_id ?? LOSE_TAG_ID }, { immediate: true })
 function addMany(names: string[]) {
   for (const n of names) { newName.value = n; addPrize() }
-  toast(`${names.length} 件を足しました`)
+  toast(`${names.length} 件を追加しました`)
 }
 function addPrize() {
   if (!g.value || !newName.value.trim()) return
@@ -306,7 +306,7 @@ function del() {
               </div>
               <p v-if="bundleProblem(b, g.pt.pt_per_roll)" class="err">{{ bundleProblem(b, g.pt.pt_per_roll) }}</p>
             </div>
-            <button class="btn quiet add-btn" type="button" :disabled="g.pt.bundles.length >= 5 || g.pt.pt_per_roll == null" @click="addBundle">まとめ買いを足す</button>
+            <button class="btn quiet add-btn" type="button" :disabled="g.pt.bundles.length >= 5 || g.pt.pt_per_roll == null" @click="addBundle">まとめ買いを追加</button>
           </div>
         </details>
 
@@ -374,7 +374,7 @@ function del() {
                 <label class="check"><input v-model="r.include_haipos" type="checkbox" /><span class="grow">配ポスの無料分も連数に入れる</span></label>
               </details>
             </fieldset>
-            <button class="btn quiet add-btn" type="button" :disabled="g.pity_rules.length >= 5" @click="addPity">天井を足す</button>
+            <button class="btn quiet add-btn" type="button" :disabled="g.pity_rules.length >= 5" @click="addPity">天井を追加</button>
           </div>
         </details>
 

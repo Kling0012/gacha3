@@ -69,7 +69,7 @@ function draw() {
   nameError.value = ''
   if (!g.value) return
   const l = listener.value
-  if (!l) { nameError.value = name.value.trim() ? 'リスナーを選ぶか、新しく作ってください' : 'リスナーの名前を入れてください'; return }
+  if (!l) { nameError.value = name.value.trim() ? 'メンバーを選ぶか、新しく作ってください' : 'メンバーの名前を入れてください'; return }
   if (!canDraw.value) { error.value = '連数を入れてください'; return }
   let req: RollRequest
   if (mode.value === 'comp') req = { mode: 'comp' }
@@ -158,7 +158,7 @@ const time = (iso: string) => new Date(iso).toLocaleTimeString('ja-JP', { hour: 
     </header>
 
     <div v-if="ready && !g" class="empty"><Icon name="box" /><p>このガチャはありません</p><RouterLink class="btn" to="/local">一覧へ</RouterLink></div>
-    <div v-else-if="g && !g.prizes.length" class="empty"><Icon name="gift" /><p>景品がありません</p><RouterLink class="btn primary" :to="`/local/g/${id}`">景品を足す</RouterLink></div>
+    <div v-else-if="g && !g.prizes.length" class="empty"><Icon name="gift" /><p>景品がありません</p><RouterLink class="btn primary" :to="`/local/g/${id}`">景品を追加</RouterLink></div>
 
     <form v-if="g && g.prizes.length" id="draw-form" class="stack" novalidate @keydown.capture="keyed" @pointerdown.capture="viaKey = false" @submit.prevent="draw">
       <ListenerPicker v-model:query="name" v-model:selected="listenerId" :items="pickItems" :error="nameError" :hint="left" @create="createListener" />
@@ -226,7 +226,7 @@ const time = (iso: string) => new Date(iso).toLocaleTimeString('ja-JP', { hour: 
         <p id="conv" class="conv num" aria-live="polite">
           <template v-if="mode === 'comp'"><strong>当たり {{ g.prizes.filter((p) => !p.is_lose).length }} 個</strong><span class="muted"> · {{ g.pt.comp_pt?.toLocaleString('ja-JP') }}pt</span></template>
           <template v-else-if="count"><strong>{{ count }}連</strong><span v-if="cost" class="muted"> · {{ cost.toLocaleString('ja-JP') }}pt</span></template>
-          <span v-else class="muted">{{ listener ? '連数を入れる' : 'リスナーを選ぶ' }}</span>
+          <span v-else class="muted">{{ listener ? '連数を入れる' : 'メンバーを選ぶ' }}</span>
           <template v-if="haipos && mode !== 'comp'"><span class="muted"> + 配ポス {{ g.pt.haipos_free_rolls }}回</span></template>
         </p>
         <p v-if="error" class="err" role="alert"><Icon name="alert" size="sm" />{{ error }}</p>

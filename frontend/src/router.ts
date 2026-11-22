@@ -39,8 +39,8 @@ export const router = createRouter({
     { path: '/p/:pid/discord', redirect: '/discord' },
     { path: '/discord/callback', component: () => import('./views/account/DiscordCallback.vue'), meta: { title: 'Discord', global: true } },
     { path: '/p/:pid/t/:tid', component: () => import('./views/account/TargetDetail.vue'), props: nums('pid', 'tid'), meta: { title: '参加者' } },
-    { path: '/listeners', component: () => import('./views/people/People.vue'), meta: { title: 'リスナー', global: true } },
-    { path: '/listeners/:lid', component: () => import('./views/people/PersonDetail.vue'), props: num('lid'), meta: { title: 'リスナー', global: true } },
+    { path: '/listeners', component: () => import('./views/people/People.vue'), meta: { title: 'メンバー', global: true } },
+    { path: '/listeners/:lid', component: () => import('./views/people/PersonDetail.vue'), props: num('lid'), meta: { title: 'メンバー', global: true } },
     { path: '/files', component: () => import('./views/people/Library.vue'), meta: { title: '景品ファイル', global: true } },
     // 招待はサイト管理の中だけ（D5）
     { path: '/invites', redirect: '/admin' },

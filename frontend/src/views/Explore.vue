@@ -31,7 +31,7 @@ function onInput() { clearTimeout(timer); timer = window.setTimeout(load, 300) }
       <li v-for="p in items" :key="p.id">
         <component :is="p.is_public ? 'RouterLink' : 'div'" class="item" :to="p.is_public ? `/pp/${p.id}` : undefined">
           <span class="grow"><span class="title">{{ p.name }}</span>
-            <span class="sub num">ガチャ {{ num(p.gacha_set_count) }} · リスナー {{ num(p.target_count) }}<template v-if="p.description"> · {{ p.description }}</template></span></span>
+            <span class="sub num">ガチャ {{ num(p.gacha_set_count) }} · メンバー {{ num(p.target_count) }}<template v-if="p.description"> · {{ p.description }}</template></span></span>
           <Icon v-if="p.is_public" name="chevron" />
         </component>
       </li>
