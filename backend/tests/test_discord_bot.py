@@ -117,7 +117,7 @@ async def test_invite_link_and_categories(client, test_user_token, test_other_us
     assert "targets" not in c  # 設定ページに対応表は置かない
     # カテゴリ: このサーバーのカテゴリだけ。招待は最初から作成の権限つき、選ぶと「新しく作る」が出せる
     assert (await client.put(f"/api/projects/{pid}/discord/settings", json={"category_ids": ["51"]}, headers=h)).status_code == 422
-    assert (await client.put(f"/api/projects/{pid}/discord/settings", json={"category_ids": ["50"]}, headers=h)).json() == {"category_ids": ["50"]}
+    assert (await client.put(f"/api/projects/{pid}/discord/settings", json={"category_ids": ["50"]}, headers=h)).json()["category_ids"] == ["50"]
     r = (await client.get(f"/api/projects/{pid}/discord", headers=h)).json()
     assert f"permissions={52224 | 16 | 268435456}&" in r["invite_url"] and r["can_create"] is True
     assert "チャンネルの管理" in (await client.get(f"/api/projects/{pid}/discord/channels", headers=h)).json()["missing_permissions"]

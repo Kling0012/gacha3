@@ -235,7 +235,7 @@ async def create_personal_channel(guild_id: str, category_ids: list, listener_na
     st, ch = await _request("POST", f"/guilds/{guild_id}/channels", json_body={
         "name": name, "type": TEXT_CHANNEL, "parent_id": parent, "permission_overwrites": overwrites})
     if st not in (200, 201) or not isinstance(ch, dict):
-        raise CreateError("Bot に「チャンネルの管理」「権限の管理」がありません。Discord のページの「招待し直す」から権限を付け直してください" if st == 403 else reason(st))
+        raise CreateError("Bot に「チャンネルの管理」「権限の管理」がありません。Discord のページの「招待し直す」から権限を設定し直してください" if st == 403 else reason(st))
     return {"id": str(ch["id"]), "name": ch.get("name", name)}
 
 

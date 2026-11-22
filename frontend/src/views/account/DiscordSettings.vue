@@ -10,6 +10,7 @@ import { api, type DiscordChannels, type DiscordForTarget, type DiscordMember, t
 import { toast } from '../../toast.ts'
 import { errText, timeText } from '../../components/account/util.ts'
 import { counts, filterMembers, memberState, type MemberFilter } from '../../domain/discordMembers.ts'
+import { NO_CATEGORY, toVisible } from '../../domain/discordVisible.ts'
 
 const st = ref<DiscordState | null>(null)
 const loadErr = ref<unknown>(null)
@@ -36,18 +37,21 @@ const openG = ref<string | null>(null)
 const chData = ref<DiscordChannels | null>(null)
 const chErr = ref('')
 const cats = ref<string[]>([])
+const vis = ref<string[]>([])
+const allKeys = computed(() => [...(chData.value?.categories ?? []).map((c) => c.id), NO_CATEGORY])
 const busy = ref(false)
 async function toggleG(id: string) {
   if (openG.value === id) { openG.value = null; return }
   openG.value = id; chData.value = null; chErr.value = ''
-  try { chData.value = await api.discordChannels(id); cats.value = [...chData.value.category_ids] } catch (e) { chErr.value = errText(e, 'チャンネルを読めませんでした') }
+  try { chData.value = await api.discordChannels(id); cats.value = [...chData.value.category_ids]; vis.value = chData.value.visible_category_ids ?? [...allKeys.value] } catch (e) { chErr.value = errText(e, 'チャンネルを読めませんでした') }
 }
 const ordered = computed(() => (chData.value?.categories ?? []).map((c) => c.id).filter((id) => cats.value.includes(id)))
-const dirty = computed(() => !!chData.value && ordered.value.join() !== chData.value.category_ids.join())
+const visOut = computed(() => toVisible(vis.value, allKeys.value))
+const dirty = computed(() => !!chData.value && (ordered.value.join() !== chData.value.category_ids.join() || JSON.stringify(visOut.value) !== JSON.stringify(chData.value.visible_category_ids ?? null)))
 async function saveCats() {
   if (!openG.value) return
   busy.value = true
-  try { await api.saveDiscordSettings({ guild_id: openG.value, category_ids: ordered.value }); toast('保存しました'); chData.value!.category_ids = [...ordered.value]; st.value = await api.discordState() }
+  try { await api.saveDiscordSettings({ guild_id: openG.value, category_ids: ordered.value, visible_category_ids: visOut.value }); toast('保存しました'); chData.value!.category_ids = [...ordered.value]; chData.value!.visible_category_ids = visOut.value; st.value = await api.discordState() }
   catch (e) { toast(errText(e, '保存できませんでした')) } finally { busy.value = false }
 }
 async function unlink(id: string, name: string | null) {
@@ -66,8 +70,8 @@ function edit(m: DiscordMember) { editId.value = editId.value === m.id ? null : 
 async function saveEdit(m: DiscordMember) {
   if (pick.value && 'channel_id' in pick.value && !pick.value.channel_id) { toast('チャンネルを選んでください'); return }
   busy.value = true
-  try { await api.setMemberChannel(m.id, pick.value); editId.value = null; toast(pick.value ? '送り先を変えました' : '送り先を外しました'); await loadMembers() }
-  catch (e) { toast(errText(e, '変えられませんでした')) } finally { busy.value = false }
+  try { await api.setMemberChannel(m.id, pick.value); editId.value = null; toast(pick.value ? '送り先を変更しました' : '送り先を外しました'); await loadMembers() }
+  catch (e) { toast(errText(e, '変更できませんでした')) } finally { busy.value = false }
 }
 async function test(m: DiscordMember) {
   busy.value = true
@@ -98,7 +102,7 @@ async function setLink(e: Event) {
             <h2 id="sv-h">サーバー</h2>
             <p v-if="st.bot" class="botst small" :class="{ ok: st.bot.online }" role="status"><span class="dot" aria-hidden="true" />{{ st.bot.online ? `${st.bot.user ?? 'Bot'} が接続中` : 'Bot が止まっています' }}</p>
           </div>
-          <p v-if="!guilds.length">特典配布用のサーバーに Bot を招待すると、メンバーを作るときに送り先のチャンネルを付けられます。回した結果と受け取りリンクがそこに届きます。</p>
+          <p v-if="!guilds.length">特典配布用のサーバーに Bot を招待すると、メンバーを作るときに送り先のチャンネルを設定できます。回した結果と受け取りリンクがそこに届きます。</p>
           <ul v-else class="list">
             <li v-for="g in guilds" :key="g.id">
               <div class="item">
@@ -111,19 +115,28 @@ async function setLink(e: Event) {
                 <p v-if="chErr" class="err" role="alert"><Icon name="alert" size="sm" />{{ chErr }}</p>
                 <p v-else-if="!chData" class="small muted" aria-live="polite">読み込み中…</p>
                 <template v-else>
-                  <p v-if="chData.missing_permissions?.length" class="err" role="alert"><Icon name="alert" size="sm" />Bot に次の権限がありません: {{ chData.missing_permissions.join('・') }}。「招待し直す」から権限を付け直せます</p>
-                  <p class="small muted">メンバーを作るときに「新しく作る」を選ぶと、ここで選んだカテゴリにプライベートチャンネルを作ります。上から順に使い、{{ chData.per_category }} 個で満杯になったら次へ。カテゴリは Discord で作ってください。</p>
+                  <p v-if="chData.missing_permissions?.length" class="err" role="alert"><Icon name="alert" size="sm" />Bot に次の権限がありません: {{ chData.missing_permissions.join('・') }}。「招待し直す」から権限を設定し直せます</p>
                   <p v-if="chData.categories_full" class="err" role="alert"><Icon name="alert" size="sm" />カテゴリがいっぱいです。Discord で新しいカテゴリを作って選んでください</p>
-                  <fieldset v-if="chData.categories.length" class="cats">
-                    <legend class="sr-only">{{ g.name || g.id }} のカテゴリ</legend>
-                    <label v-for="c in chData.categories" :key="c.id" class="check">
-                      <input v-model="cats" type="checkbox" :value="c.id" />
-                      <span class="grow">{{ c.name }}</span><span class="num muted" :class="{ full: c.count >= chData.per_category }">{{ c.count }} / {{ chData.per_category }}</span>
-                    </label>
-                  </fieldset>
-                  <p v-else class="muted">サーバーにカテゴリがありません。Discord で作ってから開き直してください</p>
+                  <table class="cats">
+                    <caption class="sr-only">{{ g.name || g.id }} のカテゴリ</caption>
+                    <thead><tr><th scope="col">カテゴリ</th><th scope="col" class="c">送り先の一覧に表示</th><th scope="col" class="c">チャンネルの作成先</th></tr></thead>
+                    <tbody>
+                      <tr v-for="c in chData.categories" :key="c.id">
+                        <th scope="row"><span class="cn">{{ c.name }}</span><span class="num muted small" :class="{ full: c.count >= chData.per_category }">{{ c.count }} / {{ chData.per_category }}</span></th>
+                        <td class="c"><input v-model="vis" type="checkbox" :value="c.id" :aria-label="`${c.name} を送り先の一覧に表示`" /></td>
+                        <td class="c"><input v-model="cats" type="checkbox" :value="c.id" :aria-label="`${c.name} をチャンネルの作成先にする`" /></td>
+                      </tr>
+                      <tr>
+                        <th scope="row"><span class="cn muted">カテゴリなし</span></th>
+                        <td class="c"><input v-model="vis" type="checkbox" :value="NO_CATEGORY" aria-label="カテゴリなしのチャンネルを送り先の一覧に表示" /></td>
+                        <td class="c" />
+                      </tr>
+                    </tbody>
+                  </table>
+                  <p v-if="!chData.categories.length" class="small muted">新しくチャンネルを作るには、Discord でカテゴリを作ってから開き直してください</p>
+                  <p v-if="!vis.length" class="err" role="alert"><Icon name="alert" size="sm" />表示するカテゴリを 1 つ以上選んでください</p>
                   <div class="row">
-                    <button class="btn" type="button" :disabled="!dirty || busy" @click="saveCats">保存</button>
+                    <button class="btn" type="button" :disabled="!dirty || busy || !vis.length" @click="saveCats">保存</button>
                     <a class="btn quiet" :href="st.invite_url!">招待し直す</a>
                   </div>
                 </template>
@@ -155,7 +168,7 @@ async function setLink(e: Event) {
                     <span v-else-if="m.last_sent_at" class="sub num">{{ timeText(m.last_sent_at) }} に届きました</span></span>
                   <span v-if="m.channel_id" class="badge" :class="memberState(m)">{{ stateText[memberState(m)] }}</span>
                   <button v-if="m.channel_id" class="btn quiet" type="button" :disabled="busy" @click="test(m)">テスト</button>
-                  <button class="btn quiet" type="button" :aria-expanded="editId === m.id" :aria-controls="`m-${m.id}`" @click="edit(m)">{{ m.channel_id ? '変える' : '付ける' }}</button>
+                  <button class="btn quiet" type="button" :aria-expanded="editId === m.id" :aria-controls="`m-${m.id}`" @click="edit(m)">{{ m.channel_id ? '変更' : '設定' }}</button>
                 </div>
                 <div v-if="editId === m.id" :id="`m-${m.id}`" class="panel stack">
                   <DiscordPick v-model="pick" :can-create="!!st.can_create" :name="m.name" :current="m.channel_id" :current-guild="m.guild_id" />
@@ -173,7 +186,7 @@ async function setLink(e: Event) {
 
         <section v-if="guilds.length" class="section stack" aria-labelledby="ct-h">
           <h2 id="ct-h">送る内容</h2>
-          <label class="check"><input type="checkbox" :checked="st.send_link !== false" @change="setLink" />結果に受け取りリンクを付ける</label>
+          <label class="check"><input type="checkbox" :checked="st.send_link !== false" @change="setLink" />結果に受け取りリンクを含める</label>
         </section>
       </template>
     </template>
@@ -188,7 +201,12 @@ async function setLink(e: Event) {
 .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--color-muted-foreground); }
 .botst.ok .dot { background: #16a34a; }
 .panel { padding: var(--space-3) var(--space-4) var(--space-4); }
-.cats { border: 0; padding: 0; margin: 0; display: grid; gap: var(--space-1); }
+.cats { width: 100%; border-collapse: collapse; }
+.cats th, .cats td { padding: var(--space-2); text-align: left; border-bottom: 1px solid var(--color-border); font-weight: 400; }
+.cats thead th { font-size: var(--text-sm); color: var(--color-muted-foreground); font-weight: 600; }
+.cats .c { text-align: center; width: 30%; }
+.cats input { width: 20px; height: 20px; }
+.cats .cn { display: block; overflow-wrap: anywhere; }
 .check { display: flex; gap: var(--space-3); align-items: center; min-height: 44px; }
 .check .grow { flex: 1; min-width: 0; }
 .full { color: var(--color-destructive); }

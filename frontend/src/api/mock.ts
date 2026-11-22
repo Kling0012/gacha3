@@ -25,7 +25,7 @@ interface DB {
   links: (MyLink & { user_id: number; token: string })[]
   local: Record<string, LocalReceive>
   // デモの Discord（偽のサーバー。本物の Discord には何も送らない）。ch はリスナー（デモでは target）→ チャンネル
-  discord?: { guild: { id: string; name: string } | null; category_ids: string[]; chans: DiscordChannel[]; ch: Record<number, string>; send_link?: boolean; sent?: Record<number, string> }
+  discord?: { guild: { id: string; name: string } | null; category_ids: string[]; chans: DiscordChannel[]; ch: Record<number, string>; send_link?: boolean; sent?: Record<number, string>; visible?: string[] | null }
 }
 
 const KEY = 'gachabox-demo:server:v2'
@@ -561,7 +561,7 @@ export const api: Api = {
     const d = dsc()
     const cc = !!d.guild && d.category_ids.length > 0
     return { enabled: true, guild: d.guild, invite_url: `${location.pathname}#/discord/callback?code=demo&state=demo`, can_create: cc,
-      guilds: d.guild ? [{ ...d.guild, category_ids: d.category_ids, can_create: cc }] : [], bot: { online: true, user: 'ガチャボックス' }, send_link: d.send_link !== false }
+      guilds: d.guild ? [{ ...d.guild, category_ids: d.category_ids, visible_category_ids: d.visible ?? null, can_create: cc }] : [], bot: { online: true, user: 'ガチャボックス' }, send_link: d.send_link !== false }
   },
   async discordLink(code) {
     await wait(); me()
@@ -577,13 +577,16 @@ export const api: Api = {
     const count = (k: string) => d.chans.filter((c) => c.parent_id === k).length
     return { guild: d.guild!, missing_permissions: d.category_ids.length ? ['チャンネルの管理'] : [], channels: d.chans,
       categories: Object.entries(D_CATS).map(([id, name]) => ({ id, name, count: count(id) })), total: d.chans.length + Object.keys(D_CATS).length, limit: 500,
-      per_category: D_PER_CATEGORY, category_ids: d.category_ids, categories_full: d.category_ids.length > 0 && d.category_ids.every((k) => count(k) >= D_PER_CATEGORY) }
+      per_category: D_PER_CATEGORY, category_ids: d.category_ids, visible_category_ids: d.visible ?? null, categories_full: d.category_ids.length > 0 && d.category_ids.every((k) => count(k) >= D_PER_CATEGORY) }
   },
   async saveDiscordSettings(body) {
     await wait(); me()
     const d = dGuild()
     if (body.category_ids.some((k) => !(k in D_CATS))) throw new ApiError(422, 'このサーバーのカテゴリを選んでください')
-    d.category_ids = [...new Set(body.category_ids)]; save()
+    if (body.visible_category_ids?.length === 0) throw new ApiError(422, '表示するカテゴリを 1 つ以上選んでください')
+    d.category_ids = [...new Set(body.category_ids)]
+    if (body.visible_category_ids !== undefined) d.visible = body.visible_category_ids
+    save()
   },
   async discordUnlinkGuild() { await wait(); me(); const d = dsc(); d.guild = null; d.category_ids = []; d.ch = {}; save() },
   async saveDiscordPrefs(body) { await wait(); me(); dsc().send_link = body.send_link; save() },

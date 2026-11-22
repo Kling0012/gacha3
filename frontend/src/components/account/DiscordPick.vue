@@ -5,6 +5,7 @@
 import { computed, ref, watch } from 'vue'
 import { api, type DiscordChannel, type DiscordForTarget, type DiscordGuild } from '../../api/index.ts'
 import { errText } from './util.ts'
+import { visibleChannels } from '../../domain/discordVisible.ts'
 
 // compact: 1 行に畳む（回す画面、D16）。開くと今と同じ 3 択
 // サーバーが 2 つ以上あれば、先にどのサーバーかを選ぶ（2026-11-22）。1 つなら今まで通り何も増えない
@@ -16,6 +17,7 @@ const picked = ref(props.current ?? '')
 // 出るたびに今の値（作る場面なら「付けない」）から始める（#122: 前の選択が残らない）
 model.value = props.current ? { channel_id: props.current } : null
 const chans = ref<DiscordChannel[] | null>(null)
+const visible = ref<string[] | null>(null)
 const guilds = ref<DiscordGuild[]>([])
 const gid = ref<string>(props.currentGuild ?? '')
 api.discordState().then((s) => { guilds.value = s.guilds ?? []; if (!gid.value || !guilds.value.some((g) => g.id === gid.value)) gid.value = guilds.value[0]?.id ?? '' }).catch(() => {})
@@ -23,7 +25,7 @@ const many = computed(() => guilds.value.length > 1)
 const createOk = computed(() => (many.value ? !!guilds.value.find((g) => g.id === gid.value)?.can_create : props.canCreate))
 const withGuild = (v: DiscordForTarget): DiscordForTarget => (gid.value ? { ...v, guild_id: gid.value } : v)
 // 畳んだときの 1 行（中の 3 択が model を変える）
-const summary = computed(() => { const v = model.value; return v == null ? (props.current ? '外す' : '付けない') : 'create' in v ? '新しく作る' : '既存のチャンネル' })
+const summary = computed(() => { const v = model.value; return v == null ? (props.current ? '外す' : 'なし') : 'create' in v ? '新しく作る' : '既存のチャンネル' })
 const loadErr = ref('')
 const q = ref('')
 
@@ -33,14 +35,14 @@ watch([mode, picked, gid], async ([m, c]) => {
   model.value = m === 'none' ? null : withGuild(m === 'create' ? { create: true } : { channel_id: c })
   if (m === 'pick' && chans.value == null) {
     loadErr.value = ''
-    try { chans.value = (await api.discordChannels(gid.value || undefined)).channels } catch (e) { chans.value = []; loadErr.value = errText(e, 'チャンネルを読めませんでした') }
+    try { const r = await api.discordChannels(gid.value || undefined); visible.value = r.visible_category_ids ?? null; chans.value = r.channels } catch (e) { chans.value = []; loadErr.value = errText(e, 'チャンネルを読めませんでした') }
   }
 }, { immediate: !!props.current })
 // カテゴリごと（カテゴリ無しは最後）。名前・カテゴリ名の部分一致で絞る
 const groups = computed(() => {
   const s = q.value.trim().toLowerCase()
   const m = new Map<string, { name: string; chans: DiscordChannel[] }>()
-  for (const c of chans.value ?? []) {
+  for (const c of visibleChannels(chans.value ?? [], visible.value, props.current)) {
     if (s && !c.name.toLowerCase().includes(s) && !(c.category ?? '').toLowerCase().includes(s)) continue
     const k = c.parent_id ?? ''
     if (!m.has(k)) m.set(k, { name: c.category ?? 'カテゴリなし', chans: [] })
@@ -61,7 +63,7 @@ const groups = computed(() => {
       <select v-model="gid"><option v-for="g in guilds" :key="g.id" :value="g.id">{{ g.name || g.id }}</option></select>
     </label>
     <div class="seg">
-      <label><input v-model="mode" type="radio" :name="uid" value="none" />{{ current ? '外す' : '付けない' }}</label>
+      <label><input v-model="mode" type="radio" :name="uid" value="none" />{{ current ? '外す' : 'なし' }}</label>
       <label><input v-model="mode" type="radio" :name="uid" value="pick" />既存から選ぶ</label>
       <label :class="{ off: !createOk }"><input v-model="mode" type="radio" :name="uid" value="create" :disabled="!createOk" />新しく作る</label>
     </div>

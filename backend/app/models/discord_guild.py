@@ -18,4 +18,6 @@ class DiscordGuild(Base):
     guild_id = Column(String(32), nullable=False)
     name = Column(String(100), nullable=True)
     category_ids = Column(JSON, nullable=True)  # 新しく作るチャンネルのカテゴリ（上から順）
+    # チャンネルを選ぶときに表示するカテゴリ。null = 全部（今まで通り）、"none" = カテゴリなしのチャンネル
+    visible_category_ids = Column(JSON, nullable=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)

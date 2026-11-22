@@ -99,7 +99,7 @@ async function attach(p: GachaPrize, f: FileItem | null) {
   if (f) remember(f)
   picking.value = null
   await updatePrize(p, { file_id: f?.id ?? null })
-  toast(f ? `「${f.original_name}」を付けました` : 'ファイルを外しました')
+  toast(f ? `「${f.original_name}」を設定しました` : 'ファイルを外しました')
 }
 
 // 追加
@@ -340,10 +340,10 @@ async function del() {
               </select></label>
               <div v-if="!sel.is_lose" class="field">ファイル
                 <span class="row fl"><span class="grow small">{{ fileName(sel.file_id) ?? 'なし' }}</span>
-                  <button class="btn quiet" type="button" :aria-expanded="picking === sel.id" :aria-controls="`pkd-${sel.id}`" @click="picking = picking === sel.id ? null : sel.id">{{ sel.file_id ? '替える' : '付ける' }}</button></span>
+                  <button class="btn quiet" type="button" :aria-expanded="picking === sel.id" :aria-controls="`pkd-${sel.id}`" @click="picking = picking === sel.id ? null : sel.id">{{ sel.file_id ? '変更' : '設定' }}</button></span>
               </div>
               <div v-if="picking === sel.id" :id="`pkd-${sel.id}`" class="stack">
-                <FilePicker :pid="pid" :label="`${sel.name} に付けるファイル`" @pick="attach(sel, $event)" />
+                <FilePicker :pid="pid" :label="`${sel.name} のファイル`" @pick="attach(sel, $event)" />
                 <button v-if="sel.file_id" class="btn quiet danger" type="button" @click="attach(sel, null)">ファイルを外す</button>
               </div>
               <label class="field">重み<input :value="sel.weight" inputmode="numeric" @change="setWeight(sel, val($event))" /></label>
@@ -373,7 +373,7 @@ async function del() {
               </button>
             </li>
             <li v-if="picking === p.id" :id="`pk-${p.id}`" class="pick-row">
-              <FilePicker :pid="pid" :label="`${p.name} に付けるファイル`" @pick="attach(p, $event)" />
+              <FilePicker :pid="pid" :label="`${p.name} のファイル`" @pick="attach(p, $event)" />
               <button v-if="p.file_id" class="btn quiet danger" type="button" @click="attach(p, null)">ファイルを外す</button>
             </li>
           </template>
@@ -529,7 +529,7 @@ async function del() {
                   @change="setStock(p.file_id!, val($event))" /><span>個</span></span>
               </li>
             </ul>
-            <p v-else class="small muted">在庫はファイルを付けた景品ごとに決められます</p>
+            <p v-else class="small muted">在庫はファイルを設定した景品ごとに決められます</p>
           </div>
         </details>
 

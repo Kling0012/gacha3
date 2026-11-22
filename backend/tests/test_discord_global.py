@@ -21,7 +21,7 @@ async def test_global_invite_settings_unlink(client, test_user_token, test_other
     c = (await client.get("/api/discord/channels", headers=h)).json()
     assert [x["id"] for x in c["channels"]] == ["53", "51", "52"] and c["categories"][0]["id"] == "50"
     assert (await client.put("/api/discord/settings", json={"category_ids": ["51"]}, headers=h)).status_code == 422
-    assert (await client.put("/api/discord/settings", json={"category_ids": ["50"]}, headers=h)).json() == {"category_ids": ["50"]}
+    assert (await client.put("/api/discord/settings", json={"category_ids": ["50"]}, headers=h)).json()["category_ids"] == ["50"]
     r = (await client.get("/api/discord", headers=h)).json()
     assert r["guild"]["name"] == "特典サーバー" and r["can_create"] is True
     # 古い口も同じ配信者の値
