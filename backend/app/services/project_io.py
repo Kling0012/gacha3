@@ -1,0 +1,291 @@
+"""プロジェクトの書き出し・取り込み（利用者 2026-11-22 16:03）。
+
+1 つのプロジェクトを 1 つの JSON に書き出し、新しいプロジェクトとして取り込む。自分のアカウントの中で使い回す用。
+- 既定で入るのはひな形: プロジェクトの設定・レアリティ・ガチャの中身（確率・天井・まとめ買い・景品の割り当て）。
+- 景品の画像は入れない。景品は file_id で、同じ配信者の景品ライブラリ（全体）を指すだけ。
+- 参加者・回した記録は、選んだときだけ入れる（include_participants・include_records）。
+  同じ名前の人は共通の名簿にいる人として扱う（新しく作らない）。
+ファイルの中の id は書き出したときの id（文字列）で、取り込みでは参照の対応にだけ使う。
+"""
+import copy
+import secrets
+from datetime import datetime
+from typing import Any, Optional
+
+from fastapi import HTTPException, status
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.config import settings
+from app.models.distribution import Distribution, DistributionBonusUse
+from app.models.file import File
+from app.models.gacha import DeferredPityGrant, GachaDraw, GachaPityGrant, GachaPrize, GachaRoll, GachaSet, GachaSetStatus
+from app.models.listener import Listener
+from app.models.prize_tag import PrizeTag
+from app.models.project import Project, ProjectStatus
+from app.models.target import Target
+from app.services.names import name_key
+
+FORMAT = "gacha3-project"
+VERSION = 1
+
+SET_FIELDS = ["name", "description", "draw_mode", "probability_mode", "pity_enabled", "pity_count", "point_ceiling_enabled",
+              "point_ceiling_count", "pt_per_roll", "bundle_count", "bundle_price", "show_rates", "bundles", "completion_pt",
+              "free_roll_count", "status"]
+PRIZE_FIELDS = ["name", "description", "weight", "is_lose", "lose_message", "point_value"]
+
+
+def _iso(d: Optional[datetime]) -> Optional[str]:
+    return d.isoformat() if d is not None else None
+
+
+def _dt(s: Optional[str]) -> Optional[datetime]:
+    if s is None:
+        return None
+    try:
+        return datetime.fromisoformat(s)
+    except (TypeError, ValueError):
+        raise HTTPException(status_code=422, detail=f"日時の形が正しくありません: {s!r}")
+
+
+def _bad(msg: str):
+    raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=msg)
+
+
+async def export_project(db: AsyncSession, project: Project, include_participants: bool, include_records: bool) -> dict:
+    pid = project.id
+    tags = (await db.scalars(select(PrizeTag).where(PrizeTag.project_id == pid).order_by(PrizeTag.id))).all()
+    sets = (await db.scalars(select(GachaSet).where(GachaSet.project_id == pid).order_by(GachaSet.id))).all()
+    set_ids = [s.id for s in sets]
+    prizes = (await db.scalars(select(GachaPrize).where(GachaPrize.gacha_set_id.in_(set_ids or [0])).order_by(GachaPrize.id))).all()
+    by_set: dict = {}
+    for p in prizes:
+        by_set.setdefault(p.gacha_set_id, []).append(p)
+
+    def rules(r):
+        out = []
+        for rule in copy.deepcopy(r or []):
+            if "tag_ids" in rule:
+                rule["tag_ids"] = [str(x) for x in rule["tag_ids"] or []]
+            if "prize_ids" in rule:
+                rule["prize_ids"] = [str(x) for x in rule["prize_ids"] or []]
+            out.append(rule)
+        return out
+
+    doc: dict[str, Any] = {
+        "format": FORMAT, "version": VERSION, "exported_at": _iso(datetime.now().astimezone()),
+        "project": {"name": project.name, "description": project.description, "is_public": project.is_public, "allow_search": project.allow_search},
+        "tags": [{"id": str(t.id), "name": t.name, "color": t.color, "probability": float(t.probability) if t.probability is not None else None,
+                  "sort_order": t.sort_order} for t in tags],
+        "gachas": [{
+            "id": str(s.id), **{k: getattr(s, k) for k in SET_FIELDS}, "pity_rules": rules(s.pity_rules), "distributed_at": _iso(s.distributed_at),
+            "prizes": [{"id": str(p.id), **{k: getattr(p, k) for k in PRIZE_FIELDS},
+                        "file_id": p.file_id, "tag_id": str(p.tag_id) if p.tag_id is not None else None} for p in by_set.get(s.id, [])],
+        } for s in sets],
+    }
+    if include_participants or include_records:
+        targets = (await db.scalars(select(Target).where(Target.project_id == pid).order_by(Target.id))).all()
+        names = {}
+        lids = [t.listener_id for t in targets if t.listener_id]
+        if lids:
+            names = {l.id: l.name for l in (await db.scalars(select(Listener).where(Listener.id.in_(lids)))).all()}
+        doc["participants"] = [{"id": str(t.id), "name": names.get(t.listener_id, t.name), "is_archived": t.is_archived,
+                                "common_files": list(t.common_files or [])} for t in targets
+                               if include_records or not t.is_archived]
+    if include_records:
+        ids = set_ids or [0]
+        draws = (await db.scalars(select(GachaDraw).where(GachaDraw.gacha_set_id.in_(ids)).order_by(GachaDraw.id))).all()
+        rolls = (await db.scalars(select(GachaRoll).where(GachaRoll.gacha_set_id.in_(ids)).order_by(GachaRoll.id))).all()
+        grants = (await db.scalars(select(GachaPityGrant).where(GachaPityGrant.gacha_set_id.in_(ids)).order_by(GachaPityGrant.id))).all()
+        deferred = (await db.scalars(select(DeferredPityGrant).where(DeferredPityGrant.gacha_set_id.in_(ids)).order_by(DeferredPityGrant.id))).all()
+        bonus = (await db.scalars(select(DistributionBonusUse).where(DistributionBonusUse.gacha_set_id.in_(ids)).order_by(DistributionBonusUse.id))).all()
+        dists = (await db.scalars(select(Distribution).where(Distribution.project_id == pid).order_by(Distribution.id))).all()
+        doc["records"] = {
+            "draws": [{"id": str(d.id), "gacha_id": str(d.gacha_set_id), "participant_id": str(d.target_id), "kind": d.kind, "at": _iso(d.created_at)} for d in draws],
+            "rolls": [{"gacha_id": str(r.gacha_set_id), "participant_id": str(r.target_id), "prize_id": str(r.gacha_prize_id), "roll_number": r.roll_number,
+                       "is_pity": r.is_pity, "is_free_draw": r.is_free_draw, "is_comp": r.is_comp, "pt_spent": r.pt_spent,
+                       "draw_id": str(r.draw_id) if r.draw_id is not None else None, "at": _iso(r.rolled_at)} for r in rolls],
+            "pity_grants": [{"gacha_id": str(g.gacha_set_id), "participant_id": str(g.target_id), "prize_id": str(g.gacha_prize_id), "status": g.status,
+                             "granted_at": _iso(g.granted_at), "at": _iso(g.created_at)} for g in grants],
+            "deferred_pity_grants": [{"gacha_id": str(g.gacha_set_id), "participant_id": str(g.target_id), "prize_id": str(g.gacha_prize_id), "status": g.status,
+                                      "attempts": g.attempts, "granted_at": _iso(g.granted_at), "at": _iso(g.created_at)} for g in deferred],
+            "bonus_uses": [{"gacha_id": str(b.gacha_set_id), "participant_id": str(b.target_id), "at": _iso(b.created_at)} for b in bonus],
+            "distributions": [{"participant_id": str(d.target_id), "gacha_id": str(d.gacha_set_id) if d.gacha_set_id is not None else None,
+                               "file_ids": list(d.file_ids or []), "is_downloaded": d.is_downloaded, "downloaded_at": _iso(d.downloaded_at),
+                               "at": _iso(d.created_at)} for d in dists],
+        }
+    return doc
+
+
+async def import_project(db: AsyncSession, user_id: int, doc: dict, include_participants: bool, include_records: bool) -> dict:
+    """書き出したファイルを新しいプロジェクトとして取り込む。全部確かめてから書く（全部か無し）。"""
+    from app.schemas.gacha import _validate_pity_rules
+    from app.services.gacha_engine import _validate_bundles
+    from app.services.listeners import get_or_add_listener, join_project
+
+    if not isinstance(doc, dict) or doc.get("format") != FORMAT or doc.get("version") != VERSION:
+        _bad("ガチャボックスのプロジェクトのファイルではありません")
+    proj = doc.get("project") or {}
+    name = str(proj.get("name") or "").strip()
+    if not name or len(name) > 255:
+        _bad("プロジェクトの名前がありません")
+    tags, gachas = doc.get("tags") or [], doc.get("gachas") or []
+    if len(gachas) > settings.IMPORT_MAX_GACHAS:
+        _bad("ガチャ数が上限を超えています")
+    prizes = [p for g in gachas for p in (g.get("prizes") or [])]
+    if len(prizes) > settings.IMPORT_MAX_PRIZES:
+        _bad("賞品数が上限を超えています")
+    with_people = include_participants or include_records
+    participants = (doc.get("participants") or []) if with_people else []
+    if with_people and len(participants) > settings.IMPORT_MAX_LISTENERS:
+        _bad("リスナー数が上限を超えています")
+    records = (doc.get("records") or {}) if include_records else {}
+    if include_records and not doc.get("records"):
+        _bad("このファイルには回した記録が入っていません")
+    if with_people and "participants" not in doc:
+        _bad("このファイルには参加者が入っていません")
+    if not include_records:
+        participants = [t for t in participants if not t.get("is_archived")]
+
+    tag_ids = {str(t.get("id")) for t in tags}
+    prize_set = {str(p.get("id")): str(g.get("id")) for g in gachas for p in (g.get("prizes") or [])}
+    gacha_ids = {str(g.get("id")) for g in gachas}
+    part_ids = {str(t.get("id")) for t in participants}
+    # 景品はこの配信者の景品ライブラリの物だけ（別のアカウントのファイルは取り込めない）
+    file_ids = {p.get("file_id") for p in prizes if p.get("file_id") is not None}
+    file_ids |= {f for t in participants for f in (t.get("common_files") or [])}
+    file_ids |= {f for d in records.get("distributions", []) for f in (d.get("file_ids") or [])}
+    if file_ids:
+        mine = set((await db.scalars(select(File.id).where(File.owner_id == user_id, File.id.in_(file_ids)))).all())
+        if file_ids - mine:
+            _bad(f"景品ライブラリに無い景品ファイルを指しています（{len(file_ids - mine)} 件）。消した景品か、別のアカウントのファイルです")
+    for g in gachas:
+        for p in g.get("prizes") or []:
+            if p.get("tag_id") is not None and str(p["tag_id"]) not in tag_ids:
+                _bad("存在しないレアリティを指す景品があります")
+        _validate_bundles(g.get("pt_per_roll"), g.get("bundles"))
+        for rule in g.get("pity_rules") or []:
+            if set(map(str, rule.get("tag_ids") or [])) - tag_ids or any(prize_set.get(str(x)) != str(g.get("id")) for x in rule.get("prize_ids") or []):
+                _bad("天井の決まりが存在しないレアリティ・景品を指しています")
+    def ref(r, *, prize=True):
+        if str(r.get("gacha_id")) not in gacha_ids or str(r.get("participant_id")) not in part_ids:
+            _bad("記録が存在しないガチャ・参加者を指しています")
+        if prize and prize_set.get(str(r.get("prize_id"))) != str(r.get("gacha_id")):
+            _bad("記録が存在しない景品を指しています")
+    draw_ids = {str(d.get("id")) for d in records.get("draws", [])}
+    for d in records.get("draws", []):
+        ref(d, prize=False)
+    for r in records.get("rolls", []):
+        ref(r)
+        if r.get("draw_id") is not None and str(r["draw_id"]) not in draw_ids:
+            _bad("記録が存在しない引きを指しています")
+    for r in records.get("pity_grants", []) + records.get("deferred_pity_grants", []):
+        ref(r)
+    for r in records.get("bonus_uses", []):
+        ref(r, prize=False)
+    for d in records.get("distributions", []):
+        if str(d.get("participant_id")) not in part_ids or (d.get("gacha_id") is not None and str(d["gacha_id"]) not in gacha_ids):
+            _bad("配布の記録が存在しないガチャ・参加者を指しています")
+
+    project = Project(name=name, description=proj.get("description"), is_public=bool(proj.get("is_public", False)),
+                      allow_search=bool(proj.get("allow_search", False)), created_by=user_id, status=ProjectStatus.ACTIVE.value)
+    db.add(project)
+    await db.flush()
+
+    tag_map = {}
+    for t in tags:
+        nt = PrizeTag(project_id=project.id, name=t["name"], color=t.get("color"), probability=t.get("probability"), sort_order=t.get("sort_order") or 0)
+        db.add(nt)
+        await db.flush()
+        tag_map[str(t["id"])] = nt.id
+
+    set_map, prize_map = {}, {}
+    for g in gachas:
+        fields = {k: g.get(k) for k in SET_FIELDS if k in g}
+        fields["bundles"] = _validate_bundles(g.get("pt_per_roll"), g.get("bundles"))
+        if fields.get("free_roll_count") is None:
+            fields["free_roll_count"] = 0
+        if fields.get("show_rates") is None:
+            fields["show_rates"] = False
+        # ひな形だけ（記録なし）なら、終えたガチャも回せる形にする
+        if not include_records and fields.get("status") == GachaSetStatus.DISTRIBUTED.value:
+            fields["status"] = GachaSetStatus.ACTIVE.value
+        s = GachaSet(project_id=project.id, **fields)
+        if include_records:
+            s.distributed_at = _dt(g.get("distributed_at"))
+        db.add(s)
+        await db.flush()
+        set_map[str(g["id"])] = s.id
+        for p in g.get("prizes") or []:
+            np = GachaPrize(gacha_set_id=s.id, file_id=p.get("file_id"), tag_id=tag_map.get(str(p["tag_id"])) if p.get("tag_id") is not None else None,
+                            **{k: p.get(k) for k in PRIZE_FIELDS if p.get(k) is not None})
+            db.add(np)
+            await db.flush()
+            prize_map[str(p["id"])] = np.id
+        if g.get("pity_rules"):
+            rules = []
+            for rule in copy.deepcopy(g["pity_rules"]):
+                if "tag_ids" in rule:
+                    rule["tag_ids"] = [tag_map[str(x)] for x in rule["tag_ids"] or []]
+                if "prize_ids" in rule:
+                    rule["prize_ids"] = [prize_map[str(x)] for x in rule["prize_ids"] or []]
+                rules.append(rule)
+            try:
+                _validate_pity_rules(rules)
+            except ValueError as e:
+                _bad(f"天井の決まりが正しくありません: {e}")
+            s.pity_rules = rules
+
+    # 参加者: 同じ名前の人は共通の名簿の人。アーカイブ済みの参加（記録を入れるときだけ来る）は名簿を作らずアーカイブで再現
+    part_map = {}
+    for t in participants:
+        if t.get("is_archived"):
+            nt = Target(project_id=project.id, name=t["name"], dl_token=Target.generate_dl_token(), is_archived=True,
+                        archived_name=t["name"], common_files=list(t.get("common_files") or []))
+            lis = await db.scalar(select(Listener).where(Listener.owner_id == user_id, Listener.name_key == name_key(t["name"])).order_by(Listener.is_archived, Listener.id))
+            nt.listener_id = lis.id if lis is not None else None
+            db.add(nt)
+            await db.flush()
+        else:
+            lis = await get_or_add_listener(db, user_id, t["name"])
+            nt = await join_project(db, project.id, lis)
+            if t.get("common_files"):
+                nt.common_files = sorted(set(nt.common_files or []) | set(t["common_files"]))
+        part_map[str(t["id"])] = nt.id
+
+    if include_records:
+        dmap = {}
+        for d in records.get("draws", []):
+            nd = GachaDraw(gacha_set_id=set_map[str(d["gacha_id"])], target_id=part_map[str(d["participant_id"])], kind=d.get("kind"))
+            if d.get("at"):
+                nd.created_at = _dt(d["at"])
+            db.add(nd)
+            await db.flush()
+            dmap[str(d["id"])] = nd.id
+        for r in records.get("rolls", []):
+            db.add(GachaRoll(gacha_set_id=set_map[str(r["gacha_id"])], target_id=part_map[str(r["participant_id"])], gacha_prize_id=prize_map[str(r["prize_id"])],
+                             roll_number=r["roll_number"], is_pity=bool(r.get("is_pity")), is_free_draw=bool(r.get("is_free_draw")), is_comp=bool(r.get("is_comp")),
+                             pt_spent=r.get("pt_spent") or 0, draw_id=dmap.get(str(r["draw_id"])) if r.get("draw_id") is not None else None, rolled_at=_dt(r.get("at"))))
+        for g in records.get("pity_grants", []):
+            db.add(GachaPityGrant(gacha_set_id=set_map[str(g["gacha_id"])], target_id=part_map[str(g["participant_id"])], gacha_prize_id=prize_map[str(g["prize_id"])],
+                                  status=g.get("status") or "pending", granted_at=_dt(g.get("granted_at")), created_at=_dt(g.get("at"))))
+        for g in records.get("deferred_pity_grants", []):
+            x = DeferredPityGrant(gacha_set_id=set_map[str(g["gacha_id"])], target_id=part_map[str(g["participant_id"])], gacha_prize_id=prize_map[str(g["prize_id"])],
+                                  status=g.get("status") or "pending", attempts=g.get("attempts") or 0, granted_at=_dt(g.get("granted_at")))
+            if g.get("at"):
+                x.created_at = _dt(g["at"])
+            db.add(x)
+        for b in records.get("bonus_uses", []):
+            x = DistributionBonusUse(gacha_set_id=set_map[str(b["gacha_id"])], target_id=part_map[str(b["participant_id"])])
+            if b.get("at"):
+                x.created_at = _dt(b["at"])
+            db.add(x)
+        for d in records.get("distributions", []):
+            db.add(Distribution(project_id=project.id, target_id=part_map[str(d["participant_id"])],
+                                gacha_set_id=set_map.get(str(d["gacha_id"])) if d.get("gacha_id") is not None else None,
+                                download_token=secrets.token_urlsafe(32), file_ids=list(d.get("file_ids") or []),
+                                is_downloaded=bool(d.get("is_downloaded")), downloaded_at=_dt(d.get("downloaded_at"))))
+
+    await db.commit()
+    return {"project_id": project.id, "gachas": len(set_map), "prizes": len(prize_map), "tags": len(tag_map),
+            "participants": len(part_map), "rolls": len(records.get("rolls", [])) if include_records else 0}

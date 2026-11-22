@@ -9,6 +9,7 @@ from sqlalchemy.orm import selectinload
 from typing import Optional, List
 import math
 from datetime import datetime
+from pydantic import BaseModel
 
 from app.database import get_db
 from app.models.user import User
@@ -23,6 +24,7 @@ from app.schemas.project import (
 )
 from app.schemas.project import LocalImportPayload
 from app.schemas.project import LocalProjectImportPayload
+from app.services.project import verify_project_access
 from app.services.project import (
     create_project,
     get_project_by_id,
@@ -257,6 +259,37 @@ async def archive_project_endpoint(
     )
 
     return {"message": "プロジェクトをアーカイブしました", "status": project.status}
+
+
+@router.get("/{project_id}/export")
+async def export_project_document(
+    project_id: int,
+    participants: bool = False,
+    records: bool = False,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """プロジェクトを 1 つの JSON に書き出す（既定はひな形だけ。参加者・回した記録は選んだときだけ）。"""
+    from app.services.project_io import export_project
+    project = await verify_project_access(db, current_user.id, project_id)
+    return await export_project(db, project, participants, records)
+
+
+class ProjectImportBody(BaseModel):
+    document: dict
+    include_participants: bool = False
+    include_records: bool = False
+
+
+@router.post("/import", status_code=status.HTTP_201_CREATED)
+async def import_project_document(
+    body: ProjectImportBody,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """書き出したファイルを新しいプロジェクトとして取り込む。景品は自分の景品ライブラリを指すだけ。"""
+    from app.services.project_io import import_project
+    return await import_project(db, current_user.id, body.document, body.include_participants, body.include_records)
 
 
 @router.post("/import/local", status_code=status.HTTP_201_CREATED)
