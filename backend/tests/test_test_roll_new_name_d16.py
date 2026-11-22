@@ -15,7 +15,7 @@ async def test_test_roll_with_new_name_creates_nothing(client, test_user_token):
     h = {"Authorization": f"Bearer {test_user_token}"}
     for mode in ("repeatable", "exhaustible_target"):
         pid, sid = await _set(client, h, mode)
-        r = await client.post(f"/api/projects/{pid}/gacha-sets/{sid}/test-roll", json={"name": "まだいない人", "count": 2}, headers=h)
+        r = await client.post(f"/api/projects/{pid}/gacha-sets/{sid}/test-roll?detail=rolls", json={"name": "まだいない人", "count": 2}, headers=h)
         assert r.status_code == 200, r.text
         j = r.json()
         assert j["target_name"] == "まだいない人" and len(j["results"]) == 2
@@ -28,7 +28,7 @@ async def test_test_roll_with_new_name_creates_nothing(client, test_user_token):
 async def test_test_roll_needs_target_or_name(client, test_user_token):
     h = {"Authorization": f"Bearer {test_user_token}"}
     pid, sid = await _set(client, h)
-    assert (await client.post(f"/api/projects/{pid}/gacha-sets/{sid}/test-roll", json={"count": 1}, headers=h)).status_code == 400
+    assert (await client.post(f"/api/projects/{pid}/gacha-sets/{sid}/test-roll?detail=rolls", json={"count": 1}, headers=h)).status_code == 400
     # 他のプロジェクトのガチャは 404
     pid2, _ = await _set(client, h)
-    assert (await client.post(f"/api/projects/{pid2}/gacha-sets/{sid}/test-roll", json={"name": "x", "count": 1}, headers=h)).status_code == 404
+    assert (await client.post(f"/api/projects/{pid2}/gacha-sets/{sid}/test-roll?detail=rolls", json={"name": "x", "count": 1}, headers=h)).status_code == 404

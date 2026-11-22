@@ -55,7 +55,7 @@ async def test_stock_exhaustible_weight0_with_batches(client, test_user_token, t
     b = (await client.post(f"{base}/prizes", json={"name": "ふつう", "weight": 1, "file_id": await text("ふつう")}, headers=h)).json()
     z = (await client.post(f"{base}/prizes", json={"name": "出ない", "weight": 0, "file_id": await text("出ない")}, headers=h)).json()
     assert (await client.post(f"{base}/activate", headers=h)).status_code == 200
-    d = (await client.post(f"{base}/roll", json={"target_id": test_target.id, "count": 500}, headers=h)).json()
+    d = (await client.post(f"{base}/roll?detail=rolls", json={"target_id": test_target.id, "count": 500}, headers=h)).json()
     ids = [r["prize_id"] for r in d["results"]]
     assert len(ids) == 500 and ids.count(a["id"]) == 3 and z["id"] not in ids and ids.count(b["id"]) == 497
 
@@ -64,15 +64,15 @@ async def test_stock_exhaustible_weight0_with_batches(client, test_user_token, t
     base = f"/api/projects/{pid}/gacha-sets/{s['id']}"
     made = [(await client.post(f"{base}/prizes", json={"name": f"p{i}", "weight": 1 + i, "file_id": await text(f"p{i}")}, headers=h)).json()["id"] for i in range(10)]
     assert (await client.post(f"{base}/activate", headers=h)).status_code == 200
-    d = (await client.post(f"{base}/roll", json={"target_id": test_target.id, "count": 10}, headers=h)).json()
+    d = (await client.post(f"{base}/roll?detail=rolls", json={"target_id": test_target.id, "count": 10}, headers=h)).json()
     assert sorted(r["prize_id"] for r in d["results"]) == sorted(made)
-    r = await client.post(f"{base}/roll", json={"target_id": test_target.id, "count": 1}, headers=h)
+    r = await client.post(f"{base}/roll?detail=rolls", json={"target_id": test_target.id, "count": 1}, headers=h)
     assert r.status_code == 400 and "0 回" in r.json()["detail"]  # 今までどおり、引き切ったら止まる
 
 
 async def test_10000_weight_30_prizes_counts(client, test_user_token, test_project, test_target):
     base, h, ids = await _setup(client, test_user_token, test_project.id, pt_per_roll=300, bundle=(11, 3000), weights=(99, 1))
-    d = (await client.post(f"{base}/roll", json={"target_id": test_target.id, "count": 10_000}, headers=h)).json()
+    d = (await client.post(f"{base}/roll?detail=rolls", json={"target_id": test_target.id, "count": 10_000}, headers=h)).json()
     rare = sum(1 for r in d["results"] if r["prize_id"] == ids["rare"]["id"])
     assert d["total_rolls"] == 10_000 and 40 < rare < 170  # 1% ± 余裕
     assert [r["roll_number"] for r in d["results"]][:3] == [1, 2, 3]

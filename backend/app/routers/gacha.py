@@ -2,6 +2,7 @@
 Gacha router for gacha set management and rolling.
 """
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query as FastAPIQuery, status
+from fastapi.responses import JSONResponse
 from app.services import discord
 from app.services import discord_bot
 from sqlalchemy import select
@@ -834,12 +835,48 @@ async def _resolve_roll_quantity(db: AsyncSession, gacha_set_id: int, roll_data:
             "pt_leftover": leftover, "draw_kind": "pt"}
 
 
+def summarize_roll_results(results: list) -> list:
+    """1 連 1 個の結果を景品ごとにまとめる（最初に出た順）。"""
+    out: dict = {}
+    for r in results:
+        key = r.get("prize_id")
+        it = out.get(key)
+        if it is None:
+            it = out[key] = {
+                "prize_id": key, "prize_name": r.get("prize_name") or "", "is_lose": bool(r.get("is_lose")),
+                "lose_message": r.get("lose_message"), "file_id": r.get("file_id"), "tag": r.get("tag"),
+                "count": 0, "is_new": False, "pity_count": 0, "pity_rule_indexes": [],
+            }
+        it["count"] += 1
+        if r.get("is_new"):
+            it["is_new"] = True
+        if r.get("is_pity"):
+            it["pity_count"] += 1
+            idx = r.get("pity_rule_index")
+            if idx is not None and idx not in it["pity_rule_indexes"]:
+                it["pity_rule_indexes"].append(idx)
+    return list(out.values())
+
+
+def _roll_out(result: dict, detail: Optional[str]) -> JSONResponse:
+    """応答は景品ごとのまとめ。1 連 1 個の一覧は detail=rolls の時だけ付ける（1 万連で 3MB を返さない）。"""
+    result = dict(result)
+    result["items"] = summarize_roll_results(result.get("results") or [])
+    if detail != "rolls":
+        result["results"] = None
+        body = GachaRollResponse(**result).model_dump(mode="json", exclude={"results"})
+    else:
+        body = GachaRollResponse(**result).model_dump(mode="json")
+    return JSONResponse(content=body)
+
+
 @router.post("/projects/{project_id}/gacha-sets/{gacha_set_id}/roll", response_model=GachaRollResponse)
 async def roll_gacha_for_target(
     project_id: int,
     gacha_set_id: int,
     roll_data: GachaRollRequest,
     background: BackgroundTasks,
+    detail: Optional[str] = FastAPIQuery(None, description="rolls なら 1 連 1 個の一覧も返す"),
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db)
 ):
@@ -887,7 +924,7 @@ async def roll_gacha_for_target(
     if target.listener_id and not target.is_archived and discord_bot.enabled():
         background.add_task(discord_bot.send_if_set, project_id, target.id, discord.roll_message(result, discord.full_dl_url(target.dl_token)))
 
-    return GachaRollResponse(**result)
+    return _roll_out(result, detail)
 
 
 @router.post("/projects/{project_id}/gacha-sets/{gacha_set_id}/test-roll", response_model=GachaRollResponse)
@@ -895,6 +932,7 @@ async def test_roll_gacha(
     project_id: int,
     gacha_set_id: int,
     roll_data: GachaTestRollRequest,
+    detail: Optional[str] = FastAPIQuery(None, description="rolls なら 1 連 1 個の一覧も返す"),
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db)
 ):
@@ -932,7 +970,7 @@ async def test_roll_gacha(
 
     result["dl_url"] = None
 
-    return GachaRollResponse(**result)
+    return _roll_out(result, detail)
 
 
 @router.post("/projects/{project_id}/gacha-sets/{gacha_set_id}/distribution-bonus")

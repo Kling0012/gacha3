@@ -9,6 +9,7 @@ import {
   ApiError, type Api, type AuthUser, type DLFile, type DLHistorySet, type DLPage, type DLText, type FileItem, type GachaPrize, type GachaSet,
   type HistoryItem, type MyLink, type PrizeTag, type Project, type RollBody, type RollResponse, type ServerPityRule, type Target,
 } from './types.ts'
+import { itemsOf } from '../domain/rollItems.ts'
 
 interface DBDraw { id: number; gacha_set_id: number; target_id: number; kind: Draw['kind']; pt_spent: number; paid_rolls: number; haipos_rolls: number; created_at: string; results: { prize_id: number | null; is_pity: boolean; pity_rule_index: number | null }[] }
 interface DBTarget { id: number; project_id: number; name: string; dl_token: string; is_archived: boolean; archived_at: string | null; archived_name: string | null; created_at: string; updated_at: string | null; receive_last_opened_at: string | null; common: { file_id: number; added_at: string }[] }
@@ -149,7 +150,7 @@ function doRoll(pid: number, sid: number, body: RollBody, write: boolean): RollR
   }
   const after = write ? exhaustibleLeft(toLocal(s).ws, g, ll(t.id)) : left
   return { target_id: t.id, target_name: t.name, gacha_set_id: s.id, gacha_set_name: s.name, draw_mode: s.draw_mode, total_rolls: results.length,
-    remaining_rolls: after, exhausted: after === 0, results, stock_out_prize_names: o.stock_out_prize_names,
+    remaining_rolls: after, exhausted: after === 0, items: itemsOf(results), stock_out_prize_names: o.stock_out_prize_names,
     draw_id, pt_spent: o.pt_spent, pt_leftover: o.pt_leftover, paid_rolls: o.paid_rolls, haipos_rolls: o.haipos_rolls, dl_url: write ? dlUrl(t.dl_token) : null }
 }
 

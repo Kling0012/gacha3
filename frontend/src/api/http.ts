@@ -7,6 +7,7 @@ import {
   ApiError, type Api, type AuthUser, type DLPage, type DLTagColor, type FileItem, type GachaPrize, type GachaSet, type GachaSetPatch,
   type MyLink, type PityGrant, type PrizeTag, type Project, type PublicProject, type RollBody, type RollResponse, type ServerPityRule, type Target, type Person, type PersonDetail, type Dashboard,
 } from './types.ts'
+import type { RollItem } from './types.ts'
 
 type Json = Record<string, unknown>
 
@@ -168,16 +169,18 @@ async function ensureActive(pid: number, sid: number) {
 }
 
 function rollOut(r: Json): RollResponse {
-  const results = ((r.results as Json[]) ?? []).map((x) => ({
-    roll_number: x.roll_number, prize_id: x.prize_id ?? null, prize_name: x.prize_name, is_lose: x.is_lose, file_id: x.file_id ?? null,
-    lose_message: x.lose_message ?? null, is_pity: !!x.is_pity, pity_rule_index: (x.pity_rule_index as number) ?? null, tag: (x.tag as RollResponse['results'][number]['tag']) ?? null,
-  })) as RollResponse['results']
+  // サーバーは景品ごとのまとめ（items）で返す（2026-11-22 軽量化）
+  const items = ((r.items as Json[]) ?? []).map((x) => ({
+    prize_id: (x.prize_id as number) ?? null, prize_name: x.prize_name as string, is_lose: !!x.is_lose, file_id: (x.file_id as number) ?? null,
+    lose_message: (x.lose_message as string) ?? null, tag: (x.tag as RollItem['tag']) ?? null, count: (x.count as number) ?? 0, pity_count: (x.pity_count as number) ?? 0,
+  })) as RollItem[]
   // 「好きな物と交換」の天井は、選ぶまで景品が決まらないので空の行で見せる
-  for (let i = 0; i < ((r.pity_choice_new as number) ?? 0); i++) results.push({ roll_number: results.length + 1, prize_id: null, prize_name: '好きな物と交換', is_lose: false, file_id: null, lose_message: null, is_pity: true, pity_rule_index: null, tag: null })
+  const choice = (r.pity_choice_new as number) ?? 0
+  if (choice) items.push({ prize_id: null, prize_name: '好きな物と交換', is_lose: false, file_id: null, lose_message: null, tag: null, count: choice, pity_count: choice })
   return {
     target_id: r.target_id as number, target_name: r.target_name as string, gacha_set_id: r.gacha_set_id as number, gacha_set_name: r.gacha_set_name as string,
     draw_mode: r.draw_mode as RollResponse['draw_mode'], total_rolls: r.total_rolls as number, remaining_rolls: (r.remaining_rolls as number) ?? null,
-    exhausted: !!r.exhausted, results, stock_out_prize_names: (r.stock_out_prize_names as string[]) ?? [], draw_id: (r.draw_id as number) ?? null,
+    exhausted: !!r.exhausted, items, stock_out_prize_names: (r.stock_out_prize_names as string[]) ?? [], draw_id: (r.draw_id as number) ?? null,
     pt_spent: (r.pt_spent as number) ?? 0, pt_leftover: (r.pt_leftover as number) ?? null, paid_rolls: (r.paid_rolls as number) ?? 0,
     haipos_rolls: (r.haipos_rolls as number) ?? 0, dl_url: abs(r.dl_url as string),
   }

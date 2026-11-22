@@ -12,7 +12,7 @@ from app.models.file import File
 from app.models.gacha import GachaPrize, GachaRoll, GachaSet, GachaSetStatus
 
 
-ROLL_PATH = "/api/projects/{project_id}/gacha-sets/{gacha_set_id}/roll"
+ROLL_PATH = "/api/projects/{project_id}/gacha-sets/{gacha_set_id}/roll?detail=rolls"
 COMPLETION_PT = 500
 
 

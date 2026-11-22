@@ -5,7 +5,7 @@ from app.models.gacha import GachaRoll
 
 def _roll_url(project_id: int, gacha_set_id: int, *, test_mode: bool = False) -> str:
     endpoint = "test-roll" if test_mode else "roll"
-    return f"/api/projects/{project_id}/gacha-sets/{gacha_set_id}/{endpoint}"
+    return f"/api/projects/{project_id}/gacha-sets/{gacha_set_id}/{endpoint}?detail=rolls"
 
 
 async def test_roll_with_count_without_pt_keeps_existing_rolls(

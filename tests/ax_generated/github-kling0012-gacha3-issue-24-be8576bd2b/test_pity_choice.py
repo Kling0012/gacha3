@@ -175,7 +175,7 @@ async def test_choice_total_count_pity_is_chosen_into_listener_distribution(
         lambda available_prizes, _probabilities, k: [select_lose_prize(available_prizes, _probabilities)] * k,
     )
     roll_response = await client.post(
-        f"{BASE_PATH.format(project_id=test_project.id, gacha_set_id=gacha_set.id)}/roll",
+        f"{BASE_PATH.format(project_id=test_project.id, gacha_set_id=gacha_set.id)}/roll?detail=rolls",
         json={"target_id": test_target.id, "count": 10},
         headers={"Authorization": f"Bearer {test_user_token}"},
     )

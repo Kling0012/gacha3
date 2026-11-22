@@ -320,6 +320,20 @@ class GachaPityGrantChooseResponse(BaseModel):
     granted_at: Optional[datetime] = None
 
 
+class GachaRollItem(BaseModel):
+    """1 回の引きの結果を景品ごとにまとめた 1 行（2026-11-22 軽量化。1 連 1 個の一覧は ?detail=rolls の時だけ）。"""
+    prize_id: Optional[int] = None
+    prize_name: str
+    is_lose: bool
+    lose_message: Optional[str] = None
+    file_id: Optional[int] = None
+    tag: Optional[dict] = None
+    count: int  # この景品が今回出た数（天井で出た分も含む）
+    is_new: bool = False  # 今回はじめて持った景品か
+    pity_count: int = 0  # そのうち天井で出た数
+    pity_rule_indexes: List[int] = []
+
+
 class GachaRollResponse(BaseModel):
     """Schema for gacha roll response."""
     target_id: Optional[int] = None  # 試しでまだいない人（D16）は None
@@ -340,7 +354,8 @@ class GachaRollResponse(BaseModel):
     pity_choice_new: int = 0  # 今回の引きで出来た「好きな物と交換」の件数
     stock_out_prize_names: List[str] = []  # 在庫切れで候補外になった景品名
     all_prizes_out_of_stock: bool = False  # 当たり景品がすべて在庫切れか
-    results: List[GachaRollResult]
+    items: List[GachaRollItem] = []  # 景品ごとのまとめ（最初に出た順）
+    results: Optional[List[GachaRollResult]] = None  # 1 連 1 個の一覧。?detail=rolls の時だけ
     summary: dict
     draw_id: Optional[int] = None
 
