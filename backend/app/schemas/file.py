@@ -25,6 +25,7 @@ class FileResponse(BaseModel):
     text_content: Optional[str] = None
     stock_quantity: Optional[int] = None
     item_kind: Optional[str] = None
+    cost_yen: Optional[int] = None
     created_at: datetime
 
     class Config:
@@ -61,6 +62,11 @@ class TextEntryCreate(BaseModel):
 class FileStockUpdate(BaseModel):
     """Schema for updating file stock. NULL means unlimited."""
     stock_quantity: Optional[int] = Field(None, ge=0)
+
+
+class FileCostUpdate(BaseModel):
+    """1 個あたりの発注原価（円）。NULL で入れていない状態に戻す。"""
+    cost_yen: Optional[int] = Field(None, ge=0, le=10_000_000)
 
 
 class FileKindUpdate(BaseModel):

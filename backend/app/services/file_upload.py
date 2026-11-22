@@ -485,6 +485,23 @@ async def update_file_kind(
     return file
 
 
+async def update_file_cost(
+    db: AsyncSession,
+    file_id: int,
+    project_id: Optional[int],
+    cost_yen: Optional[int],
+    owner_id: Optional[int] = None,
+) -> Optional[File]:
+    """1 個あたりの発注原価を変える。NULL で入れていない状態。"""
+    file = await get_file_by_id(db, file_id, project_id, owner_id)
+    if not file:
+        return None
+    file.cost_yen = cost_yen
+    await db.commit()
+    await db.refresh(file)
+    return file
+
+
 def display_name_with_extension(file: File, new_name: str) -> str:
     """表示名の拡張子を保存済み実ファイルの拡張子で守る。
 

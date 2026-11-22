@@ -18,3 +18,19 @@ test('広告: 配信コードが無い間は本番で枠を出さない（デモ
   assert.equal(adsEnabled({ VITE_AD_CLIENT: 'ca-pub-1' }), true)
   assert.equal(adsEnabled({ VITE_API: 'mock' }), true)
 })
+
+test('仮置き: ファイル未設定の景品は、同じガチャの組に「準備中」の行として入る（保存の対象にしない）', () => {
+  const p = { ...page([f(1, 1, '2026-11-01')]), pending_entries: [{ id: -7, original_name: 'サイン色紙', won_at: '2026-11-02', gacha_set_name: 'S1', gacha_set_id: 1, tag_id: null, tag_name: 'SSR' }] }
+  const g = groupItems(p)
+  assert.equal(g.length, 1)
+  const row = g[0].rows.find((r) => r.name === 'サイン色紙')!
+  assert.equal(row.pending, true)
+  assert.equal(row.text, null)
+  assert.equal(row.tag, 'SSR')
+  assert.equal(g[0].at, '2026-11-02')
+  assert.equal(g[0].rows.filter((r) => !r.pending).length, 1)
+})
+
+test('仮置き: 古い応答（pending_entries が無い）でも今まで通り', () => {
+  assert.deepEqual(groupItems(page([f(1, 1, '2026-11-01')])).map((x) => x.rows.length), [1])
+})

@@ -260,7 +260,7 @@ async def get_target_dl_page_data(
         # 保管したリスナーのリンクは止めたリンク。名前だけ返し、景品（テキストの本文を含む）は出さない（#121）
         return {
             "target_name": target.archived_name or target.name, "is_archived": True,
-            "files": [], "text_entries": [], "common_files": [], "common_text_entries": [],
+            "files": [], "text_entries": [], "pending_entries": [], "common_files": [], "common_text_entries": [],
             "total_files": 0, "total_size": 0,
         }
 
@@ -289,6 +289,7 @@ async def get_target_dl_page_data(
     seen_entries = set()
     files = []
     text_entries = []
+    pending_entries = []  # 仮置き（ファイル未設定）。古い読み手は知らない欄なので無視される
 
     for roll in rolls:
         prize = roll.prize
@@ -322,6 +323,27 @@ async def get_target_dl_page_data(
                 text_entries.append(entry)
             else:
                 files.append(entry)
+        elif prize.is_placeholder:
+            # 仮置き（ファイル未設定）の景品は名前と「準備中」で出す。ファイルを設定すると同じリンクで中身が出る
+            key = (roll.gacha_set_id, prize.tag_id, -prize.id)
+            if key in seen_entries:
+                continue
+            seen_entries.add(key)
+            pending_entries.append({
+                "id": -prize.id,
+                "original_name": prize.name,
+                "file_size": 0,
+                "mime_type": None,
+                "item_kind": None,
+                "won_at": roll.rolled_at,
+                "gacha_set_name": roll.gacha_set.name,
+                "gacha_set_id": roll.gacha_set.id,
+                "file_type": None,
+                "text_content": None,
+                "tag_id": tag_id,
+                "tag_name": tag_name,
+                "tag_color": tag_color,
+            })
         else:
             # ファイル未紐付けの非はずれ景品（名前のみ登録されたもの）も
             # テキスト項目として表示する。当たったのにDL一覧へ一切出ない
@@ -393,6 +415,7 @@ async def get_target_dl_page_data(
         "is_archived": target.is_archived,
         "files": files,
         "text_entries": text_entries,
+        "pending_entries": pending_entries,
         "common_files": common_files,
         "common_text_entries": common_text_entries,
         "total_files": len(unique_downloadable) + len(common_files),

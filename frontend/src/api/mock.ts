@@ -17,7 +17,7 @@ type DBSet = Omit<GachaSet, 'prizes' | 'roll_count' | 'has_rolls' | 'can_edit'>
 interface LocalReceive { listener_local_id: string; opened_at: string | null; project_name: string; streamer_name: string | null; target_name: string; items: { id: number; name: string; tag: string | null; color: string | null; set: string; set_id: number; at: string; lose: boolean; pity: boolean }[] }
 interface DB {
   v: 2; seq: number; session: number | null
-  users: { id: number; email: string; password: string; username: string | null }[]
+  users: { id: number; email: string; password: string; username: string | null; pt_yen_rate?: number | null }[]
   projects: { id: number; owner: number; name: string; description: string | null; status: string; created_at: string }[]
   files: FileItem[]; tags: PrizeTag[]; sets: DBSet[]; prizes: GachaPrize[]; targets: DBTarget[]; draws: DBDraw[]
   resets: { email: string; code: string; tries: number }[]
@@ -445,6 +445,16 @@ export const api: Api = {
     if (!f) throw new ApiError(404, 'ファイルが見つかりません')
     f.stock_quantity = stock; save(); return f
   },
+  async updateFileCost(pid, fid, cost) {
+    await wait(); if (pid != null) owned(pid)
+    const f = db.files.find((x) => x.id === fid && mineFile(x))
+    if (!f) throw new ApiError(404, 'ファイルが見つかりません')
+    f.cost_yen = cost; save(); return f
+  },
+  async setPtYenRate(rate) {
+    await wait(); const u = db.users.find((x) => x.id === me().id)!
+    u.pt_yen_rate = rate; save(); return { pt_yen_rate: rate }
+  },
   async updateFileKind(pid, fid, kind) {
     await wait(); if (pid != null) owned(pid)
     const f = db.files.find((x) => x.id === fid && mineFile(x))
@@ -645,14 +655,21 @@ export const api: Api = {
     const ds = db.draws.filter((d) => sets.some((s) => s.id === d.gacha_set_id))
     const today = new Date(); today.setHours(0, 0, 0, 0)
     const fs = db.files.filter((f) => f.project_id === pid)
+    const pt_total = ds.reduce((a, d) => a + d.pt_spent, 0)
+    const costOf = (id: number | null) => db.files.find((f) => f.id === db.prizes.find((p) => p.id === id)?.file_id)?.cost_yen ?? 0
+    const rate = db.users.find((u) => u.id === me().id)?.pt_yen_rate ?? null
+    const cy = ds.flatMap((d) => d.results).reduce((a, r) => a + costOf(r.prize_id), 0)
+    const sales = rate == null ? null : Math.round(pt_total * rate)
+    const cost = !db.files.some((f) => mineFile(f) && f.cost_yen != null) ? null
+      : { cost_yen: cy, pt_yen_rate: rate, sales_yen: sales, profit_yen: sales == null ? null : sales - cy, margin: sales ? Math.round(((sales - cy) / sales) * 1e4) / 1e4 : null }
     return { sets: sets.reduce((m, s) => ({ ...m, [s.status]: (m[s.status] ?? 0) + 1 }), {} as Record<string, number>), listeners: ts.length,
       unopened: ts.filter((t) => ds.some((d) => d.target_id === t.id && (!t.receive_last_opened_at || t.receive_last_opened_at < d.created_at))).length,
       files: fs.length, file_bytes: fs.reduce((a, f) => a + (f.file_size ?? 0), 0), out_of_stock: fs.filter((f) => f.stock_quantity === 0).length,
-      rolls_total: ds.reduce((a, d) => a + d.results.length, 0), rolls_today: ds.filter((d) => new Date(d.created_at) >= today).reduce((a, d) => a + d.results.length, 0), pt_total: ds.reduce((a, d) => a + d.pt_spent, 0) }
+      rolls_total: ds.reduce((a, d) => a + d.results.length, 0), rolls_today: ds.filter((d) => new Date(d.created_at) >= today).reduce((a, d) => a + d.results.length, 0), pt_total, cost }
   },
   async listPeople() {
     await wait()
-    return db.targets.filter((t) => !t.is_archived && db.projects.some((p) => p.id === t.project_id && p.owner === me().id)).map((t) => ({ id: t.id, name: t.name, is_archived: false, discord_channel_id: db.discord?.ch[t.id] ?? null, project_ids: [t.project_id], total_pt_spent: db.draws.filter((d) => d.target_id === t.id).reduce((a, d) => a + d.pt_spent, 0) }))
+    return db.targets.filter((t) => !t.is_archived && db.projects.some((p) => p.id === t.project_id && p.owner === me().id)).map((t) => ({ id: t.id, name: t.name, is_archived: false, discord_channel_id: db.discord?.ch[t.id] ?? null, project_ids: [t.project_id], total_pt_spent: db.draws.filter((d) => d.target_id === t.id).reduce((a, d) => a + d.pt_spent, 0), pt_balance: 0 }))
   },
   async createPerson() { await wait(); throw new ApiError(501, 'デモでは名簿だけの人を作れません') },
   // デモ: 人はリスナー 1 人ずつ（まとめる・人ごとのリンクはサーバーだけ）
@@ -663,7 +680,7 @@ export const api: Api = {
     owned(t.project_id)
     const p = db.projects.find((x) => x.id === t.project_id)!
     const pt = db.draws.filter((d) => d.target_id === t.id).reduce((a, d) => a + d.pt_spent, 0)
-    return { id, name: t.name, is_archived: t.is_archived, discord_channel_id: db.discord?.ch[t.id] ?? null, dl_url: dlUrl(t.dl_token), total_pt_spent: pt, total_pt_registered: 0,
+    return { id, name: t.name, is_archived: t.is_archived, discord_channel_id: db.discord?.ch[t.id] ?? null, dl_url: dlUrl(t.dl_token), total_pt_spent: pt, pt_balance: 0,
       participations: [{ target_id: t.id, project_id: p.id, project_name: p.name, is_archived: t.is_archived, dl_url: t.is_archived ? null : dlUrl(t.dl_token), prize_count: 0, total_pt_spent: pt, created_at: t.created_at }] }
   },
   async renamePerson(id, name) { const t = db.targets.find((x) => x.id === id); if (t) await api.renameTarget(t.project_id, id, name) },
@@ -674,6 +691,7 @@ export const api: Api = {
   async addPtEntry() { throw new ApiError(503, 'デモでは pt を登録できません') },
   async editPtEntry() { throw new ApiError(503, 'デモでは pt を登録できません') },
   async removePtEntry() { throw new ApiError(503, 'デモでは pt を登録できません') },
+  async ptBulk() { throw new ApiError(503, 'デモでは pt を登録できません') },
   async resolveShort(code) { return `/dl/${code}` }, // 見本に短いリンクは無い
   async personLinks() { throw new ApiError(404, '無効なダウンロードリンクです') },
   async createTarget(pid, name, discord) {

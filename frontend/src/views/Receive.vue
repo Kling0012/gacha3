@@ -170,21 +170,22 @@ const histTotal = computed(() => hist.value?.reduce((a, s) => a + s.total_rolls,
         <section v-for="g in shown" :key="g.key" class="section grp" :aria-labelledby="anchor(g.key)">
           <div class="row ghead">
             <h2 :id="anchor(g.key)" class="grow gname" tabindex="-1">{{ g.name }}<span class="muted num small"> · {{ g.rows.length }} 件<template v-if="g.at"> · {{ date(g.at) }}</template></span></h2>
-            <button v-if="g.set_id != null && g.rows.some((x) => x.text == null)" class="btn quiet gsave" type="button" :aria-label="`${g.name} を保存`" @click="save(`g${g.key}`, () => api.downloadZip(token, g.set_id!))"><span :key="st[`g${g.key}`] ?? 'idle'" class="morph"><Icon :name="st[`g${g.key}`] === 'done' ? 'check' : 'download'" size="sm" />{{ st[`g${g.key}`] === 'busy' ? '保存中…' : st[`g${g.key}`] === 'done' ? '保存済み' : '保存' }}</span></button>
+            <button v-if="g.set_id != null && g.rows.some((x) => x.text == null && !x.pending)" class="btn quiet gsave" type="button" :aria-label="`${g.name} を保存`" @click="save(`g${g.key}`, () => api.downloadZip(token, g.set_id!))"><span :key="st[`g${g.key}`] ?? 'idle'" class="morph"><Icon :name="st[`g${g.key}`] === 'done' ? 'check' : 'download'" size="sm" />{{ st[`g${g.key}`] === 'busy' ? '保存中…' : st[`g${g.key}`] === 'done' ? '保存済み' : '保存' }}</span></button>
           </div>
           <ul class="list">
               <li v-for="r in g.rows" :key="r.key" class="item">
                 <Rarity class="rar" :name="r.tag" :color="r.tag ? colors[r.tag] : null" />
-                <Icon :name="r.text == null ? kindIcon(r.mime) : isUrl(r.text) ? 'link' : 'text'" class="kind" />
+                <Icon :name="r.pending ? 'gift' : r.text == null ? kindIcon(r.mime) : isUrl(r.text) ? 'link' : 'text'" class="kind" />
                 <span class="grow">
                   <span class="title" :title="r.name">{{ r.text == null ? middleName(r.name) : r.name }}</span>
                   <span v-if="r.text != null && !isUrl(r.text) && r.text !== r.name" class="sub txt">{{ r.text }}</span>
                   <span v-else-if="r.size" class="sub num">{{ fmtSize(r.size) }}</span>
                 </span>
+                <span v-if="r.pending" class="badge">準備中</span>
                 <a v-if="r.text != null && isUrl(r.text)" class="btn quiet" :href="r.text" target="_blank" rel="noopener" :aria-label="`${r.name} を開く`"><Icon name="external" size="sm" />開く</a>
                 <button v-else-if="r.text != null" class="btn quiet" type="button" :aria-label="`${r.name} をコピー`" @click="copy(r)"><span :key="st[r.key] ?? 'idle'" class="morph"><Icon :name="st[r.key] === 'done' ? 'check' : 'copy'" size="sm" />{{ st[r.key] === 'done' ? 'コピー済み' : 'コピー' }}</span></button>
-                <button v-if="r.text == null && isRing(r)" class="btn quiet" type="button" :aria-label="`${r.name} を試着`" @click="tryOn(r)"><Icon name="user" size="sm" />試着</button>
-                <button v-if="r.text == null" class="btn quiet" type="button" :aria-label="`${r.name} を保存`" :aria-busy="st[r.key] === 'busy'" @click="save(r.key, () => api.downloadFile(token, r.id))"><span :key="st[r.key] ?? 'idle'" class="morph"><Icon :name="st[r.key] === 'done' ? 'check' : 'download'" size="sm" />{{ st[r.key] === 'busy' ? '保存中' : st[r.key] === 'done' ? '保存済み' : '保存' }}</span></button>
+                <button v-if="r.text == null && !r.pending && isRing(r)" class="btn quiet" type="button" :aria-label="`${r.name} を試着`" @click="tryOn(r)"><Icon name="user" size="sm" />試着</button>
+                <button v-if="r.text == null && !r.pending" class="btn quiet" type="button" :aria-label="`${r.name} を保存`" :aria-busy="st[r.key] === 'busy'" @click="save(r.key, () => api.downloadFile(token, r.id))"><span :key="st[r.key] ?? 'idle'" class="morph"><Icon :name="st[r.key] === 'done' ? 'check' : 'download'" size="sm" />{{ st[r.key] === 'busy' ? '保存中' : st[r.key] === 'done' ? '保存済み' : '保存' }}</span></button>
               </li>
           </ul>
           <details v-if="g.set_id != null && rateOf(g.set_id)" class="folds rates">

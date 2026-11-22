@@ -37,7 +37,8 @@ export interface ProjectDoc { format: 'gacha3-project'; version: number; project
 export interface FileItem {
   id: number; project_id: number | null; owner_id?: number | null; filename: string; original_name: string; file_size: number; mime_type: string | null
   uploaded_by: number; file_type: 'file' | 'text'; text_content: string | null; stock_quantity: number | null
-  /** 景品の種類。上げた時に縦横比から推定、null は未設定 */ item_kind?: ItemKind | null; created_at: Iso
+  /** 景品の種類。上げた時に縦横比から推定、null は未設定 */ item_kind?: ItemKind | null
+  /** 1 個あたりの発注原価（円）、null は入れていない（B-6） */ cost_yen?: number | null; created_at: Iso
 }
 export interface FileListSummary { total_files: number; uploaded_file_count: number; text_entry_count: number; total_bytes: number; unlimited_stock_count: number; out_of_stock_count: number }
 export interface FileList { items: FileItem[]; total: number; page: number; page_size: number; pages: number; summary: FileListSummary }
@@ -54,6 +55,7 @@ export interface GachaProgress { target_id: number | null; rolls: number; pt_spe
 export interface GachaPrize {
   id: number; gacha_set_id: number; name: string; description: string | null; weight: number; is_lose: boolean; lose_message: string | null
   file_id: number | null; tag_id: number | null; created_at: Iso; calculated_probability: number | null
+  /** 仮置き（ファイル未設定）。受け取りページでは名前と「準備中」 */ is_pending?: boolean
 }
 export interface GachaSet {
   id: number; project_id: number; name: string; description: string | null; draw_mode: DrawMode; probability_mode: ProbabilityMode
@@ -69,7 +71,7 @@ export type PrizePatch = Partial<PrizeCreate>
 
 // ---- 回す（仕様 3 章の本文。count・pt・haipos・comp）
 // target_id が null は試しでまだいない人（name で引く、D16）。本当に引くときは必ず ID
-export type RollBody = { target_id: number | null; name?: string } & ({ count: number; haipos?: boolean } | { pt: number; haipos?: boolean } | { haipos: true } | { comp: true })
+export type RollBody = { target_id: number | null; name?: string; use_balance?: boolean } & ({ count: number; haipos?: boolean } | { pt: number; haipos?: boolean } | { haipos: true } | { comp: true })
 export interface RollResult { roll_number: number; prize_id: number | null; prize_name: string; is_lose: boolean; file_id: number | null; lose_message: string | null; is_pity: boolean; pity_rule_index: number | null; tag: { id: number; name: string; color: string | null } | null }
 export interface RollItem { prize_id: number | null; prize_name: string; is_lose: boolean; file_id: number | null; lose_message: string | null; tag: RollResult['tag']; count: number; pity_count: number }
 export interface PityGrant { id: number; gacha_set_id: number; target_id: number; status: string; created_at: Iso | null }
@@ -78,6 +80,7 @@ export interface RollResponse {
   total_rolls: number; remaining_rolls: number | null; exhausted: boolean; items: RollItem[]; stock_out_prize_names: string[]
   draw_id: number | null; pt_spent: number; pt_leftover: number | null; paid_rolls: number; haipos_rolls: number; dl_url: string | null
   share_url?: string | null // 人に渡す短いリンク /s/…
+  balance_used?: number; balance_short?: number // 残高から消費した pt と足りなかった分（A-3）
 }
 
 // ---- リスナー（TargetResponse ＋ 仕様 #17・#27）
@@ -90,13 +93,19 @@ export interface Target {
 }
 /** 配信者全体のリスナー（人、D1）。project_ids は参加しているプロジェクト */
 /** ダッシュボードの数（設計案 6 章） */
-export interface Dashboard { sets: Record<string, number>; listeners: number; unopened: number; files: number; file_bytes: number; out_of_stock: number; rolls_total: number; rolls_today: number; pt_total: number }
-export interface Person { id: number; name: string; is_archived: boolean; discord_channel_id: string | null; project_ids: number[]; total_pt_spent: number }
+export interface Dashboard { sets: Record<string, number>; listeners: number; unopened: number; files: number; file_bytes: number; out_of_stock: number; rolls_total: number; rolls_today: number; pt_total: number; cost: DashboardCost | null }
+/** 発注原価と利益（B-6）。原価を 1 つも入れていなければ Dashboard.cost は null、率が空なら sales 以下が null */
+export interface DashboardCost { cost_yen: number; pt_yen_rate: number | null; sales_yen: number | null; profit_yen: number | null; margin: number | null }
+export interface Person { id: number; name: string; is_archived: boolean; discord_channel_id: string | null; project_ids: number[]; total_pt_spent: number; pt_balance: number }
 export interface Participation { target_id: number; project_id: number; project_name: string; is_archived: boolean; dl_url: string | null; share_url?: string | null; prize_count: number; total_pt_spent: number; created_at: Iso }
 /** 人の詳細（D1）。dl_url は人ごとの受け取りリンク（D2、全部のプロジェクト分） */
-export interface PersonDetail { id: number; name: string; is_archived: boolean; discord_channel_id: string | null; dl_url: string; share_url?: string | null; total_pt_spent: number; total_pt_registered: number; participations: Participation[] }
+export interface PersonDetail { id: number; name: string; is_archived: boolean; discord_channel_id: string | null; dl_url: string; share_url?: string | null; total_pt_spent: number; pt_balance: number; participations: Participation[] }
 /** メンバーに登録した pt（引いた分とは別、2026-11-22） */
-export interface PtEntry { id: number; occurred_at: string; pt: number; memo: string | null }
+/** draw_id は回したときの自動の消費。voided はその回を取り消した印（残高に数えない） */
+export interface PtEntry { id: number; occurred_at: string; pt: number; memo: string | null; draw_id?: number | null; voided?: boolean }
+/** 登録した結果。消費は残高を 0 にする所まで: short は足りなかった分、id が null は記録しなかった（残高 0） */
+export interface PtSaved { id: number | null; pt: number; short: number }
+export interface PtBulkResult { added: { listener_id: number; name: string; pt: number }[]; short: { listener_id: number; name: string; short: number }[]; errors: { line: number; text: string; reason: string }[] }
 export interface PtEntryBody { occurred_at: string; pt: number; memo: string | null }
 // ---- Discord の Bot（#113〜#116）
 /** つないだサーバー（配信者ごとに複数、2026-11-22） */
@@ -128,6 +137,8 @@ export interface HistoryItem {
   draw_ref?: string; voided?: boolean; target_name: string | null; gacha_set_id: number; gacha_set_name: string | null
   prize_id: number | null; prize_name: string | null; is_lose: boolean; is_pity: boolean; file_id: number | null; roll_number: number; rolled_at: Iso
   target_archived?: boolean // アーカイブした人（名前は元の名前、#131）
+  /** 新しい形の引きだけ: その回の pt・連数・残高から消費した pt（A-3） */
+  draw_pt?: number; draw_rolls?: number; balance_used?: number
 }
 export interface HistoryPage { items: HistoryItem[]; total: number; page: number; page_size: number; pages: number }
 /** 履歴から直す（A-1）: 1 回の引きの中身と操作の記録 */
@@ -145,7 +156,9 @@ export interface HistoryQuery { include_voided?: boolean; target_id?: number; ga
 export interface DLFile { id: number; original_name: string; file_size: number; mime_type: string | null; item_kind?: ItemKind | null; won_at: Iso | null; gacha_set_name: string | null; gacha_set_id: number | null; tag_id: number | null; tag_name: string | null; is_common: boolean; added_at: Iso | null }
 export interface DLText { id: number; original_name: string; text_content: string; won_at: Iso | null; gacha_set_name: string | null; gacha_set_id: number | null; tag_id: number | null; tag_name: string | null; is_common: boolean; added_at: Iso | null }
 export interface DLRate { gacha_set_id: number; tags: { name: string; color: string | null; percent: number }[]; prizes: { name: string; tag_name: string | null; tag_color: string | null; is_lose: boolean; percent: number }[] }
-export interface DLPage { target_name: string; is_archived: boolean; files: DLFile[]; text_entries: DLText[]; common_files: DLFile[]; common_text_entries: DLText[]; total_files: number; total_size: number; rates?: DLRate[] }
+/** 仮置きの景品（ファイル未設定）。名前と「準備中」だけを出す */
+export interface DLPending { id: number; original_name: string; won_at: Iso | null; gacha_set_name: string | null; gacha_set_id: number | null; tag_id: number | null; tag_name: string | null }
+export interface DLPage { target_name: string; is_archived: boolean; files: DLFile[]; text_entries: DLText[]; pending_entries?: DLPending[]; common_files: DLFile[]; common_text_entries: DLText[]; total_files: number; total_size: number; rates?: DLRate[] }
 /** 仕様 4 章: info に project_name・streamer_name を足す。 */
 export interface DownloadInfo { target_name: string; is_archived: boolean; message?: string; project_name: string | null; streamer_name: string | null; file_count?: number }
 export interface DLHistorySet { gacha_set_id: number; gacha_set_name: string; total_rolls: number; wins: number; loses: number; pity_count: number; rolls: { roll_number: number; prize_name: string; is_lose: boolean; is_pity: boolean; rolled_at: Iso }[]; next_offset?: number | null }
@@ -187,6 +200,8 @@ export interface Api {
   /** POST …/files/text */ createTextFile(pid: number | null, body: { label: string; content: string; stock_quantity?: number | null }): Promise<FileItem>
   /** PATCH …/files/{fid} */ renameFile(pid: number | null, fid: number, original_name: string): Promise<FileItem>
   /** PATCH …/files/{fid}/stock */ updateFileStock(pid: number | null, fid: number, stock_quantity: number | null): Promise<FileItem>
+  /** PATCH …/files/{fid}/cost */ updateFileCost(pid: number | null, fid: number, cost_yen: number | null): Promise<FileItem>
+  /** PATCH /api/me/pt-yen-rate（1pt の円、配信者ごと） */ setPtYenRate(pt_yen_rate: number | null): Promise<{ pt_yen_rate: number | null }>
   /** PATCH …/files/{fid}/kind */ updateFileKind(pid: number | null, fid: number, item_kind: ItemKind | null): Promise<FileItem>
   /** DELETE …/files/{fid} */ deleteFile(pid: number | null, fid: number): Promise<void>
   /** GET /api/files/{fid}/content（自分のライブラリの中身。お品書きの画像に使う） */ fileContent(fid: number): Promise<Blob>
@@ -226,8 +241,9 @@ export interface Api {
   archivePerson(id: number): Promise<void>
   restorePerson(id: number): Promise<void>
   /** GET /api/listeners/{lid}/pt-entries（新しい順） */ listPtEntries(lid: number): Promise<PtEntry[]>
-  addPtEntry(lid: number, body: PtEntryBody): Promise<PtEntry>
-  /** PUT /api/listeners/{lid}/pt-entries/{eid} */ editPtEntry(lid: number, eid: number, body: PtEntryBody): Promise<PtEntry>
+  addPtEntry(lid: number, body: PtEntryBody): Promise<PtSaved>
+  /** PUT /api/listeners/{lid}/pt-entries/{eid} */ editPtEntry(lid: number, eid: number, body: PtEntryBody): Promise<PtSaved>
+  /** POST /api/listeners/pt-bulk（1 行「名前 pt」、A-3） */ ptBulk(body: { text: string; occurred_at: string; memo: string | null }): Promise<PtBulkResult>
   removePtEntry(lid: number, eid: number): Promise<void>
   /** GET /api/s/{code}（ログイン不要）: 短いリンクの行き先（/dl/… か /dl/all/…） */ resolveShort(code: string): Promise<string>
   /** GET /api/dl-all/{token}（ログイン不要） */ personLinks(token: string): Promise<{ name: string; streamer_name: string | null; links: MyLink[] }>

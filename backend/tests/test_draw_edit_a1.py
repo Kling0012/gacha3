@@ -164,3 +164,18 @@ async def test_other_project_and_resend(client, db_session, test_user_token, tes
     monkeypatch.setattr(discord_bot, "send_if_set", fake)
     rr = await client.post(f"/api/projects/{pid}/draws/{ref}/resend", headers=h)
     assert rr.status_code == 200 and len(sent) == 1 and "2連" in sent[0]["embeds"][0]["title"]
+
+
+async def test_delete_set_and_project_after_edits(client, db_session, test_user_token, test_project, test_target):
+    """直した記録（gacha_draw_logs）があってもガチャ・プロジェクトを消せる（外部キーで止まらない）。"""
+    h = {"Authorization": f"Bearer {test_user_token}"}
+    pid, tid = test_project.id, test_target.id
+    sid, base, ids = await _setup(client, h, pid)
+    r = (await client.post(f"{base}/roll", json={"target_id": tid, "count": 2}, headers=h)).json()
+    await client.post(f"/api/projects/{pid}/draws/d{r['draw_id']}/void", headers=h)
+    sid2, base2, _ = await _setup(client, h, pid)
+    r2 = (await client.post(f"{base2}/roll", json={"target_id": tid, "count": 2}, headers=h)).json()
+    await client.post(f"/api/projects/{pid}/draws/d{r2['draw_id']}/void", headers=h)
+    assert (await client.delete(base, headers=h)).status_code in (200, 204)
+    assert (await client.delete(f"/api/projects/{pid}", headers=h)).status_code in (200, 204)
+    assert await db_session.scalar(select(func.count(GachaDrawLog.id))) == 0

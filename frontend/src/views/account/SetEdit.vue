@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import PasteRows from '../../components/PasteRows.vue'
 import { computed, ref, watch } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import BackLink from '../../components/BackLink.vue'
 import Icon from '../../components/Icon.vue'
 import Rarity from '../../components/Rarity.vue'
@@ -21,6 +21,7 @@ import { byRank, errText, modeLabel, num, optInt, rescale } from '../../componen
 
 const props = defineProps<{ pid: number; sid: number }>()
 const router = useRouter()
+const route = useRoute()
 
 const g = ref<GachaSet | null>(null)
 const tags = ref<PrizeTag[]>([])
@@ -37,6 +38,11 @@ const outCount = computed(() => (g.value?.prizes ?? []).filter((p) => p.file_id 
 const weightSum = computed(() => (g.value?.prizes ?? []).reduce((a, p) => a + p.weight, 0))
 function setWeight(p: GachaPrize, v: string) { const n = Math.max(0, Math.round(Number(v))); if (Number.isFinite(n) && n !== p.weight) void updatePrize(p, { weight: n }) }
 const picking = ref<number | 'new' | null>(null) // ファイルの添付（行ごとに 1 つだけ開く）
+// 仮置き（ファイル未設定）の景品だけに絞る。回す画面の「ファイル未設定の景品が N 個」から来たときは最初から絞る
+const pendingCount = computed(() => (g.value?.prizes ?? []).filter((p) => p.is_pending).length)
+const onlyPending = ref(route.query.pending === '1')
+const prizesShown = computed(() => (g.value?.prizes ?? []).filter((p) => !onlyPending.value || p.is_pending))
+watch(pendingCount, (n) => { if (!n) onlyPending.value = false })
 
 async function reload() {
   try { g.value = await api.getSet(props.pid, props.sid) } catch (e) { toast(errText(e, '読み込めませんでした')) }
@@ -315,17 +321,20 @@ async function del() {
       </div>
 
       <section class="section" aria-labelledby="prizes-h">
-        <h2 id="prizes-h">景品 <span class="num">{{ g.prizes.length }}</span></h2>
+        <div class="row phead">
+          <h2 id="prizes-h" class="grow">景品 <span class="num">{{ g.prizes.length }}</span></h2>
+          <label v-if="pendingCount" class="check small"><input v-model="onlyPending" type="checkbox" />ファイル未設定だけ<span class="num muted">{{ pendingCount }}</span></label>
+        </div>
         <div v-if="wide && g.prizes.length" class="q1">
           <div class="tablewrap">
             <table class="tbl">
               <caption class="sr-only">景品</caption>
               <thead><tr><th scope="col">レアリティ</th><th scope="col">景品</th><th scope="col">ファイル</th><th scope="col" class="r">重み</th><th scope="col" class="r">確率</th><th scope="col" class="r">在庫</th></tr></thead>
               <tbody>
-                <tr v-for="p in g.prizes" :key="p.id" :class="{ on: selId === p.id }">
+                <tr v-for="p in prizesShown" :key="p.id" :class="{ on: selId === p.id }">
                   <td><Rarity v-if="p.tag_id && tagMap.get(p.tag_id)" :name="tagMap.get(p.tag_id)!.name" :color="tagMap.get(p.tag_id)!.color" /><span v-else-if="p.is_lose" class="small muted">ハズレ</span></td>
                   <td class="nm" :title="p.name"><button class="linkbtn" type="button" :aria-pressed="selId === p.id" @click="selId = selId === p.id ? null : p.id">{{ p.name }}</button></td>
-                  <td class="small muted">{{ p.is_lose ? (p.lose_message ?? '') : fileName(p.file_id) ?? '—' }}</td>
+                  <td class="small muted"><span v-if="p.is_pending" class="badge">未設定</span><template v-else>{{ p.is_lose ? (p.lose_message ?? '') : fileName(p.file_id) ?? '—' }}</template></td>
                   <td class="r num">{{ num(p.weight) }}</td>
                   <td class="r num">{{ fmtRate(p.calculated_probability ?? 0) }}%</td>
                   <td class="r num" :class="{ warn: p.file_id && fileStock(p.file_id) === 0 }">{{ stockText(p.file_id) }}</td>
@@ -343,7 +352,7 @@ async function del() {
                 <option :value="LOSE">ハズレ</option>
               </select></label>
               <div v-if="!sel.is_lose" class="field">ファイル
-                <span class="row fl"><span class="grow small">{{ fileName(sel.file_id) ?? 'なし' }}</span>
+                <span class="row fl"><span class="grow small"><span v-if="sel.is_pending" class="badge">未設定</span><template v-else>{{ fileName(sel.file_id) ?? 'なし' }}</template></span>
                   <button class="btn quiet" type="button" :aria-expanded="picking === sel.id" :aria-controls="`pkd-${sel.id}`" @click="picking = picking === sel.id ? null : sel.id">{{ sel.file_id ? '変更' : '設定' }}</button></span>
               </div>
               <div v-if="picking === sel.id" :id="`pkd-${sel.id}`" class="stack">
@@ -359,7 +368,7 @@ async function del() {
           </aside>
         </div>
         <ul class="list">
-          <template v-for="p in (wide ? [] : g.prizes)" :key="p.id">
+          <template v-for="p in (wide ? [] : prizesShown)" :key="p.id">
             <li class="prize">
               <div class="line">
                 <select class="tag" :value="tagValue(p)" :aria-label="`${p.name} のレアリティ`" :style="{ '--c': p.tag_id ? tagMap.get(p.tag_id)?.color ?? undefined : undefined }" @change="setTag(p, val($event))">
@@ -372,8 +381,8 @@ async function del() {
                 <button class="btn icon quiet" type="button" :aria-label="`${p.name} を消す`" @click="removePrize(p)"><Icon name="x" /></button>
               </div>
               <button v-if="!p.is_lose" class="btn quiet attach" :class="{ none: !p.file_id }" type="button" :aria-expanded="picking === p.id" :aria-controls="`pk-${p.id}`"
-                :aria-label="`${p.name} のファイル: ${fileName(p.file_id) ?? 'なし'}`" @click="picking = picking === p.id ? null : p.id">
-                <Icon :name="p.file_id ? 'file' : 'plus'" size="sm" /><span class="fname">{{ fileName(p.file_id) ?? 'ファイル' }}</span>
+                :aria-label="`${p.name} のファイル: ${fileName(p.file_id) ?? (p.is_pending ? '未設定' : 'なし')}`" @click="picking = picking === p.id ? null : p.id">
+                <Icon :name="p.file_id ? 'file' : 'plus'" size="sm" /><span class="fname">{{ fileName(p.file_id) ?? 'ファイル' }}</span><span v-if="p.is_pending" class="badge" aria-hidden="true">未設定</span>
               </button>
             </li>
             <li v-if="picking === p.id" :id="`pk-${p.id}`" class="pick-row">
@@ -578,6 +587,9 @@ async function del() {
 </template>
 
 <style scoped>
+.phead { align-items: center; gap: var(--space-3); }
+.phead .check { gap: var(--space-2); }
+.attach .badge { margin-left: var(--space-2); }
 .q1 { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: var(--space-4); align-items: start; margin-bottom: var(--space-3); }
 .detail { position: sticky; top: 72px; display: grid; gap: var(--space-3); padding: var(--space-4); background: var(--color-card); border: 1px solid var(--color-border); border-radius: var(--radius-md); }
 .detail h3 { margin: 0; font-size: var(--text-md); overflow-wrap: anywhere; }

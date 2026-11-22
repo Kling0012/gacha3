@@ -8,7 +8,7 @@ from app.database import get_db
 from app.models.user import User
 from app.routers.auth import get_current_user
 from app.schemas.file import (
-    FileResponse, FileListResponse, FileListSummary, TextEntryCreate, FileStockUpdate, FileRename, FileKindUpdate,
+    FileResponse, FileListResponse, FileListSummary, TextEntryCreate, FileStockUpdate, FileRename, FileKindUpdate, FileCostUpdate,
     UploadEndpointResponse, ChunkedUploadCreate, ChunkedUploadSessionResponse,
 )
 from app.services.file_upload import (
@@ -18,6 +18,7 @@ from app.services.file_upload import (
     delete_file,
     update_file_stock,
     update_file_kind,
+    update_file_cost,
     rename_file,
     get_file_by_id,
 )
@@ -356,6 +357,26 @@ async def update_project_file_kind(
     return FileResponse.model_validate(file_record)
 
 
+@router.patch("/projects/{project_id}/files/{file_id}/cost", response_model=FileResponse)
+async def update_project_file_cost(
+    project_id: int,
+    file_id: int,
+    data: FileCostUpdate,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db)
+):
+    """1 個あたりの発注原価を変える（Project Admin only）。"""
+    if not await is_project_owner(db, current_user.id, project_id):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="この操作にはプロジェクト管理者権限が必要です"
+        )
+    file_record = await update_file_cost(db=db, file_id=file_id, project_id=project_id, cost_yen=data.cost_yen)
+    if not file_record:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="ファイルが見つかりません")
+    return FileResponse.model_validate(file_record)
+
+
 @router.delete("/projects/{project_id}/files/{file_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_project_file(
     project_id: int,
@@ -501,3 +522,17 @@ async def read_library_file(
     if not f or f.file_type != "file" or not f.file_path or not os.path.exists(f.file_path):
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="ファイルが見つかりません")
     return RawFile(path=f.file_path, media_type=f.mime_type or "application/octet-stream")
+
+
+@router.patch("/files/{file_id}/cost", response_model=FileResponse)
+async def update_library_file_cost(
+    file_id: int,
+    data: FileCostUpdate,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db)
+):
+    file_record = await update_file_cost(db=db, file_id=file_id, project_id=None,
+                                         cost_yen=data.cost_yen, owner_id=current_user.id)
+    if not file_record:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="ファイルが見つかりません")
+    return FileResponse.model_validate(file_record)

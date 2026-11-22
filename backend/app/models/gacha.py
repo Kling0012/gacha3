@@ -122,6 +122,9 @@ class GachaPrize(Base):
     is_lose = Column(Boolean, default=False, nullable=False)
     lose_message = Column(Text, nullable=True)  # Message shown when losing
     point_value = Column(Integer, default=0, nullable=False)
+    # 仮置き: ファイル無しで作った当たりの景品。ファイルが無い間、受け取りページで「準備中」と出す。
+    # 古い作りのファイル無しの景品は false のまま（見え方を変えない）
+    is_placeholder = Column(Boolean, default=False, nullable=False, server_default="false")
     created_at = Column(DateTime(timezone=True), server_default=func.now())
 
     # Relationships
@@ -134,6 +137,11 @@ class GachaPrize(Base):
     def has_file(self) -> bool:
         """Check if this prize has an associated file."""
         return not self.is_lose and self.file_id is not None
+
+    @property
+    def is_pending(self) -> bool:
+        """仮置きのまま（ファイルがまだ設定されていない）か。"""
+        return bool(self.is_placeholder) and not self.is_lose and self.file_id is None
 
 def __repr__(self):
           return f"<GachaPrize(id={self.id}, name={self.name}, weight={self.weight})>"

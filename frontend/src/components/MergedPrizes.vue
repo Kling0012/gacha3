@@ -12,7 +12,7 @@ import RingTry from './RingTry.vue'
 import { isRing } from '../domain/ringtry.ts'
 
 const props = defineProps<{ links: MyLink[] }>()
-interface Row { key: string; token: string; id: number; name: string; tag: string | null; color: string | null; text: string | null; mime: string | null; size: number | null; kind?: string | null; at: string | null; from: string }
+interface Row { key: string; token: string; id: number; name: string; tag: string | null; color: string | null; text: string | null; mime: string | null; size: number | null; kind?: string | null; at: string | null; from: string; pending?: boolean }
 const rows = ref<Row[] | null>(null)
 const failed = ref(0)
 const q = ref('')
@@ -28,6 +28,7 @@ watch(() => props.links.map((l) => l.dl_url).join(), async () => {
     const from = `${l.streamer_name ?? '配信者'} · ${l.project_name}`
     return [...p.files, ...p.common_files].map((f): Row => ({ key: `${token}:f${f.id}`, token, id: f.id, name: f.original_name, tag: f.tag_name, color: f.tag_name ? colors[f.tag_name] ?? null : null, text: null, mime: f.mime_type, size: f.file_size, kind: f.item_kind, at: f.won_at ?? f.added_at, from }))
       .concat([...p.text_entries, ...p.common_text_entries].map((t): Row => ({ key: `${token}:t${t.id}`, token, id: t.id, name: t.original_name, tag: t.tag_name, color: t.tag_name ? colors[t.tag_name] ?? null : null, text: t.text_content, mime: null, size: null, at: t.won_at ?? t.added_at, from })))
+      .concat((p.pending_entries ?? []).map((t): Row => ({ key: `${token}:p${t.id}`, token, id: t.id, name: t.original_name, tag: t.tag_name, color: t.tag_name ? colors[t.tag_name] ?? null : null, text: null, mime: null, size: null, at: t.won_at, from, pending: true })))
   }))
   failed.value = pages.filter((p) => p.status === 'rejected').length
   rows.value = pages.flatMap((p) => (p.status === 'fulfilled' ? p.value : [])).sort((a, b) => (b.at ?? '').localeCompare(a.at ?? ''))
@@ -55,12 +56,13 @@ const tryOn = (r: Row) => ringTry.value?.open(r.name, () => api.downloadFile(r.t
     <ul v-if="shown.length" class="list" aria-label="全部の景品">
       <li v-for="r in shown" :key="r.key" class="item">
         <Rarity class="rar" :name="r.tag" :color="r.color" />
-        <Icon :name="r.text == null ? kindIcon(r.mime) : isUrl(r.text) ? 'link' : 'text'" class="kind" />
+        <Icon :name="r.pending ? 'gift' : r.text == null ? kindIcon(r.mime) : isUrl(r.text) ? 'link' : 'text'" class="kind" />
         <span class="grow"><span class="title" :title="r.name">{{ r.text == null ? middleName(r.name) : r.name }}</span><span class="sub">{{ r.from }}</span></span>
+        <span v-if="r.pending" class="badge">準備中</span>
         <a v-if="r.text != null && isUrl(r.text)" class="btn quiet" :href="r.text" target="_blank" rel="noopener" :aria-label="`${r.name} を開く`"><Icon name="external" size="sm" />開く</a>
         <button v-else-if="r.text != null" class="btn quiet" type="button" :aria-label="`${r.name} をコピー`" @click="copy(r)"><span :key="st[r.key] ?? 'idle'" class="morph"><Icon :name="st[r.key] === 'done' ? 'check' : 'copy'" size="sm" />{{ st[r.key] === 'done' ? 'コピー済み' : 'コピー' }}</span></button>
-        <button v-if="r.text == null && isRing(r)" class="btn quiet" type="button" :aria-label="`${r.name} を試着`" @click="tryOn(r)"><Icon name="user" size="sm" />試着</button>
-        <button v-if="r.text == null" class="btn quiet" type="button" :aria-label="`${r.name} を保存`" :aria-busy="st[r.key] === 'busy'" @click="save(r)"><span :key="st[r.key] ?? 'idle'" class="morph"><Icon :name="st[r.key] === 'done' ? 'check' : 'download'" size="sm" />{{ st[r.key] === 'busy' ? '保存中' : st[r.key] === 'done' ? '保存済み' : '保存' }}</span></button>
+        <button v-if="r.text == null && !r.pending && isRing(r)" class="btn quiet" type="button" :aria-label="`${r.name} を試着`" @click="tryOn(r)"><Icon name="user" size="sm" />試着</button>
+        <button v-if="r.text == null && !r.pending" class="btn quiet" type="button" :aria-label="`${r.name} を保存`" :aria-busy="st[r.key] === 'busy'" @click="save(r)"><span :key="st[r.key] ?? 'idle'" class="morph"><Icon :name="st[r.key] === 'done' ? 'check' : 'download'" size="sm" />{{ st[r.key] === 'busy' ? '保存中' : st[r.key] === 'done' ? '保存済み' : '保存' }}</span></button>
       </li>
     </ul>
     <div v-else class="empty"><Icon name="inbox" /><p class="muted">まだありません</p></div>

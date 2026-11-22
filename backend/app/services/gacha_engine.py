@@ -251,7 +251,8 @@ async def copy_gacha_set(
             weight=prize.weight,
             is_lose=prize.is_lose,
             lose_message=prize.lose_message,
-            point_value=prize.point_value
+            point_value=prize.point_value,
+            is_placeholder=bool(prize.is_placeholder),
         )
         db.add(new_prize)
 
@@ -349,7 +350,7 @@ async def copy_gacha_set_across(
     for p in prizes:
         db.add(GachaPrize(gacha_set_id=new_set.id, file_id=file_map.get(p.file_id), tag_id=tag_map.get(p.tag_id),
                           name=p.name, description=p.description, weight=weights.get(p.id, p.weight), is_lose=p.is_lose,
-                          lose_message=p.lose_message, point_value=p.point_value))
+                          lose_message=p.lose_message, point_value=p.point_value, is_placeholder=bool(p.is_placeholder)))
     await db.commit()
     return await get_gacha_set_by_id(db, new_set.id)
 
@@ -518,7 +519,8 @@ async def add_gacha_prize(
         weight=weight,
         is_lose=is_lose,
         lose_message=lose_message,
-        point_value=point_value
+        point_value=point_value,
+        is_placeholder=(not is_lose and file_id is None),
     )
 
     db.add(prize)
@@ -590,6 +592,9 @@ async def delete_gacha_set(
 
     from sqlalchemy import delete as sa_delete
     from app.models.gacha import GachaDrawItem
+    from app.models.gacha import GachaDrawLog
+    # 履歴から直した記録（A-1）はこのガチャの引きを指しているので、先に消す
+    await db.execute(sa_delete(GachaDrawLog).where(GachaDrawLog.draw_id.in_(select(GachaDraw.id).where(GachaDraw.gacha_set_id == gacha_set_id))))
     await db.execute(sa_delete(GachaRoll).where(GachaRoll.gacha_set_id == gacha_set_id))
     await db.execute(sa_delete(GachaDrawItem).where(GachaDrawItem.gacha_set_id == gacha_set_id))
 
@@ -726,7 +731,7 @@ async def create_choice_pity_grant(
     prize = next(
         (
             prize for prize in gacha_set.prizes
-            if not prize.is_lose and prize.file_id is not None
+            if not prize.is_lose
             and (prize.file is None or prize.file.stock_quantity is None or prize.file.stock_quantity > 0)
         ),
         None,
@@ -787,20 +792,22 @@ async def choose_pity_grant(
         prize is None
         or prize.gacha_set_id != gacha_set_id
         or prize.is_lose
-        or prize.file_id is None
-        or prize.file is None
-        or prize.file.owner_id != await db.scalar(select(Project.created_by).where(Project.id == project_id))
+        or (prize.file_id is not None and (
+            prize.file is None
+            or prize.file.owner_id != await db.scalar(select(Project.created_by).where(Project.id == project_id))))
     ):
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="選択できない景品です")
 
-    file_result = await db.execute(
-        select(File).where(File.id == prize.file_id).with_for_update()
-    )
-    selected_file = file_result.scalar_one_or_none()
-    if selected_file is None or selected_file.stock_quantity is not None and selected_file.stock_quantity <= 0:
-        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="景品の在庫がありません")
-    if selected_file.stock_quantity is not None:
-        selected_file.stock_quantity -= 1
+    # 仮置き（ファイル未設定）の景品も選べる。在庫はファイルごとなので、ファイルがある時だけ数える
+    if prize.file_id is not None:
+        file_result = await db.execute(
+            select(File).where(File.id == prize.file_id).with_for_update()
+        )
+        selected_file = file_result.scalar_one_or_none()
+        if selected_file is None or selected_file.stock_quantity is not None and selected_file.stock_quantity <= 0:
+            raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="景品の在庫がありません")
+        if selected_file.stock_quantity is not None:
+            selected_file.stock_quantity -= 1
 
     grant.gacha_prize_id = prize_id
     grant.status = "granted"

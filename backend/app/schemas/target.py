@@ -129,12 +129,25 @@ class TargetDLTextEntryResponse(BaseModel):
     added_at: Optional[datetime] = None  # When common entry was added
 
 
+class TargetDLPendingResponse(BaseModel):
+    """仮置き（ファイル未設定）の景品。受け取りページでは名前と「準備中」だけを出す。"""
+    id: int  # -景品の id（ファイルの id と重ならない）
+    original_name: str
+    won_at: Optional[datetime] = None
+    gacha_set_name: Optional[str] = None
+    gacha_set_id: Optional[int] = None
+    tag_id: Optional[int] = None
+    tag_name: Optional[str] = None
+    tag_color: Optional[str] = None
+
+
 class TargetDLPageResponse(BaseModel):
     """Schema for target's download page."""
     target_name: str
     is_archived: bool
     files: List[TargetDLFileResponse]
     text_entries: List[TargetDLTextEntryResponse] = []
+    pending_entries: List[TargetDLPendingResponse] = []  # 仮置き（古い読み手は知らない欄なので無視される）
     common_files: List[TargetDLFileResponse] = []  # Common files (not from gacha)
     common_text_entries: List[TargetDLTextEntryResponse] = []  # Common text entries
     total_files: int

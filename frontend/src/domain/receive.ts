@@ -1,11 +1,12 @@
 // 受け取りページの並べ方（ガチャごとの組）。画面に依らない計算だけ。
-import type { DLFile, DLPage, DLText } from '../api/types.ts'
+import type { DLFile, DLPage, DLPending, DLText } from '../api/types.ts'
 
-export interface RecvRow { key: string; id: number; name: string; tag: string | null; size: number | null; mime: string | null; kind?: string | null; text: string | null }
+export interface RecvRow { key: string; id: number; name: string; tag: string | null; size: number | null; mime: string | null; kind?: string | null; text: string | null; pending?: boolean }
 export interface RecvGroup { key: string; set_id: number | null; name: string; at: string | null; rows: RecvRow[] }
 
 const fileRow = (g: string, f: DLFile): RecvRow => ({ key: `${g}:f${f.id}`, id: f.id, name: f.original_name, tag: f.tag_name, size: f.file_size, mime: f.mime_type, kind: f.item_kind, text: null })
 const textRow = (g: string, t: DLText): RecvRow => ({ key: `${g}:t${t.id}`, id: t.id, name: t.original_name, tag: t.tag_name, size: null, mime: null, text: t.text_content })
+const pendingRow = (g: string, t: DLPending): RecvRow => ({ key: `${g}:p${t.id}`, id: t.id, name: t.original_name, tag: t.tag_name, size: null, mime: null, text: null, pending: true })
 
 /** 個別にもらった物を先頭に、あとはガチャごと（最後に当てた日が新しい順）。 */
 export function groupItems(p: DLPage): RecvGroup[] {
@@ -13,7 +14,7 @@ export function groupItems(p: DLPage): RecvGroup[] {
   const common = [...p.common_files.map((f) => fileRow('c', f)), ...p.common_text_entries.map((t) => textRow('c', t))]
   if (common.length) out.push({ key: 'c', set_id: null, name: '個別にもらった物', at: null, rows: common })
   const sets = new Map<number, RecvGroup>()
-  const put = (x: DLFile | DLText, row: (g: string) => RecvRow) => {
+  const put = (x: DLFile | DLText | DLPending, row: (g: string) => RecvRow) => {
     const id = x.gacha_set_id ?? 0
     const g = sets.get(id) ?? { key: `s${id}`, set_id: x.gacha_set_id, name: x.gacha_set_name ?? 'ガチャ', at: null, rows: [] }
     g.rows.push(row(g.key))
@@ -22,6 +23,7 @@ export function groupItems(p: DLPage): RecvGroup[] {
   }
   for (const f of p.files) put(f, (k) => fileRow(k, f))
   for (const t of p.text_entries) put(t, (k) => textRow(k, t))
+  for (const t of p.pending_entries ?? []) put(t, (k) => pendingRow(k, t))
   return out.concat([...sets.values()].sort((a, b) => (b.at ?? '').localeCompare(a.at ?? '')))
 }
 

@@ -105,11 +105,11 @@ function ruleFromServer(r: BackRule, tags: PrizeTag[]): ServerPityRule {
   return { type: r.type as ServerPityRule['type'], n, quantity, reward, ...(r.type === 'per_draw' && r.include_haipos ? { include_haipos: true } : {}) }
 }
 
-function setFromServer(s: Json, tags: PrizeTag[]): GachaSet {
+export function setFromServer(s: Json, tags: PrizeTag[]): GachaSet {
   const prizes = ((s.prizes as Json[]) ?? []).map((p) => ({
     id: p.id, gacha_set_id: p.gacha_set_id, name: p.name, description: p.description ?? null, weight: p.weight, is_lose: p.is_lose,
     lose_message: p.lose_message ?? null, file_id: p.file_id ?? null, tag_id: p.tag_id ?? null, created_at: p.created_at,
-    calculated_probability: p.calculated_probability ?? null,
+    calculated_probability: p.calculated_probability ?? null, is_pending: p.is_pending === true,
   })) as GachaPrize[]
   const draw = s.draw_mode === 'exhaustible' ? 'exhaustible_set' : s.draw_mode
   return {
@@ -183,10 +183,11 @@ function rollOut(r: Json): RollResponse {
     exhausted: !!r.exhausted, items, stock_out_prize_names: (r.stock_out_prize_names as string[]) ?? [], draw_id: (r.draw_id as number) ?? null,
     pt_spent: (r.pt_spent as number) ?? 0, pt_leftover: (r.pt_leftover as number) ?? null, paid_rolls: (r.paid_rolls as number) ?? 0,
     haipos_rolls: (r.haipos_rolls as number) ?? 0, dl_url: abs(r.dl_url as string), share_url: abs(r.share_url as string),
+    balance_used: (r.balance_used as number) ?? 0, balance_short: (r.balance_short as number) ?? 0,
   }
 }
 function rollBody(b: RollBody): Json {
-  const who: Json = b.target_id == null ? { name: b.name ?? '' } : { target_id: b.target_id }
+  const who: Json = b.target_id == null ? { name: b.name ?? '' } : { target_id: b.target_id, ...(b.use_balance ? { use_balance: true } : {}) }
   if ('comp' in b) return { ...who, comp: true }
   if ('pt' in b) return { ...who, pt: b.pt, haipos: !!b.haipos }
   if ('count' in b) return { ...who, count: b.count, haipos: !!b.haipos }
@@ -292,6 +293,8 @@ export const http: Api = {
   createTextFile: (pid, body) => post(`${fbase(pid)}/text`, body),
   renameFile: (pid, fid, original_name) => patch(`${fbase(pid)}/${fid}`, { original_name }),
   updateFileStock: (pid, fid, stock_quantity) => patch(`${fbase(pid)}/${fid}/stock`, { stock_quantity }),
+  updateFileCost: (pid, fid, cost_yen) => patch(`${fbase(pid)}/${fid}/cost`, { cost_yen }),
+  setPtYenRate: (pt_yen_rate) => patch('/api/me/pt-yen-rate', { pt_yen_rate }),
   updateFileKind: (pid, fid, item_kind) => patch(`${fbase(pid)}/${fid}/kind`, { item_kind }),
   deleteFile: (pid, fid) => del(`${fbase(pid)}/${fid}`),
 
@@ -352,6 +355,7 @@ export const http: Api = {
   addPtEntry: (lid, body) => post(`/api/listeners/${lid}/pt-entries`, body),
   editPtEntry: (lid, eid, body) => req('PUT', `/api/listeners/${lid}/pt-entries/${eid}`, body),
   removePtEntry: (lid, eid) => del(`/api/listeners/${lid}/pt-entries/${eid}`),
+  ptBulk: (body) => post('/api/listeners/pt-bulk', body),
   async resolveShort(code) { return (await get<{ to: string }>(`/api/s/${encodeURIComponent(code)}`)).to },
   async personLinks(token) { const r = await get<{ name: string; streamer_name: string | null; links: MyLink[] }>(`/api/dl-all/${encodeURIComponent(token)}`); return { ...r, links: r.links.map((l) => ({ ...l, dl_url: abs(l.dl_url) })) } },
   // Discord の Bot
