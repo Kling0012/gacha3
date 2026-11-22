@@ -25,10 +25,12 @@ class User(Base):
     failed_login_attempts = Column(Integer, default=0, nullable=False)
     locked_until = Column(DateTime(timezone=True), nullable=True)
 
-    # Discord の Bot をつないだサーバーとチャンネルを作るカテゴリ（配信者に 1 つ、D3）
+    # Discord: 前の形（サーバー 1 つ）。今は discord_guilds（複数）が正、この 3 列は残しておくだけ（2026-11-22）
     discord_guild_id = Column(String(32), nullable=True)
     discord_guild_name = Column(String(100), nullable=True)
     discord_category_ids = Column(JSON, nullable=True)
+    # Discord に送る結果に受け取りリンクを付けるか（既定は付ける＝今まで通り）
+    discord_send_link = Column(Boolean, nullable=False, default=True, server_default="1")
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     updated_at = Column(DateTime(timezone=True), onupdate=func.now())
 

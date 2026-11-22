@@ -26,6 +26,7 @@ class Listener(Base):
     short_code = Column(String(16), unique=True, index=True, nullable=False, default=new_short_code)
     # Discord の送り先（人に付く、D3。サーバーは users の側）
     discord_channel_id = Column(String(32), nullable=True)
+    discord_guild_id = Column(String(32), nullable=True)  # そのチャンネルのサーバー（2026-11-22、前の行は空）
     discord_last_sent_at = Column(DateTime(timezone=True), nullable=True)
     discord_last_error = Column(String(200), nullable=True)
     is_archived = Column(Boolean, default=False, nullable=False)

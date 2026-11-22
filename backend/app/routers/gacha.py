@@ -924,7 +924,7 @@ async def roll_gacha_for_target(
     # リスナーの Discord に結果を送る（応答を返した後。失敗しても抽選は取り消さない）
     # Bot: リスナーを作るときに付けた個人チャンネルへ（#115）。試し引きは別の口なので送らない
     if target.listener_id and not target.is_archived and discord_bot.enabled():
-        background.add_task(discord_bot.send_if_set, project_id, target.id, discord.roll_message(result, discord.full_url(result["share_url"])))
+        background.add_task(discord_bot.send_if_set, project_id, target.id, discord.roll_message(result, discord.full_url(result["share_url"])), discord.roll_message(result, None))
 
     return _roll_out(result, detail)
 

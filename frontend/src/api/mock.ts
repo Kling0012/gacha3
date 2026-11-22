@@ -25,7 +25,7 @@ interface DB {
   links: (MyLink & { user_id: number; token: string })[]
   local: Record<string, LocalReceive>
   // デモの Discord（偽のサーバー。本物の Discord には何も送らない）。ch はリスナー（デモでは target）→ チャンネル
-  discord?: { guild: { id: string; name: string } | null; category_ids: string[]; chans: DiscordChannel[]; ch: Record<number, string> }
+  discord?: { guild: { id: string; name: string } | null; category_ids: string[]; chans: DiscordChannel[]; ch: Record<number, string>; send_link?: boolean; sent?: Record<number, string> }
 }
 
 const KEY = 'gachabox-demo:server:v2'
@@ -559,7 +559,9 @@ export const api: Api = {
   async discordState() {
     await wait(); me()
     const d = dsc()
-    return { enabled: true, guild: d.guild, invite_url: `${location.pathname}#/discord/callback?code=demo&state=demo`, can_create: !!d.guild && d.category_ids.length > 0 }
+    const cc = !!d.guild && d.category_ids.length > 0
+    return { enabled: true, guild: d.guild, invite_url: `${location.pathname}#/discord/callback?code=demo&state=demo`, can_create: cc,
+      guilds: d.guild ? [{ ...d.guild, category_ids: d.category_ids, can_create: cc }] : [], bot: { online: true, user: 'ガチャボックス' }, send_link: d.send_link !== false }
   },
   async discordLink(code) {
     await wait(); me()
@@ -583,6 +585,18 @@ export const api: Api = {
     if (body.category_ids.some((k) => !(k in D_CATS))) throw new ApiError(422, 'このサーバーのカテゴリを選んでください')
     d.category_ids = [...new Set(body.category_ids)]; save()
   },
+  async discordUnlinkGuild() { await wait(); me(); const d = dsc(); d.guild = null; d.category_ids = []; d.ch = {}; save() },
+  async saveDiscordPrefs(body) { await wait(); me(); dsc().send_link = body.send_link; save() },
+  async discordMembers() {
+    await wait(); const u = me(); const d = dsc()
+    return db.targets.filter((t) => !t.is_archived && db.projects.some((p) => p.id === t.project_id && p.owner === u.id)).map((t) => {
+      const cid = d.ch[t.id] ?? null; const c = d.chans.find((x) => x.id === cid)
+      return { id: t.id, name: t.name, channel_id: cid, channel_name: c?.name ?? null, guild_id: cid ? d.guild?.id ?? null : null, guild_name: cid ? d.guild?.name ?? null : null,
+        last_sent_at: d.sent?.[t.id] ?? null, last_error: cid === '53' ? 'Bot にこのチャンネルの権限がありません' : null }
+    })
+  },
+  async setMemberChannel(lid, discord) { await wait(); const t = db.targets.find((x) => x.id === lid); if (!t) throw new ApiError(404, 'メンバーが見つかりません'); dSet(t.id, discord, t.name) },
+  async testMember(lid) { await wait(); const d = dsc(); if (!d.ch[lid]) throw new ApiError(409, '送り先がありません'); (d.sent ??= {})[lid] = new Date().toISOString(); save(); return { ok: true, error: null } },
   async linkTargetChannel(pid, tid, discord) { await wait(); const t = targetOf(pid, tid); return dSet(t.id, discord, t.name) },
   async dashboard(pid) {
     await wait(); owned(pid)
