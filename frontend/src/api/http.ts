@@ -401,6 +401,8 @@ export const http: Api = {
   adminInvitations: () => get('/api/auth/admin/invitations'),
   async adminCreateInvitation(body) { return inviteUrl(await post('/api/auth/admin/invitations', body)) },
   adminDeleteInvitation: (id) => del(`/api/auth/admin/invitations/${id}`),
+  adminDiscord: () => get('/api/auth/admin/discord'),
+  adminSaveDiscord: (body) => req('PUT', '/api/auth/admin/discord', body),
 
   // 自分の景品
   async addMyLink(link) {

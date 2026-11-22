@@ -1,6 +1,6 @@
 """Discord の Bot で、リスナーの個人チャンネルへ結果を送る（#113〜#116）。
 
-トークン・client secret は settings だけで持ち、応答・ログ・例外の文に出さない。
+トークン・client id・client secret はサイト管理で入れた値か環境変数（services/site_secrets.get）。応答・ログ・例外の文に出さない。
 """
 import base64
 import hashlib
@@ -17,6 +17,7 @@ from urllib.parse import urlencode
 import httpx
 
 from app.config import settings
+from app.services import site_secrets
 
 log = logging.getLogger(__name__)
 
@@ -31,7 +32,7 @@ TEXT_CHANNEL, CATEGORY = 0, 4
 
 
 def enabled() -> bool:
-    return bool(settings.DISCORD_BOT_TOKEN and settings.DISCORD_CLIENT_ID and settings.DISCORD_CLIENT_SECRET)
+    return bool(site_secrets.get("discord_bot_token") and site_secrets.get("discord_client_id") and site_secrets.get("discord_client_secret"))
 
 
 def redirect_uri() -> str:
@@ -62,7 +63,7 @@ def read_state(state: str) -> Optional[dict]:
 
 def invite_url(project_id: Optional[int], user_id: int, manage_channels: bool = False) -> str:
     q = {
-        "client_id": settings.DISCORD_CLIENT_ID,
+        "client_id": site_secrets.get("discord_client_id"),
         "scope": "bot",
         "permissions": str(PERMISSIONS | (CREATE_PERMISSIONS if manage_channels else 0)),
         "response_type": "code",
@@ -76,11 +77,11 @@ async def _request(method: str, path: str, *, json_body=None, form=None, bot=Tru
     """Discord の API。(status, json)。通信の失敗は (0, None)。"""
     headers = {"User-Agent": "GachaBox (https://github.com/Kling0012/gacha3, 1)"}
     if bot:
-        headers["Authorization"] = f"Bot {settings.DISCORD_BOT_TOKEN}"
+        headers["Authorization"] = f"Bot {site_secrets.get('discord_bot_token')}"
     try:
         async with httpx.AsyncClient(timeout=8.0, follow_redirects=False) as c:
             r = await c.request(method, settings.DISCORD_API_BASE.rstrip("/") + path, headers=headers, json=json_body, data=form,
-                                auth=None if bot else (settings.DISCORD_CLIENT_ID, settings.DISCORD_CLIENT_SECRET))
+                                auth=None if bot else (site_secrets.get("discord_client_id"), site_secrets.get("discord_client_secret")))
         try:
             body = r.json()
         except ValueError:

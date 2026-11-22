@@ -13,6 +13,7 @@ from app.models.listener import Listener
 from app.models.receive_link import ViewerReceiveLink
 from app.models.invitation import InvitationToken
 from app.models.password_reset import PasswordResetToken
+from app.models.site_secret import SiteSecret
 
 __all__ = [
     "User",
@@ -34,4 +35,5 @@ __all__ = [
     "ViewerReceiveLink",
     "InvitationToken",
     "PasswordResetToken",
+    "SiteSecret",
 ]

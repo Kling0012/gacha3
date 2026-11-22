@@ -1,10 +1,11 @@
 <script setup lang="ts">
-// サイト管理（super_admin だけ）: 数・ユーザー（作る・権限・停止・容量と期限・パスワード・削除）・招待。
+// サイト管理（super_admin だけ）: 数・ユーザー（作る・権限・停止・容量と期限・パスワード・削除）・招待・Discord の Bot。
 import { computed, onMounted, ref } from 'vue'
 import BackLink from '../../components/BackLink.vue'
 import Icon from '../../components/Icon.vue'
 import LoadError from '../../components/account/LoadError.vue'
 import InviteManager from '../../components/account/InviteManager.vue'
+import DiscordSecrets from '../../components/account/DiscordSecrets.vue'
 import { api, type AdminStats, type AdminUser } from '../../api/index.ts'
 import { user } from '../../store/session.ts'
 import { toast } from '../../toast.ts'
@@ -141,6 +142,11 @@ function del(u: AdminUser) {
       <section class="section stack" aria-labelledby="i-h">
         <h2 id="i-h">招待</h2>
         <InviteManager admin />
+      </section>
+
+      <section class="section stack" aria-labelledby="d-h">
+        <h2 id="d-h">Discord</h2>
+        <DiscordSecrets />
       </section>
     </template>
   </main>

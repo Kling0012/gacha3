@@ -373,3 +373,34 @@ async def get_stats(
             "total": project_count
         }
     }
+
+
+# --- Discord の Bot の設定（2026-11-22）: 値は入れるだけ。応答は「入っているか」だけで、値は返さない ---
+class DiscordSecretsIn(BaseModel):
+    """空でない文字列は入れ替える。clear に挙げた鍵は画面の値を消して環境変数に戻す。書かない鍵はそのまま。"""
+    discord_bot_token: Optional[str] = None
+    discord_client_id: Optional[str] = None
+    discord_client_secret: Optional[str] = None
+    clear: List[str] = []
+
+
+@router.get("/discord")
+async def get_discord_secrets():
+    from app.services import site_secrets
+    return site_secrets.status()
+
+
+@router.put("/discord")
+async def put_discord_secrets(body: DiscordSecretsIn, db: AsyncSession = Depends(get_db)):
+    from app.services import site_secrets
+    values: dict = {}
+    for k in site_secrets.KEYS:
+        v = getattr(body, k)
+        if isinstance(v, str) and v.strip():
+            values[k] = v.strip()
+    for k in body.clear:
+        if k not in site_secrets.KEYS:
+            raise HTTPException(status_code=422, detail="消せない項目です")
+        values.setdefault(k, None)
+    await site_secrets.save(db, values)
+    return site_secrets.status()

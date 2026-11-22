@@ -1,6 +1,7 @@
 """
 FastAPI application entry point.
 """
+import asyncio
 import logging
 from fastapi import Depends, FastAPI, Request, status
 from fastapi.middleware.cors import CORSMiddleware
@@ -76,7 +77,11 @@ async def lifespan(app: FastAPI):
     # Startup
     logger.info("Starting up...")
     # Database tables will be created by Alembic migrations
+    # サイト管理で入れた秘密の設定（Discord のトークンなど）を読み、数秒おきに読み直す
+    from app.services import site_secrets
+    secrets_task = asyncio.create_task(site_secrets.refresh_loop())
     yield
+    secrets_task.cancel()
     # Shutdown
     logger.info("Shutting down...")
 

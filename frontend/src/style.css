@@ -331,6 +331,8 @@ details.fold > .body .row { flex-wrap: wrap; }
   .with-side { padding-left: 232px; }
   .with-side .actionbar { left: 232px; }
   .with-side .page.has-nav { padding-bottom: calc(var(--space-8) + env(safe-area-inset-bottom)); }
+  /* アカウントは左のメニューの下にあるので、見出しの横には出さない */
+  .with-side .bar .acct { display: none; }
 }
 
 /* 道具の帯・表・状態の帯（設計案 6 章「専門的な道具の方向」） */

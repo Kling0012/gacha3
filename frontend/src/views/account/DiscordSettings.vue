@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // Discord の Bot の設定（#113・#116）: 配信者全体の 1 ページ（/discord、2026-11-22）。Bot の招待と、リスナーの個人チャンネルを新しく作るカテゴリの選択だけ。
+// メニューには Bot の無いサイトでも出し、そのときは準備中とだけ出す（利用者 2026-11-22 18:08）。
 import { computed, onMounted, ref } from 'vue'
-import BackLink from '../../components/BackLink.vue'
 import Icon from '../../components/Icon.vue'
 import LoadError from '../../components/account/LoadError.vue'
 import { api, type DiscordChannels, type DiscordState } from '../../api/index.ts'
@@ -41,9 +41,8 @@ async function unlink() {
 </script>
 
 <template>
-  <main id="main" class="page" tabindex="-1">
+  <main id="main" class="page has-nav" tabindex="-1">
     <header class="bar">
-      <BackLink to="/p" label="プロジェクトへ" />
       <h1>Discord</h1>
     </header>
 
@@ -51,7 +50,7 @@ async function unlink() {
     <template v-else-if="st">
       <section class="section stack" aria-labelledby="bot-h">
         <h2 id="bot-h" class="sr-only">Bot</h2>
-        <div v-if="!st.enabled" class="empty"><Icon name="lock" /><p>Discord の Bot は準備中です</p></div>
+        <div v-if="!st.enabled" class="empty"><Icon name="lock" /><p>準備中です</p></div>
         <template v-else-if="!st.guild">
           <p>特典配布用のサーバーに Bot を招待すると、リスナーを作るときに送り先のチャンネルを付けられます。回した結果と受け取りリンクがそこに届きます。</p>
           <a class="btn primary block" :href="st.invite_url!"><Icon name="external" size="sm" />Bot をサーバーに招待</a>
