@@ -6,7 +6,8 @@ import Icon from './Icon.vue'
 import { nameKey, sameName, searchNames } from '../domain/names.ts'
 
 type Item = { id: string | number; name: string; sub?: string }
-const props = defineProps<{ items: Item[]; busy?: boolean; error?: string; hint?: string }>()
+// inline: 作るボタンを出さず「新しいリスナー」と示すだけ（主ボタンが「作って引く」になる、D16）
+const props = defineProps<{ items: Item[]; busy?: boolean; error?: string; hint?: string; inline?: boolean }>()
 const query = defineModel<string>('query', { default: '' })
 const selected = defineModel<string | number | null>('selected', { default: null })
 const emit = defineEmits<{ create: [name: string] }>()
@@ -42,7 +43,8 @@ function onEnter() { if (!current.value && matches.value.length === 1) pick(matc
       <li v-for="x in matches" :key="x.id"><button class="lp-item" type="button" @click="pick(x)">{{ x.name }}<span v-if="x.sub" class="lp-sub">{{ x.sub }}</span></button></li>
     </ul>
     <div v-if="canCreate" class="lp-new">
-      <button class="btn" type="button" :disabled="busy" @click="emit('create', query)"><Icon name="plus" size="sm" />「{{ query }}」を新しく作る</button>
+      <span v-if="inline" class="lp-newtag small"><Icon name="plus" size="sm" />新しいリスナー</span>
+      <button v-else class="btn" type="button" :disabled="busy" @click="emit('create', query)"><Icon name="plus" size="sm" />「{{ query }}」を新しく作る</button>
       <slot name="create" />
     </div>
   </div>
@@ -57,4 +59,5 @@ function onEnter() { if (!current.value && matches.value.length === 1) pick(matc
 .lp-cur { display: inline-flex; align-items: center; gap: 4px; font-weight: 600; color: var(--color-foreground); }
 .lp-new { display: grid; gap: var(--space-2); margin-top: var(--space-1); }
 .lp-new > .btn { justify-self: start; }
+.lp-newtag { display: inline-flex; align-items: center; gap: 4px; font-weight: 600; color: var(--color-muted-foreground); }
 </style>

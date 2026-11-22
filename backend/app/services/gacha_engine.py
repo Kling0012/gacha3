@@ -1093,9 +1093,12 @@ async def roll_gacha(
     pt_on_first_roll: bool = False,
     draw_kind: str = "normal",
     pt_leftover: Optional[int] = None,
+    test_name: Optional[str] = None,
 ) -> dict:
     """
     Roll gacha for a target.
+
+    is_test で target_id が None なら、まだいないリスナー（test_name）として試しに引く（D16。何も作らない・書かない）。
 
     Supports three draw modes:
     - repeatable: Normal gacha, prizes can repeat
@@ -1151,7 +1154,11 @@ async def roll_gacha(
             pass  # SQLite or unsupported driver — skip advisory lock
 
     # Get target
-    target = await db.get(Target, target_id)
+    if target_id is None and is_test:
+        # まだいない人の試し: 持っている物・天井の累計は 0 として引く（target_id IS NULL の行は無い）
+        target = Target(name=(test_name or "").strip() or "試し", project_id=gacha_set.project_id, is_archived=False)
+    else:
+        target = await db.get(Target, target_id)
     if not target or target.project_id != gacha_set.project_id:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,

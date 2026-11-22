@@ -107,7 +107,9 @@ function toLocal(s: DBSet): { ws: Workspace; g: Gacha } {
 
 function doRoll(pid: number, sid: number, body: RollBody, write: boolean): RollResponse {
   const s = setOf(pid, sid)
-  const t = targetOf(pid, body.target_id)
+  // 試しでまだいない人（D16）: 何も作らない仮の人
+  if (body.target_id == null && write) throw new ApiError(400, 'リスナーを選んでください')
+  const t = body.target_id == null ? { id: -1, name: body.name?.trim() || '試し', is_archived: false, dl_token: '' } : targetOf(pid, body.target_id)
   if (t.is_archived) throw new ApiError(400, 'アーカイブされた対象者では回せません')
   if (s.status === 'distributed') throw new ApiError(400, 'このガチャは終了しています')
   const { ws, g } = toLocal(s)
