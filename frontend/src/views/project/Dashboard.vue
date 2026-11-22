@@ -46,7 +46,8 @@ async function saveRate() {
         <li v-if="d.cost"><RouterLink to="/files"><span class="k">発注原価</span><span class="v num">{{ yen(d.cost.cost_yen) }}</span></RouterLink></li>
         <template v-if="d.cost?.sales_yen != null">
           <li><RouterLink :to="`/p/${pid}/history`"><span class="k">売上</span><span class="v num">{{ yen(d.cost.sales_yen) }}</span></RouterLink></li>
-          <li><RouterLink :to="`/p/${pid}/history`"><span class="k">利益</span><span class="v num">{{ yen(d.cost.profit_yen!) }}<small v-if="d.cost.margin != null"> · {{ Math.round(d.cost.margin * 1000) / 10 }}%</small></span></RouterLink></li>
+          <li><RouterLink :to="`/p/${pid}/history`"><span class="k">利益</span><span class="v num">{{ yen(d.cost.profit_yen!) }}</span></RouterLink></li>
+          <li v-if="d.cost.margin != null"><RouterLink :to="`/p/${pid}/history`"><span class="k">利益率</span><span class="v num">{{ Math.round(d.cost.margin * 1000) / 10 }}%</span></RouterLink></li>
         </template>
       </ul>
       <details v-if="d.cost" class="fold">
