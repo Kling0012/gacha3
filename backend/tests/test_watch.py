@@ -98,3 +98,27 @@ def test_payload_is_summary_only():
     p = watch.payload({"target_name": "あお", "gacha_set_name": "G", "dl_url": "/dl/x", "share_url": "/s/y"}, items)
     assert p == {"type": "roll", "member": "あお", "gacha": "G", "rolls": 9999, "items": [
         {"prize_id": 1, "prize_name": "壁紙", "is_lose": False, "tag": items[0]["tag"], "count": 9999, "pity_count": 1}]}
+
+
+async def test_events_stream_resumes_and_ends(client, test_user_token, test_project, mem):
+    """SSE の口: Last-Event-ID の続きから出し、回すたびに 1 件、止めたら end を送って閉じる。"""
+    h = {"Authorization": f"Bearer {test_user_token}"}
+    pid = test_project.id
+    sid = await _setup_roll(client, h, pid)
+    tid = (await client.post(f"/api/projects/{pid}/targets", json={"name": "みるく"}, headers=h)).json()["id"]
+    roll = f"/api/projects/{pid}/gacha-sets/{sid}/roll"
+    code = (await client.put(f"/api/projects/{pid}/watch", json={"on": True}, headers=h)).json()["code"]
+    await client.post(roll, json={"target_id": tid, "count": 1}, headers=h)  # id 1: 見た分
+
+    async def later():
+        await asyncio.sleep(0.2)
+        await client.post(roll, json={"target_id": tid, "count": 2}, headers=h)
+        await client.put(f"/api/projects/{pid}/watch", json={"on": False}, headers=h)
+    task = asyncio.create_task(later())
+    res = await asyncio.wait_for(client.get(f"/api/public/watch/{code}/events", headers={"Last-Event-ID": "1"}), 5)
+    await task
+    assert res.headers["content-type"].startswith("text/event-stream")
+    blocks = [b for b in res.text.split("\n\n") if b]
+    assert blocks[0] == "retry: 3000"
+    assert blocks[1].startswith("id: 2\ndata: ") and json.loads(blocks[1].split("data: ", 1)[1])["rolls"] == 2
+    assert blocks[2] == 'data: {"type": "end"}' and len(blocks) == 3
