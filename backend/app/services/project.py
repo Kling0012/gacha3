@@ -601,6 +601,11 @@ async def delete_project(
     )
     gacha_set_ids = [row[0] for row in gacha_set_ids_result.fetchall()]
 
+    # 履歴から直した記録（A-1）は引き・プロジェクトを指しているので、先に消す
+    from sqlalchemy import delete as _del
+    from app.models.gacha import GachaDrawLog
+    await db.execute(_del(GachaDrawLog).where(GachaDrawLog.project_id == project_id))
+
     if gacha_set_ids:
         # 2. Delete pity grants and get all prize IDs for deletion reference
         pity_grants = await db.execute(

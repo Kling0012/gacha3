@@ -212,6 +212,8 @@ async def delete_user(
         gacha_set_ids = [row[0] for row in gs_result.fetchall()]
 
         if gacha_set_ids:
+            from app.models.gacha import GachaDrawLog
+            await db.execute(sa_delete(GachaDrawLog).where(GachaDrawLog.project_id.in_(project_ids)))
             await db.execute(sa_delete(GachaRoll).where(GachaRoll.gacha_set_id.in_(gacha_set_ids)))
             await db.execute(sa_delete(GachaDrawItem).where(GachaDrawItem.gacha_set_id.in_(gacha_set_ids)))
             await db.execute(sa_delete(GachaDraw).where(GachaDraw.gacha_set_id.in_(gacha_set_ids)))
