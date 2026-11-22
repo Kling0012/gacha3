@@ -8,7 +8,7 @@ from pydantic import BaseModel, Field, field_validator
 
 
 # 景品の種類。推定の表は frontend/src/domain/prizeKind.ts（値はここと揃える）
-ItemKind = Literal['icon_ring', 'icon', 'wallpaper', 'header', 'other']
+ItemKind = Literal['icon_ring', 'wallpaper', 'header', 'print', 'other']
 
 
 class FileResponse(BaseModel):
