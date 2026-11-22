@@ -27,16 +27,16 @@ export function cardRows(rows: CardInput['rows'], max = CARD_MAX_ROWS): CardRow[
   return out
 }
 
-const FONT = '"Hiragino Sans","Hiragino Kaku Gothic ProN","Noto Sans JP","Yu Gothic UI",system-ui,sans-serif'
+export const FONT = '"Hiragino Sans","Hiragino Kaku Gothic ProN","Noto Sans JP","Yu Gothic UI",system-ui,sans-serif'
 const W = 1080, PAD = 64, ROW = 84
 
-function fit(ctx: CanvasRenderingContext2D, s: string, w: number): string {
+export function fit(ctx: CanvasRenderingContext2D, s: string, w: number): string {
   if (ctx.measureText(s).width <= w) return s
   let t = s
   while (t.length > 1 && ctx.measureText(t + '…').width > w) t = t.slice(0, -1)
   return t + '…'
 }
-function round(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number) {
+export function round(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number) {
   ctx.beginPath(); ctx.roundRect(x, y, w, h, r)
 }
 

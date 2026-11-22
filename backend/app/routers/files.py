@@ -19,6 +19,7 @@ from app.services.file_upload import (
     update_file_stock,
     update_file_kind,
     rename_file,
+    get_file_by_id,
 )
 from app.services.chunked_upload import (
     cleanup_expired_sessions,
@@ -485,3 +486,18 @@ async def delete_library_file(
 ):
     if not await delete_file(db, file_id, None, owner_id=current_user.id):
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="ファイルが見つかりません")
+
+
+@router.get("/files/{file_id}/content")
+async def read_library_file(
+    file_id: int,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db)
+):
+    """自分のライブラリのファイルの中身（お品書きの画像をブラウザで作るため。サーバーは画像を作らない）。"""
+    import os
+    from fastapi.responses import FileResponse as RawFile
+    f = await get_file_by_id(db, file_id, owner_id=current_user.id)
+    if not f or f.file_type != "file" or not f.file_path or not os.path.exists(f.file_path):
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="ファイルが見つかりません")
+    return RawFile(path=f.file_path, media_type=f.mime_type or "application/octet-stream")

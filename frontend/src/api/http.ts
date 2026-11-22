@@ -269,6 +269,7 @@ export const http: Api = {
 
   // 景品のファイル
   listFiles: (pid, q = {}) => get(`${fbase(pid)}${qs(q)}`),
+  fileContent: async (fid) => (await blobOf(`/api/files/${fid}/content`, 'file')).blob,
   // 分割で上げる（1 回 100MB の上限を越える物も上がる。かけらは 3 本ずつ、失敗はやり直す）
   async uploadFile(pid, file, stock_quantity = null, item_kind = null) {
     const s = await post<Session>(`${fbase(pid)}/uploads`, { filename: file.name, size: file.size, content_type: file.type || null, stock_quantity, item_kind })
