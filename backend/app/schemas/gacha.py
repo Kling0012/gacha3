@@ -230,6 +230,17 @@ class GachaSetCopyResponse(BaseModel):
 
 # ============== Gacha Roll Schemas ==============
 
+class GachaTestRollRequest(BaseModel):
+    """試しに引く（D16）。target_id が無ければ name のまだいない人として引く（何も作らない）。"""
+    target_id: Optional[int] = None
+    name: Optional[str] = Field(None, max_length=40)
+    count: Optional[int] = Field(None, ge=1, le=1000)
+    pt: Optional[int] = Field(None, ge=1, le=10_000_000)
+    is_free_draw: bool = False
+    haipos: bool = False
+    comp: bool = False
+
+
 class GachaRollRequest(BaseModel):
     """Schema for gacha roll request."""
     target_id: int = Field(..., description="対象者ID")
@@ -311,7 +322,7 @@ class GachaPityGrantChooseResponse(BaseModel):
 
 class GachaRollResponse(BaseModel):
     """Schema for gacha roll response."""
-    target_id: int
+    target_id: Optional[int] = None  # 試しでまだいない人（D16）は None
     target_name: str
     dl_url: Optional[str] = None  # 受け取りリンク（試し回し・アーカイブ済みは None）
     gacha_set_id: int

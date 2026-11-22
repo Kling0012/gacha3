@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { nameKey, sameName } from '../../domain/names.ts'
+import { drawLabel as labelFor } from '../../domain/runLabel.ts'
 import { computed, nextTick, ref, watch } from 'vue'
 import BackLink from '../../components/BackLink.vue'
 import Icon from '../../components/Icon.vue'
@@ -65,6 +67,7 @@ const remaining = computed(() => (!g.value || g.value.draw_mode === 'repeatable'
 const quick = computed(() => [...new Set([1, 10, 11, ...(g.value?.bundles ?? []).map((b) => b.rolls)])].sort((a, b) => a - b).slice(0, 6))
 // 記録される pt（1 回の値段×連数、まとめ買いがあれば一番安い組み合わせ）
 const cost = computed(() => (g.value && count.value ? costForRolls(count.value, g.value.pt_per_roll, g.value.bundles) : 0))
+const canDrawCount = computed(() => mode.value === 'comp' || (count.value ?? 0) >= 1 || haipos.value)
 const canDraw = computed(() => {
   if (!g.value || !(target.value || person.value) || !g.value.prizes.length) return false
   if (mode.value === 'comp') return true
@@ -99,11 +102,35 @@ async function createListener(n: string) {
   } catch (e) { nameError.value = errText(e, '作れませんでした') } finally { creating.value = false }
 }
 
+// まだいない名前（D16）: 主ボタンが「「◯◯」を作って引く」。試しのときは作らずにその名前で引く
+const newName = computed(() => (!target.value && !person.value && nameKey(name.value) && !sameName(pickItems.value, name.value) ? name.value.trim() : ''))
+const drawLabel = computed(() => labelFor(newName.value, trial.value))
+
+// 試しでまだいない人（作らない、何も書かない）
+async function testNew() {
+  if (!g.value) return
+  busy.value = true
+  try {
+    const body: RollBody = mode.value === 'comp' ? { target_id: null, name: newName.value, comp: true } : count.value ? { target_id: null, name: newName.value, count: count.value, haipos: haipos.value } : { target_id: null, name: newName.value, haipos: true }
+    const res = await api.testRoll(props.pid, props.sid, body)
+    shown.value = { res, trial: true, owned: new Set(), at: new Date().toISOString(), comp: mode.value === 'comp' }
+    void nextTick(() => resultEl.value?.focus())
+  } catch (e) { error.value = errText(e, '引けませんでした') } finally { busy.value = false }
+}
+
 async function draw() {
   error.value = ''; nameError.value = ''
-  if (!g.value || busy.value) return
+  if (!g.value || busy.value || creating.value) return
+  if (newName.value) {
+    if (!canDrawCount.value) { error.value = '連数を入れてください'; return }
+    if (!trial.value) {
+      await createListener(newName.value)
+      if (!target.value) return
+    }
+  }
   let t = target.value
   const joining = !t ? person.value : null
+  if (!t && !joining && newName.value && trial.value) return void testNew()
   if (!t && !joining) { nameError.value = name.value.trim() ? 'リスナーを選ぶか、新しく作ってください' : 'リスナーの名前を入れてください'; return }
   if (!canDraw.value) { error.value = '連数を入れてください'; return }
   // 試しは記録しないので、まだこのプロジェクトにいない人の参加も作らない
@@ -203,8 +230,8 @@ const lineHint = computed(() => [remaining.value != null ? `残り ${num(remaini
     <div v-else-if="g.status === 'distributed'" class="empty"><Icon name="box" /><p>このガチャは終えました</p><RouterLink class="btn" :to="`/p/${pid}/g/${sid}`">ガチャの中身へ</RouterLink></div>
 
     <form v-if="g && g.prizes.length && g.status !== 'distributed'" id="draw-form" class="stack" novalidate @submit.prevent="draw">
-      <ListenerPicker v-model:query="name" v-model:selected="targetId" :items="pickItems" :busy="creating" :error="nameError" :hint="lineHint" @create="createListener">
-        <template #create><DiscordPick v-if="bot" v-model="dpick" :pid="pid" :can-create="!!dstate?.can_create" :name="name" /></template>
+      <ListenerPicker v-model:query="name" v-model:selected="targetId" :items="pickItems" :busy="creating" :error="nameError" :hint="lineHint" inline @create="createListener">
+        <template #create><DiscordPick v-if="bot && !trial" v-model="dpick" :pid="pid" :can-create="!!dstate?.can_create" :name="name" compact /></template>
       </ListenerPicker>
 
       <fieldset v-if="g.comp_pt != null" class="seg" aria-label="引き方">
@@ -268,11 +295,11 @@ const lineHint = computed(() => [remaining.value != null ? `残り ${num(remaini
         <p id="conv" class="conv num" aria-live="polite">
           <template v-if="mode === 'comp'"><strong>当たり {{ g.prizes.filter((p) => !p.is_lose).length }} 個</strong><span class="muted"> · {{ num(g.comp_pt ?? 0) }}pt</span></template>
           <template v-else-if="count"><strong>{{ count }}連</strong><span v-if="cost" class="muted"> · {{ num(cost) }}pt</span></template>
-          <span v-else class="muted">{{ target ? '連数を入れる' : 'リスナーを選ぶ' }}</span>
+          <span v-else class="muted">{{ target || newName ? '連数を入れる' : 'リスナーを選ぶ' }}</span>
           <template v-if="haipos && mode !== 'comp'"><span class="muted"> + 配ポス {{ g.haipos_free_rolls }}回</span></template>
         </p>
         <p class="err" role="alert"><template v-if="error"><Icon name="alert" size="sm" />{{ error }}</template></p>
-        <button class="btn primary big" type="submit" form="draw-form" :disabled="busy || !(target || person)" :aria-busy="busy">{{ busy ? '引いています…' : '引く' }}</button>
+        <button class="btn primary big" type="submit" form="draw-form" :disabled="busy || creating || !(target || person || newName)" :aria-busy="busy">{{ busy || creating ? '引いています…' : drawLabel }}</button>
       </div>
     </div>
   </main>
