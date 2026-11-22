@@ -1,7 +1,6 @@
 <script setup lang="ts">
 // サイト管理（super_admin だけ）: 数・ユーザー（作る・権限・停止・容量と期限・パスワード・削除）・招待・Discord の Bot。
 import { computed, onMounted, ref } from 'vue'
-import BackLink from '../../components/BackLink.vue'
 import Icon from '../../components/Icon.vue'
 import LoadError from '../../components/account/LoadError.vue'
 import InviteManager from '../../components/account/InviteManager.vue'
@@ -76,9 +75,8 @@ function del(u: AdminUser) {
 </script>
 
 <template>
-  <main id="main" class="page" tabindex="-1">
+  <main id="main" class="page has-nav" tabindex="-1">
     <header class="bar">
-      <BackLink to="/p" label="プロジェクトへ" />
       <h1>サイト管理</h1>
     </header>
 

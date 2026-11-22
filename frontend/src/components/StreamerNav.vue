@@ -10,6 +10,7 @@ import Icon from './Icon.vue'
 import AccountMenu from './AccountMenu.vue'
 import { api, type Project } from '../api/index.ts'
 import { sharedNav, type NavItem } from '../domain/sharedNav.ts'
+import { user } from '../store/session.ts'
 
 const props = defineProps<{ pid: number | null; tabs: boolean }>()
 const route = useRoute()
@@ -19,7 +20,7 @@ watch(() => props.pid, (v) => { if (v != null) api.myProjects().then((ps) => (pr
 const name = computed(() => projects.value.find((p) => p.id === props.pid)?.name ?? '')
 
 const items = computed<NavItem[]>(() => {
-  if (props.pid == null) return sharedNav()
+  if (props.pid == null) return sharedNav(user.value?.site_role === 'super_admin')
   const b = `/p/${props.pid}`
   return [
     { to: b, label: 'ダッシュボード', icon: 'home', match: (p: string) => p === b },
@@ -34,7 +35,7 @@ const items = computed<NavItem[]>(() => {
 const inProject = computed(() => props.pid != null)
 const cur = (i: { match: (p: string) => boolean }) => (i.match(route.path) ? 'page' : undefined)
 const short: Record<string, string> = { 'ガチャ実行': '回す', 'ダッシュボード': 'ホーム', 'プロジェクト一覧': 'プロジェクト' }
-const tabItems = computed(() => (inProject.value ? [items.value[0], items.value[2], items.value[4]] : items.value))
+const tabItems = computed(() => (inProject.value ? [items.value[0], items.value[2], items.value[4]] : items.value.slice(0, 4)))
 const moreOn = computed(() => !tabItems.value.some((i) => i.match(route.path)))
 
 const sheet = ref<HTMLDialogElement>()
