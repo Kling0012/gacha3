@@ -4,14 +4,14 @@
 その引きを取り消す（voided_at）と、その消費は残高に数えない。
 
 Revision ID: pt_entry_draw_001
-Revises: project_watch_001
+Revises: file_cost_001
 Create Date: 2026-11-22 23:40:00
 """
 import sqlalchemy as sa
 from alembic import op
 
 revision = "pt_entry_draw_001"
-down_revision = "project_watch_001"
+down_revision = "file_cost_001"
 branch_labels = None
 depends_on = None
 
