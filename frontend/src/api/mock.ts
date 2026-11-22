@@ -449,10 +449,12 @@ export const api: Api = {
     if (body.pity_enabled === false) s.pity_count = null
     save(); return setOut(s)
   },
-  async copySet(pid, sid) {
+  async copySet(pid, sid, body = {}) {
     await wait()
-    const s = setOf(pid, sid)
-    const c: DBSet = { ...structuredClone(s), id: nid(), name: `${s.name}（コピー）`, status: 'draft', source_set_id: s.id, created_at: now() }
+    owned(pid)
+    const from = db.sets.find((x) => x.id === sid)
+    const s = setOf(from ? from.project_id : pid, sid)
+    const c: DBSet = { ...structuredClone(s), id: nid(), project_id: pid, name: body.name?.trim() || `${s.name}（コピー）`, draw_mode: body.draw_mode ?? s.draw_mode, status: 'draft', source_set_id: s.id, created_at: now() }
     db.sets.push(c)
     for (const p of db.prizes.filter((x) => x.gacha_set_id === s.id)) db.prizes.push({ ...p, id: nid(), gacha_set_id: c.id, created_at: now() })
     save(); return setOut(c)

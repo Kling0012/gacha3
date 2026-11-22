@@ -38,6 +38,7 @@ from app.services.gacha_engine import (
     get_project_gacha_sets,
     update_gacha_set,
     copy_gacha_set,
+    copy_gacha_set_across,
     add_gacha_prize,
     delete_gacha_prize,
     delete_gacha_set,
@@ -364,8 +365,17 @@ async def copy_gacha_set_endpoint(
             detail="この操作にはプロジェクトオーナー権限が必要です"
         )
 
-    new_name = copy_data.get("name")
+    new_name = (copy_data.get("name") or "").strip() or None
     draw_mode = copy_data.get("draw_mode")
+    if draw_mode is not None and draw_mode not in ("exhaustible_set", "exhaustible_target", "exhaustible", "repeatable"):
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="引き方が正しくありません")
+
+    # 作るシート: 別のプロジェクト（同じ配信者）のガチャからも作れる
+    src_pid = await db.scalar(select(GachaSet.project_id).where(GachaSet.id == gacha_set_id))
+    if src_pid is not None and src_pid != project_id:
+        new_set = await copy_gacha_set_across(db=db, source_set_id=gacha_set_id, target_project_id=project_id,
+                                              user_id=current_user.id, new_name=new_name, draw_mode=draw_mode)
+        return _build_set_response(new_set, prizes_copied=len(new_set.prizes) if new_set.prizes else 0)
 
     new_set = await copy_gacha_set(
         db=db,
