@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { nameKey, sameName } from '../../domain/names.ts'
 import { drawLabel as labelFor } from '../../domain/runLabel.ts'
+import { revealVars, topSort } from '../../domain/reveal.ts'
 import { computed, nextTick, ref, watch } from 'vue'
 import BackLink from '../../components/BackLink.vue'
 import Icon from '../../components/Icon.vue'
@@ -113,6 +114,7 @@ async function testNew() {
   try {
     const body: RollBody = mode.value === 'comp' ? { target_id: null, name: newName.value, comp: true } : count.value ? { target_id: null, name: newName.value, count: count.value, haipos: haipos.value } : { target_id: null, name: newName.value, haipos: true }
     const res = await api.testRoll(props.pid, props.sid, body)
+    still.value = viaKey.value
     shown.value = { res, trial: true, owned: new Set(), at: new Date().toISOString(), comp: mode.value === 'comp' }
     void nextTick(() => resultEl.value?.focus())
   } catch (e) { error.value = errText(e, '引けませんでした') } finally { busy.value = false }
@@ -148,6 +150,7 @@ async function draw() {
     else body = count.value ? { target_id: t.id, count: count.value, haipos: haipos.value } : { target_id: t.id, haipos: true }
     const owned = new Set(prog.value?.target_id === t.id ? prog.value.owned_prize_ids : [])
     const res = await (trial.value ? api.testRoll(props.pid, props.sid, body) : api.roll(props.pid, props.sid, body))
+    still.value = viaKey.value
     shown.value = { res, trial: trial.value, owned, at: new Date().toISOString(), comp: mode.value === 'comp' }
     last.value = res
     haipos.value = false
@@ -170,6 +173,11 @@ const grouped = computed(() => {
   }
   return [...m.values()].sort((a, b) => a.sort - b.sort)
 })
+// 一番上のレアリティ（光らせる行）。キーボードで回したときは結果を動かさない（still）
+const top = computed(() => (g.value ? topSort(g.value.prizes.filter((p) => !p.is_lose && p.tag_id != null).map((p) => -(tagOrder.value.get(p.tag_id!) ?? 0))) : null))
+const viaKey = ref(false)
+const still = ref(false)
+function keyed(e: KeyboardEvent) { if (e.key === 'Enter' || e.key === ' ') viaKey.value = true }
 const rollsOf = (s: Shown) => (s.comp ? s.res.results.length : s.res.paid_rolls + s.res.haipos_rolls)
 const winNames = computed(() => grouped.value.filter((x) => !x.lose).flatMap((x) => Array(x.n).fill(x.name) as string[]))
 
@@ -229,7 +237,7 @@ const lineHint = computed(() => [remaining.value != null ? `残り ${num(remaini
 
     <div v-else-if="g.status === 'distributed'" class="empty"><Icon name="box" /><p>このガチャは終えました</p><RouterLink class="btn" :to="`/p/${pid}/g/${sid}`">ガチャの中身へ</RouterLink></div>
 
-    <form v-if="g && g.prizes.length && g.status !== 'distributed'" id="draw-form" class="stack" novalidate @submit.prevent="draw">
+    <form v-if="g && g.prizes.length && g.status !== 'distributed'" id="draw-form" class="stack" novalidate @keydown.capture="keyed" @pointerdown.capture="viaKey = false" @submit.prevent="draw">
       <ListenerPicker v-model:query="name" v-model:selected="targetId" :items="pickItems" :busy="creating" :error="nameError" :hint="lineHint" inline @create="createListener">
         <template #create><DiscordPick v-if="bot && !trial" v-model="dpick" :pid="pid" :can-create="!!dstate?.can_create" :name="name" compact /></template>
       </ListenerPicker>
@@ -259,8 +267,8 @@ const lineHint = computed(() => [remaining.value != null ? `残り ${num(remaini
         <h2 id="res-h" ref="resultEl" class="res-title" tabindex="-1">{{ shown.res.target_name }}<span class="muted num"> · {{ rollsOf(shown) }}{{ shown.comp ? '個' : '連' }}<template v-if="shown.res.pt_spent"> · {{ num(shown.res.pt_spent) }}pt</template></span></h2>
         <span v-if="shown.trial" class="badge">試し</span>
       </div>
-      <ul :key="shown.at" class="list">
-        <li v-for="(x, i) in grouped" :key="x.key" class="item res reveal" :class="{ lose: x.lose }" :style="{ '--i': Math.min(i, 10) }">
+      <ul :key="shown.at" class="list" :class="{ still }">
+        <li v-for="(x, i) in grouped" :key="x.key" class="item res reveal" :class="{ lose: x.lose, shine: !x.lose && x.sort === top }" :style="revealVars(i)">
           <span class="rar"><Rarity :name="x.tag?.name" :color="x.tag?.color" /></span>
           <span class="grow"><span class="title">{{ x.name }}</span><span v-if="x.lose && x.msg" class="sub">{{ x.msg }}</span></span>
           <span v-if="x.pity" class="badge">天井</span>
@@ -290,7 +298,7 @@ const lineHint = computed(() => [remaining.value != null ? `残り ${num(remaini
       </ul>
     </section>
 
-    <div v-if="g && g.prizes.length && g.status !== 'distributed'" class="actionbar">
+    <div v-if="g && g.prizes.length && g.status !== 'distributed'" class="actionbar" @keydown.capture="keyed" @pointerdown.capture="viaKey = false">
       <div class="inner">
         <p id="conv" class="conv num" aria-live="polite">
           <template v-if="mode === 'comp'"><strong>当たり {{ g.prizes.filter((p) => !p.is_lose).length }} 個</strong><span class="muted"> · {{ num(g.comp_pt ?? 0) }}pt</span></template>
@@ -299,13 +307,15 @@ const lineHint = computed(() => [remaining.value != null ? `残り ${num(remaini
           <template v-if="haipos && mode !== 'comp'"><span class="muted"> + 配ポス {{ g.haipos_free_rolls }}回</span></template>
         </p>
         <p class="err" role="alert"><template v-if="error"><Icon name="alert" size="sm" />{{ error }}</template></p>
-        <button class="btn primary big" type="submit" form="draw-form" :disabled="busy || creating || !(target || person || newName)" :aria-busy="busy">{{ busy || creating ? '引いています…' : drawLabel }}</button>
+        <button class="btn primary big" type="submit" form="draw-form" :disabled="busy || creating || !(target || person || newName)" :aria-busy="busy"><span :key="busy || creating ? 'busy' : drawLabel" class="morph lbl"><template v-if="busy || creating">引いています…</template><template v-else-if="newName && !trial">「<span class="q">{{ newName }}</span>」を作って引く</template><template v-else>{{ drawLabel }}</template></span></button>
       </div>
     </div>
   </main>
 </template>
 
 <style scoped>
+.lbl { display: inline-flex; min-width: 0; white-space: nowrap; }
+.lbl .q { display: inline-block; max-width: 9.5em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; }
 .sk.a { display: block; height: 72px; }
 .sk.b { display: block; height: 200px; }
 .line { min-height: 22px; margin-top: calc(-1 * var(--space-2)); }

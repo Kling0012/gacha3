@@ -47,9 +47,11 @@
   --shadow-sheet: 0 -1px 0 var(--color-border);
 
   /* 動き（入りは減速・出は加速、出は入りの 7 割） */
-  --dur-press: 100ms; --dur-enter: 200ms; --dur-exit: 140ms; --dur-stagger: 40ms;
-  --ease-out: cubic-bezier(.2, .8, .2, 1);
-  --ease-in: cubic-bezier(.4, 0, 1, 1);
+  /* skill 版（8918）: 強い ease-out。消える方も ease-out で入るより短く。ease-in は使わない */
+  --dur-press: 160ms; --dur-enter: 180ms; --dur-exit: 120ms;
+  --ease-out: cubic-bezier(.23, 1, .32, 1);
+  --ease-in-out: cubic-bezier(.77, 0, .175, 1);
+  --ease-drawer: cubic-bezier(.32, .72, 0, 1);
 
   /* 重なりの順 */
   --z-bar: 10; --z-nav: 20; --z-toast: 40;
@@ -125,7 +127,6 @@ svg.i.lg { width: var(--icon-lg); height: var(--icon-lg); }
 .bar h1 { flex: 1; min-width: 0; font-size: var(--text-lg); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .bar h1:focus { outline: none; }
 .back { display: inline-flex; align-items: center; justify-content: center; width: var(--tap); height: var(--tap); margin-left: calc(-1 * var(--space-3)); border-radius: var(--radius-md); color: var(--color-foreground); transition: background-color var(--dur-press); }
-.back:hover { background: var(--color-muted); }
 .back:active { background: var(--color-border); }
 
 .stack { display: grid; gap: var(--space-4); }
@@ -140,18 +141,16 @@ svg.i.lg { width: var(--icon-lg); height: var(--icon-lg); }
   background: var(--color-card); color: var(--color-foreground);
   font: inherit; font-weight: 600; font-size: var(--text-md); line-height: 1.2;
   text-decoration: none; text-align: center; min-width: 0; overflow-wrap: anywhere;
-  transition: background-color var(--dur-press) linear, border-color var(--dur-press) linear, color var(--dur-press) linear;
+  transition: transform var(--dur-press) var(--ease-out), background-color 150ms ease, border-color 150ms ease, color 150ms ease;
+  user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
 }
-.btn:hover { background: var(--color-muted); }
-.btn:active { background: var(--color-border); }
+.btn:active { background: var(--color-border); transform: scale(.97); }
 .btn[disabled], .btn[aria-disabled="true"] { opacity: .45; cursor: not-allowed; }
 .btn.primary { background: var(--color-primary); border-color: var(--color-primary); color: var(--color-on-primary); }
-.btn.primary:hover { background: color-mix(in srgb, var(--color-primary) 88%, black); }
 .btn.primary:active { background: color-mix(in srgb, var(--color-primary) 76%, black); }
 .btn.big { min-height: 56px; font-size: var(--text-lg); width: 100%; }
 .btn.block { width: 100%; }
 .btn.quiet { border-color: transparent; background: transparent; color: var(--color-foreground); padding: 0 var(--space-3); }
-.btn.quiet:hover { background: var(--color-muted); }
 .btn.danger { color: var(--color-destructive); }
 .btn.icon { width: var(--tap); padding: 0; }
 .row { display: flex; gap: var(--space-2); align-items: center; }
@@ -173,7 +172,6 @@ input::placeholder { color: var(--color-muted-foreground); opacity: 1; }
 input:focus-visible, select:focus-visible { outline: 3px solid var(--color-ring); outline-offset: 0; border-color: var(--color-ring); }
 input[aria-invalid="true"] { border-color: var(--color-destructive); border-width: 2px; }
 input.inline { border-color: transparent; background: transparent; padding: 0 var(--space-2); min-height: 44px; }
-input.inline:hover { border-color: var(--color-input); }
 input.pt { text-align: right; font-variant-numeric: tabular-nums; }
 input[type="checkbox"], input[type="radio"] { flex: none; width: 20px; height: 20px; min-height: 0; padding: 0; margin: 0; accent-color: var(--color-foreground); }
 .unit { position: relative; display: block; }
@@ -187,8 +185,7 @@ input[type="checkbox"], input[type="radio"] { flex: none; width: 20px; height: 2
 .list { display: grid; background: var(--color-card); border: 1px solid var(--color-border); border-radius: var(--radius-lg); overflow: hidden; }
 .list > * + * { border-top: 1px solid var(--color-border); }
 .item { display: flex; align-items: center; gap: var(--space-3); min-width: 0; min-height: 60px; padding: var(--space-2) var(--space-4); color: inherit; text-decoration: none; }
-a.item { transition: background-color var(--dur-press) linear; }
-a.item:hover { background: var(--color-muted); }
+a.item { transition: background-color 150ms ease; }
 a.item:active { background: var(--color-border); }
 .item .grow, li > .item.grow { flex: 1; min-width: 0; }
 .item .title, .item .sub { display: block; }
@@ -250,12 +247,30 @@ details.fold > .body .row { flex-wrap: wrap; }
 .toast-btn { min-height: 36px; padding: 0 var(--space-3); border: 0; border-radius: var(--radius-sm); background: color-mix(in srgb, var(--color-card) 20%, transparent); color: inherit; font: inherit; font-weight: 700; }
 .toast-btn:focus-visible { outline: 2px solid var(--color-card); }
 .fade-enter-active { transition: opacity var(--dur-enter) var(--ease-out), transform var(--dur-enter) var(--ease-out); }
-.fade-leave-active { transition: opacity var(--dur-exit) var(--ease-in), transform var(--dur-exit) var(--ease-in); }
+.fade-leave-active { transition: opacity var(--dur-exit) var(--ease-out), transform var(--dur-exit) var(--ease-out); }
 .fade-enter-from, .fade-leave-to { opacity: 0; transform: translate(-50%, 8px); }
 
-/* 結果の出方: 1 件ずつ 40ms ずらして下から（引いた結果が順に出てくる因果を見せる） */
-.reveal { animation: rise var(--dur-enter) var(--ease-out) both; animation-delay: calc(var(--i, 0) * var(--dur-stagger)); }
-@keyframes rise { from { opacity: 0; transform: translateY(8px); } }
+/* 結果の出方（skill 版）: レアが先・間を縮める（domain/reveal.ts が --d・--y を渡す）。ハズレは薄く出るだけ。
+   キーボードで回したとき（.still）は動かさない。一番上のレアリティの行だけ 1 回光が横切る */
+.reveal { animation: rise 180ms var(--ease-out) both; animation-delay: var(--d, 0ms); }
+.reveal.lose { animation-name: appear; }
+@keyframes rise { from { opacity: 0; transform: translateY(var(--y, 6px)); } }
+@keyframes appear { from { opacity: 0; } }
+.shine { position: relative; overflow: hidden; }
+.shine::after { content: ""; position: absolute; inset: 0; pointer-events: none; background: linear-gradient(100deg, transparent 30%, rgb(250 204 21 / .45) 50%, transparent 70%); transform: translateX(-100%); animation: shine 500ms var(--ease-in-out) both; animation-delay: calc(var(--d, 0ms) + 140ms); }
+@keyframes shine { to { transform: translateX(100%); } }
+.still .reveal { animation: none; }
+.still .shine::after { display: none; }
+/* 文の入れ替わりを 2px のぼかしでつなぐ */
+.morph { animation: unblur 150ms ease both; }
+@keyframes unblur { from { filter: blur(2px); opacity: .6; } }
+
+/* hover はマウスのときだけ（タップで残らない） */
+@media (hover: hover) and (pointer: fine) {
+  .back:hover, .btn:hover, .btn.quiet:hover, a.item:hover { background: var(--color-muted); }
+  .btn.primary:hover { background: color-mix(in srgb, var(--color-primary) 88%, black); }
+  input.inline:hover { border-color: var(--color-input); }
+}
 
 .ad {
   display: grid; place-items: center; min-height: 100px;
@@ -267,8 +282,13 @@ details.fold > .body .row { flex-wrap: wrap; }
 .empty .i { width: 40px; height: 40px; color: var(--color-muted-foreground); }
 .sk { background: var(--color-muted); border-radius: var(--radius-sm); }
 
+/* 動きを減らす: ゼロではなく、移動・光・縮みを消して薄く出るのだけ 150ms 残す */
 @media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after { transition-duration: 1ms !important; animation: none !important; scroll-behavior: auto !important; }
+  html { scroll-behavior: auto; }
+  .btn:active { transform: none; }
+  .reveal, .reveal.lose { animation: appear 150ms ease both; animation-delay: 0ms; }
+  .shine::after { display: none; }
+  .fade-enter-from, .fade-leave-to { transform: translateX(-50%); }
 }
 
 /* 配信者の左のメニュー（PC、設計案 6 章） */
@@ -293,7 +313,8 @@ details.fold > .body .row { flex-wrap: wrap; }
 .tbl th { position: sticky; top: 0; text-align: left; font-weight: 600; color: var(--color-muted-foreground); background: var(--color-card); padding: 6px 10px; border-bottom: 1px solid var(--color-border); white-space: nowrap; }
 .tbl td { padding: 4px 10px; height: 36px; border-bottom: 1px solid var(--color-border); vertical-align: middle; }
 .tbl tbody tr:last-child td { border-bottom: 0; }
-.tbl tbody tr:hover td, .tbl tr.on td { background: var(--color-muted); }
+.tbl tr.on td { background: var(--color-muted); }
+@media (hover: hover) and (pointer: fine) { .tbl tbody tr:hover td { background: var(--color-muted); } }
 .tbl .r { text-align: right; }
 .tbl .nm { font-weight: 600; }
 .tbl .nm svg { vertical-align: middle; margin-right: var(--space-2); }

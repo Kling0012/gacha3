@@ -38,7 +38,7 @@ watch(() => props.pid, async () => {
 <style scoped>
 .nums { list-style: none; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: var(--space-2); margin: 0; }
 .nums a { display: grid; gap: 2px; padding: var(--space-3) var(--space-4); background: var(--color-card); border: 1px solid var(--color-border); border-radius: var(--radius-lg); color: inherit; text-decoration: none; }
-.nums a:hover { border-color: var(--color-input); }
+@media (hover: hover) and (pointer: fine) { .nums a:hover { border-color: var(--color-input); } }
 
 .k { font-size: var(--text-sm); color: var(--color-muted-foreground); }
 

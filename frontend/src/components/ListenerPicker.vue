@@ -54,7 +54,8 @@ function onEnter() { if (!current.value && matches.value.length === 1) pick(matc
 .lpick { display: grid; gap: var(--space-1); min-width: 0; }
 .lp-list { list-style: none; margin: 0; padding: var(--space-1) 0; max-height: 240px; overflow-y: auto; border: 1px solid var(--color-border); border-radius: var(--radius-lg); background: var(--color-card); }
 .lp-item { display: block; width: 100%; min-height: 44px; padding: 0 var(--space-4); text-align: left; background: none; border: 0; font: inherit; font-weight: 600; color: var(--color-foreground); cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.lp-item:hover, .lp-item:focus-visible { background: var(--color-muted); }
+.lp-item:focus-visible { background: var(--color-muted); }
+@media (hover: hover) and (pointer: fine) { .lp-item:hover { background: var(--color-muted); } }
 .lp-sub { margin-left: var(--space-2); font-size: var(--text-sm); font-weight: 400; color: var(--color-muted-foreground); }
 .lp-cur { display: inline-flex; align-items: center; gap: 4px; font-weight: 600; color: var(--color-foreground); }
 .lp-new { display: grid; gap: var(--space-2); margin-top: var(--space-1); }

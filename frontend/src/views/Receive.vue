@@ -219,7 +219,7 @@ const histTotal = computed(() => hist.value?.reduce((a, s) => a + s.total_rolls,
 .sk-row { display: block; width: 100%; height: 20px; }
 .toc { display: flex; flex-wrap: wrap; gap: var(--space-2); }
 .toc-a { display: inline-flex; align-items: center; gap: var(--space-2); font-size: var(--text-sm); font-weight: 600; min-height: 44px; padding: 0 var(--space-3); border: 1px solid var(--color-input); border-radius: var(--radius-md); background: var(--color-card); color: var(--color-foreground); text-decoration: none; }
-.toc-a:hover { background: var(--color-muted); }
+@media (hover: hover) and (pointer: fine) { .toc-a:hover { background: var(--color-muted); } }
 .search { font-weight: 600; }
 .grp { padding-top: var(--space-2); }
 .ghead { min-height: var(--tap); }

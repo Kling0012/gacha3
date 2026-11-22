@@ -99,7 +99,7 @@ function price(g: (typeof ws.gachas)[number]) {
 .run { flex: none; padding: 0 var(--space-4); }
 .templates { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-2); }
 .tpl { display: grid; gap: var(--space-1); align-content: start; min-height: 96px; padding: var(--space-3) var(--space-4); text-align: left; border: 1px solid var(--color-border); border-radius: var(--radius-lg); background: var(--color-card); color: var(--color-foreground); font: inherit; transition: background-color var(--dur-press) linear, border-color var(--dur-press) linear; }
-.tpl:hover { border-color: var(--color-input); }
+@media (hover: hover) and (pointer: fine) { .tpl:hover { border-color: var(--color-input); } }
 .tpl:active { background: var(--color-muted); }
 .tpl-i { color: var(--color-foreground); margin-bottom: var(--space-1); }
 .tpl .title { font-weight: 700; }
