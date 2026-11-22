@@ -48,9 +48,9 @@ function switchProject(e: Event) {
 
 <template>
   <nav class="side" :aria-label="inProject ? 'プロジェクトのメニュー' : 'メニュー'">
-    <RouterLink class="brand" to="/p">ガチャボックス</RouterLink>
+    <RouterLink v-slot="{ href, navigate }" to="/p" custom><a class="brand" :href="href" @click="navigate">ガチャボックス</a></RouterLink>
     <template v-if="inProject">
-      <RouterLink class="si back" to="/p"><Icon name="back" size="sm" />プロジェクト一覧</RouterLink>
+      <RouterLink class="si to-list" to="/p"><Icon name="back" size="sm" />プロジェクト一覧</RouterLink>
       <label class="sr-only" for="pj-switch">プロジェクト</label>
       <select id="pj-switch" class="pj" :value="String(pid)" @change="switchProject">
         <option v-for="p in projects" :key="p.id" :value="String(p.id)">{{ p.name }}</option>
@@ -91,7 +91,7 @@ function switchProject(e: Event) {
 }
 .brand { padding: var(--space-1) var(--space-2) var(--space-3); font-weight: 700; color: var(--color-foreground); text-decoration: none; }
 .pj { margin: var(--space-1) 0 var(--space-3); }
-.back { margin-bottom: var(--space-1); font-weight: 500; }
+.to-list { margin-bottom: var(--space-1); font-weight: 500; }
 .si { display: flex; align-items: center; gap: var(--space-2); min-height: 40px; padding: 0 var(--space-2); border-radius: var(--radius-md); color: var(--color-muted-foreground); font-weight: 600; text-decoration: none; }
 @media (hover: hover) and (pointer: fine) { .si:hover { background: var(--color-muted); } }
 .si[aria-current="page"] { background: var(--color-muted); color: var(--color-primary-text); box-shadow: inset 3px 0 0 var(--color-primary); }
