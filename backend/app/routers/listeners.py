@@ -13,7 +13,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import get_db
-from app.models.gacha import GachaRoll
+from app.services import roll_store
 from app.models.listener import Listener
 from app.models.project import Project
 from app.models.target import Target
@@ -37,7 +37,8 @@ async def _mine(db: AsyncSession, user: User, lid: int) -> Listener:
 async def _pt_by_target(db: AsyncSession, tids: list) -> dict:
     if not tids:
         return {}
-    rows = await db.execute(select(GachaRoll.target_id, func.coalesce(func.sum(GachaRoll.pt_spent), 0)).where(GachaRoll.target_id.in_(tids)).group_by(GachaRoll.target_id))
+    L = roll_store.lines()
+    rows = await db.execute(select(L.c.target_id, func.coalesce(func.sum(L.c.pt_spent), 0)).where(L.c.target_id.in_(tids)).group_by(L.c.target_id))
     return {t: int(v) for t, v in rows.all()}
 
 

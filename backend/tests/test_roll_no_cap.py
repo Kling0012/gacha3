@@ -31,7 +31,8 @@ async def test_roll_10000_in_one_request(client, test_user_token, test_project, 
     d = r.json()
     assert d["total_rolls"] == 10_000 and len(d["results"]) == 10_000
     assert d["pt_spent"] == cost_for_rolls(10_000, 300, [{"rolls": 11, "pt": 3000}]) == 909 * 3000 + 300
-    n = await db_session.scalar(select(func.count(GachaRoll.id)).where(GachaRoll.target_id == test_target.id))
+    from app.services import roll_store
+    n = await roll_store.count_rolls(db_session, lambda L: L.c.target_id == test_target.id)
     assert n == 10_000
     print(f"10000 rolls took {took:.2f}s")
     # pt で回しても 1000 を超えられる

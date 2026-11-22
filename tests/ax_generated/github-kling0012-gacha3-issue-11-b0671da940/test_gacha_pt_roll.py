@@ -95,10 +95,8 @@ async def test_roll_with_pt_records_spent_point_on_each_draw(
     )
 
     assert response.status_code == 200
-    result = await db_session.execute(
-        select(GachaRoll).where(GachaRoll.gacha_set_id == test_gacha_set_with_prizes.id)
-    )
-    rolls = list(result.scalars())
+    from app.services import roll_store  # 古い形・新しい形の両方（2026-11-22）
+    rolls = await roll_store.rolls_for(db_session, gacha_set_ids=[test_gacha_set_with_prizes.id])
     assert len(rolls) == 3
     assert [roll.pt_spent for roll in rolls] == [1, 1, 1]
 

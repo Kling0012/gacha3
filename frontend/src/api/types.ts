@@ -111,7 +111,8 @@ export type DiscordForTarget = { channel_id: string; guild_id?: string } | { cre
 
 // ---- 履歴（GET /api/projects/{pid}/gacha-history の 1 行。is_pity は仕様 3.1）
 export interface HistoryItem {
-  id: number; target_id: number; target_name: string | null; gacha_set_id: number; gacha_set_name: string | null
+  /** 古い記録は数、1 回の引きを 1 行で持つ新しい記録は "d<引きの id>-<順番>"（2026-11-22） */
+  id: number | string; draw_id?: number | null; target_id: number; target_name: string | null; gacha_set_id: number; gacha_set_name: string | null
   prize_id: number | null; prize_name: string | null; is_lose: boolean; is_pity: boolean; file_id: number | null; roll_number: number; rolled_at: Iso
   target_archived?: boolean // アーカイブした人（名前は元の名前、#131）
 }

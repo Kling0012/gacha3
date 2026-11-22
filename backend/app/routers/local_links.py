@@ -3,7 +3,7 @@
 端末ごとに 1 つのプロジェクト（Project.local_key）にまとめ、ガチャ・景品・等級・リスナーは名前で見つけるか作る。
 同じ端末の同じ引き（Draw.local_id）は二度入れない。送られるのは押したリスナーの、そのガチャの記録だけ。
 """
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import List, Optional
 
 from fastapi import APIRouter, Depends
@@ -14,7 +14,8 @@ from sqlalchemy.orm import selectinload
 
 from app.database import get_db
 from app.models.file import File
-from app.models.gacha import GachaDraw, GachaPrize, GachaRoll, GachaSet, GachaSetStatus
+from app.models.gacha import GachaDraw, GachaPrize, GachaSet, GachaSetStatus
+from app.services import roll_store
 from app.models.prize_tag import PrizeTag
 from app.models.project import Project
 from app.models.target import Target
@@ -110,30 +111,25 @@ async def publish_local_draws(data: LocalLinkRequest, current_user: User = Depen
 
     seen = set((await db.scalars(select(GachaDraw.local_id).where(
         GachaDraw.gacha_set_id == gacha_set.id, GachaDraw.target_id == target.id, GachaDraw.local_id.isnot(None)))).all())
-    roll_no = await db.scalar(select(func.coalesce(func.max(GachaRoll.roll_number), 0)).where(
-        GachaRoll.gacha_set_id == gacha_set.id, GachaRoll.target_id == target.id)) or 0
+    roll_no = await roll_store.max_roll_number(db, gacha_set.id, target.id)
     added, won_files = 0, set()
     for d in sorted(data.draws, key=lambda x: x.at or datetime.min):
         if d.local_id in seen:
             continue
         seen.add(d.local_id)
-        draw = GachaDraw(gacha_set_id=gacha_set.id, target_id=target.id, kind=d.kind, local_id=d.local_id)
-        if d.at is not None:
-            draw.created_at = d.at
+        draw = GachaDraw(gacha_set_id=gacha_set.id, target_id=target.id, kind=d.kind, local_id=d.local_id,
+                         created_at=d.at if d.at is not None else datetime.now(timezone.utc))
         db.add(draw)
         await db.flush()
-        first = True
+        rolls = []
         for r in d.results:
             p = await prize_for(r)
             roll_no += 1
-            roll = GachaRoll(gacha_set_id=gacha_set.id, target_id=target.id, gacha_prize_id=p.id, roll_number=roll_no,
-                             is_pity=r.is_pity, is_comp=d.kind == "comp", pt_spent=d.pt_spent if first else 0, draw_id=draw.id)
-            if d.at is not None:
-                roll.rolled_at = d.at
-            db.add(roll)
-            first = False
+            rolls.append(dict(gacha_prize_id=p.id, roll_number=roll_no, is_pity=r.is_pity, is_free_draw=False,
+                              is_comp=d.kind == "comp", pt_spent=d.pt_spent if not rolls else 0))
             if p.file_id:
                 won_files.add(p.file_id)
+        await roll_store.write_draw(db, gacha_set_id=gacha_set.id, target_id=target.id, rolls=rolls, draw=draw)
         added += 1
     await db.commit()
 

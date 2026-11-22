@@ -87,23 +87,25 @@ async def get_files_for_target(
     Optionally filtered by gacha_set_id.
     Also includes common files if no gacha_set_id filter is applied.
     """
-    from app.models.gacha import GachaRoll, GachaPrize
+    from app.models.gacha import GachaPrize
     from app.models.target import Target
+    from app.services import roll_store
 
-    # Build query for non-lose, non-text file IDs from rolls
+    # Build query for non-lose, non-text file IDs from rolls（古い形・新しい形とも roll_store.lines）
+    L = roll_store.lines()
     query = (
         select(GachaPrize.file_id)
-        .join(GachaRoll)
+        .join(L, L.c.gacha_prize_id == GachaPrize.id)
         .join(File, File.id == GachaPrize.file_id)
         .where(
-            GachaRoll.target_id == target_id,
+            L.c.target_id == target_id,
             GachaPrize.is_lose == False,
             GachaPrize.file_id.isnot(None),
             File.file_type != 'text'
         )
     )
     if gacha_set_id is not None:
-        query = query.where(GachaRoll.gacha_set_id == gacha_set_id)
+        query = query.where(L.c.gacha_set_id == gacha_set_id)
     query = query.distinct()
 
     result = await db.execute(query)

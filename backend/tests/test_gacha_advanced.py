@@ -427,13 +427,8 @@ async def test_roll_gacha_pity_marks_rolls_as_pity(
     )
 
     # Query rolls from DB
-    rolls = await db_session.execute(
-        select(GachaRoll).where(
-            GachaRoll.gacha_set_id == gacha_set.id,
-            GachaRoll.target_id == test_target.id
-        )
-    )
-    rolls_list = list(rolls.scalars().all())
+    from app.services import roll_store
+    rolls_list = await roll_store.rolls_for(db_session, gacha_set_ids=[gacha_set.id], target_id=test_target.id)
 
     # At least one roll should be a pity roll
     pity_rolls = [r for r in rolls_list if r.is_pity]

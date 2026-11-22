@@ -34,7 +34,8 @@ async def test_pool_exhausted_is_503_and_writes_nothing(client, test_user_token,
     finally:
         app.dependency_overrides[get_db] = saved
     assert r.status_code == 503 and r.headers["retry-after"] == "5" and "混み合って" in r.json()["detail"]
-    n = await db_session.scalar(select(func.count(GachaRoll.id)).where(GachaRoll.target_id == test_target.id))
+    from app.services import roll_store
+    n = await roll_store.count_rolls(db_session, lambda L: L.c.target_id == test_target.id)
     assert n == 0
     assert (await client.post(f"{base}/roll", json={"target_id": test_target.id, "count": 3}, headers=h)).status_code == 200
 

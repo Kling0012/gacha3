@@ -55,7 +55,8 @@ async def test_import_keeps_stock_choice_order_empty_and_zero_weight(client, tes
     grants = (await client.get(f"/api/projects/{pid}/gacha-sets/{sid}/pity-grants?status=pending", headers=h)).json()
     assert grants["total"] == 1
     # 5: 番号は古い順（d1 が 1・2、d2 が 3）
-    rolls = (await db_session.scalars(select(GachaRoll).where(GachaRoll.gacha_set_id == sid).order_by(GachaRoll.roll_number))).all()
+    from app.services import roll_store
+    rolls = await roll_store.rolls_for(db_session, gacha_set_ids=[sid])
     assert [x.roll_number for x in rolls] == [1, 2, 3]
     assert rolls[0].rolled_at < rolls[2].rolled_at
     # 公開の既定は OFF

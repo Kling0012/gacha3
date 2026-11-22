@@ -171,10 +171,8 @@ async def test_comp_roll_charges_completion_pt_once(
     assert response.status_code == 200
     assert response.json()["pt_spent"] == COMPLETION_PT
 
-    result = await db_session.execute(
-        select(GachaRoll).where(GachaRoll.gacha_set_id == gacha_set.id)
-    )
-    rolls = list(result.scalars())
+    from app.services import roll_store  # 古い形・新しい形の両方（2026-11-22）
+    rolls = await roll_store.rolls_for(db_session, gacha_set_ids=[gacha_set.id])
     assert rolls, "comp roll must be recorded"
     assert sum(roll.pt_spent for roll in rolls) == COMPLETION_PT
 
@@ -453,10 +451,8 @@ async def test_comp_roll_records_comp_kind_on_each_roll(
     )
     assert response.status_code == 200
 
-    result = await db_session.execute(
-        select(GachaRoll).where(GachaRoll.gacha_set_id == gacha_set.id)
-    )
-    rolls = list(result.scalars())
+    from app.services import roll_store  # 古い形・新しい形の両方（2026-11-22）
+    rolls = await roll_store.rolls_for(db_session, gacha_set_ids=[gacha_set.id])
     assert len(rolls) == 2
     assert all(roll.is_comp is True for roll in rolls)
 

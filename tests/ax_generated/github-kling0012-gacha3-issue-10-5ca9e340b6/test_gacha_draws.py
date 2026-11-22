@@ -55,12 +55,9 @@ async def _count_draws(db_session: AsyncSession, gacha_set_id: int) -> int:
 
 
 async def _select_rolls(db_session: AsyncSession, gacha_set_id: int) -> list[GachaRoll]:
-    result = await db_session.execute(
-        select(GachaRoll)
-        .where(GachaRoll.gacha_set_id == gacha_set_id)
-        .order_by(GachaRoll.roll_number)
-    )
-    return list(result.scalars())
+    # 1 回の引きを 1 行にまとめた（2026-11-22）後は、古い形・新しい形の両方の 1 連を roll_store で読む
+    from app.services import roll_store
+    return await roll_store.rolls_for(db_session, gacha_set_ids=[gacha_set_id])
 
 
 def test_gacha_draws_metadata_links_set_and_target():
@@ -232,8 +229,10 @@ async def test_pt_roll_leaves_draw_link_empty(
 
     assert response.status_code == 200
     assert response.json()["draw_id"] is None
-    assert [roll.draw_id for roll in rolls] == [None] * 3
-    assert await _count_draws(db_session, test_gacha_set_with_prizes.id) == 0
+    # 応答の draw_id は今までどおり空。記録は 1 回の引き 1 行で持つので、中では引きの行がある（2026-11-22）
+    assert len(rolls) == 3
+    # 新しい形では「legacy の pt の口」の引きも 1 行持つ（累計の数え方は前と同じ、応答の draw_id は空のまま）
+    assert await _count_draws(db_session, test_gacha_set_with_prizes.id) == 1
 
 
 async def test_test_roll_writes_neither_rolls_nor_draws(

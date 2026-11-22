@@ -23,6 +23,7 @@ from app.models.distribution import DistributionBonusUse
 from app.models.file import File
 from app.models.prize_tag import PrizeTag
 from app.models.project import Project
+from app.services import roll_store
 from app.services.probability_service import (
     calculate_prize_probabilities,
     weighted_random_select,
@@ -111,14 +112,17 @@ async def get_gacha_set_by_id(
         selectinload(GachaSet.source_set),
         selectinload(GachaSet.prizes).selectinload(GachaPrize.file),
         selectinload(GachaSet.prizes).selectinload(GachaPrize.tag),
-        selectinload(GachaSet.rolls)
     ).where(GachaSet.id == gacha_set_id)
 
     if project_id:
         query = query.where(GachaSet.project_id == project_id)
 
     result = await db.execute(query)
-    return result.scalar_one_or_none()
+    gs = result.scalar_one_or_none()
+    if gs is not None:
+        # 連数は数だけ数える（前は全部の行を読んでいた）。画面の roll_count・has_rolls はこれを使う
+        gs._roll_count = (await roll_store.set_roll_counts(db, [gs.id])).get(gs.id, 0)
+    return gs
 
 
 async def get_project_gacha_sets(
@@ -131,8 +135,6 @@ async def get_project_gacha_sets(
         select(GachaSet)
         .options(
             selectinload(GachaSet.prizes).selectinload(GachaPrize.file),
-            selectinload(GachaSet.rolls).selectinload(GachaRoll.target),
-            selectinload(GachaSet.rolls).selectinload(GachaRoll.prize),
         )
         .where(GachaSet.project_id == project_id)
         .order_by(GachaSet.created_at.desc())
@@ -140,7 +142,11 @@ async def get_project_gacha_sets(
     if exclude_distributed:
         query = query.where(GachaSet.status != GachaSetStatus.DISTRIBUTED.value)
     result = await db.execute(query)
-    return list(result.scalars().all())
+    sets = list(result.scalars().all())
+    counts = await roll_store.set_roll_counts(db, [s.id for s in sets])
+    for s in sets:
+        s._roll_count = counts.get(s.id, 0)
+    return sets
 
 
 async def create_gacha_set(
@@ -384,7 +390,7 @@ async def update_gacha_set(
     price_only = bool(explicit) and set(explicit) <= PRICE_OK
 
     # Check if there are any rolls
-    if gacha_set.rolls and not price_only:
+    if not price_only and await roll_store.set_has_rolls(db, gacha_set.id):
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="既にガチャ実行履歴があるため編集できません。複製して新しいセットを作成してください。"
@@ -476,7 +482,7 @@ async def add_gacha_prize(
             detail="ガチャセットが見つかりません"
         )
 
-    if gacha_set.status == GachaSetStatus.DISTRIBUTED.value or gacha_set.rolls:
+    if gacha_set.status == GachaSetStatus.DISTRIBUTED.value or await roll_store.set_has_rolls(db, gacha_set.id):
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="終了したか、もう回したガチャには景品を追加できません。複製して新しいガチャを作ってください"
@@ -537,7 +543,7 @@ async def delete_gacha_prize(
         )
 
     # Check if there are any rolls
-    if gacha_set.rolls:
+    if await roll_store.set_has_rolls(db, gacha_set.id):
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="既にガチャ実行履歴があるため景品を削除できません"
@@ -582,8 +588,10 @@ async def delete_gacha_set(
     for grant in deferred_grants.scalars().all():
         await db.delete(grant)
 
-    for roll in gacha_set.rolls:
-        await db.delete(roll)
+    from sqlalchemy import delete as sa_delete
+    from app.models.gacha import GachaDrawItem
+    await db.execute(sa_delete(GachaRoll).where(GachaRoll.gacha_set_id == gacha_set_id))
+    await db.execute(sa_delete(GachaDrawItem).where(GachaDrawItem.gacha_set_id == gacha_set_id))
 
     draws = await db.execute(
         select(GachaDraw).where(GachaDraw.gacha_set_id == gacha_set_id)
@@ -651,11 +659,12 @@ async def get_target_won_prize_ids(
     target_id: int
 ) -> List[int]:
     """Get list of prize IDs that target has already won (for exhaustible mode)."""
+    L = roll_store.lines()
     result = await db.execute(
-        select(GachaRoll.gacha_prize_id)
+        select(L.c.gacha_prize_id)
         .where(
-            GachaRoll.gacha_set_id == gacha_set_id,
-            GachaRoll.target_id == target_id
+            L.c.gacha_set_id == gacha_set_id,
+            L.c.target_id == target_id
         )
         .distinct()  # 使う側は「入っているか」だけ（#167: 1 万行を全部持ってこない）
     )
@@ -667,9 +676,10 @@ async def get_set_drawn_prize_ids(
     gacha_set_id: int
 ) -> List[int]:
     """Get list of prize IDs already drawn in this set (for exhaustible mode)."""
+    L = roll_store.lines()
     result = await db.execute(
-        select(GachaRoll.gacha_prize_id)
-        .where(GachaRoll.gacha_set_id == gacha_set_id)
+        select(L.c.gacha_prize_id)
+        .where(L.c.gacha_set_id == gacha_set_id)
         .distinct()
     )
     return [row[0] for row in result.fetchall()]
@@ -687,13 +697,15 @@ async def _get_target_owned_pity_identifiers(
     db: AsyncSession,
     target_id: int,
 ) -> tuple[set[int], set[int]]:
+    L = roll_store.lines()
     result = await db.execute(
         select(GachaPrize.id, GachaPrize.file_id)
-        .join(GachaRoll, GachaRoll.gacha_prize_id == GachaPrize.id)
+        .join(L, L.c.gacha_prize_id == GachaPrize.id)
         .where(
-            GachaRoll.target_id == target_id,
+            L.c.target_id == target_id,
             GachaPrize.is_lose == False,
         )
+        .distinct()
     )
     prize_ids = set()
     file_ids = set()
@@ -794,12 +806,10 @@ async def choose_pity_grant(
     grant.status = "granted"
     grant.granted_at = datetime.now(timezone.utc)
     # 選んだ景品を天井の 1 回として記録する（受け取りページ・履歴はここから出る。累計の連数には数えない）
-    last = await db.scalar(
-        select(func.max(GachaRoll.roll_number)).where(
-            GachaRoll.gacha_set_id == gacha_set_id, GachaRoll.target_id == grant.target_id
-        )
-    ) or 0
-    db.add(GachaRoll(gacha_set_id=gacha_set_id, target_id=grant.target_id, gacha_prize_id=prize_id, roll_number=last + 1, is_pity=True))
+    # 古い形では引きの無い 1 行だった。新しい形では kind="pity" の引き（累計の連数・コンプの扱いは同じ）
+    last = await roll_store.max_roll_number(db, gacha_set_id, grant.target_id)
+    await roll_store.write_draw(db, gacha_set_id=gacha_set_id, target_id=grant.target_id, kind="pity", rolls=[dict(
+        gacha_prize_id=prize_id, roll_number=last + 1, is_pity=True, is_free_draw=False, is_comp=False, pt_spent=0)])
     await db.flush()
     await db.refresh(grant)
     return grant
@@ -887,13 +897,10 @@ async def process_deferred_pity_grants(
             raise ValueError(f"Deferred pity files not found: {sorted(missing_file_ids)}")
 
     owned_prize_ids, owned_file_ids = await _get_target_owned_pity_identifiers(db, target_id)
-    current_count = await db.scalar(
-        select(func.count(GachaRoll.id)).where(
-            GachaRoll.gacha_set_id == gacha_set_id,
-            GachaRoll.target_id == target_id,
-        )
-    ) or 0
+    current_count = await roll_store.count_rolls(
+        db, lambda L: L.c.gacha_set_id == gacha_set_id, lambda L: L.c.target_id == target_id)
     next_roll_number = int(current_count) + 1
+    grant_rolls: List[dict] = []
     granted_file_ids: List[int] = []
     now = datetime.now(timezone.utc)
 
@@ -919,14 +926,8 @@ async def process_deferred_pity_grants(
         if out_of_stock:
             continue
 
-        roll = GachaRoll(
-            gacha_set_id=gacha_set_id,
-            target_id=target_id,
-            gacha_prize_id=prize.id,
-            roll_number=next_roll_number,
-            is_pity=True,
-        )
-        db.add(roll)
+        grant_rolls.append(dict(gacha_prize_id=prize.id, roll_number=next_roll_number, is_pity=True,
+                                is_free_draw=False, is_comp=False, pt_spent=0))
         next_roll_number += 1
         grant.status = "granted"
         grant.granted_at = now
@@ -938,6 +939,7 @@ async def process_deferred_pity_grants(
         owned_prize_ids.add(prize.id)
 
     pending_count = sum(grant.status == "pending" for grant in grants)
+    await roll_store.write_draw(db, gacha_set_id=gacha_set_id, target_id=target_id, kind="pity", rolls=grant_rolls)
     await db.commit()
     return {
         "granted_count": len(grants) - pending_count,
@@ -1405,23 +1407,18 @@ async def roll_gacha(
 
     # Get current roll count for target in this set.
     # Completed collection draws are not part of cumulative pity.
-    current_count = await db.scalar(
-        select(func.count(GachaRoll.id))
-        .outerjoin(GachaDraw, GachaRoll.draw_id == GachaDraw.id)
-        .where(
-            GachaRoll.gacha_set_id == gacha_set_id,
-            GachaRoll.target_id == target_id,
-            GachaDraw.id.is_(None) | (GachaDraw.kind != "comp"),
-        )
-    ) or 0
+    # 古い形（gacha_rolls）と新しい形（gacha_draws の seq＋items）を同じに数える（roll_store.lines）
+    _mine = (lambda L: L.c.gacha_set_id == gacha_set_id, lambda L: L.c.target_id == target_id)
+    current_count = await roll_store.count_rolls(db, *_mine, cum_only=True)
 
     # Get file_ids the target already owns in this gacha set for is_new check
+    L = roll_store.lines()
     existing_file_ids_result = await db.execute(
         select(GachaPrize.file_id)
-        .join(GachaRoll)
+        .join(L, L.c.gacha_prize_id == GachaPrize.id)
         .where(
-            GachaRoll.gacha_set_id == gacha_set_id,
-            GachaRoll.target_id == target_id,
+            L.c.gacha_set_id == gacha_set_id,
+            L.c.target_id == target_id,
             GachaPrize.file_id.isnot(None),
             GachaPrize.is_lose == False
         )
@@ -1431,23 +1428,23 @@ async def roll_gacha(
 
     # Get prize_ids the target already owns in this gacha set (for file-less prizes)
     existing_prize_ids_result = await db.execute(
-        select(GachaRoll.gacha_prize_id)
+        select(L.c.gacha_prize_id)
         .where(
-            GachaRoll.gacha_set_id == gacha_set_id,
-            GachaRoll.target_id == target_id,
+            L.c.gacha_set_id == gacha_set_id,
+            L.c.target_id == target_id,
         )
         .distinct()
     )
     already_owned_prize_ids = set(row[0] for row in existing_prize_ids_result.fetchall())
 
     current_points = await db.scalar(
-        select(func.coalesce(func.sum(GachaPrize.point_value), 0))
-        .join(GachaRoll, GachaRoll.gacha_prize_id == GachaPrize.id)
+        select(func.coalesce(func.sum(GachaPrize.point_value * L.c.n), 0))
+        .join(L, L.c.gacha_prize_id == GachaPrize.id)
         .where(
-            GachaRoll.gacha_set_id == gacha_set_id,
-            GachaRoll.target_id == target_id,
-            GachaRoll.is_pity == False,
-            GachaRoll.is_free_draw == False,
+            L.c.gacha_set_id == gacha_set_id,
+            L.c.target_id == target_id,
+            L.c.is_pity == False,
+            L.c.is_free_draw == False,
         )
     ) or 0
 
@@ -1488,26 +1485,18 @@ async def roll_gacha(
         comp_results = []
         comp_file_ids = []
         comp_draw_id = None
-        if not is_test and comp_prizes:
-            draw = GachaDraw(gacha_set_id=gacha_set_id, target_id=target_id)
-            db.add(draw)
-            await db.flush()
-            comp_draw_id = draw.id
+        comp_rolls: List[dict] = []
 
         for index, prize in enumerate(comp_prizes):
             if not is_test:
-                roll = GachaRoll(
-                    gacha_set_id=gacha_set_id,
-                    target_id=target_id,
+                comp_rolls.append(dict(
                     gacha_prize_id=prize.id,
                     roll_number=current_count + index + 1,
                     is_pity=False,
                     is_free_draw=False,
                     is_comp=True,
                     pt_spent=gacha_set.completion_pt if index == 0 else 0,
-                    draw_id=comp_draw_id,
-                )
-                db.add(roll)
+                ))
 
             if prize.file_id is not None:
                 is_new = prize.file_id not in already_owned_file_ids
@@ -1534,6 +1523,10 @@ async def roll_gacha(
             })
 
         if not is_test:
+            if comp_rolls:
+                # 古い形でも kind は入れていなかった（NULL＝累計に数えない）。新しい形は "comp"（数えないのは同じ）
+                d = await roll_store.write_draw(db, gacha_set_id=gacha_set_id, target_id=target_id, kind="comp", rolls=comp_rolls)
+                comp_draw_id = d.id
             for file_id, remaining_stock in remaining_stock_by_file_id.items():
                 file = locked_stock_files[file_id]
                 if file.stock_quantity is not None:
@@ -1642,13 +1635,7 @@ async def roll_gacha(
     new_prize_ids_this_session = set()  # Track file-less prizes won in this roll session
     draw_id = None
 
-    if not is_test and create_draw:
-        draw = GachaDraw(gacha_set_id=gacha_set_id, target_id=target_id, kind=draw_kind)
-        db.add(draw)
-        await db.flush()
-        draw_id = draw.id
-
-    # 行はまとめて 1 回で書く（1 万連で 1 万回の INSERT にしない、2026-11-22 上限外し）。天井で入れ替える行は後で UPDATE
+    # 1 回の引きは最後に 1 行（gacha_draws の seq＋景品ごとの個数）で書く（2026-11-22）。天井の入れ替え・おまけは書く前に roll_objs を直す
     roll_objs: List[Optional[dict]] = []
     # まとめて引く（2026-11-22 軽量化）: 出せる景品と確率は、変わりうる時だけ作り直す。
     # 変わるのは (a) 引切型で 1 つ引くたび (b) 在庫のある景品の在庫が尽きた時。
@@ -1716,7 +1703,6 @@ async def roll_gacha(
                         if pt_on_first_roll
                         else (1 if pt_spent and not current_roll_is_free else 0)
                     ),
-                    draw_id=draw_id,
                 ))
 
             if exhaustible:
@@ -1761,40 +1747,15 @@ async def roll_gacha(
             _consume_stock(selected_prize)
             i += 1
 
-    if not is_test and roll_objs:
-        for k in range(0, len(roll_objs), 5000):
-            await db.execute(insert(GachaRoll), roll_objs[k:k + 5000])
-
     choice_count = 0  # 好きな物と交換の天井で、今回できた件数
     # 天井の決まり（pity_rules: per_draw・every_n・total_count・total_pt）
     if gacha_set.pity_enabled and gacha_set.pity_rules and actual_rolls > 0:
+        # 今回の分はまだ書いていないので、DB の数はそのまま「前の分」
         cum_pt_before = 0
         if any(r.get("type") == "total_pt" for r in gacha_set.pity_rules):
-            if not is_test:
-                await db.flush()
-            cum_pt_before = await db.scalar(
-                select(func.coalesce(func.sum(GachaRoll.pt_spent), 0)).where(
-                    GachaRoll.gacha_set_id == gacha_set_id,
-                    GachaRoll.target_id == target_id,
-                )
-            ) or 0
-            if not is_test and pt_spent:
-                cum_pt_before = max(0, cum_pt_before - pt_spent)  # 今回の分を引く
-        # 累計の連数は天井のおまけ・コンプを数えない（今回の分は除く）
-        if not is_test:
-            await db.flush()
-        drawn_before = await db.scalar(
-            select(func.count(GachaRoll.id))
-            .outerjoin(GachaDraw, GachaRoll.draw_id == GachaDraw.id)
-            .where(
-                GachaRoll.gacha_set_id == gacha_set_id,
-                GachaRoll.target_id == target_id,
-                GachaRoll.is_pity == False,
-                GachaDraw.id.is_(None) | (GachaDraw.kind != "comp"),
-            )
-        ) or 0
-        if not is_test:
-            drawn_before = max(0, drawn_before - actual_rolls)
+            cum_pt_before = await roll_store.sum_pt(db, *_mine)
+        # 累計の連数は天井のおまけ・コンプを数えない
+        drawn_before = await roll_store.count_rolls(db, *_mine, cum_only=True, no_pity=True)
         bonus_number = current_count + actual_rolls
         for rule, roll_item in apply_pity_rules(
             gacha_set=gacha_set,
@@ -1819,24 +1780,16 @@ async def roll_gacha(
                 elif old.get("file_id") in won_files:
                     won_files.remove(old["file_id"])
                 if roll_objs and roll_objs[idx] is not None:
-                    await db.execute(
-                        update(GachaRoll)
-                        .where(
-                            GachaRoll.gacha_set_id == gacha_set_id,
-                            GachaRoll.target_id == target_id,
-                            GachaRoll.roll_number == roll_objs[idx]["roll_number"],
-                            GachaRoll.draw_id == draw_id if draw_id is not None else GachaRoll.draw_id.is_(None),
-                        )
-                        .values(gacha_prize_id=prize.id, is_pity=True)
-                    )
+                    roll_objs[idx]["gacha_prize_id"] = prize.id
+                    roll_objs[idx]["is_pity"] = True
                 roll_number = old["roll_number"]
             else:
                 bonus_number += 1
                 roll_number = bonus_number
                 if not is_test:
-                    db.add(GachaRoll(
-                        gacha_set_id=gacha_set_id, target_id=target_id, gacha_prize_id=prize.id,
-                        roll_number=roll_number, is_pity=True, draw_id=draw_id,
+                    roll_objs.append(dict(
+                        gacha_prize_id=prize.id, roll_number=roll_number, is_pity=True,
+                        is_free_draw=False, is_comp=False, pt_spent=0,
                     ))
                 actual_rolls += 1
             is_new = bool(prize.file_id) and prize.file_id not in already_owned_file_ids and prize.file_id not in new_file_ids_this_session
@@ -1879,11 +1832,12 @@ async def roll_gacha(
     pity_triggered = pity_triggered or point_ceiling_triggered
     if pity_triggered and not is_test:
         # Get all file IDs already won by this target
+        L = roll_store.lines()
         target_won_file_result = await db.execute(
             select(GachaPrize.file_id)
-            .join(GachaRoll)
+            .join(L, L.c.gacha_prize_id == GachaPrize.id)
             .where(
-                GachaRoll.target_id == target_id,
+                L.c.target_id == target_id,
                 GachaPrize.file_id.isnot(None),
                 GachaPrize.is_lose == False
             )
@@ -1916,15 +1870,10 @@ async def roll_gacha(
 
         pity_roll_number = current_count + actual_rolls + 1
         for prize in unwon_prizes:
-            roll = GachaRoll(
-                gacha_set_id=gacha_set_id,
-                target_id=target_id,
-                gacha_prize_id=prize.id,
-                roll_number=pity_roll_number,
-                is_pity=True,
-                draw_id=draw_id,
-            )
-            db.add(roll)
+            roll_objs.append(dict(
+                gacha_prize_id=prize.id, roll_number=pity_roll_number, is_pity=True,
+                is_free_draw=False, is_comp=False, pt_spent=0,
+            ))
 
             is_new = prize.file_id not in already_owned_file_ids and prize.file_id not in new_file_ids_this_session
             new_file_ids_this_session.add(prize.file_id)
@@ -1984,6 +1933,10 @@ async def roll_gacha(
             actual_rolls += 1
 
     if not is_test:
+        if roll_objs:
+            # 古い形で create_draw=False（"legacy" の pt の口）は引きの行が無く、累計に数えていた。kind を入れた引きも数えるので同じ
+            d = await roll_store.write_draw(db, gacha_set_id=gacha_set_id, target_id=target_id, kind=draw_kind, rolls=roll_objs)
+            draw_id = d.id if create_draw else None
         for file_id, remaining_stock in remaining_stock_by_file_id.items():
             file = locked_stock_files[file_id]
             if file.stock_quantity is not None:
@@ -2049,12 +2002,24 @@ def _history_kind(kind: str):
     return None
 
 
+def _history_keep(kind: str, is_lose: bool, is_pity: bool) -> bool:
+    if kind == "win":
+        return not is_lose
+    if kind == "lose":
+        return bool(is_lose)
+    if kind == "pity":
+        return bool(is_pity)
+    return True
+
+
 async def history_rolls_page(
     db: AsyncSession, target_id: int, gacha_set_id: int, kind: str = "all",
     offset: int = 0, limit: int = HISTORY_PAGE, with_file: bool = False,
 ) -> tuple:
-    """その人のそのガチャの引いた行を何連目かの順に limit 行。続きがあれば次の offset、無ければ None。"""
-    cols = [GachaRoll.roll_number, GachaPrize.name, GachaPrize.is_lose, GachaRoll.is_pity, GachaRoll.rolled_at, GachaPrize.file_id]
+    """その人のそのガチャの引いた行を何連目かの順に limit 行。続きがあれば次の offset、無ければ None。
+    古い形（gacha_rolls）と新しい形（gacha_draws の seq）を何連目かの順に合わせる。"""
+    need = offset + limit + 1
+    cols = [GachaRoll.roll_number, GachaRoll.id, GachaPrize.name, GachaPrize.is_lose, GachaRoll.is_pity, GachaRoll.rolled_at, GachaPrize.file_id]
     q = (
         select(*cols)
         .join(GachaPrize, GachaRoll.gacha_prize_id == GachaPrize.id)
@@ -2063,11 +2028,26 @@ async def history_rolls_page(
     cond = _history_kind(kind)
     if cond is not None:
         q = q.where(cond)
-    rows = (await db.execute(q.order_by(GachaRoll.roll_number, GachaRoll.id).offset(offset).limit(limit + 1))).all()
+    rows = [((rn, 0, rid, 0), name, is_lose, is_pity, at, fid)
+            for rn, rid, name, is_lose, is_pity, at, fid in (await db.execute(q.order_by(GachaRoll.roll_number, GachaRoll.id).limit(need))).all()]
+    draws = (await db.scalars(select(GachaDraw).where(
+        GachaDraw.gacha_set_id == gacha_set_id, GachaDraw.target_id == target_id, GachaDraw.seq.isnot(None)))).all()
+    if draws:
+        pids = {pid for d in draws for pid in (d.seq.get("p") or [])}
+        prizes = {p.id: p for p in (await db.scalars(select(GachaPrize).where(GachaPrize.id.in_(pids)))).all()}
+        for d in draws:
+            for r in roll_store.expand(d):
+                pz = prizes.get(r.gacha_prize_id)
+                is_lose = bool(pz.is_lose) if pz else False
+                if not _history_keep(kind, is_lose, r.is_pity):
+                    continue
+                rows.append(((r.roll_number, 1, d.id, r.draw_index), pz.name if pz else None, is_lose, r.is_pity, r.rolled_at, pz.file_id if pz else None))
+        rows.sort(key=lambda x: x[0])
+    rows = rows[offset:offset + limit + 1]
     more = len(rows) > limit
     out = []
-    for roll_number, name, is_lose, is_pity, rolled_at, file_id in rows[:limit]:
-        r = {"roll_number": roll_number, "prize_name": name, "is_lose": is_lose}
+    for key, name, is_lose, is_pity, rolled_at, file_id in rows[:limit]:
+        r = {"roll_number": key[0], "prize_name": name, "is_lose": is_lose}
         if with_file:
             r["file_id"] = file_id if not is_lose else None
         else:
@@ -2086,16 +2066,17 @@ async def get_target_gacha_summary(
 ) -> dict:
     """Get a target's gacha summary for a set. 数は SQL で数え、rolls は limit 行ずつ（next_offset で続き）。"""
     from sqlalchemy import case
+    L = roll_store.lines()
     total, loses = (await db.execute(
-        select(func.count(GachaRoll.id), func.coalesce(func.sum(case((GachaPrize.is_lose == True, 1), else_=0)), 0))  # noqa: E712
-        .join(GachaPrize, GachaRoll.gacha_prize_id == GachaPrize.id)
-        .where(GachaRoll.gacha_set_id == gacha_set_id, GachaRoll.target_id == target_id)
+        select(roll_store.total(L), func.coalesce(func.sum(case((GachaPrize.is_lose == True, L.c.n), else_=0)), 0))  # noqa: E712
+        .join(GachaPrize, L.c.gacha_prize_id == GachaPrize.id)
+        .where(L.c.gacha_set_id == gacha_set_id, L.c.target_id == target_id)
     )).one()
     if not total:
         return {"total_rolls": 0, "wins": 0, "loses": 0, "file_ids": [], "rolls": [], "next_offset": None}
     file_ids = [r[0] for r in (await db.execute(
-        select(GachaPrize.file_id).join(GachaRoll, GachaRoll.gacha_prize_id == GachaPrize.id)
-        .where(GachaRoll.gacha_set_id == gacha_set_id, GachaRoll.target_id == target_id,
+        select(GachaPrize.file_id).join(L, L.c.gacha_prize_id == GachaPrize.id)
+        .where(L.c.gacha_set_id == gacha_set_id, L.c.target_id == target_id,
                GachaPrize.is_lose == False, GachaPrize.file_id.isnot(None))  # noqa: E712
         .distinct()
     )).all()]
@@ -2115,17 +2096,18 @@ async def get_all_gacha_history_for_target(
     history_rolls_page から取る（#167）。
     """
     from sqlalchemy import case
+    L = roll_store.lines()
     groups = (await db.execute(
         select(
-            GachaRoll.gacha_set_id, GachaSet.name, func.count(GachaRoll.id),
-            func.coalesce(func.sum(case((GachaPrize.is_lose == True, 1), else_=0)), 0),  # noqa: E712
-            func.coalesce(func.sum(case((GachaRoll.is_pity == True, 1), else_=0)), 0),  # noqa: E712
+            L.c.gacha_set_id, GachaSet.name, roll_store.total(L),
+            func.coalesce(func.sum(case((GachaPrize.is_lose == True, L.c.n), else_=0)), 0),  # noqa: E712
+            func.coalesce(func.sum(case((L.c.is_pity == True, L.c.n), else_=0)), 0),  # noqa: E712
         )
-        .join(GachaPrize, GachaRoll.gacha_prize_id == GachaPrize.id)
-        .outerjoin(GachaSet, GachaRoll.gacha_set_id == GachaSet.id)
-        .where(GachaRoll.target_id == target_id)
-        .group_by(GachaRoll.gacha_set_id, GachaSet.name)
-        .order_by(GachaRoll.gacha_set_id)
+        .join(GachaPrize, L.c.gacha_prize_id == GachaPrize.id)
+        .outerjoin(GachaSet, L.c.gacha_set_id == GachaSet.id)
+        .where(L.c.target_id == target_id)
+        .group_by(L.c.gacha_set_id, GachaSet.name)
+        .order_by(L.c.gacha_set_id)
     )).all()
     out = []
     for gs_id, name, total, loses, pity in groups:
