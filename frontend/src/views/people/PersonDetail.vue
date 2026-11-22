@@ -1,13 +1,11 @@
 <script setup lang="ts">
 // 人の詳細（D1・D2）: 参加したプロジェクト・pt（全部／プロジェクトごと）・受け取りリンク（このプロジェクト／全部）・まとめる・名前・アーカイブ。
-// Discord の送り先の付け替え・外す（2026-11-22）: Bot をつないだ配信者だけに出す。
 import { computed, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import BackLink from '../../components/BackLink.vue'
 import Icon from '../../components/Icon.vue'
 import LoadError from '../../components/account/LoadError.vue'
-import DiscordPick from '../../components/account/DiscordPick.vue'
-import { api, type DiscordForTarget, type DiscordState, type Person, type PersonDetail } from '../../api/index.ts'
+import { api, type Person, type PersonDetail } from '../../api/index.ts'
 import { nameKey, searchNames } from '../../domain/names.ts'
 import { errText, num } from '../../components/account/util.ts'
 import { copyText, toast } from '../../toast.ts'
@@ -21,28 +19,6 @@ const error = ref('')
 const others = ref<Person[]>([])
 const mq = ref('')
 const merging = ref(false)
-const dstate = ref<DiscordState | null>(null)
-const bot = computed(() => !!dstate.value?.enabled && !!dstate.value.guild)
-const dpick = ref<DiscordForTarget | null>(null)
-const dOpen = ref(false)
-const dBusy = ref(false)
-api.discordState().then((d) => (dstate.value = d)).catch(() => (dstate.value = null))
-// 今の値から変えたときだけ保存できる（既存から選ぶでまだ選んでいないときも押せない）
-const dDirty = computed(() => {
-  const v = dpick.value, cur = p.value?.discord_channel_id ?? null
-  if (v == null) return cur != null
-  return 'create' in v || (!!v.channel_id && v.channel_id !== cur)
-})
-async function saveDiscord() {
-  if (!p.value) return
-  dBusy.value = true
-  try {
-    const r = await api.linkListenerChannel(p.value.id, dpick.value)
-    p.value = { ...p.value, discord_channel_id: r.discord_channel_id }
-    dOpen.value = false
-    toast(r.discord_channel_id ? '送り先を変えました' : '送り先を外しました')
-  } catch (e) { toast(errText(e, '変えられませんでした')) } finally { dBusy.value = false }
-}
 
 async function load() {
   try { p.value = await api.getPerson(props.lid); newName.value = p.value.name } catch (e) { loadErr.value = e }
@@ -112,14 +88,6 @@ async function restore() {
           <ul class="list body-list"><li v-for="x in stopped" :key="x.target_id" class="item"><span class="grow">{{ x.project_name }}</span><span class="sub num">{{ num(x.total_pt_spent) }}pt</span></li></ul>
         </details>
       </section>
-
-      <details v-if="bot && !p.is_archived" class="fold" :open="dOpen" @toggle="dOpen = ($event.target as HTMLDetailsElement).open">
-        <summary>Discord<span class="val">{{ p.discord_channel_id ? '送り先あり' : '付けていない' }}</span></summary>
-        <div v-if="dOpen" class="body stack">
-          <DiscordPick :key="p.discord_channel_id ?? 'none'" v-model="dpick" :can-create="!!dstate?.can_create" :name="p.name" :current="p.discord_channel_id" />
-          <button class="btn start" type="button" :disabled="!dDirty || dBusy" @click="saveDiscord">保存</button>
-        </div>
-      </details>
 
       <details class="fold manage">
         <summary>管理</summary>

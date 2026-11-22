@@ -7,7 +7,7 @@ import { api, type DiscordChannel, type DiscordForTarget } from '../../api/index
 import { errText } from './util.ts'
 
 // compact: 1 行に畳む（回す画面、D16）。開くと今と同じ 3 択
-const props = defineProps<{ pid?: number; canCreate: boolean; name: string; current?: string | null; compact?: boolean }>()
+const props = defineProps<{ canCreate: boolean; name: string; current?: string | null; compact?: boolean }>()
 const model = defineModel<DiscordForTarget | null>({ default: null })
 const uid = `dp${Math.random().toString(36).slice(2, 8)}`
 const mode = ref<'none' | 'pick' | 'create'>(props.current ? 'pick' : 'none')

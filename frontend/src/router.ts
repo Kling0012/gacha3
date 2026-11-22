@@ -35,7 +35,7 @@ export const router = createRouter({
     { path: '/p/:pid/g/:sid', component: () => import('./views/account/SetEdit.vue'), props: nums('pid', 'sid'), meta: { title: 'ガチャの中身' } },
     { path: '/p/:pid/g/:sid/run', component: () => import('./views/account/SetRun.vue'), props: nums('pid', 'sid'), meta: { title: '回す' } },
     // Discord は配信者全体の 1 ページ（2026-11-22）。古いプロジェクトの下の URL はそこへ
-    { path: '/discord', component: () => import('./views/account/DiscordSettings.vue'), meta: { title: 'Discord' } },
+    { path: '/discord', component: () => import('./views/account/DiscordSettings.vue'), meta: { title: 'Discord', global: true } },
     { path: '/p/:pid/discord', redirect: '/discord' },
     { path: '/discord/callback', component: () => import('./views/account/DiscordCallback.vue'), meta: { title: 'Discord' } },
     { path: '/p/:pid/t/:tid', component: () => import('./views/account/TargetDetail.vue'), props: nums('pid', 'tid'), meta: { title: '参加者' } },

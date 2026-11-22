@@ -1,13 +1,15 @@
 <script setup lang="ts">
 // 配信者のメニュー（設計案 6 章「ページは減らさない」）: 今の本番の 8 ページを 1 対 1 で。
-// 組は 2 つ（2026-11-22）: このプロジェクトの組（企画の決め事と結果）と、共通の組（配信者の持ち物: リスナー・景品ファイル）。
+// 組は 2 つ（2026-11-22）: このプロジェクトの組（企画の決め事と結果）と、共通の組（配信者の持ち物: リスナー・景品ファイル・Discord）。
+// Discord はサイトに Bot があるときだけ（Bot の無いサイトでは出さない）。
 // PC（1024px 以上）は左の縦のメニュー、スマホは下のタブ 4 つ＋「その他」で同じ行き先を全部。
 import { computed, nextTick, ref, watch } from 'vue'
 import { useSheet } from '../composables/sheet.ts'
 import { useRoute, useRouter } from 'vue-router'
 import Icon from './Icon.vue'
 import AccountMenu from './AccountMenu.vue'
-import { api, type Project } from '../api/index.ts'
+import { api, type DiscordState, type Project } from '../api/index.ts'
+import { sharedNav } from '../domain/sharedNav.ts'
 
 const props = defineProps<{ pid: number; tabs: boolean }>()
 const route = useRoute()
@@ -15,6 +17,8 @@ const router = useRouter()
 const projects = ref<Project[]>([])
 watch(() => props.pid, () => { api.myProjects().then((ps) => (projects.value = ps)).catch(() => {}) }, { immediate: true })
 const name = computed(() => projects.value.find((p) => p.id === props.pid)?.name ?? '')
+const dstate = ref<DiscordState | null>(null)
+api.discordState().then((d) => (dstate.value = d)).catch(() => (dstate.value = null))
 
 const items = computed(() => {
   const b = `/p/${props.pid}`
@@ -25,13 +29,10 @@ const items = computed(() => {
     { to: `${b}/tags`, label: 'レアリティ', icon: 'tag', match: (p: string) => p === `${b}/tags` },
     { to: `${b}/targets`, label: '参加者', icon: 'users', match: (p: string) => p === `${b}/targets` || p.startsWith(`${b}/t/`) },
     { to: `${b}/history`, label: '履歴', icon: 'history', match: (p: string) => p === `${b}/history` },
-    { to: `${b}/settings`, label: 'プロジェクトの設定', icon: 'settings', match: (p: string) => p === `${b}/settings` || p === `${b}/discord` },
+    { to: `${b}/settings`, label: 'プロジェクトの設定', icon: 'settings', match: (p: string) => p === `${b}/settings` },
   ]
 })
-const shared = [
-  { to: '/listeners', label: 'リスナー', icon: 'users', match: (p: string) => p === '/listeners' || p.startsWith('/listeners/') },
-  { to: '/files', label: '景品ファイル', icon: 'folder', match: (p: string) => p === '/files' },
-]
+const shared = computed(() => sharedNav(dstate.value))
 const cur = (i: { match: (p: string) => boolean }) => (i.match(route.path) ? 'page' : undefined)
 const tabItems = computed(() => [items.value[0], items.value[2], items.value[4]])
 const moreOn = computed(() => !tabItems.value.some((i) => i.match(route.path)))
