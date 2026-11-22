@@ -11,9 +11,13 @@ import { user } from '../../store/session.ts'
 import { toast } from '../../toast.ts'
 import { errText, num } from '../../components/account/util.ts'
 import { importedProject, rememberImport } from '../../domain/imported.ts'
+import { filterProjects } from '../../domain/listing.ts'
 
 const router = useRouter()
 const projects = ref<Project[] | null>(null)
+// 一覧を探す（6 つ以上のときだけ出す）
+const pq = ref('')
+const shownProjects = computed(() => filterProjects(projects.value ?? [], pq.value))
 const loadErr = ref<unknown>(null)
 const creating = ref(false)
 const name = ref('')
@@ -64,11 +68,13 @@ async function importLocal() {
     <LoadError v-if="loadErr" :error="loadErr" />
 
     <template v-else>
+      <label v-if="(projects?.length ?? 0) > 5" class="field">プロジェクトを探す<input v-model="pq" type="search" autocomplete="off" /></label>
       <ul v-if="projects == null" class="list" aria-busy="true" aria-label="読み込み中">
         <li v-for="i in 2" :key="i" class="item"><span class="grow"><span class="sk l1" /><span class="sk l2" /></span></li>
       </ul>
+      <p v-else-if="projects.length && !shownProjects.length" class="small muted">見つかりません</p>
       <ul v-else-if="projects.length" class="list">
-        <li v-for="p in projects" :key="p.id">
+        <li v-for="p in shownProjects" :key="p.id">
           <RouterLink class="item" :to="`/p/${p.id}`">
             <span class="grow"><span class="title">{{ p.name }}</span>
               <span class="sub num">ガチャ {{ num(p.gacha_set_count) }} · リスナー {{ num(p.target_count) }} · 景品 {{ num(p.file_count) }}</span></span>
