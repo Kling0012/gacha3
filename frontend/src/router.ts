@@ -59,6 +59,7 @@ export const router = createRouter({
     { path: '/reset-password', redirect: (to) => ({ path: '/reset', query: to.query }) },
     // リスナー・視聴者
     { path: '/s/:code', component: () => import('./views/ShortLink.vue'), props: true, meta: { title: '受け取り' } },
+    { path: '/w/:code', component: () => import('./views/Watch.vue'), props: true, meta: { title: 'ウォッチパーティー' } },
     { path: '/dl/all/:token', component: () => import('./views/ReceiveAll.vue'), props: true, meta: { title: '受け取り' } },
     { path: '/dl/:token', component: Receive, props: true, meta: { title: '受け取り' } },
     { path: '/me', component: () => import('./views/MyPrizes.vue'), meta: { title: '自分の景品' } },

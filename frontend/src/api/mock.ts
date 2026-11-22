@@ -24,6 +24,7 @@ interface DB {
   invites: { token: string; email: string | null; expires_at: string; used: boolean }[]
   links: (MyLink & { user_id: number; token: string })[]
   local: Record<string, LocalReceive>
+  watch?: Record<number, { on: boolean; code: string }>
   // デモの Discord（偽のサーバー。本物の Discord には何も送らない）。ch はリスナー（デモでは target）→ チャンネル
   discord?: { guild: { id: string; name: string } | null; category_ids: string[]; chans: DiscordChannel[]; ch: Record<number, string>; send_link?: boolean; sent?: Record<number, string>; visible?: string[] | null; feed?: Record<number, string> }
 }
@@ -625,6 +626,17 @@ export const api: Api = {
     save()
     return { channel_id: body.channel_id, guild_id: body.channel_id ? d.guild?.id ?? null : null, last_error: null }
   },
+  // 見本は結果を届けない: 始める・止めるだけ
+  async watchState(pid) { await wait(); owned(pid); const w = db.watch?.[pid]; return { on: !!w?.on, code: w?.code ?? null } },
+  async saveWatch(pid, body) {
+    await wait(); owned(pid)
+    const w = db.watch?.[pid]
+    const code = body.renew || !w ? token() : w.code
+    ;(db.watch ??= {})[pid] = { on: body.on, code }
+    save()
+    return { on: body.on, code }
+  },
+  async publicWatch(code) { await wait(); const w = Object.values(db.watch ?? {}).find((x) => x.code === code); if (!w) throw new ApiError(404, '終わりました'); return { on: w.on } },
   async linkTargetChannel(pid, tid, discord) { await wait(); const t = targetOf(pid, tid); return dSet(t.id, discord, t.name) },
   async dashboard(pid) {
     await wait(); owned(pid)
