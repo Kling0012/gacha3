@@ -11,11 +11,9 @@ async def test_create_makes_listener_and_join_reuses(client, test_user_token, db
     p2 = (await client.post("/api/projects", json={"name": "9月"}, headers=h)).json()["id"]
     a = (await client.post(f"/api/projects/{p1}/targets", json={"name": "ゆき"}, headers=h)).json()
     assert a["listener_id"]
-    # 別のプロジェクトでも同じ名前の新しい人は作れない（配信者全体で比べる）
-    r = await client.post(f"/api/projects/{p2}/targets", json={"name": "ﾕｷ"}, headers=h)
-    assert r.status_code == 400 or r.status_code == 201  # ひらがなとカタカナは別（下で同じ表記を確かめる）
+    # 別のプロジェクトで同じ名前を足すと、新しい人は作らず共通の名簿の人の参加になる（2026-11-22、配信者全体で比べる）
     r = await client.post(f"/api/projects/{p2}/targets", json={"name": "ゆき "}, headers=h)
-    assert r.status_code == 400 and "ゆき" in r.json()["detail"]
+    assert r.status_code == 201 and r.json()["listener_id"] == a["listener_id"]
     # 既にいる人を参加させる: 人は増えず、参加の記録（リンクは別）ができる
     b = (await client.post(f"/api/projects/{p2}/targets", json={"name": "ゆき", "listener_id": a["listener_id"]}, headers=h)).json()
     assert b["listener_id"] == a["listener_id"] and b["dl_token"] != a["dl_token"] and b["project_id"] == p2
@@ -48,15 +46,18 @@ async def test_archive_frees_name_and_rename_follows_person(client, test_user_to
     tb = await db_session.get(Target, b["id"])
     await db_session.refresh(tb)
     assert tb.name == "あおい"
-    # 片方だけアーカイブしても人は残る（名前は空かない）
+    # 片方だけアーカイブしても人は残る（同じ名前で足すと、その人がまた参加する）
     await client.delete(f"/api/projects/{p1}/targets/{a['id']}", headers=h)
-    assert (await client.post(f"/api/projects/{p1}/targets", json={"name": "あおい"}, headers=h)).status_code == 400
-    # 最後の参加をアーカイブすると人もアーカイブされ、名前が空く
+    again = await client.post(f"/api/projects/{p1}/targets", json={"name": "あおい"}, headers=h)
+    assert again.status_code == 201 and again.json()["listener_id"] == a["listener_id"] and again.json()["id"] != a["id"]
+    # 最後の参加をアーカイブすると人もアーカイブされ、名前が空く（新しい人になる）
+    await client.delete(f"/api/projects/{p1}/targets/{again.json()['id']}", headers=h)
     await client.delete(f"/api/projects/{p2}/targets/{b['id']}", headers=h)
-    assert (await client.post(f"/api/projects/{p1}/targets", json={"name": "あおい"}, headers=h)).status_code == 201
+    fresh = await client.post(f"/api/projects/{p1}/targets", json={"name": "あおい"}, headers=h)
+    assert fresh.status_code == 201 and fresh.json()["listener_id"] != a["listener_id"]
 
 
-async def test_import_does_not_merge_by_name(client, test_user_token, db_session):
+async def test_import_uses_shared_listener_by_name(client, test_user_token, db_session):
     h = {"Authorization": f"Bearer {test_user_token}"}
     p1 = (await client.post("/api/projects", json={"name": "A"}, headers=h)).json()["id"]
     await client.post(f"/api/projects/{p1}/targets", json={"name": "みるく"}, headers=h)
@@ -67,7 +68,7 @@ async def test_import_does_not_merge_by_name(client, test_user_token, db_session
     r = await client.post("/api/projects/import/local", json=doc, headers=h)
     assert r.status_code == 201, r.text
     rows = (await db_session.scalars(select(Listener).where(Listener.name == "みるく"))).all()
-    assert len(rows) == 2  # 名前が同じでも勝手にまとめない
+    assert len(rows) == 1  # 同じ名前の人は共通の名簿の人（2026-11-22）。新しく作らない
 
 
 async def test_list_people_owner_only(client, test_user_token, test_other_user_token):

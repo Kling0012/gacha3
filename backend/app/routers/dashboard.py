@@ -12,6 +12,7 @@ from app.models.target import Target
 from app.models.user import User
 from app.routers.auth import get_current_user
 from app.services.project import is_project_owner
+from app.services.file_upload import in_library_of
 
 router = APIRouter()
 
@@ -33,7 +34,7 @@ async def dashboard(pid: int, tz_offset_min: int = Query(540, ge=-840, le=840), 
         return d.replace(tzinfo=timezone.utc) if d is not None and d.tzinfo is None else d
     unopened = sum(1 for tid, opened in targets if last.get(tid) is not None and (opened is None or _aware(opened) < _aware(last[tid])))
     files = (await db.execute(select(func.count(File.id), func.coalesce(func.sum(File.file_size), 0),
-                                     func.count(File.id).filter(File.stock_quantity == 0)).where(File.project_id == pid))).one()
+                                     func.count(File.id).filter(File.stock_quantity == 0)).where(in_library_of(pid)))).one()
     return {
         "sets": {k: int(v) for k, v in sets.items()},
         "listeners": len(targets),

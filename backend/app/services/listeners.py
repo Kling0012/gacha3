@@ -52,6 +52,15 @@ async def add_listener(db: AsyncSession, owner_id: int, name: str, *, check: boo
     return lis
 
 
+async def get_or_add_listener(db: AsyncSession, owner_id: int, name: str) -> Listener:
+    """共通の名簿にいる同じ名前の人を返し、いなければ作る（参加者を足す・取り込み、2026-11-22）。
+    名前は配信者の中で 1 人だけ（同名は作れない）なので、同じ名前＝同じ人として扱う。"""
+    same = await find_same_listener(db, owner_id, name)
+    if same is not None:
+        return same
+    return await add_listener(db, owner_id, name)
+
+
 async def rename_listener(db: AsyncSession, lis: Listener, name: str) -> Listener:
     """人の名前を変え、その人の有効な参加の記録（targets）の名前もそろえる。"""
     await ensure_listener_name_free(db, lis.owner_id, name, exclude_id=lis.id)

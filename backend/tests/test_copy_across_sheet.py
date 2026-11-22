@@ -23,7 +23,8 @@ async def test_copy_from_other_project(client, test_user_token):
     assert j["pt_per_roll"] == 300 and j["comp_pt" if "comp_pt" in j else "completion_pt"] == 9000
     files = (await client.get(f"/api/projects/{dst}/files", headers=h)).json()
     items = files["items"] if isinstance(files, dict) else files
-    assert [f["original_name"] for f in items] == ["しおり"] and items[0]["id"] != fid
+    # 景品ファイルは配信者全体のライブラリ（2026-11-22）: 同じ配信者のコピーは同じファイルをそのまま使う
+    assert [f["original_name"] for f in items] == ["しおり"] and items[0]["id"] == fid
     tj = (await client.get(f"/api/projects/{dst}/tags", headers=h)).json()
     tags = {t["name"] for t in (tj["items"] if isinstance(tj, dict) and "items" in tj else tj.get("tags", tj) if isinstance(tj, dict) else tj)}
     assert {"SSR", "N"} <= tags
@@ -31,9 +32,10 @@ async def test_copy_from_other_project(client, test_user_token):
     assert pz["しおり"]["file_id"] == items[0]["id"]
     # 元は変わらない
     assert (await client.get(f"/api/projects/{src_pid}/gacha-sets/{sid}", headers=h)).json()["project_id"] == src_pid
-    # 元のファイルを消しても、コピー先のファイルは残る（実体の共有）
-    assert (await client.delete(f"/api/projects/{src_pid}/files/{fid}", headers=h)).status_code in (200, 204)
-    assert len(((await client.get(f"/api/projects/{dst}/files", headers=h)).json()).get("items", [])) == 1
+    # 元のプロジェクトを消しても、景品ファイルは残りコピー先のガチャで使える
+    assert (await client.delete(f"/api/projects/{src_pid}", headers=h)).status_code in (200, 204)
+    left = ((await client.get(f"/api/projects/{dst}/files", headers=h)).json()).get("items", [])
+    assert [f["id"] for f in left] == [fid] and left[0]["project_id"] is None
 
 
 async def test_copy_fixed_becomes_same_weights(client, test_user_token):

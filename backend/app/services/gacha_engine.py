@@ -22,6 +22,7 @@ from app.models.distribution import Distribution
 from app.models.distribution import DistributionBonusUse
 from app.models.file import File
 from app.models.prize_tag import PrizeTag
+from app.models.project import Project
 from app.services.probability_service import (
     calculate_prize_probabilities,
     weighted_random_select,
@@ -299,14 +300,16 @@ async def copy_gacha_set_across(
             mine[t.name] = nt
         tag_map[tid] = mine[t.name].id
 
-    # ファイル: 実体を共有する File をこのプロジェクトに作る（既に同じ実体があればそれを使う）
+    # ファイル: 同じ配信者なら景品ライブラリの同じ File をそのまま使う（景品は全体の持ち物、2026-11-22）。
+    # 別の配信者のガチャからのときだけ、実体を共有する File をこちらのライブラリに作る
     src_file_ids = {p.file_id for p in prizes if p.file_id is not None}
     file_map = {}
+    dest_owner = await db.scalar(select(Project.created_by).where(Project.id == target_project_id))
     if src_file_ids:
         for f in (await db.execute(select(File).where(File.id.in_(src_file_ids)))).scalars().all():
-            same = None
-            if f.file_type == 'file' and f.file_path:
-                same = await db.scalar(select(File).where(File.project_id == target_project_id, File.file_path == f.file_path))
+            same = f if f.owner_id == dest_owner else None
+            if same is None and f.file_type == 'file' and f.file_path:
+                same = await db.scalar(select(File).where(File.owner_id == dest_owner, File.file_path == f.file_path))
             if same is None:
                 same = File(project_id=target_project_id, filename=f.filename, original_name=f.original_name, file_path=f.file_path,
                             file_size=f.file_size, mime_type=f.mime_type, uploaded_by=user_id, file_type=f.file_type,
@@ -487,7 +490,7 @@ async def add_gacha_prize(
     else:
         if file_id is not None:
             file = await db.get(File, file_id)
-            if not file or file.project_id != gacha_set.project_id:
+            if not file or file.owner_id != await _set_owner(db, gacha_set):
                 raise HTTPException(
                     status_code=status.HTTP_400_BAD_REQUEST,
                     detail="ファイルが見つかりません"
@@ -774,7 +777,7 @@ async def choose_pity_grant(
         or prize.is_lose
         or prize.file_id is None
         or prize.file is None
-        or prize.file.project_id != project_id
+        or prize.file.owner_id != await db.scalar(select(Project.created_by).where(Project.id == project_id))
     ):
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="選択できない景品です")
 
@@ -971,7 +974,7 @@ async def _load_stock_files_for_roll(
     query = (
         select(File)
         .where(
-            File.project_id == gacha_set.project_id,
+            File.owner_id == select(Project.created_by).where(Project.id == gacha_set.project_id).scalar_subquery(),
             File.id.in_(prize_file_ids),
         )
     )
@@ -980,6 +983,11 @@ async def _load_stock_files_for_roll(
 
     result = await db.execute(query)
     return {file.id: file for file in result.scalars().all()}
+
+
+async def _set_owner(db: AsyncSession, gacha_set: GachaSet) -> Optional[int]:
+    """ガチャのプロジェクトの配信者（景品ライブラリの持ち主）。"""
+    return await db.scalar(select(Project.created_by).where(Project.id == gacha_set.project_id))
 
 
 def apply_per_draw_pity(

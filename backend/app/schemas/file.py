@@ -10,7 +10,8 @@ from pydantic import BaseModel, Field, field_validator
 class FileResponse(BaseModel):
     """Schema for file response."""
     id: int
-    project_id: int
+    project_id: int | None = None  # 最初に上げたプロジェクト（消したプロジェクトなら空）
+    owner_id: int | None = None
     filename: str
     original_name: str
     file_size: int

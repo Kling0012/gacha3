@@ -117,7 +117,9 @@ async def assert_project_rows_deleted(
 ) -> None:
     assert await count_rows(db_session, Project, Project.id, [project.id]) == 0
     assert await count_rows(db_session, Target, Target.id, [target.id]) == 0
-    assert await count_rows(db_session, File, File.id, [prize_file.id]) == 0
+    # 景品ファイルは配信者全体の景品ライブラリなので残る（2026-11-22）。上げたプロジェクトの記録だけ空になる
+    assert await count_rows(db_session, File, File.id, [prize_file.id]) == 1
+    assert (await db_session.scalars(select(File.project_id).where(File.id == prize_file.id).execution_options(populate_existing=True))).one() is None
     assert await count_rows(db_session, GachaSet, GachaSet.id, [gacha_set.id]) == 0
     assert await count_rows(db_session, GachaPrize, GachaPrize.id, [prize.id]) == 0
     assert await count_rows(db_session, GachaDraw, GachaDraw.gacha_set_id, [gacha_set.id]) == 0
