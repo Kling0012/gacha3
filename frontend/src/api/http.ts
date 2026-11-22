@@ -270,8 +270,8 @@ export const http: Api = {
   // 景品のファイル
   listFiles: (pid, q = {}) => get(`${fbase(pid)}${qs(q)}`),
   // 分割で上げる（1 回 100MB の上限を越える物も上がる。かけらは 3 本ずつ、失敗はやり直す）
-  async uploadFile(pid, file, stock_quantity = null) {
-    const s = await post<Session>(`${fbase(pid)}/uploads`, { filename: file.name, size: file.size, content_type: file.type || null, stock_quantity })
+  async uploadFile(pid, file, stock_quantity = null, item_kind = null) {
+    const s = await post<Session>(`${fbase(pid)}/uploads`, { filename: file.name, size: file.size, content_type: file.type || null, stock_quantity, item_kind })
     const todo = chunkPlan(file.size, s)
     const send = async (c: { index: number; start: number; end: number }) => {
       for (let attempt = 1; ; attempt++) {
@@ -291,6 +291,7 @@ export const http: Api = {
   createTextFile: (pid, body) => post(`${fbase(pid)}/text`, body),
   renameFile: (pid, fid, original_name) => patch(`${fbase(pid)}/${fid}`, { original_name }),
   updateFileStock: (pid, fid, stock_quantity) => patch(`${fbase(pid)}/${fid}/stock`, { stock_quantity }),
+  updateFileKind: (pid, fid, item_kind) => patch(`${fbase(pid)}/${fid}/kind`, { item_kind }),
   deleteFile: (pid, fid) => del(`${fbase(pid)}/${fid}`),
 
   // レアリティ（上から順）
