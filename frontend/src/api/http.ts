@@ -5,7 +5,7 @@ import { chunkPlan, retryable, type Session } from '../domain/chunks.ts'
 import { tagsForServer } from '../domain/tags.ts'
 import {
   ApiError, type Api, type AuthUser, type DLPage, type DLTagColor, type FileItem, type GachaPrize, type GachaSet, type GachaSetPatch,
-  type MyLink, type PityGrant, type PrizeTag, type Project, type PublicProject, type RollBody, type RollResponse, type ServerPityRule, type Target, type Person, type PersonDetail, type Dashboard,
+  type MyLink, type PityGrant, type PrizeTag, type Project, type PublicProject, type RollBody, type RollResponse, type ServerPityRule, type Target, type Person, type PersonDetail, type PtEntry, type Dashboard,
 } from './types.ts'
 import type { RollItem } from './types.ts'
 
@@ -346,6 +346,10 @@ export const http: Api = {
   async mergePeople(keep, other) { await post(`/api/listeners/${keep}/merge`, { other_id: other }) },
   async archivePerson(id) { await post(`/api/listeners/${id}/archive`) },
   async restorePerson(id) { await post(`/api/listeners/${id}/restore`) },
+  async listPtEntries(lid) { return (await get<{ items: PtEntry[] }>(`/api/listeners/${lid}/pt-entries`)).items },
+  addPtEntry: (lid, body) => post(`/api/listeners/${lid}/pt-entries`, body),
+  editPtEntry: (lid, eid, body) => req('PUT', `/api/listeners/${lid}/pt-entries/${eid}`, body),
+  removePtEntry: (lid, eid) => del(`/api/listeners/${lid}/pt-entries/${eid}`),
   async resolveShort(code) { return (await get<{ to: string }>(`/api/s/${encodeURIComponent(code)}`)).to },
   async personLinks(token) { const r = await get<{ name: string; streamer_name: string | null; links: MyLink[] }>(`/api/dl-all/${encodeURIComponent(token)}`); return { ...r, links: r.links.map((l) => ({ ...l, dl_url: abs(l.dl_url) })) } },
   // Discord の Bot

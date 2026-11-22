@@ -5,6 +5,7 @@ import { useRouter } from 'vue-router'
 import BackLink from '../../components/BackLink.vue'
 import Icon from '../../components/Icon.vue'
 import LoadError from '../../components/account/LoadError.vue'
+import PtLog from './PtLog.vue'
 import { api, type Person, type PersonDetail } from '../../api/index.ts'
 import { nameKey, searchNames } from '../../domain/names.ts'
 import { errText, num } from '../../components/account/util.ts'
@@ -63,9 +64,12 @@ async function restore() {
     <div v-else class="stack">
       <p v-if="p.is_archived" class="small muted">アーカイブ中 <button class="btn quiet" type="button" @click="restore">戻す</button></p>
       <dl class="stats">
-        <div><dt class="small muted">全部の pt</dt><dd class="num">{{ num(p.total_pt_spent) }}</dd></div>
+        <div><dt class="small muted">引いた pt</dt><dd class="num">{{ num(p.total_pt_spent) }}</dd></div>
+        <div><dt class="small muted">登録した pt</dt><dd class="num">{{ num(p.total_pt_registered) }}</dd></div>
         <div><dt class="small muted">プロジェクト</dt><dd class="num">{{ active.length }}</dd></div>
       </dl>
+
+      <PtLog :lid="p.id" :disabled="p.is_archived" @changed="load" />
 
       <section class="section" aria-labelledby="pj-h">
         <h2 id="pj-h">参加したプロジェクト</h2>
@@ -117,7 +121,7 @@ async function restore() {
 
 <style scoped>
 .sk.a { display: block; height: 160px; }
-.stats { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-3); margin: 0; }
+.stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--space-3); margin: 0; }
 .stats dd { margin: 0; font-size: var(--text-xl); font-weight: 700; }
 .url { overflow-wrap: anywhere; }
 .start { justify-self: start; }

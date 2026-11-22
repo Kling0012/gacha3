@@ -626,13 +626,17 @@ export const api: Api = {
     owned(t.project_id)
     const p = db.projects.find((x) => x.id === t.project_id)!
     const pt = db.draws.filter((d) => d.target_id === t.id).reduce((a, d) => a + d.pt_spent, 0)
-    return { id, name: t.name, is_archived: t.is_archived, discord_channel_id: db.discord?.ch[t.id] ?? null, dl_url: dlUrl(t.dl_token), total_pt_spent: pt,
+    return { id, name: t.name, is_archived: t.is_archived, discord_channel_id: db.discord?.ch[t.id] ?? null, dl_url: dlUrl(t.dl_token), total_pt_spent: pt, total_pt_registered: 0,
       participations: [{ target_id: t.id, project_id: p.id, project_name: p.name, is_archived: t.is_archived, dl_url: t.is_archived ? null : dlUrl(t.dl_token), prize_count: 0, total_pt_spent: pt, created_at: t.created_at }] }
   },
   async renamePerson(id, name) { const t = db.targets.find((x) => x.id === id); if (t) await api.renameTarget(t.project_id, id, name) },
   async mergePeople() { throw new ApiError(503, 'デモではまとめられません') },
   async archivePerson() { throw new ApiError(503, 'デモではアーカイブできません') },
   async restorePerson() { await wait() },
+  async listPtEntries() { await wait(); return [] },
+  async addPtEntry() { throw new ApiError(503, 'デモでは pt を登録できません') },
+  async editPtEntry() { throw new ApiError(503, 'デモでは pt を登録できません') },
+  async removePtEntry() { throw new ApiError(503, 'デモでは pt を登録できません') },
   async resolveShort(code) { return `/dl/${code}` }, // 見本に短いリンクは無い
   async personLinks() { throw new ApiError(404, '無効なダウンロードリンクです') },
   async createTarget(pid, name, discord) {
