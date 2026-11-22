@@ -1,0 +1,13 @@
+# pon.klinglab.app の入れ物（ホームとガイドだけの静的な版）。
+# 使い方: deploy/pon/deploy.sh（frontend を build:pon で組んで dist-pon をこの入れ物に入れる）
+services:
+  site:
+    image: nginx:1.27-alpine
+    container_name: gacha3-pon-site
+    restart: unless-stopped
+    read_only: true
+    tmpfs: [/var/cache/nginx, /var/run, /tmp]
+    ports: ["127.0.0.1:${PON_PORT:-18796}:80"]
+    volumes:
+      - ../../frontend/dist-pon:/usr/share/nginx/html:ro
+      - ./nginx.conf:/etc/nginx/conf.d/default.conf:ro

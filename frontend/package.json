@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "vite",
     "build": "vue-tsc --noEmit && vite build",
+    "build:pon": "vue-tsc --noEmit && vite build --mode pon && mv dist-pon/site.html dist-pon/index.html",
     "preview": "vite preview",
     "test": "node --experimental-strip-types --no-warnings --test tests/*.test.ts"
   },
