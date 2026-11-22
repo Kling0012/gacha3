@@ -49,7 +49,9 @@ class ListenerPtEntry(Base):
     listener_id = Column(Integer, ForeignKey("listeners.id", ondelete="CASCADE"), nullable=False, index=True)
     owner_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
     occurred_at = Column(DateTime(timezone=True), nullable=False)
-    pt = Column(Integer, nullable=False)  # 負は取り消し・調整
+    pt = Column(Integer, nullable=False)  # 負は消費
     memo = Column(String(200), nullable=True)
+    # 回したときの自動の消費（A-3）: どの引きの物か。その引きを取り消すと残高に数えない
+    draw_id = Column(Integer, ForeignKey("gacha_draws.id", ondelete="SET NULL"), nullable=True, index=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     updated_at = Column(DateTime(timezone=True), onupdate=func.now())

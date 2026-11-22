@@ -410,6 +410,20 @@ async def get_project_gacha_history(
     rolls = await roll_store.page_new_first(db, legacy_q, items_q, (page - 1) * page_size, page_size)
     await roll_store.hydrate(db, rolls, target=True, gacha_set=True)
 
+    # 新しい形の引き: その回の pt（値段×連数・割引込み）と、残高から消費した分（A-3）
+    from app.models.listener import ListenerPtEntry
+    dids = {r.draw_id for r in rolls if r.draw_index is not None}
+    draw_info = {i: (int(pt or 0), int(n or 0)) for i, pt, n in (await db.execute(
+        select(GachaDraw.id, GachaDraw.pt_total, GachaDraw.roll_count).where(GachaDraw.id.in_(dids)))).all()} if dids else {}
+    used = dict((await db.execute(select(ListenerPtEntry.draw_id, func.sum(-ListenerPtEntry.pt).label("used"))
+                                  .where(ListenerPtEntry.draw_id.in_(dids)).group_by(ListenerPtEntry.draw_id))).all()) if dids else {}
+
+    def _draw_extra(roll):
+        if roll.draw_index is None or roll.draw_id not in draw_info:
+            return {}
+        pt, n = draw_info[roll.draw_id]
+        return {"draw_pt": pt, "draw_rolls": n, "balance_used": int(used.get(roll.draw_id) or 0)}
+
     def _name(t):
         # アーカイブした人は書き換え前の名前で出す（#131）
         if t is None:
@@ -434,6 +448,7 @@ async def get_project_gacha_history(
         # 履歴から直す（A-1）の単位: 引きのある物は d<引き>、引きの無い古い 1 行は r<行>
         "draw_ref": f"d{roll.draw_id}" if roll.draw_id is not None else f"r{roll.id}",
         "voided": roll.voided,
+        **_draw_extra(roll),
     } for roll in rolls]
     return {"items": items, "total": total, "page": page, "page_size": page_size,
             "pages": math.ceil(total / page_size) if total > 0 else 0}
