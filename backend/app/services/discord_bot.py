@@ -189,6 +189,27 @@ async def send_and_record(listener_id: int, channel_id: str, payload: dict) -> N
         await db.commit()
 
 
+MEMBERS_INTENT_MESSAGE = "Discord のメンバーを候補に出すには Developer Portal で Server Members Intent を有効にしてください"
+
+
+async def list_member_names(guild_id: str) -> tuple[int, list]:
+    """サーバーのメンバーの表示名（サーバーのニックネーム → 表示名 → ユーザー名）。Bot は除く。
+    Server Members Intent が無いと Discord は 403 を返す。GET なので _request が CACHE_SECONDS 覚える。"""
+    # shortcut: 先頭の 1000 人だけ（limit の上限）。1000 人を超えるサーバーが出たら after で続きを読む
+    status, body = await _request("GET", f"/guilds/{guild_id}/members?limit=1000")
+    if status != 200 or not isinstance(body, list):
+        return status or 0, []
+    names = []
+    for m in body:
+        u = m.get("user") or {}
+        if u.get("bot"):
+            continue
+        n = (m.get("nick") or u.get("global_name") or u.get("username") or "").strip()
+        if n:
+            names.append(n[:40])
+    return 200, names
+
+
 PERMISSION_NAMES = {1024: "チャンネルを見る", 2048: "メッセージを送信", 16384: "埋め込みリンク", 32768: "ファイルを添付"}
 CREATE_PERMISSION_NAMES = {MANAGE_CHANNELS: "チャンネルの管理", MANAGE_ROLES: "権限の管理"}
 ADMINISTRATOR = 8

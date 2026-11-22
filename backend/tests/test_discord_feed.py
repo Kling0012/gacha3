@@ -47,3 +47,33 @@ async def test_feed_choose_and_send(client, test_user_token, test_other_user_tok
     assert (await client.put(url, json={"channel_id": None}, headers=h)).json()["channel_id"] is None
     await client.post(f"{base}/roll", json={"target_id": t["id"], "count": 1}, headers=h)
     assert len(posts()) == n
+
+
+async def test_guild_member_names(client, test_user_token, test_project, db_session, fake, monkeypatch):  # noqa: F811
+    from app.services import discord_bot as bot
+    calls, _ = fake
+    h = {"Authorization": f"Bearer {test_user_token}"}
+    url = "/api/discord/guild-members"
+    assert (await client.get(url, headers=h)).json() == {"names": [], "error": None}  # つないでいなければ何も聞かない
+    assert not any("/members?" in c[1] for c in calls)
+    (await _owner(db_session, test_project)).discord_guild_id = GUILD
+    await db_session.commit()
+    orig = bot._request
+    state = {"status": 403}
+
+    async def req(method, path, **kw):
+        if path == f"/guilds/{GUILD}/members?limit=1000":
+            return (state["status"], [
+                {"nick": "みるく姫", "user": {"username": "milk", "global_name": "みるく"}},
+                {"user": {"username": "ao", "global_name": "あお"}},
+                {"user": {"username": "plain"}},
+                {"user": {"username": "gachabot", "bot": True}},
+                {"user": {"username": "ao", "global_name": "あお"}},
+            ]) if state["status"] == 200 else (state["status"], {"code": 50001})
+        return await orig(method, path, **kw)
+    monkeypatch.setattr(bot, "_request", req)
+    r = (await client.get(url, headers=h)).json()
+    assert r["names"] == [] and "Server Members Intent" in r["error"]  # Intent が無いと 403
+    state["status"] = 200
+    r = (await client.get(url, headers=h)).json()
+    assert r == {"names": ["みるく姫", "あお", "plain"], "error": None}  # Bot を除き、同じ名前は 1 つ

@@ -248,6 +248,21 @@ async def members(user: User = Depends(get_current_user), db: AsyncSession = Dep
     return {"items": items}
 
 
+@router.get("/discord/guild-members")
+async def guild_members(user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    """回す画面の名前の候補（A-2）: つないだサーバーのメンバーの名前。選んでも名前が入るだけで結び付けない。
+    読めなければ names は空、error に 1 行の理由（Server Members Intent が無いときは 403）。"""
+    gs = await guilds.guilds_of(db, user)
+    await db.commit()
+    if not bot.enabled() or not gs:
+        return {"names": [], "error": None}
+    res = await asyncio.gather(*(bot.list_member_names(g.guild_id) for g in gs))
+    names = list(dict.fromkeys(n for st, ns in res if st == 200 for n in ns))
+    bad = next((st for st, _ in res if st != 200), None)
+    error = None if bad is None else bot.MEMBERS_INTENT_MESSAGE if bad == 403 else bot.reason(bad)
+    return {"names": names, "error": error}
+
+
 async def _mine(db: AsyncSession, user: User, lid: int) -> Listener:
     lis = await db.get(Listener, lid)
     if lis is None or lis.owner_id != user.id:
