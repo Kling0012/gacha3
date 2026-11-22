@@ -8,6 +8,7 @@ import Rarity from '../../components/Rarity.vue'
 import RateSim from '../../components/RateSim.vue'
 import FilePicker from '../../components/account/FilePicker.vue'
 import LoadError from '../../components/account/LoadError.vue'
+import MenuImage from '../../components/account/MenuImage.vue'
 import { allFiles } from '../../domain/files.ts'
 import { useWide } from '../../composables/wide.ts'
 import { api, type FileItem, type GachaPrize, type GachaSet, type GachaSetPatch, type PrizeTag, type ServerPityRule } from '../../api/index.ts'
@@ -562,6 +563,8 @@ async function del() {
             </label>
           </div>
         </details>
+
+        <MenuImage :g="g" :tags="tags" :files="fileMap" />
       </div>
 
       <div class="grid2 foot">

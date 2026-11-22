@@ -450,6 +450,15 @@ export const api: Api = {
     if (!f) throw new ApiError(404, 'ファイルが見つかりません')
     f.item_kind = kind; save(); return f
   },
+  async fileContent(fid) {
+    await wait()
+    const f = db.files.find((x) => x.id === fid && mineFile(x))
+    if (!f || f.file_type !== 'file') throw new ApiError(404, 'ファイルが見つかりません')
+    if (!f.mime_type?.startsWith('image/')) return new Blob([`デモ: 本物では ${f.original_name} の中身`], { type: 'text/plain' })
+    const c = new OffscreenCanvas(320, 320), x = c.getContext('2d')!
+    x.fillStyle = `hsl(${(fid * 47) % 360} 70% 70%)`; x.fillRect(0, 0, 320, 320)
+    return await c.convertToBlob({ type: 'image/png' })
+  },
   async deleteFile(pid, fid) {
     await wait(); if (pid != null) owned(pid)
     if (db.prizes.some((p) => p.file_id === fid)) throw new ApiError(400, 'ガチャの景品に使われているので消せません。先に景品から外してください')

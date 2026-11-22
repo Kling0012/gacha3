@@ -174,6 +174,7 @@ export interface Api {
   /** PATCH …/files/{fid}/stock */ updateFileStock(pid: number | null, fid: number, stock_quantity: number | null): Promise<FileItem>
   /** PATCH …/files/{fid}/kind */ updateFileKind(pid: number | null, fid: number, item_kind: ItemKind | null): Promise<FileItem>
   /** DELETE …/files/{fid} */ deleteFile(pid: number | null, fid: number): Promise<void>
+  /** GET /api/files/{fid}/content（自分のライブラリの中身。お品書きの画像に使う） */ fileContent(fid: number): Promise<Blob>
 
   // レアリティ
   /** GET /api/projects/{pid}/tags */ listTags(pid: number): Promise<PrizeTag[]>
