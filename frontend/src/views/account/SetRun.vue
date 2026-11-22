@@ -180,6 +180,8 @@ async function draw() {
 
 const grouped = computed(() => (shown.value ? resultRows(shown.value.res.items, shown.value.owned, tagOrder.value) : []))
 // 一番上のレアリティ（光らせる行）。キーボードで回したときは結果を動かさない（still）
+// 仮置き（ファイル未設定）の景品。止めずに 1 行で知らせる
+const pendingCount = computed(() => g.value?.prizes.filter((p) => p.is_pending).length ?? 0)
 const winSorts = computed(() => (g.value ? g.value.prizes.filter((p) => !p.is_lose && p.tag_id != null).map((p) => -(tagOrder.value.get(p.tag_id!) ?? 0)) : []))
 const top = computed(() => topSort(winSorts.value))
 const viaKey = ref(false)
@@ -245,6 +247,10 @@ const lineHint = computed(() => [remaining.value != null ? `残り ${num(remaini
     <div v-else-if="!g.prizes.length" class="empty"><Icon name="gift" /><p>景品がありません</p><RouterLink class="btn primary" :to="`/p/${pid}/g/${sid}`">景品を追加</RouterLink></div>
 
     <div v-else-if="g.status === 'distributed'" class="empty"><Icon name="box" /><p>このガチャは終えました</p><RouterLink class="btn" :to="`/p/${pid}/g/${sid}`">ガチャの中身へ</RouterLink></div>
+
+    <p v-if="g && g.prizes.length && g.status !== 'distributed' && pendingCount" class="small muted pending-note">
+      <RouterLink :to="{ path: `/p/${pid}/g/${sid}`, query: { pending: '1' } }">ファイル未設定の景品が {{ pendingCount }} 個</RouterLink>
+    </p>
 
     <form v-if="g && g.prizes.length && g.status !== 'distributed'" id="draw-form" class="stack" novalidate @keydown.capture="keyed" @pointerdown.capture="viaKey = false" @submit.prevent="draw">
       <ListenerPicker v-model:query="name" v-model:selected="targetId" :items="pickItems" :busy="creating" :error="nameError" :hint="lineHint" :names="dnames" :names-note="dnote" inline @create="createListener">

@@ -95,7 +95,7 @@ async def list_receive_links(db: AsyncSession, user_id: int) -> list[dict]:
         if status == "ok":
             page = await get_target_dl_page_data(db, target.dl_token)
             # 受け取りページに出る景品の数（ファイル＋テキスト・リンク、個別に足した物も）
-            file_count = len(page["files"]) + len(page["text_entries"]) + len(page["common_files"]) + len(page["common_text_entries"])
+            file_count = len(page["files"]) + len(page["text_entries"]) + len(page.get("pending_entries", [])) + len(page["common_files"]) + len(page["common_text_entries"])
         out.append({
             "id": link.id,
             "project_name": project_name,
