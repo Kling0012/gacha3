@@ -373,6 +373,9 @@ async def test_choose_prize_from_another_project_returns_422(
         uploaded_by=test_other_user.id,
         stock_quantity=1,
     )
+    # file_id を採番してから景品を作る（前は None のまま作られ、ファイル未設定の仮置き景品として通っていた）
+    db_session.add(foreign_file)
+    await db_session.flush()
     foreign_prize = GachaPrize(
         gacha_set_id=requested_set.id,
         file_id=foreign_file.id,
@@ -380,9 +383,10 @@ async def test_choose_prize_from_another_project_returns_422(
         weight=1,
         is_lose=False,
     )
-    db_session.add_all([foreign_file, foreign_prize])
+    db_session.add(foreign_prize)
     await db_session.commit()
     await db_session.refresh(foreign_prize)
+    assert foreign_prize.file_id is not None
     grant_id = await _create_pity_grant(
         db_session,
         requested_set.id,
