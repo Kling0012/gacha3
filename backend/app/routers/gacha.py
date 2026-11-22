@@ -564,7 +564,7 @@ async def remove_gacha_set(
     db: AsyncSession = Depends(get_db)
 ):
     """
-    Delete a gacha set (only if no rolls exist).
+    Delete a gacha set and its related history.
     """
     if not await is_project_owner(db, current_user.id, project_id):
         raise HTTPException(

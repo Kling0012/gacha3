@@ -12,7 +12,15 @@ import hashlib
 
 from app.models.project import Project, ProjectStatus
 from app.models.user import User
-from app.models.gacha import GachaSet, GachaPrize, GachaRoll, GachaDraw, GachaSetStatus, GachaPityGrant
+from app.models.gacha import (
+    DeferredPityGrant,
+    GachaSet,
+    GachaPrize,
+    GachaRoll,
+    GachaDraw,
+    GachaSetStatus,
+    GachaPityGrant,
+)
 from app.models.target import Target
 from app.models.file import File
 from app.models.distribution import Distribution
@@ -563,7 +571,7 @@ async def delete_project(
     """
     Permanently delete a project and all associated data.
 
-    Deletes in order: GachaRolls → Distributions → GachaPrizes → GachaSets → Targets → Files (physical + DB) → Project
+    Deletes in order: PityGrants → GachaRolls → GachaDraws → Distributions → GachaPrizes → GachaSets → Targets → Files (physical + DB) → Project
     """
     project = await verify_project_access(db, user_id, project_id)
 
@@ -574,19 +582,37 @@ async def delete_project(
     gacha_set_ids = [row[0] for row in gacha_set_ids_result.fetchall()]
 
     if gacha_set_ids:
-        # 2. Get all prize IDs for deletion reference
+        # 2. Delete pity grants and get all prize IDs for deletion reference
+        pity_grants = await db.execute(
+            select(GachaPityGrant).where(GachaPityGrant.gacha_set_id.in_(gacha_set_ids))
+        )
+        for grant in pity_grants.scalars().all():
+            await db.delete(grant)
+
+        deferred_grants = await db.execute(
+            select(DeferredPityGrant).where(DeferredPityGrant.gacha_set_id.in_(gacha_set_ids))
+        )
+        for grant in deferred_grants.scalars().all():
+            await db.delete(grant)
+
         prize_ids_result = await db.execute(
             select(GachaPrize.id).where(GachaPrize.gacha_set_id.in_(gacha_set_ids))
         )
         prize_ids = [row[0] for row in prize_ids_result.fetchall()]
 
-        # 3. Delete GachaRolls
+        # 3. Delete GachaRolls and GachaDraws
         if prize_ids:
             rolls = await db.execute(
                 select(GachaRoll).where(GachaRoll.gacha_prize_id.in_(prize_ids))
             )
             for roll in rolls.scalars().all():
                 await db.delete(roll)
+
+        draws = await db.execute(
+            select(GachaDraw).where(GachaDraw.gacha_set_id.in_(gacha_set_ids))
+        )
+        for draw in draws.scalars().all():
+            await db.delete(draw)
 
         # 4. Delete Distributions for this project
         distributions = await db.execute(
