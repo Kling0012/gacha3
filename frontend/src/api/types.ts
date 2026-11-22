@@ -113,6 +113,10 @@ export interface DiscordChannels { guild: { id: string; name: string | null }; m
   /** チャンネルを選ぶときに表示するカテゴリ。null = 全部、'none' = カテゴリなし */ visible_category_ids?: string[] | null }
 /** プロジェクトの結果を流すチャンネル（A-2）。channel_id が null = 流さない */
 export interface DiscordFeed { channel_id: string | null; guild_id: string | null; last_error: string | null }
+/** ウォッチパーティー（C-9）。code は止めても残り、次に始めた時に使い回す */
+export interface WatchState { on: boolean; code: string | null }
+/** 見る人へ届く 1 回の引き（景品ごとのまとめ。受け取りリンクは含めない） */
+export interface WatchDraw { id: number; member: string; gacha: string; rolls: number; items: (Pick<RollItem, 'prize_id' | 'prize_name' | 'is_lose' | 'count' | 'pity_count'> & { tag: { id: number; name: string; color: string | null; sort_order: number } | null })[] }
 /** リスナーを作るときの送り先。null = なし */
 export type DiscordForTarget = { channel_id: string; guild_id?: string } | { create: true; guild_id?: string }
 
@@ -241,6 +245,9 @@ export interface Api {
   /** GET /api/discord/guild-members: つないだサーバーのメンバーの名前（回す画面の候補）。読めなければ error に理由 */ discordGuildMembers(): Promise<{ names: string[]; error: string | null }>
   /** GET /api/projects/{pid}/discord/feed */ discordFeed(pid: number): Promise<DiscordFeed>
   /** PUT /api/projects/{pid}/discord/feed: channel_id が null = 流さない */ saveDiscordFeed(pid: number, body: { channel_id: string | null; guild_id?: string }): Promise<DiscordFeed>
+  /** GET /api/projects/{pid}/watch */ watchState(pid: number): Promise<WatchState>
+  /** PUT /api/projects/{pid}/watch: 始める・止める・renew で作り直す */ saveWatch(pid: number, body: { on: boolean; renew?: boolean }): Promise<WatchState>
+  /** GET /api/public/watch/{code}（ログイン不要）: 知らない URL は 404 */ publicWatch(code: string): Promise<{ on: boolean }>
   /** 既存のリスナーの送り先（参加者の行から）。null = 外す（チャンネルは消さない） */
   linkTargetChannel(pid: number, tid: number, discord: DiscordForTarget | null): Promise<{ discord_channel_id: string | null }>
   /** PATCH /api/projects/{pid}/targets/{tid} */ renameTarget(pid: number, tid: number, name: string): Promise<Target>

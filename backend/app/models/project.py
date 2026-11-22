@@ -1,7 +1,7 @@
 """
 Project model.
 """
-from sqlalchemy import Column, Integer, String, DateTime, Boolean, Text, ForeignKey, JSON
+from sqlalchemy import Column, Integer, String, DateTime, Boolean, Text, ForeignKey, JSON, false
 from sqlalchemy.orm import relationship
 from sqlalchemy.sql import func
 from app.database import Base
@@ -32,6 +32,9 @@ class Project(Base):
     discord_feed_channel_id = Column(String(32), nullable=True)
     discord_feed_guild_id = Column(String(32), nullable=True)
     discord_feed_last_error = Column(String(200), nullable=True)
+    # ウォッチパーティー（2026-11-22 C-9）。watch_on が偽なら流さない。code は止めても残し、次に始めた時に使い回す
+    watch_code = Column(String(32), unique=True, index=True, nullable=True)
+    watch_on = Column(Boolean, default=False, nullable=False, server_default=false())
     status = Column(
         String(20),
         default=ProjectStatus.ACTIVE.value,

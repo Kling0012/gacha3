@@ -207,7 +207,7 @@ async def health_check(db: AsyncSession = Depends(get_db)):
 
 
 # Include routers
-from app.routers import auth, projects, files, gacha, download, targets, tags, admin, my_links, receive_links, local_links, short_links, discord_bot, listeners, dashboard, public, draws
+from app.routers import auth, projects, files, gacha, download, targets, tags, admin, my_links, receive_links, local_links, short_links, discord_bot, listeners, dashboard, public, draws, watch
 from app.routers.auth import get_current_super_admin
 
 app.include_router(auth.router, prefix="/api/auth", tags=["auth"])
@@ -226,6 +226,7 @@ app.include_router(local_links.router, prefix="/api/local-links", tags=["local-l
 app.include_router(short_links.router, prefix="/api/s", tags=["short-links"])
 app.include_router(discord_bot.router, prefix="/api", tags=["discord"])
 app.include_router(draws.router, prefix="/api", tags=["draws"])
+app.include_router(watch.router, prefix="/api", tags=["watch"])
 app.add_api_route(
     "/api/my-links/{distribution_id}",
     my_links.delete_my_link_route,

@@ -20,6 +20,7 @@ import { copyText, toast } from '../../toast.ts'
 import { drawCard, shareCard } from '../../domain/card.ts'
 import PityChoices from '../../components/account/PityChoices.vue'
 import DiscordPick from '../../components/account/DiscordPick.vue'
+import WatchShare from '../../components/account/WatchShare.vue'
 import type { DiscordForTarget, DiscordState } from '../../api/index.ts'
 import { errText, nextPitiesServer, num } from '../../components/account/util.ts'
 
@@ -319,6 +320,8 @@ const lineHint = computed(() => [remaining.value != null ? `残り ${num(remaini
         </li>
       </ul>
     </section>
+
+    <WatchShare v-if="g && g.prizes.length && g.status !== 'distributed'" :pid="pid" />
 
     <div v-if="g && g.prizes.length && g.status !== 'distributed'" class="actionbar" @keydown.capture="keyed" @pointerdown.capture="viaKey = false">
       <div class="inner">
