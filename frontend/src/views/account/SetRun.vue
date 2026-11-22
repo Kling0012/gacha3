@@ -55,6 +55,8 @@ const person = computed(() => (typeof targetId.value === 'string' ? people.value
 const creating = ref(false)
 const dstate = ref<DiscordState | null>(null)
 const dpick = ref<DiscordForTarget | null>(null)
+const dnames = ref<string[]>([])
+const dnote = ref('')
 const bot = computed(() => !!dstate.value?.enabled && !!dstate.value.guild)
 // そのリスナーのこのガチャの全履歴から（サーバーが数える、#122）: 天井の累計・持っている景品・引切の残り
 const prog = ref<GachaProgress | null>(null)
@@ -93,7 +95,11 @@ watch(() => props.sid, async () => {
     api.listPeople().then((ps) => (people.value = ps)).catch(() => (people.value = []))
     api.myProjects().then((ps) => (projectNames.value = new Map(ps.map((p) => [p.id, p.name])))).catch(() => {})
     g.value = s; targets.value = ts; tagOrder.value = new Map(tags.map((t) => [t.id, t.sort_order]))
-    api.discordState().then((d) => (dstate.value = d)).catch(() => (dstate.value = null))
+    api.discordState().then((d) => {
+      dstate.value = d
+      // 名前の候補に Discord のメンバー（A-2）。Bot をつないだ人だけ。一覧はサーバーが 10 秒覚える
+      if (d.enabled && d.guild) api.discordGuildMembers().then((m) => { dnames.value = m.names; dnote.value = m.error ?? '' }).catch(() => {})
+    }).catch(() => (dstate.value = null))
     await loadRecent()
   } catch (e) { loadErr.value = e }
 }, { immediate: true })
@@ -237,7 +243,7 @@ const lineHint = computed(() => [remaining.value != null ? `残り ${num(remaini
     <div v-else-if="g.status === 'distributed'" class="empty"><Icon name="box" /><p>このガチャは終えました</p><RouterLink class="btn" :to="`/p/${pid}/g/${sid}`">ガチャの中身へ</RouterLink></div>
 
     <form v-if="g && g.prizes.length && g.status !== 'distributed'" id="draw-form" class="stack" novalidate @keydown.capture="keyed" @pointerdown.capture="viaKey = false" @submit.prevent="draw">
-      <ListenerPicker v-model:query="name" v-model:selected="targetId" :items="pickItems" :busy="creating" :error="nameError" :hint="lineHint" inline @create="createListener">
+      <ListenerPicker v-model:query="name" v-model:selected="targetId" :items="pickItems" :busy="creating" :error="nameError" :hint="lineHint" :names="dnames" :names-note="dnote" inline @create="createListener">
         <template #create><DiscordPick v-if="bot && !trial" v-model="dpick" :can-create="!!dstate?.can_create" :name="name" compact /></template>
       </ListenerPicker>
 
