@@ -1,7 +1,7 @@
 """
 Gacha-related models: GachaSet, GachaPrize, GachaDraw, GachaRoll.
 """
-from sqlalchemy import Column, Integer, String, DateTime, Boolean, Text, ForeignKey, Numeric, JSON, UniqueConstraint
+from sqlalchemy import Column, Integer, String, DateTime, Boolean, Text, ForeignKey, Numeric, JSON, UniqueConstraint, Index
 from sqlalchemy.orm import relationship
 from sqlalchemy.sql import func
 from app.database import Base
@@ -161,6 +161,8 @@ class GachaRoll(Base):
     """Individual gacha roll record."""
 
     __tablename__ = "gacha_rolls"
+    # 回すたびの数え（その人のそのガチャ）と履歴のための複合索引（#167）
+    __table_args__ = (Index("ix_gacha_rolls_set_target", "gacha_set_id", "target_id"),)
 
     id = Column(Integer, primary_key=True, index=True)
     gacha_set_id = Column(Integer, ForeignKey("gacha_sets.id"), nullable=False, index=True)

@@ -1093,6 +1093,8 @@ async def get_target_summary(
     project_id: int,
     target_id: int,
     gacha_set_id: Optional[int] = None,
+    offset: int = FastAPIQuery(0, ge=0),
+    limit: int = FastAPIQuery(200, ge=1, le=1000, description="rolls を何行返すか（#167、続きは next_offset）"),
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db)
 ):
@@ -1106,7 +1108,7 @@ async def get_target_summary(
         )
 
     if gacha_set_id:
-        summary = await get_target_gacha_summary(db, gacha_set_id, target_id)
+        summary = await get_target_gacha_summary(db, gacha_set_id, target_id, offset=offset, limit=limit)
         return summary
     else:
         # TODO: Get summary across all gacha sets

@@ -361,6 +361,7 @@ export const http: Api = {
   async dlPage(token) { const p = await get<DLPage>(`/api/dl/${encodeURIComponent(token)}`); rememberColors(token, p); return p },
   downloadInfo: (token) => get(`/api/download/${encodeURIComponent(token)}/info`),
   dlHistory: (token) => get(`/api/download/${encodeURIComponent(token)}/gacha-history`),
+  dlHistoryRolls: (token, sid, kind, offset) => get(`/api/download/${encodeURIComponent(token)}/gacha-history/rolls?gacha_set_id=${sid}&kind=${kind}&offset=${offset}`),
   downloadZip: (token, gacha_set_id) => blobOf(`/api/download/${encodeURIComponent(token)}${qs({ gacha_set_id })}`, 'gachabox.zip'),
   downloadFile: (token, fid) => blobOf(`/api/download/${encodeURIComponent(token)}/file/${fid}`, 'file'),
   tagColors: (token) => colorCache.get(token) ?? {},

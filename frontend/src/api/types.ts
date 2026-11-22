@@ -109,7 +109,7 @@ export interface DLRate { gacha_set_id: number; tags: { name: string; color: str
 export interface DLPage { target_name: string; is_archived: boolean; files: DLFile[]; text_entries: DLText[]; common_files: DLFile[]; common_text_entries: DLText[]; total_files: number; total_size: number; rates?: DLRate[] }
 /** 仕様 4 章: info に project_name・streamer_name を足す。 */
 export interface DownloadInfo { target_name: string; is_archived: boolean; message?: string; project_name: string | null; streamer_name: string | null; file_count?: number }
-export interface DLHistorySet { gacha_set_id: number; gacha_set_name: string; total_rolls: number; wins: number; loses: number; pity_count: number; rolls: { roll_number: number; prize_name: string; is_lose: boolean; is_pity: boolean; rolled_at: Iso }[] }
+export interface DLHistorySet { gacha_set_id: number; gacha_set_name: string; total_rolls: number; wins: number; loses: number; pity_count: number; rolls: { roll_number: number; prize_name: string; is_lose: boolean; is_pity: boolean; rolled_at: Iso }[]; next_offset?: number | null }
 /** 等級の色はタグ名から（受け取りの応答は tag_name だけ）。 */
 export interface DLTagColor { [tag_name: string]: string }
 
@@ -203,6 +203,7 @@ export interface Api {
   /** GET /api/dl/{token} */ dlPage(token: string): Promise<DLPage>
   /** GET /api/download/{token}/info（仕様 #26・#27） */ downloadInfo(token: string): Promise<DownloadInfo>
   /** GET /api/download/{token}/gacha-history */ dlHistory(token: string): Promise<{ target_name: string; is_archived: boolean; sets: DLHistorySet[] }>
+  /** GET /api/download/{token}/gacha-history/rolls（続き・タブで絞る、#167） */ dlHistoryRolls(token: string, gacha_set_id: number, kind: 'all' | 'win' | 'lose' | 'pity', offset: number): Promise<{ rolls: DLHistorySet['rolls']; next_offset: number | null }>
   /** GET /api/download/{token}?gacha_set_id= （ZIP） */ downloadZip(token: string, gacha_set_id?: number): Promise<{ blob: Blob; filename: string }>
   /** GET /api/download/{token}/file/{fid} */ downloadFile(token: string, fid: number): Promise<{ blob: Blob; filename: string }>
   /** 等級の色（受け取りの応答に無いので、本物は tag_name に色を足すか固定の表）。 */ tagColors(token: string): DLTagColor

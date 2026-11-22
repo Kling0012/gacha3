@@ -102,7 +102,7 @@ class JsonGZipMiddleware:
     async def __call__(self, scope, receive, send):
         path = scope.get("path", "") if scope.get("type") == "http" else ""
         if path.startswith("/api/") and not (
-            path.startswith("/api/download/") and not path.endswith(("/info", "/gacha-history"))
+            path.startswith("/api/download/") and not path.endswith(("/info", "/gacha-history", "/gacha-history/rolls"))
         ):
             await self.gzip(scope, receive, send)
         else:
