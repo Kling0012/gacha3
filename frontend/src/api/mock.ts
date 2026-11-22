@@ -118,7 +118,7 @@ function doRoll(pid: number, sid: number, body: RollBody, write: boolean): RollR
   if ('comp' in body) req = { mode: 'comp' }
   else if ('pt' in body) req = { mode: 'pt', pt: body.pt, haipos: body.haipos }
   else if ('count' in body) {
-    if (body.count < 1 || body.count > 1000) throw new ApiError(422, '回数は 1〜1000 です')
+    if (body.count < 1) throw new ApiError(422, '1 回以上にしてください')
     req = { mode: 'count', count: body.count, haipos: body.haipos }
   } else req = { mode: 'haipos' }
   const left = exhaustibleLeft(ws, g, ll(t.id))

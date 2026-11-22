@@ -1,5 +1,4 @@
 import type { Draw, DrawKind, DrawResult, Gacha, PityReward, Prize, Tag, Workspace } from './types.ts'
-import { MAX_ROLLS } from './types.ts'
 import { convertPtToRolls, PtError, costForRolls } from './pt.ts'
 import { rank } from './tags.ts'
 
@@ -136,7 +135,6 @@ export function roll(ws: Workspace, g: Gacha, listenerId: string, req: RollReque
   } else if (req.mode === 'haipos') {
     kind = 'pt'
   }
-  if (paid + haipos > MAX_ROLLS) throw new RollError(`${MAX_ROLLS} 連を超えます`)
 
   const counts = drawnCounts(ws, g.local_id, g.draw_mode === 'exhaustible_target' ? listenerId : null)
   const pending = new Map<string, number>()

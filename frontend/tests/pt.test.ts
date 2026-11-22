@@ -25,9 +25,9 @@ test('1 回分に足りない', () => {
   assert.throws(() => convertPtToRolls(299, 300, [{ pt: 3000, rolls: 11 }]), PtError)
 })
 
-test('1,000 連を超える', () => {
-  assert.throws(() => convertPtToRolls(10_010, 10, []), /1000 連を超えます/)
-  assert.equal(convertPtToRolls(10_000, 10, []).rolls, 1000)
+test('連数に上限は無い（1000 を超えても出す）', () => {
+  assert.deepEqual(convertPtToRolls(100_010, 10, []), { rolls: 10_001, spent: 100_010, leftover: 0 })
+  assert.equal(convertPtToRolls(10_000_000, 1, []).rolls, 10_000_000)
 })
 
 test('損になるまとめ買いは弾く', () => {

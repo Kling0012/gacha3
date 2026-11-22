@@ -290,7 +290,7 @@ async def test_test_roll_rejects_count_below_minimum_like_roll(
     assert test_roll_response.status_code == 422
 
 
-async def test_test_roll_rejects_count_above_maximum_like_roll(
+async def test_test_roll_accepts_count_over_1000_like_roll(  # 2026-11-22 上限 1000 を外した
     client,
     test_user_token: str,
     test_project,
@@ -315,8 +315,8 @@ async def test_test_roll_rejects_count_above_maximum_like_roll(
         headers=headers,
     )
 
-    assert roll_response.status_code == 422
-    assert test_roll_response.status_code == 422
+    assert roll_response.status_code == 200, roll_response.text
+    assert test_roll_response.status_code == 200, test_roll_response.text
 
 
 async def test_test_roll_rejects_missing_target_like_roll(

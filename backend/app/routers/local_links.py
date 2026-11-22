@@ -42,7 +42,7 @@ class LocalDraw(BaseModel):
     at: Optional[datetime] = None
     kind: str = Field("count", pattern="^(count|pt|comp)$")
     pt_spent: int = Field(0, ge=0)
-    results: List[LocalResult] = Field(..., max_length=1000)
+    results: List[LocalResult] = Field(...)
 
 
 class LocalLinkRequest(BaseModel):

@@ -93,5 +93,4 @@ export interface Workspace {
   draws: Draw[]
 }
 
-export const MAX_ROLLS = 1000
 export const MAX_DRAWS = 1000

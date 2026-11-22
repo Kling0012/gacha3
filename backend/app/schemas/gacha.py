@@ -234,7 +234,7 @@ class GachaTestRollRequest(BaseModel):
     """試しに引く（D16）。target_id が無ければ name のまだいない人として引く（何も作らない）。"""
     target_id: Optional[int] = None
     name: Optional[str] = Field(None, max_length=40)
-    count: Optional[int] = Field(None, ge=1, le=1000)
+    count: Optional[int] = Field(None, ge=1)
     pt: Optional[int] = Field(None, ge=1, le=10_000_000)
     is_free_draw: bool = False
     haipos: bool = False
@@ -244,8 +244,8 @@ class GachaTestRollRequest(BaseModel):
 class GachaRollRequest(BaseModel):
     """Schema for gacha roll request."""
     target_id: int = Field(..., description="対象者ID")
-    count: Optional[int] = Field(None, ge=1, le=1000, description="ガチャを回す回数（1〜1000）")
-    pt: Optional[int] = Field(None, ge=1, le=10_000_000, description="消費pt（pt_per_roll があれば連数に換算、無ければ 1pt=1連で 1〜1000）")
+    count: Optional[int] = Field(None, ge=1, description="ガチャを回す回数（上限なし、引切型は残り回数まで）")
+    pt: Optional[int] = Field(None, ge=1, le=10_000_000, description="消費pt（pt_per_roll があれば連数に換算、無ければ 1pt=1連）")
     is_free_draw: bool = False
     haipos: bool = False
     comp: bool = False

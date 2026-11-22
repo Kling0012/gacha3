@@ -820,8 +820,6 @@ async def _resolve_roll_quantity(db: AsyncSession, gacha_set_id: int, roll_data:
                 "pt_leftover": None, "draw_kind": "count"}
     gacha_set = await db.get(GachaSet, gacha_set_id)
     if gacha_set is None or not gacha_set.pt_per_roll:
-        if roll_data.pt > 1000:
-            raise HTTPException(status_code=422, detail="回数は 1〜1000 です")
         return {"count": roll_data.pt, "pt_spent": roll_data.pt, "pt_on_first_roll": False,
                 "pt_leftover": None, "draw_kind": "pt", "legacy": True}
     bundles = [{"bundle_count": b["rolls"], "bundle_price": b["pt"]} for b in effective_bundles(gacha_set)]
@@ -830,7 +828,7 @@ async def _resolve_roll_quantity(db: AsyncSession, gacha_set_id: int, roll_data:
     except ValueError:
         raise HTTPException(
             status_code=422,
-            detail=f"pt が足りないか、1000 連を超えます（1 連 {gacha_set.pt_per_roll} pt）",
+            detail=f"pt が 1 回分に足りません（1 連 {gacha_set.pt_per_roll} pt）",
         )
     return {"count": rolls, "pt_spent": spent, "pt_on_first_roll": True,
             "pt_leftover": leftover, "draw_kind": "pt"}
