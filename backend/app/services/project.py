@@ -657,11 +657,12 @@ async def delete_project(
             await db.delete(prize)
 
         # 6. Delete GachaSets
-        gacha_sets = await db.execute(
-            select(GachaSet).where(GachaSet.project_id == project_id)
-        )
-        for gs in gacha_sets.scalars().all():
-            await db.delete(gs)
+        # 1 つずつ db.delete すると、ガチャ同士の source_set（コピー元）を読みに行き lazy="raise" で 500 になっていた（2 つ以上で必ず）。
+        # まとめて消す。他のガチャ（他のプロジェクトにコピーした物を含む）のコピー元がここなら、コピー元の印だけ空にする
+        from sqlalchemy import delete as _del, update as _upd
+        await db.flush()
+        await db.execute(_upd(GachaSet).where(GachaSet.source_set_id.in_(gacha_set_ids)).values(source_set_id=None))
+        await db.execute(_del(GachaSet).where(GachaSet.id.in_(gacha_set_ids)))
     else:
         # Still delete distributions even if no gacha sets
         distributions = await db.execute(
