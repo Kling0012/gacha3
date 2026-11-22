@@ -43,13 +43,15 @@ export const router = createRouter({
     { path: '/listeners/:lid', component: () => import('./views/people/PersonDetail.vue'), props: num('lid'), meta: { title: 'メンバー', global: true } },
     { path: '/files', component: () => import('./views/people/Library.vue'), meta: { title: '景品ファイル', global: true } },
     // 招待はサイト管理の中だけ（D5）
-    { path: '/invites', redirect: '/admin' },
-    { path: '/admin', component: () => import('./views/admin/SiteAdmin.vue'), meta: { title: 'サイト管理', global: true } },
+    { path: '/invites', redirect: '/admin/invites' },
+    { path: '/admin', component: () => import('./views/admin/SiteAdmin.vue'), meta: { title: 'ユーザー', global: true } },
+    { path: '/admin/invites', component: () => import('./views/admin/AdminInvites.vue'), meta: { title: '招待', global: true } },
+    { path: '/admin/discord', component: () => import('./views/admin/AdminDiscord.vue'), meta: { title: 'Discord', global: true } },
     { path: '/pp/:id(\\d+)', component: () => import('./views/PublicProject.vue'), props: (r) => ({ id: Number(r.params.id) }), meta: { title: '公開プロジェクト' } },
     { path: '/projects', component: () => import('./views/Explore.vue'), meta: { title: '公開中のプロジェクト' } },
     // 旧い URL
     { path: '/site-admin/:rest(.*)*', redirect: '/admin' },
-    { path: '/invitations', redirect: '/admin' },
+    { path: '/invitations', redirect: '/admin/invites' },
     // 旧いフロントのプロジェクトの URL（/projects/:id・/projects/:id/admin/…）
     { path: '/projects/:id(\\d+)/:rest(.*)*', redirect: (to) => `/p/${to.params.id}` },
     { path: '/my-projects', redirect: '/p' },
