@@ -105,6 +105,7 @@ async def get_gacha_set_by_id(
 ) -> Optional[GachaSet]:
     """Get a gacha set by ID, optionally filtering by project."""
     query = select(GachaSet).options(
+        selectinload(GachaSet.source_set),
         selectinload(GachaSet.prizes).selectinload(GachaPrize.file),
         selectinload(GachaSet.prizes).selectinload(GachaPrize.tag),
         selectinload(GachaSet.rolls)
@@ -462,7 +463,7 @@ async def delete_gacha_set(
     gacha_set_id: int,
     project_id: int
 ) -> bool:
-    """Delete a gacha set. Only allowed if no rolls exist."""
+    """Delete a gacha set and its related history."""
     gacha_set = await get_gacha_set_by_id(db, gacha_set_id, project_id=project_id)
 
     if not gacha_set:
@@ -471,13 +472,34 @@ async def delete_gacha_set(
             detail="ガチャセットが見つかりません"
         )
 
-    if gacha_set.rolls:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="既にガチャ実行履歴があるため削除できません"
-        )
+    pity_grants = await db.execute(
+        select(GachaPityGrant).where(GachaPityGrant.gacha_set_id == gacha_set_id)
+    )
+    for grant in pity_grants.scalars().all():
+        await db.delete(grant)
 
-    # Delete all prizes first
+    deferred_grants = await db.execute(
+        select(DeferredPityGrant).where(DeferredPityGrant.gacha_set_id == gacha_set_id)
+    )
+    for grant in deferred_grants.scalars().all():
+        await db.delete(grant)
+
+    for roll in gacha_set.rolls:
+        await db.delete(roll)
+
+    draws = await db.execute(
+        select(GachaDraw).where(GachaDraw.gacha_set_id == gacha_set_id)
+    )
+    for draw in draws.scalars().all():
+        await db.delete(draw)
+
+    distributions = await db.execute(
+        select(Distribution).where(Distribution.gacha_set_id == gacha_set_id)
+    )
+    for distribution in distributions.scalars().all():
+        await db.delete(distribution)
+
+    # Delete prizes before the set
     for prize in gacha_set.prizes:
         await db.delete(prize)
 
