@@ -28,6 +28,10 @@ class Project(Base):
     created_by = Column(Integer, ForeignKey("users.id"), nullable=False)
     # 端末（ログイン無しのガチャ）から受け取りリンクを出すときの、その端末用のプロジェクトの目印（#107）
     local_key = Column(String(64), nullable=True, index=True)
+    # 結果を流す Discord のチャンネル（2026-11-22 A-2）。既定はなし。最後の失敗は設定の 1 行に出す
+    discord_feed_channel_id = Column(String(32), nullable=True)
+    discord_feed_guild_id = Column(String(32), nullable=True)
+    discord_feed_last_error = Column(String(200), nullable=True)
     status = Column(
         String(20),
         default=ProjectStatus.ACTIVE.value,

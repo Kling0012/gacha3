@@ -25,7 +25,7 @@ interface DB {
   links: (MyLink & { user_id: number; token: string })[]
   local: Record<string, LocalReceive>
   // デモの Discord（偽のサーバー。本物の Discord には何も送らない）。ch はリスナー（デモでは target）→ チャンネル
-  discord?: { guild: { id: string; name: string } | null; category_ids: string[]; chans: DiscordChannel[]; ch: Record<number, string>; send_link?: boolean; sent?: Record<number, string>; visible?: string[] | null }
+  discord?: { guild: { id: string; name: string } | null; category_ids: string[]; chans: DiscordChannel[]; ch: Record<number, string>; send_link?: boolean; sent?: Record<number, string>; visible?: string[] | null; feed?: Record<number, string> }
 }
 
 const KEY = 'gachabox-demo:server:v2'
@@ -600,6 +600,16 @@ export const api: Api = {
   },
   async setMemberChannel(lid, discord) { await wait(); const t = db.targets.find((x) => x.id === lid); if (!t) throw new ApiError(404, 'メンバーが見つかりません'); dSet(t.id, discord, t.name) },
   async testMember(lid) { await wait(); const d = dsc(); if (!d.ch[lid]) throw new ApiError(409, '送り先がありません'); (d.sent ??= {})[lid] = new Date().toISOString(); save(); return { ok: true, error: null } },
+  async discordGuildMembers() { await wait(); me(); return { names: dsc().guild ? ['あおい', 'みるく姫', 'ひなた'] : [], error: null } },
+  async discordFeed(pid) { await wait(); owned(pid); return { channel_id: dsc().feed?.[pid] ?? null, guild_id: dsc().feed?.[pid] ? dsc().guild?.id ?? null : null, last_error: null } },
+  async saveDiscordFeed(pid, body) {
+    await wait(); owned(pid)
+    const d = dGuild()
+    if (body.channel_id && !d.chans.some((c) => c.id === body.channel_id)) throw new ApiError(422, 'このサーバーのテキストチャンネルを選んでください')
+    if (body.channel_id) (d.feed ??= {})[pid] = body.channel_id; else delete d.feed?.[pid]
+    save()
+    return { channel_id: body.channel_id, guild_id: body.channel_id ? d.guild?.id ?? null : null, last_error: null }
+  },
   async linkTargetChannel(pid, tid, discord) { await wait(); const t = targetOf(pid, tid); return dSet(t.id, discord, t.name) },
   async dashboard(pid) {
     await wait(); owned(pid)

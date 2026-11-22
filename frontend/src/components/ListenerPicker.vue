@@ -4,10 +4,12 @@
 import { computed, watch } from 'vue'
 import Icon from './Icon.vue'
 import { nameKey, sameName, searchNames } from '../domain/names.ts'
+import { discordCandidates } from '../domain/discordNames.ts'
 
 type Item = { id: string | number; name: string; sub?: string }
 // inline: 作るボタンを出さず「新しいリスナー」と示すだけ（主ボタンが「作って引く」になる、D16）
-const props = defineProps<{ items: Item[]; busy?: boolean; error?: string; hint?: string; inline?: boolean }>()
+// names: 名前だけの候補（Discord のメンバー、A-2）。選ぶと名前が入るだけ。namesNote: 候補を出せない理由の 1 行
+const props = defineProps<{ items: Item[]; busy?: boolean; error?: string; hint?: string; inline?: boolean; names?: string[]; namesNote?: string }>()
 const query = defineModel<string>('query', { default: '' })
 const selected = defineModel<string | number | null>('selected', { default: null })
 const emit = defineEmits<{ create: [name: string] }>()
@@ -25,6 +27,7 @@ const matches = computed(() => {
   return current.value ? hit.filter((x) => x.id !== current.value!.id && nameKey(x.name) === nameKey(current.value!.name)) : hit
 })
 const canCreate = computed(() => !!nameKey(query.value) && !exact.value)
+const named = computed(() => (current.value ? [] : discordCandidates(props.names ?? [], props.items, query.value)))
 function pick(x: Item) { selected.value = x.id; query.value = x.name }
 // Enter では引かない（#122）。当たりが 1 人ならその人を選ぶだけ
 function onEnter() { if (!current.value && matches.value.length === 1) pick(matches.value[0]) }
@@ -39,9 +42,11 @@ function onEnter() { if (!current.value && matches.value.length === 1) pick(matc
     <span v-if="current" class="lp-cur small"><Icon name="check" size="sm" />{{ current.name }}</span>
     <span v-if="hint" class="hint num">{{ hint }}</span>
     <span id="lp-err" class="err" role="alert"><template v-if="error"><Icon name="alert" size="sm" />{{ error }}</template></span>
-    <ul v-if="matches.length" class="lp-list" aria-label="見つかったメンバー">
+    <ul v-if="matches.length || named.length" class="lp-list" aria-label="見つかったメンバー">
       <li v-for="x in matches" :key="x.id"><button class="lp-item" type="button" @click="pick(x)">{{ x.name }}<span v-if="x.sub" class="lp-sub">{{ x.sub }}</span></button></li>
+      <li v-for="n in named" :key="`d:${n}`"><button class="lp-item" type="button" @click="query = n">{{ n }}<span class="lp-sub">Discord</span></button></li>
     </ul>
+    <span v-if="namesNote && !current && nameKey(query)" class="hint">{{ namesNote }}</span>
     <div v-if="canCreate" class="lp-new">
       <span v-if="inline" class="lp-newtag small"><Icon name="plus" size="sm" />新しいメンバー</span>
       <button v-else class="btn" type="button" :disabled="busy" @click="emit('create', query)"><Icon name="plus" size="sm" />「{{ query }}」を新しく作る</button>

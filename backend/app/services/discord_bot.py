@@ -189,6 +189,27 @@ async def send_and_record(listener_id: int, channel_id: str, payload: dict) -> N
         await db.commit()
 
 
+MEMBERS_INTENT_MESSAGE = "Discord のメンバーを候補に出すには Developer Portal で Server Members Intent を有効にしてください"
+
+
+async def list_member_names(guild_id: str) -> tuple[int, list]:
+    """サーバーのメンバーの表示名（サーバーのニックネーム → 表示名 → ユーザー名）。Bot は除く。
+    Server Members Intent が無いと Discord は 403 を返す。GET なので _request が CACHE_SECONDS 覚える。"""
+    # shortcut: 先頭の 1000 人だけ（limit の上限）。1000 人を超えるサーバーが出たら after で続きを読む
+    status, body = await _request("GET", f"/guilds/{guild_id}/members?limit=1000")
+    if status != 200 or not isinstance(body, list):
+        return status or 0, []
+    names = []
+    for m in body:
+        u = m.get("user") or {}
+        if u.get("bot"):
+            continue
+        n = (m.get("nick") or u.get("global_name") or u.get("username") or "").strip()
+        if n:
+            names.append(n[:40])
+    return 200, names
+
+
 PERMISSION_NAMES = {1024: "チャンネルを見る", 2048: "メッセージを送信", 16384: "埋め込みリンク", 32768: "ファイルを添付"}
 CREATE_PERMISSION_NAMES = {MANAGE_CHANNELS: "チャンネルの管理", MANAGE_ROLES: "権限の管理"}
 ADMINISTRATOR = 8
@@ -292,3 +313,29 @@ async def send_if_set(project_id: int, target_id: int, payload: dict, payload_no
         lid, cid = lis.id, lis.discord_channel_id
         body = payload_no_link if (u.discord_send_link is False and payload_no_link is not None) else payload
     await send_and_record(lid, cid, body)
+
+
+async def send_feed(project_id: int, payload: dict) -> None:
+    """回した後（応答の後）: プロジェクトに結果を流すチャンネルがあれば送る。失敗はプロジェクトに記録（抽選は取り消さない）。
+    受け取りリンクは付けない（誰でも見るチャンネルに個人の受け取りページを出さない）。そのサーバーを外していたら送らない。"""
+    from app.database import async_session_maker
+    from app.models.project import Project
+    from app.models.user import User
+    from app.services.discord_guilds import guilds_of
+
+    async with async_session_maker() as db:
+        p = await db.get(Project, project_id)
+        if p is None or not p.discord_feed_channel_id:
+            return
+        u = await db.get(User, p.created_by)
+        if u is None or p.discord_feed_guild_id not in {g.guild_id for g in await guilds_of(db, u)}:
+            return
+        await db.commit()
+        cid = p.discord_feed_channel_id
+    status = await post_message(cid, payload)
+    async with async_session_maker() as db:
+        p = await db.get(Project, project_id)
+        if p is None:
+            return
+        p.discord_feed_last_error = None if 200 <= status < 300 else reason(status)
+        await db.commit()

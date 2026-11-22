@@ -8,6 +8,7 @@ import SetsTab from '../../components/account/SetsTab.vue'
 import TargetsTab from '../../components/account/TargetsTab.vue'
 import HistoryTab from '../../components/account/HistoryTab.vue'
 import RarityManager from '../../components/account/RarityManager.vue'
+import DiscordFeed from '../../components/account/DiscordFeed.vue'
 import { api, type GachaSet, type Project } from '../../api/index.ts'
 import { toast } from '../../toast.ts'
 import { errText, num } from '../../components/account/util.ts'
@@ -125,6 +126,7 @@ async function del() {
             <label class="field">説明<textarea :value="project.description ?? ''" rows="3" maxlength="1000" @change="setDesc(($event.target as HTMLTextAreaElement).value)" /></label>
           </div>
         </details>
+        <DiscordFeed :key="`d${pid}`" :pid="pid" />
         <p id="pj-err" class="err" role="alert"><template v-if="error"><Icon name="alert" size="sm" />{{ error }}</template></p>
         <button class="btn quiet start" type="button" :disabled="busy" @click="finishAll">企画を終える</button>
         <button class="btn quiet danger start" type="button" @click="del"><Icon name="trash" size="sm" />このプロジェクトを消す</button>

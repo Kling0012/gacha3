@@ -248,6 +248,21 @@ async def members(user: User = Depends(get_current_user), db: AsyncSession = Dep
     return {"items": items}
 
 
+@router.get("/discord/guild-members")
+async def guild_members(user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    """回す画面の名前の候補（A-2）: つないだサーバーのメンバーの名前。選んでも名前が入るだけで結び付けない。
+    読めなければ names は空、error に 1 行の理由（Server Members Intent が無いときは 403）。"""
+    gs = await guilds.guilds_of(db, user)
+    await db.commit()
+    if not bot.enabled() or not gs:
+        return {"names": [], "error": None}
+    res = await asyncio.gather(*(bot.list_member_names(g.guild_id) for g in gs))
+    names = list(dict.fromkeys(n for st, ns in res if st == 200 for n in ns))
+    bad = next((st for st, _ in res if st != 200), None)
+    error = None if bad is None else bot.MEMBERS_INTENT_MESSAGE if bad == 403 else bot.reason(bad)
+    return {"names": names, "error": error}
+
+
 async def _mine(db: AsyncSession, user: User, lid: int) -> Listener:
     lis = await db.get(Listener, lid)
     if lis is None or lis.owner_id != user.id:
@@ -339,6 +354,40 @@ async def channels(pid: int, user: User = Depends(get_current_user), db: AsyncSe
 @router.put("/projects/{pid}/discord/settings")
 async def save_settings(pid: int, data: SettingsBody, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
     return await _save_settings(db, await _owner(db, await _project(db, user, pid)), data)
+
+
+class FeedBody(BaseModel):
+    """結果を流すチャンネル。channel_id が null = 流さない。"""
+    channel_id: Optional[str] = Field(None, max_length=32, pattern=r"^\d+$")
+    guild_id: Optional[str] = Field(None, max_length=32, pattern=r"^\d+$")
+
+
+def _feed_out(p: Project) -> dict:
+    return {"channel_id": p.discord_feed_channel_id, "guild_id": p.discord_feed_guild_id, "last_error": p.discord_feed_last_error}
+
+
+@router.get("/projects/{pid}/discord/feed")
+async def get_feed(pid: int, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    return _feed_out(await _project(db, user, pid))
+
+
+@router.put("/projects/{pid}/discord/feed")
+async def save_feed(pid: int, data: FeedBody, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    """プロジェクトの結果を流すチャンネル（A-2）。選んだサーバーのテキストチャンネルか確かめる。"""
+    p = await _project(db, user, pid)
+    if data.channel_id is None:
+        p.discord_feed_channel_id = p.discord_feed_guild_id = None
+    else:
+        g = await _need_guild(db, await _owner(db, p), data.guild_id)
+        st, chans, _ = await bot.list_channels(g.guild_id)
+        if st != 200:
+            raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=bot.reason(st))
+        if data.channel_id not in {c["id"] for c in chans}:
+            raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="このサーバーのテキストチャンネルを選んでください")
+        p.discord_feed_channel_id, p.discord_feed_guild_id = data.channel_id, g.guild_id
+    p.discord_feed_last_error = None
+    await db.commit()
+    return _feed_out(p)
 
 
 async def channel_for_new_target(db: AsyncSession, pid: int, name: str, opt: DiscordForTarget) -> tuple[str, str]:
