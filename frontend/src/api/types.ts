@@ -26,8 +26,10 @@ export interface Project {
 }
 
 // ---- 景品のファイル（FileResponse）。file_type 'text' はテキスト／リンクの景品（容量に数えない）
+/** プロジェクトの書き出しファイル（format gacha3-project）。中身はサーバーが決める */
+export interface ProjectDoc { format: 'gacha3-project'; version: number; project: { name: string }; gachas: unknown[]; participants?: unknown[]; records?: { rolls: unknown[] } }
 export interface FileItem {
-  id: number; project_id: number; filename: string; original_name: string; file_size: number; mime_type: string | null
+  id: number; project_id: number | null; owner_id?: number | null; filename: string; original_name: string; file_size: number; mime_type: string | null
   uploaded_by: number; file_type: 'file' | 'text'; text_content: string | null; stock_quantity: number | null; created_at: Iso
 }
 export interface FileListSummary { total_files: number; uploaded_file_count: number; text_entry_count: number; total_bytes: number; unlimited_stock_count: number; out_of_stock_count: number }
@@ -134,18 +136,21 @@ export interface Api {
   /** GET /api/projects/{pid} */ getProject(pid: number): Promise<Project>
   /** PATCH /api/projects/{pid} */ updateProject(pid: number, body: { name?: string; description?: string | null; is_public?: boolean; allow_search?: boolean }): Promise<Project>
   /** DELETE /api/projects/{pid} */ deleteProject(pid: number): Promise<void>
+  /** GET /api/projects/{pid}/export（既定はひな形だけ） */ exportProject(pid: number, opt?: { participants?: boolean; records?: boolean }): Promise<ProjectDoc>
+  /** POST /api/projects/import（新しいプロジェクトとして） */ importProject(doc: ProjectDoc, opt?: { participants?: boolean; records?: boolean }): Promise<{ project_id: number; gachas: number; participants: number; rolls: number }>
   /** GET /api/projects（公開・検索） */ publicProjects(search?: string): Promise<PublicProject[]>
   /** GET /api/public/projects/{pid} */ publicPage(pid: number): Promise<PublicPage>
   /** GET /api/public/projects/{pid}/history */ publicHistory(pid: number, q?: { gacha_set_id?: number; page?: number; page_size?: number }): Promise<PublicHistory>
   /** POST /api/projects/import-local（#31・#32） */ importLocal(ws: Workspace): Promise<{ project_id: number; gacha_set_ids: Record<string, number>; target_ids: Record<string, number> }>
 
   // 景品のファイル
-  /** GET /api/projects/{pid}/files */ listFiles(pid: number, q?: FileQuery): Promise<FileList>
-  /** POST /api/projects/{pid}/files/upload（大きい物は /api/uploads/chunked…） */ uploadFile(pid: number, file: File, stock_quantity?: number | null): Promise<FileItem>
-  /** POST /api/projects/{pid}/files/text */ createTextFile(pid: number, body: { label: string; content: string; stock_quantity?: number | null }): Promise<FileItem>
-  /** PATCH /api/projects/{pid}/files/{fid} */ renameFile(pid: number, fid: number, original_name: string): Promise<FileItem>
-  /** PATCH /api/projects/{pid}/files/{fid}/stock */ updateFileStock(pid: number, fid: number, stock_quantity: number | null): Promise<FileItem>
-  /** DELETE /api/projects/{pid}/files/{fid} */ deleteFile(pid: number, fid: number): Promise<void>
+  // 景品ファイルは配信者の景品ライブラリ（2026-11-22）。pid が null なら /api/files、あればそのプロジェクトから（上げた所の記録が残る）。どちらも同じライブラリを見る
+  /** GET /api/files・/api/projects/{pid}/files */ listFiles(pid: number | null, q?: FileQuery): Promise<FileList>
+  /** POST …/files/uploads（分割） */ uploadFile(pid: number | null, file: File, stock_quantity?: number | null): Promise<FileItem>
+  /** POST …/files/text */ createTextFile(pid: number | null, body: { label: string; content: string; stock_quantity?: number | null }): Promise<FileItem>
+  /** PATCH …/files/{fid} */ renameFile(pid: number | null, fid: number, original_name: string): Promise<FileItem>
+  /** PATCH …/files/{fid}/stock */ updateFileStock(pid: number | null, fid: number, stock_quantity: number | null): Promise<FileItem>
+  /** DELETE …/files/{fid} */ deleteFile(pid: number | null, fid: number): Promise<void>
 
   // レアリティ
   /** GET /api/projects/{pid}/tags */ listTags(pid: number): Promise<PrizeTag[]>

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 // 配信者のメニュー（設計案 6 章「ページは減らさない」）: 今の本番の 8 ページを 1 対 1 で。
+// 組は 2 つ（2026-11-22）: このプロジェクトの組（企画の決め事と結果）と、共通の組（配信者の持ち物: リスナー・景品ファイル）。
 // PC（1024px 以上）は左の縦のメニュー、スマホは下のタブ 4 つ＋「その他」で同じ行き先を全部。
 import { computed, nextTick, ref, watch } from 'vue'
 import { useSheet } from '../composables/sheet.ts'
@@ -21,15 +22,18 @@ const items = computed(() => {
     { to: b, label: 'ダッシュボード', icon: 'home', match: (p: string) => p === b },
     { to: `${b}/sets`, label: 'ガチャ設定', icon: 'box', match: (p: string) => p === `${b}/sets` || (p.startsWith(`${b}/g/`) && !p.endsWith('/run')) },
     { to: `${b}/run`, label: 'ガチャ実行', icon: 'play', match: (p: string) => p === `${b}/run` || p.endsWith('/run') },
-    { to: `${b}/files`, label: '景品ファイル', icon: 'folder', match: (p: string) => p === `${b}/files` },
     { to: `${b}/tags`, label: 'レアリティ', icon: 'tag', match: (p: string) => p === `${b}/tags` },
-    { to: `${b}/targets`, label: 'リスナー', icon: 'users', match: (p: string) => p === `${b}/targets` || p.startsWith(`${b}/t/`) },
+    { to: `${b}/targets`, label: '参加者', icon: 'users', match: (p: string) => p === `${b}/targets` || p.startsWith(`${b}/t/`) },
     { to: `${b}/history`, label: '履歴', icon: 'history', match: (p: string) => p === `${b}/history` },
     { to: `${b}/settings`, label: 'プロジェクトの設定', icon: 'settings', match: (p: string) => p === `${b}/settings` || p === `${b}/discord` },
   ]
 })
+const shared = [
+  { to: '/listeners', label: 'リスナー', icon: 'users', match: (p: string) => p === '/listeners' || p.startsWith('/listeners/') },
+  { to: '/files', label: '景品ファイル', icon: 'folder', match: (p: string) => p === '/files' },
+]
 const cur = (i: { match: (p: string) => boolean }) => (i.match(route.path) ? 'page' : undefined)
-const tabItems = computed(() => [items.value[0], items.value[2], items.value[5]])
+const tabItems = computed(() => [items.value[0], items.value[2], items.value[4]])
 const moreOn = computed(() => !tabItems.value.some((i) => i.match(route.path)))
 
 const sheet = ref<HTMLDialogElement>()
@@ -45,13 +49,14 @@ function switchProject(e: Event) {
 <template>
   <nav class="side" aria-label="プロジェクトのメニュー">
     <RouterLink class="brand" to="/p">ガチャボックス</RouterLink>
-    <label class="sr-only" for="pj-switch">プロジェクト</label>
+    <label class="grp first" for="pj-switch">プロジェクト</label>
     <select id="pj-switch" class="pj" :value="String(pid)" @change="switchProject">
       <option v-for="p in projects" :key="p.id" :value="String(p.id)">{{ p.name }}</option>
       <option value="new">プロジェクトの一覧・新しく作る…</option>
     </select>
     <RouterLink v-for="i in items" :key="i.to" class="si" :to="i.to" :aria-current="cur(i)"><Icon :name="i.icon" size="sm" />{{ i.label }}</RouterLink>
-    <RouterLink class="si" to="/listeners"><Icon name="users" size="sm" />リスナー（全部のプロジェクト）</RouterLink>
+    <h2 class="grp">共通</h2>
+    <RouterLink v-for="i in shared" :key="i.to" class="si" :to="i.to" :aria-current="cur(i)"><Icon :name="i.icon" size="sm" />{{ i.label }}</RouterLink>
     <div class="grow" />
     <AccountMenu wide />
   </nav>
@@ -71,7 +76,10 @@ function switchProject(e: Event) {
     </label>
     <div class="list">
       <RouterLink v-for="i in items" :key="i.to" class="item" :to="i.to" :aria-current="cur(i)"><Icon :name="i.icon" /><span class="grow">{{ i.label }}</span><Icon name="chevron" /></RouterLink>
-      <RouterLink class="item" to="/listeners"><Icon name="users" /><span class="grow">リスナー（全部のプロジェクト）</span><Icon name="chevron" /></RouterLink>
+    </div>
+    <h3 class="grp">共通</h3>
+    <div class="list">
+      <RouterLink v-for="i in shared" :key="i.to" class="item" :to="i.to" :aria-current="cur(i)"><Icon :name="i.icon" /><span class="grow">{{ i.label }}</span><Icon name="chevron" /></RouterLink>
     </div>
     <AccountMenu wide />
   </dialog>
@@ -85,6 +93,8 @@ function switchProject(e: Event) {
 }
 .brand { padding: var(--space-1) var(--space-2) var(--space-3); font-weight: 700; color: var(--color-foreground); text-decoration: none; }
 .pj { margin-bottom: var(--space-3); }
+.grp.first { display: block; margin-top: 0; }
+.grp { margin: var(--space-4) 0 var(--space-1); padding: 0 var(--space-2); font-size: var(--text-xs); font-weight: 600; color: var(--color-muted-foreground); }
 .si { display: flex; align-items: center; gap: var(--space-2); min-height: 40px; padding: 0 var(--space-2); border-radius: var(--radius-md); color: var(--color-muted-foreground); font-weight: 600; text-decoration: none; }
 @media (hover: hover) and (pointer: fine) { .si:hover { background: var(--color-muted); } }
 .si[aria-current="page"] { background: var(--color-muted); color: var(--color-primary-text); box-shadow: inset 3px 0 0 var(--color-primary); }

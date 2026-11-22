@@ -5,7 +5,7 @@ import BackLink from '../../components/BackLink.vue'
 import Icon from '../../components/Icon.vue'
 import LoadError from '../../components/account/LoadError.vue'
 import AccountMenu from '../../components/AccountMenu.vue'
-import { api, type Project } from '../../api/index.ts'
+import { api, type Project, type ProjectDoc } from '../../api/index.ts'
 import { ready, snapshot, ws } from '../../store/workspace.ts'
 import { user } from '../../store/session.ts'
 import { toast } from '../../toast.ts'
@@ -46,6 +46,31 @@ async function create() {
     router.push(`/p/${p.id}`)
   } catch (e) { error.value = errText(e, '作れませんでした') } finally { busy.value = false }
 }
+// 書き出したファイルを新しいプロジェクトとして取り込む（参加者・記録は入っていて、選んだときだけ）
+const doc = ref<ProjectDoc | null>(null)
+const docName = ref('')
+const imPeople = ref(false)
+const imRecords = ref(false)
+const imErr = ref('')
+async function pickDoc(e: Event) {
+  imErr.value = ''; doc.value = null
+  const f = (e.target as HTMLInputElement).files?.[0]
+  if (!f) return
+  try {
+    const d = JSON.parse(await f.text())
+    if (d?.format !== 'gacha3-project') throw new Error('x')
+    doc.value = d; docName.value = d.project?.name ?? f.name; imPeople.value = false; imRecords.value = false
+  } catch { imErr.value = 'ガチャボックスで書き出したファイルを選んでください' }
+}
+async function importDoc() {
+  if (!doc.value) return
+  imErr.value = ''; busy.value = true
+  try {
+    const r = await api.importProject(doc.value, { participants: imPeople.value || imRecords.value, records: imRecords.value })
+    toast(`「${docName.value}」を取り込みました`)
+    router.push(`/p/${r.project_id}`)
+  } catch (e) { imErr.value = errText(e, '取り込めませんでした') } finally { busy.value = false }
+}
 async function importLocal() {
   busy.value = true
   try {
@@ -77,7 +102,7 @@ async function importLocal() {
         <li v-for="p in shownProjects" :key="p.id">
           <RouterLink class="item" :to="`/p/${p.id}`">
             <span class="grow"><span class="title">{{ p.name }}</span>
-              <span class="sub num">ガチャ {{ num(p.gacha_set_count) }} · リスナー {{ num(p.target_count) }} · 景品 {{ num(p.file_count) }}</span></span>
+              <span class="sub num">ガチャ {{ num(p.gacha_set_count) }} · 参加者 {{ num(p.target_count) }}</span></span>
             <Icon name="chevron" class="chev" />
           </RouterLink>
         </li>
@@ -100,10 +125,23 @@ async function importLocal() {
         <button v-else-if="ready && ws.gachas.length && projects" class="btn quiet block" type="button" :disabled="busy" @click="importLocal">
           <Icon name="upload" size="sm" />この端末のガチャ {{ ws.gachas.length }} 個を取り込む
         </button>
+        <details class="fold">
+          <summary>ファイルから取り込む</summary>
+          <div class="body stack">
+            <label class="field">書き出したファイル<input type="file" accept="application/json,.json" @change="pickDoc" /></label>
+            <template v-if="doc">
+              <label v-if="doc.participants" class="check"><input v-model="imPeople" type="checkbox" :disabled="imRecords" />参加者も入れる</label>
+              <label v-if="doc.records" class="check"><input v-model="imRecords" type="checkbox" />回した記録も入れる</label>
+              <button class="btn start" type="button" :disabled="busy" @click="importDoc">「{{ docName }}」を新しいプロジェクトにする</button>
+            </template>
+            <p class="err" role="alert"><template v-if="imErr"><Icon name="alert" size="sm" />{{ imErr }}</template></p>
+          </div>
+        </details>
       </div>
 
       <nav class="section more" aria-label="ほかの設定">
-        <RouterLink class="btn quiet" to="/listeners"><Icon name="users" size="sm" />リスナー（全部のプロジェクト）</RouterLink>
+        <RouterLink class="btn quiet" to="/listeners"><Icon name="users" size="sm" />リスナー</RouterLink>
+        <RouterLink class="btn quiet" to="/files"><Icon name="folder" size="sm" />景品ファイル</RouterLink>
         <RouterLink v-if="user?.site_role === 'super_admin'" class="btn quiet" to="/admin"><Icon name="settings" size="sm" />サイト管理</RouterLink>
       </nav>
     </template>
@@ -114,5 +152,8 @@ async function importLocal() {
 .sk { display: block; height: 14px; }
 .l1 { width: 50%; margin-bottom: 6px; }
 .l2 { width: 75%; }
+.check { display: flex; gap: var(--space-2); align-items: center; min-height: 44px; }
+.start { justify-self: start; }
+.fold { border-radius: var(--radius-lg); }
 .more { display: flex; gap: var(--space-2); flex-wrap: wrap; }
 </style>
