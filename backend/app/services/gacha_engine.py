@@ -2023,7 +2023,7 @@ async def history_rolls_page(
     q = (
         select(*cols)
         .join(GachaPrize, GachaRoll.gacha_prize_id == GachaPrize.id)
-        .where(GachaRoll.target_id == target_id, GachaRoll.gacha_set_id == gacha_set_id)
+        .where(GachaRoll.target_id == target_id, GachaRoll.gacha_set_id == gacha_set_id, GachaRoll.voided_at.is_(None))
     )
     cond = _history_kind(kind)
     if cond is not None:
@@ -2031,7 +2031,8 @@ async def history_rolls_page(
     rows = [((rn, 0, rid, 0), name, is_lose, is_pity, at, fid)
             for rn, rid, name, is_lose, is_pity, at, fid in (await db.execute(q.order_by(GachaRoll.roll_number, GachaRoll.id).limit(need))).all()]
     draws = (await db.scalars(select(GachaDraw).where(
-        GachaDraw.gacha_set_id == gacha_set_id, GachaDraw.target_id == target_id, GachaDraw.seq.isnot(None)))).all()
+        GachaDraw.gacha_set_id == gacha_set_id, GachaDraw.target_id == target_id, GachaDraw.seq.isnot(None),
+        GachaDraw.voided_at.is_(None)))).all()
     if draws:
         pids = {pid for d in draws for pid in (d.seq.get("p") or [])}
         prizes = {p.id: p for p in (await db.scalars(select(GachaPrize).where(GachaPrize.id.in_(pids)))).all()}

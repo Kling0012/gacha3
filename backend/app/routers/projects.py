@@ -347,6 +347,7 @@ async def get_project_gacha_history(
     date_from: Optional[datetime] = Query(None),
     date_to: Optional[datetime] = Query(None),
     exclude_lose: bool = Query(False),
+    include_voided: bool = Query(False, description="取り消した回も出す（印つき）。集計・CSV は出さない側を使う"),
     page: int = Query(1, ge=1),
     page_size: int = Query(50, ge=1, le=200),
     current_user: User = Depends(get_current_user),
@@ -388,11 +389,18 @@ async def get_project_gacha_history(
             conds.append(GachaPrize.is_lose == False)  # noqa: E712
         return conds
 
+    from app.models.gacha import GachaDraw
+
     def _from(sel, R, at):
-        return (sel.join(GachaSet, R.gacha_set_id == GachaSet.id)
-                .join(Target, R.target_id == Target.id)
-                .join(GachaPrize, R.gacha_prize_id == GachaPrize.id)
-                .where(*_conds(R, at)))
+        q = (sel.join(GachaSet, R.gacha_set_id == GachaSet.id)
+             .join(Target, R.target_id == Target.id)
+             .join(GachaPrize, R.gacha_prize_id == GachaPrize.id)
+             .where(*_conds(R, at)))
+        if R is GachaRoll:
+            # 直した古い 1 連 1 行（印つき）は出さない。中身は新しい形の行にある
+            return q.where(GachaRoll.voided_at.is_(None))
+        q = q.join(GachaDraw, GachaDraw.id == R.draw_id)
+        return q if include_voided else q.where(GachaDraw.voided_at.is_(None))
 
     I = GachaDrawItem
     total = int(await db.scalar(_from(select(func.count(GachaRoll.id)).select_from(GachaRoll), GachaRoll, GachaRoll.rolled_at)) or 0)
@@ -423,6 +431,9 @@ async def get_project_gacha_history(
         "roll_number": roll.roll_number,
         "rolled_at": roll.rolled_at.isoformat() if roll.rolled_at else None,
         "draw_id": roll.draw_id,
+        # 履歴から直す（A-1）の単位: 引きのある物は d<引き>、引きの無い古い 1 行は r<行>
+        "draw_ref": f"d{roll.draw_id}" if roll.draw_id is not None else f"r{roll.id}",
+        "voided": roll.voided,
     } for roll in rolls]
     return {"items": items, "total": total, "page": page, "page_size": page_size,
             "pages": math.ceil(total / page_size) if total > 0 else 0}
