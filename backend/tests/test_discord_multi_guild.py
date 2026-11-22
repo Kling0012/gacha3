@@ -60,7 +60,7 @@ async def test_two_guilds_members_test_and_unlink_one(client, test_user_token, d
     assert [g["id"] for g in st["guilds"]] == [G1, G2] and st["guild"]["id"] == G1 and st["send_link"] is True
     # サーバーごとのチャンネル・カテゴリ
     assert [c["id"] for c in (await client.get(f"/api/discord/channels?guild_id={G2}", headers=h)).json()["channels"]] == ["71"]
-    assert (await client.put("/api/discord/settings", json={"guild_id": G2, "category_ids": ["70"]}, headers=h)).json() == {"category_ids": ["70"]}
+    assert (await client.put("/api/discord/settings", json={"guild_id": G2, "category_ids": ["70"]}, headers=h)).json()["category_ids"] == ["70"]
     assert (await client.put("/api/discord/settings", json={"guild_id": G2, "category_ids": ["50"]}, headers=h)).status_code == 422
     # 2 つ目のサーバーで作る、1 つ目のサーバーの既存を選ぶ
     a = (await client.post("/api/listeners", json={"name": "あお", "discord": {"create": True, "guild_id": G2}}, headers=h)).json()
@@ -100,7 +100,7 @@ async def test_legacy_single_guild_is_adopted(client, test_user_token, test_user
     test_user.discord_guild_id, test_user.discord_guild_name, test_user.discord_category_ids = G1, "前の", ["50"]
     await db_session.commit()
     st = (await client.get("/api/discord", headers=_h(test_user_token))).json()
-    assert st["guilds"] == [{"id": G1, "name": "前の", "category_ids": ["50"], "can_create": True}] and st["can_create"] is True
+    assert st["guilds"] == [{"id": G1, "name": "前の", "category_ids": ["50"], "visible_category_ids": None, "can_create": True}] and st["can_create"] is True
     assert len((await db_session.scalars(select(DiscordGuild))).all()) == 1
 
 
@@ -120,3 +120,20 @@ async def test_send_link_preference(client, test_user_token, test_project, db_se
     assert (await client.put("/api/discord/preferences", json={"send_link": False}, headers=h)).json() == {"send_link": False}
     await bot.send_if_set(test_project.id, t["id"], with_link, no_link)
     assert [b["content"] for _, b in fake2] == ["L", "N"]
+
+
+async def test_visible_categories(client, test_user_token, fake2):
+    """チャンネルを選ぶときに表示するカテゴリ（利用者 2026-11-22）。送らなければ変えない、null で全部に戻る。"""
+    h = _h(test_user_token)
+    await _link(client, h, "a")
+    assert (await client.get("/api/discord/channels", headers=h)).json()["visible_category_ids"] is None
+    r = (await client.put("/api/discord/settings", json={"category_ids": [], "visible_category_ids": ["50", "none"]}, headers=h)).json()
+    assert r["visible_category_ids"] == ["50", "none"]
+    # 作るカテゴリだけ保存しても、表示の設定は残る
+    await client.put("/api/discord/settings", json={"category_ids": ["50"]}, headers=h)
+    st = (await client.get("/api/discord", headers=h)).json()
+    assert st["guilds"][0]["visible_category_ids"] == ["50", "none"] and st["guilds"][0]["category_ids"] == ["50"]
+    assert (await client.put("/api/discord/settings", json={"category_ids": [], "visible_category_ids": ["70"]}, headers=h)).status_code == 422
+    assert (await client.put("/api/discord/settings", json={"category_ids": [], "visible_category_ids": []}, headers=h)).status_code == 422
+    r = (await client.put("/api/discord/settings", json={"category_ids": [], "visible_category_ids": None}, headers=h)).json()
+    assert r["visible_category_ids"] is None

@@ -2,6 +2,7 @@
 
 トークン・client id・client secret はサイト管理で入れた値か環境変数（services/site_secrets.get）。応答・ログ・例外の文に出さない。
 """
+import asyncio
 import base64
 import hashlib
 import hmac
@@ -74,19 +75,46 @@ def invite_url(project_id: Optional[int], user_id: int) -> str:
     return f"{settings.DISCORD_AUTHORIZE_URL}?{urlencode(q)}"
 
 
+# Bot の GET の結果を少しだけ覚える（1 回ページを開くとチャンネル一覧を何度も読み、Discord の 429 に当たっていた、2026-11-22）
+CACHE_SECONDS = 10
+RETRY_MAX_SECONDS = 3.0
+_cache: dict[str, tuple[float, int, object]] = {}
+
+
 async def _request(method: str, path: str, *, json_body=None, form=None, bot=True) -> tuple[int, object]:
-    """Discord の API。(status, json)。通信の失敗は (0, None)。"""
+    """Discord の API。(status, json)。通信の失敗は (0, None)。
+    Bot の GET は CACHE_SECONDS だけ同じ結果を返す。書き込み（GET 以外）をしたら覚えた物を全部捨てる。
+    429 で待ち時間が RETRY_MAX_SECONDS 以内なら 1 回だけ待って出し直す。"""
+    cacheable = bot and method == "GET"
+    if cacheable:
+        hit = _cache.get(path)
+        if hit and time.monotonic() - hit[0] < CACHE_SECONDS:
+            return hit[1], hit[2]
+    elif bot:
+        _cache.clear()
     headers = {"User-Agent": "GachaBox (https://github.com/Kling0012/gacha3, 1)"}
     if bot:
         headers["Authorization"] = f"Bot {site_secrets.get('discord_bot_token')}"
     try:
-        async with httpx.AsyncClient(timeout=8.0, follow_redirects=False) as c:
-            r = await c.request(method, settings.DISCORD_API_BASE.rstrip("/") + path, headers=headers, json=json_body, data=form,
-                                auth=None if bot else (site_secrets.get("discord_client_id"), site_secrets.get("discord_client_secret")))
-        try:
-            body = r.json()
-        except ValueError:
-            body = None
+        for attempt in range(2):
+            async with httpx.AsyncClient(timeout=8.0, follow_redirects=False) as c:
+                r = await c.request(method, settings.DISCORD_API_BASE.rstrip("/") + path, headers=headers, json=json_body, data=form,
+                                    auth=None if bot else (site_secrets.get("discord_client_id"), site_secrets.get("discord_client_secret")))
+            try:
+                body = r.json()
+            except ValueError:
+                body = None
+            if r.status_code == 429 and attempt == 0:
+                try:
+                    wait = float((body or {}).get("retry_after") if isinstance(body, dict) else r.headers.get("retry-after") or 99)
+                except (TypeError, ValueError):
+                    wait = 99
+                if wait <= RETRY_MAX_SECONDS:
+                    await asyncio.sleep(wait)
+                    continue
+            break
+        if cacheable and r.status_code == 200:
+            _cache[path] = (time.monotonic(), r.status_code, body)
         return r.status_code, body
     except httpx.HTTPError as e:
         log.warning("discord api %s %s: %s", method, path.split("/")[1] if "/" in path else path, type(e).__name__)
@@ -235,7 +263,7 @@ async def create_personal_channel(guild_id: str, category_ids: list, listener_na
     st, ch = await _request("POST", f"/guilds/{guild_id}/channels", json_body={
         "name": name, "type": TEXT_CHANNEL, "parent_id": parent, "permission_overwrites": overwrites})
     if st not in (200, 201) or not isinstance(ch, dict):
-        raise CreateError("Bot に「チャンネルの管理」「権限の管理」がありません。Discord のページの「招待し直す」から権限を付け直してください" if st == 403 else reason(st))
+        raise CreateError("Bot に「チャンネルの管理」「権限の管理」がありません。Discord のページの「招待し直す」から権限を設定し直してください" if st == 403 else reason(st))
     return {"id": str(ch["id"]), "name": ch.get("name", name)}
 
 

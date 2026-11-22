@@ -106,7 +106,7 @@ async function createListener(n: string) {
   try {
     const t = await api.createTarget(props.pid, n, d)
     targets.value = [t, ...targets.value]; targetId.value = t.id; name.value = t.name; dpick.value = null
-    toast(t.discord_channel_id ? `${t.name} さんを作って、Discord の送り先を付けました` : `${t.name} さんを作りました`)
+    toast(t.discord_channel_id ? `${t.name} さんを作って、Discord の送り先を設定しました` : `${t.name} さんを作りました`)
   } catch (e) { nameError.value = errText(e, '作れませんでした') } finally { creating.value = false }
 }
 

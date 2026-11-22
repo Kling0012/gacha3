@@ -43,7 +43,7 @@ async function saveRow(t: Target) {
   try {
     const r = await api.linkTargetChannel(props.pid, t.id, rowPick.value)
     t.discord_channel_id = r.discord_channel_id; openId.value = null
-    toast(r.discord_channel_id ? `${t.name} の送り先を付けました` : `${t.name} の送り先を外しました`)
+    toast(r.discord_channel_id ? `${t.name} の送り先を設定しました` : `${t.name} の送り先を外しました`)
   } catch (e) { rowErr.value = errText(e, '変えられませんでした') } finally { rowBusy.value = false }
 }
 
@@ -107,7 +107,7 @@ async function add() {
     const t = await api.createTarget(props.pid, name.value, d)
     all.value = [t, ...(all.value ?? [])]; name.value = ''; dpick.value = null
     api.listPeople().then((ps) => (people.value = ps)).catch(() => {})
-    toast(t.discord_channel_id ? `${t.name} を名簿に作って参加者に追加し、Discord の送り先を付けました` : `${t.name} を名簿に作って参加者に追加しました`)
+    toast(t.discord_channel_id ? `${t.name} を名簿に作って参加者に追加し、Discord の送り先を設定しました` : `${t.name} を名簿に作って参加者に追加しました`)
   } catch (e) { error.value = errText(e, '追加できませんでした') } finally { busy.value = false }
 }
 async function copy(t: Target) {

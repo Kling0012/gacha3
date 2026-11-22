@@ -65,7 +65,8 @@ async def _state_out(db: AsyncSession, u: User, project_id: Optional[int]) -> di
     on = bot.enabled()
     gs = await guilds.guilds_of(db, u) if on or u.discord_guild_id else []
     await db.commit()
-    out_gs = [{"id": g.guild_id, "name": g.name, "category_ids": g.category_ids or [], "can_create": bool(on and g.category_ids)} for g in gs]
+    out_gs = [{"id": g.guild_id, "name": g.name, "category_ids": g.category_ids or [], "visible_category_ids": g.visible_category_ids,
+               "can_create": bool(on and g.category_ids)} for g in gs]
     gw = None
     if on:
         from app.discord_gateway import read_status
@@ -106,6 +107,7 @@ async def _channels(db: AsyncSession, u: User, guild_id: Optional[str]) -> dict:
         "categories": [{"id": k, "name": v, "count": sum(1 for c in chans if c["parent_id"] == k)} for k, v in cats.items()],
         "total": total, "limit": bot.PER_GUILD, "per_category": bot.PER_CATEGORY,
         "category_ids": ids,
+        "visible_category_ids": g.visible_category_ids,
         "categories_full": bool(ids) and all(sum(1 for c in chans if c["parent_id"] == x) >= bot.PER_CATEGORY for x in ids),
     }
 
@@ -113,22 +115,30 @@ async def _channels(db: AsyncSession, u: User, guild_id: Optional[str]) -> dict:
 class SettingsBody(BaseModel):
     category_ids: List[str] = Field(default_factory=list, max_length=20)  # 上から順に使う
     guild_id: Optional[str] = Field(None, max_length=32, pattern=r"^\d+$")
+    # 表示するカテゴリ。送らなければ変えない、null = 全部。"none" はカテゴリなし
+    visible_category_ids: Optional[List[str]] = Field(None, max_length=60)
 
 
 async def _save_settings(db: AsyncSession, u: User, data: SettingsBody) -> dict:
     g = await _need_guild(db, u, data.guild_id)
     ids = list(dict.fromkeys(data.category_ids))
-    if ids:
+    vis_set = "visible_category_ids" in data.model_fields_set
+    vis = list(dict.fromkeys(data.visible_category_ids)) if vis_set and data.visible_category_ids is not None else None
+    if vis_set and vis is not None and not vis:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="表示するカテゴリを 1 つ以上選んでください")
+    if ids or vis:
         st, _, cats = await bot.list_channels(g.guild_id)
         if st != 200:
             raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=bot.reason(st))
-        if any(not x.isdigit() or x not in cats for x in ids):
+        if any(not x.isdigit() or x not in cats for x in ids) or any(x != "none" and (not x.isdigit() or x not in cats) for x in vis or []):
             raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="このサーバーのカテゴリを選んでください")
     g.category_ids = ids or None
+    if vis_set:
+        g.visible_category_ids = vis
     if u.discord_guild_id == g.guild_id:  # 前の形の列も合わせておく（前の版に戻したとき同じ値）
         u.discord_category_ids = g.category_ids
     await db.commit()
-    return {"category_ids": ids}
+    return {"category_ids": ids, "visible_category_ids": g.visible_category_ids}
 
 
 async def channel_for(db: AsyncSession, u: User, name: str, opt: DiscordForTarget) -> tuple[str, str]:
