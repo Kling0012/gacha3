@@ -123,7 +123,12 @@ def _build_set_response(gs, prizes_list=None, prizes_copied: int = None) -> Gach
             prob_map = _calc_fixed_probabilities(prizes_orm)
             prizes = [_build_prize_response(p, calculated_probability=prob_map.get(p.id)) for p in prizes_orm]
         else:
-            prizes = [_build_prize_response(p) for p in prizes_orm]
+            total_weight = sum(p.weight for p in prizes_orm)
+            if total_weight:
+                prob_map = {p.id: (p.weight / total_weight) * 100 for p in prizes_orm}
+            else:
+                prob_map = {}
+            prizes = [_build_prize_response(p, calculated_probability=prob_map.get(p.id)) for p in prizes_orm]
     total_weight = sum(p.weight for p in gs.prizes) if gs.prizes else 0
     roll_count = len(gs.rolls) if gs.rolls else 0
     has_rolls = roll_count > 0
