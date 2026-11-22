@@ -60,7 +60,7 @@ async def _target(db: AsyncSession, pid: int, tid: int) -> Target:
 # ---- 中身（配信者 u の値）。新しい口も古い口もここを通る
 
 async def _state_out(db: AsyncSession, u: User, project_id: Optional[int]) -> dict:
-    """招待の権限は最小（見る・送る・埋め込み・添付）。カテゴリを選んだサーバーがあれば管理の権限を足す。
+    """招待はチャンネルを作る権限も最初から求める。
     guild・can_create は前の画面のため（最初のサーバー）。"""
     on = bot.enabled()
     gs = await guilds.guilds_of(db, u) if on or u.discord_guild_id else []
@@ -75,7 +75,7 @@ async def _state_out(db: AsyncSession, u: User, project_id: Optional[int]) -> di
         "enabled": on,
         "guilds": out_gs,
         "guild": {"id": out_gs[0]["id"], "name": out_gs[0]["name"]} if out_gs else None,
-        "invite_url": bot.invite_url(project_id, u.id, any(g.category_ids for g in gs)) if on else None,
+        "invite_url": bot.invite_url(project_id, u.id) if on else None,
         "can_create": bool(out_gs and out_gs[0]["can_create"]),
         "bot": gw,
         "send_link": u.discord_send_link is not False,
@@ -101,7 +101,7 @@ async def _channels(db: AsyncSession, u: User, guild_id: Optional[str]) -> dict:
     ids = g.category_ids or []
     return {
         "guild": {"id": g.guild_id, "name": g.name},
-        "missing_permissions": await bot.missing_permissions(g.guild_id, for_create=bool(ids)),
+        "missing_permissions": await bot.missing_permissions(g.guild_id, for_create=True),
         "channels": chans,
         "categories": [{"id": k, "name": v, "count": sum(1 for c in chans if c["parent_id"] == k)} for k, v in cats.items()],
         "total": total, "limit": bot.PER_GUILD, "per_category": bot.PER_CATEGORY,

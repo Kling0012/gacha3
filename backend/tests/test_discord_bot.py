@@ -104,7 +104,7 @@ async def test_invite_link_and_categories(client, test_user_token, test_other_us
     pid = test_project.id
     st, r = await _link(client, h, pid)
     assert r["enabled"] and r["guild"] is None and r["can_create"] is False
-    assert "permissions=52224&" in r["invite_url"] and "t-test" not in r["invite_url"] and "s-test" not in r["invite_url"]
+    assert f"permissions={52224 | 16 | 268435456}&" in r["invite_url"] and "t-test" not in r["invite_url"] and "s-test" not in r["invite_url"]
     # 他人の state・悪い code は結べない
     assert (await client.post("/api/discord/link", json={"code": "good", "state": st}, headers={"Authorization": f"Bearer {test_other_user_token}"})).status_code == 400
     assert (await client.post("/api/discord/link", json={"code": "bad", "state": st}, headers=h)).status_code == 502
@@ -112,10 +112,10 @@ async def test_invite_link_and_categories(client, test_user_token, test_other_us
     assert r == {"project_id": pid, "guild": {"id": GUILD, "name": "特典サーバー"}}
     c = (await client.get(f"/api/projects/{pid}/discord/channels", headers=h)).json()
     assert [x["id"] for x in c["channels"]] == ["53", "51", "52"]  # テキストだけ
-    assert c["missing_permissions"] == ["埋め込みリンク", "ファイルを添付"]
+    assert c["missing_permissions"] == ["埋め込みリンク", "ファイルを添付", "チャンネルの管理", "権限の管理"]
     assert c["categories"] == [{"id": "50", "name": "個人", "count": 2}] and c["category_ids"] == [] and c["categories_full"] is False
     assert "targets" not in c  # 設定ページに対応表は置かない
-    # カテゴリ: このサーバーのカテゴリだけ。選ぶと作成の権限つきの招待になり「新しく作る」が出せる
+    # カテゴリ: このサーバーのカテゴリだけ。招待は最初から作成の権限つき、選ぶと「新しく作る」が出せる
     assert (await client.put(f"/api/projects/{pid}/discord/settings", json={"category_ids": ["51"]}, headers=h)).status_code == 422
     assert (await client.put(f"/api/projects/{pid}/discord/settings", json={"category_ids": ["50"]}, headers=h)).json() == {"category_ids": ["50"]}
     r = (await client.get(f"/api/projects/{pid}/discord", headers=h)).json()
