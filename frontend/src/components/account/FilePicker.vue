@@ -3,11 +3,15 @@
 import { computed, onMounted, ref } from 'vue'
 import Icon from '../Icon.vue'
 import { allFiles } from '../../domain/files.ts'
+import { toggle } from '../../domain/pickMany.ts'
 import { api, type FileItem } from '../../api/index.ts'
 import { errText, fileIcon, fmtBytes } from './util.ts'
 
-const props = defineProps<{ pid: number; label: string; exclude?: number[] }>()
-const emit = defineEmits<{ pick: [f: FileItem] }>()
+// multiple: チェックで複数選んでまとめて渡す（リスナーの個別の景品）
+const props = defineProps<{ pid: number; label: string; exclude?: number[]; multiple?: boolean }>()
+const emit = defineEmits<{ pick: [f: FileItem]; pickMany: [fs: FileItem[]] }>()
+const sel = ref<number[]>([])
+function addSelected() { const fs = (files.value ?? []).filter((f) => sel.value.includes(f.id)); sel.value = []; if (fs.length) emit('pickMany', fs) }
 
 const files = ref<FileItem[] | null>(null)
 const q = ref('')
@@ -48,7 +52,13 @@ async function createText() {
     <ul v-if="files == null" class="list" aria-hidden="true"><li v-for="i in 3" :key="i" class="item"><span class="sk line" /></li></ul>
     <ul v-else-if="shown.length" class="list">
       <li v-for="f in shown" :key="f.id">
-        <button class="item pick" type="button" @click="emit('pick', f)">
+        <label v-if="multiple" class="item pick check">
+          <input type="checkbox" :checked="sel.includes(f.id)" @change="sel = toggle(sel, f.id)" />
+          <Icon :name="fileIcon(f)" class="muted" />
+          <span class="grow"><span class="title">{{ f.original_name }}</span>
+            <span class="sub num">{{ f.file_type === 'text' ? 'テキスト・リンク' : fmtBytes(f.file_size) }}</span></span>
+        </label>
+        <button v-else class="item pick" type="button" @click="emit('pick', f)">
           <Icon :name="fileIcon(f)" class="muted" />
           <span class="grow"><span class="title">{{ f.original_name }}</span>
             <span class="sub num">{{ f.file_type === 'text' ? 'テキスト・リンク' : fmtBytes(f.file_size) }}</span></span>
@@ -56,6 +66,7 @@ async function createText() {
       </li>
     </ul>
     <p v-else class="small muted">ファイルがありません</p>
+    <button v-if="multiple && shown.length" class="btn primary" type="button" :disabled="!sel.length" @click="addSelected">{{ sel.length ? `選んだ ${sel.length} 件を足す` : '選んで足す' }}</button>
     <div class="row wrap">
       <label class="btn file" :aria-disabled="busy"><Icon name="upload" size="sm" />{{ busy ? '上げています…' : '新しいファイル' }}
         <input class="sr-only" type="file" :disabled="busy" @change="upload" /></label>
@@ -72,6 +83,8 @@ async function createText() {
 
 <style scoped>
 .picker { display: grid; gap: var(--space-2); }
+.pick.check { cursor: pointer; }
+.pick.check input { width: 20px; height: 20px; flex: none; margin: 0; }
 .pick { width: 100%; border: 0; background: transparent; color: inherit; font: inherit; text-align: left; min-height: 52px; }
 @media (hover: hover) and (pointer: fine) { .pick:hover { background: var(--color-muted); } }
 .line { display: block; height: 16px; width: 60%; }
