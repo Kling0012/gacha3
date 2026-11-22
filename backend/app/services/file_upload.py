@@ -123,6 +123,7 @@ async def create_file_record(
     user_id: int,
     stock_quantity: Optional[int] = None,
     owner_id: Optional[int] = None,
+    item_kind: Optional[str] = None,
 ) -> File:
     """Create and commit a File record for an uploaded file."""
     file_record = File(
@@ -136,6 +137,7 @@ async def create_file_record(
         uploaded_by=user_id,
         file_type='file',
         stock_quantity=stock_quantity,
+        item_kind=item_kind,
     )
 
     db.add(file_record)
@@ -463,6 +465,23 @@ async def update_file_stock(
     await db.commit()
     await db.refresh(file)
 
+    return file
+
+
+async def update_file_kind(
+    db: AsyncSession,
+    file_id: int,
+    project_id: Optional[int],
+    item_kind: Optional[str],
+    owner_id: Optional[int] = None,
+) -> Optional[File]:
+    """景品の種類を変える。NULL で未設定。"""
+    file = await get_file_by_id(db, file_id, project_id, owner_id)
+    if not file:
+        return None
+    file.item_kind = item_kind
+    await db.commit()
+    await db.refresh(file)
     return file
 
 
