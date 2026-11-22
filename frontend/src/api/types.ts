@@ -109,6 +109,8 @@ export interface DiscordChannel { id: string; name: string; parent_id: string | 
 export interface DiscordChannels { guild: { id: string; name: string | null }; missing_permissions: string[] | null; channels: DiscordChannel[]; categories: { id: string; name: string; count: number }[]
   total: number; limit: number; per_category: number; category_ids: string[]; categories_full: boolean
   /** チャンネルを選ぶときに表示するカテゴリ。null = 全部、'none' = カテゴリなし */ visible_category_ids?: string[] | null }
+/** プロジェクトの結果を流すチャンネル（A-2）。channel_id が null = 流さない */
+export interface DiscordFeed { channel_id: string | null; guild_id: string | null; last_error: string | null }
 /** リスナーを作るときの送り先。null = なし */
 export type DiscordForTarget = { channel_id: string; guild_id?: string } | { create: true; guild_id?: string }
 
@@ -221,6 +223,9 @@ export interface Api {
   /** GET /api/discord/members */ discordMembers(): Promise<DiscordMember[]>
   /** PUT /api/discord/members/{lid} */ setMemberChannel(lid: number, discord: DiscordForTarget | null): Promise<void>
   /** POST /api/discord/members/{lid}/test */ testMember(lid: number): Promise<{ ok: boolean; error: string | null }>
+  /** GET /api/discord/guild-members: つないだサーバーのメンバーの名前（回す画面の候補）。読めなければ error に理由 */ discordGuildMembers(): Promise<{ names: string[]; error: string | null }>
+  /** GET /api/projects/{pid}/discord/feed */ discordFeed(pid: number): Promise<DiscordFeed>
+  /** PUT /api/projects/{pid}/discord/feed: channel_id が null = 流さない */ saveDiscordFeed(pid: number, body: { channel_id: string | null; guild_id?: string }): Promise<DiscordFeed>
   /** 既存のリスナーの送り先（参加者の行から）。null = 外す（チャンネルは消さない） */
   linkTargetChannel(pid: number, tid: number, discord: DiscordForTarget | null): Promise<{ discord_channel_id: string | null }>
   /** PATCH /api/projects/{pid}/targets/{tid} */ renameTarget(pid: number, tid: number, name: string): Promise<Target>
