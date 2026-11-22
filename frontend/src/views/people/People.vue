@@ -7,6 +7,8 @@ import DiscordPick from '../../components/account/DiscordPick.vue'
 import { api, type DiscordForTarget, type DiscordState, type Person } from '../../api/index.ts'
 import { nameKey, sameName, searchNames } from '../../domain/names.ts'
 import { errText, num } from '../../components/account/util.ts'
+import { fromLocalInput, localInput, shortText } from '../../domain/ptEntries.ts'
+import type { PtBulkResult } from '../../api/index.ts'
 import { toast } from '../../toast.ts'
 
 const people = ref<Person[] | null>(null)
@@ -48,6 +50,27 @@ async function add() {
   } catch (e) { addErr.value = errText(e, '追加できませんでした') } finally { adding.value = false }
 }
 
+// まとめて登録（A-3）: 1 行「名前 pt」。名前は検索と同じ比べ方でサーバーが当てる。当たらない行は登録せず行ごとに出す
+const bulkText = ref('')
+const bulkAt = ref(localInput())
+const bulkMemo = ref('')
+const bulkBusy = ref(false)
+const bulkRes = ref<PtBulkResult | null>(null)
+async function addBulk() {
+  const when = fromLocalInput(bulkAt.value)
+  if (!bulkText.value.trim() || !when) return
+  bulkBusy.value = true
+  try {
+    const r = await api.ptBulk({ text: bulkText.value, occurred_at: when, memo: bulkMemo.value.trim() || null })
+    bulkRes.value = r
+    if (r.added.length) toast(`${num(r.added.length)} 件を登録しました`)
+    // 登録できなかった行だけ欄に残す（直してもう一度押せる）
+    const bad = new Set(r.errors.map((e) => e.line))
+    bulkText.value = bulkText.value.split(/\r?\n/).filter((_, i) => bad.has(i + 1)).join('\n')
+    await load()
+  } catch (e) { toast(errText(e, '登録できませんでした')) } finally { bulkBusy.value = false }
+}
+
 const shown = computed(() => {
   const list = people.value ?? []
   const hit = nameKey(q.value) ? searchNames(list, q.value) : [...list]
@@ -86,6 +109,21 @@ async function restore(p: Person) {
       </form>
       <DiscordPick v-if="bot" v-model="dpick" class="dp" :can-create="!!dstate?.can_create" :name="newName" />
       <p id="add-err" class="err" role="alert"><template v-if="addErr"><Icon name="alert" size="sm" />{{ addErr }}<RouterLink v-if="samePerson" class="open" :to="`/listeners/${samePerson.id}`">{{ samePerson.name }} を開く</RouterLink></template></p>
+      <details class="fold bulk">
+        <summary>pt をまとめて登録</summary>
+        <form class="body" novalidate @submit.prevent="addBulk">
+          <label class="field">1 行に 名前 と pt<textarea v-model="bulkText" rows="5" autocomplete="off" spellcheck="false" /></label>
+          <div class="row end">
+            <label class="field at">日時<input v-model="bulkAt" type="datetime-local" required /></label>
+            <label class="field grow">メモ<input v-model="bulkMemo" maxlength="200" autocomplete="off" /></label>
+            <button class="btn" type="submit" :disabled="bulkBusy || !bulkText.trim()">登録</button>
+          </div>
+          <ul v-if="bulkRes && (bulkRes.errors.length || bulkRes.short.length)" class="small bulk-out" role="status">
+            <li v-for="e in bulkRes.errors" :key="`e${e.line}`" class="err"><Icon name="alert" size="sm" /><span class="num">{{ e.line }} 行目</span> {{ e.text }} · {{ e.reason }}</li>
+            <li v-for="x in bulkRes.short" :key="`s${x.listener_id}`" class="muted">{{ x.name }} · {{ shortText(x.short) }}</li>
+          </ul>
+        </form>
+      </details>
       <ul v-if="shown.length" class="list">
         <li v-for="p in shown" :key="p.id">
           <RouterLink class="item" :to="`/listeners/${p.id}`">
@@ -116,6 +154,9 @@ async function restore(p: Person) {
 .sort { flex: none; width: 128px; }
 .add { display: flex; gap: var(--space-2); align-items: flex-end; margin-top: var(--space-3); }
 .dp { margin-top: var(--space-2); }
+.bulk { margin-bottom: var(--space-3); border-radius: var(--radius-lg); }
+.bulk .at { flex: none; }
+.bulk-out { display: grid; gap: var(--space-1); margin: 0; padding: 0; list-style: none; overflow-wrap: anywhere; }
 .open { margin-left: var(--space-2); }
 .sk.row { display: block; width: 60%; height: 20px; }
 </style>

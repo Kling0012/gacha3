@@ -8,6 +8,7 @@ import { api, type GachaSet, type HistoryItem, type HistoryQuery, type PrizeTag 
 import { downloadText, historyCsv, summarize, toCsv, type Row } from '../../domain/summary.ts'
 import { toast } from '../../toast.ts'
 import { byRank, errText, num, timeText } from './util.ts'
+import { drawHeads } from '../../domain/ptEntries.ts'
 
 const props = defineProps<{ pid: number; projectName: string }>()
 const sets = ref<GachaSet[]>([])
@@ -80,6 +81,8 @@ watch([setIds, tagMin, word, mode, from, to, noLose, who], () => { clearTimeout(
 watch(view, (v) => { if (v === 'sum' && !all.value) void loadAll(); if (v === 'list' && !items.value) void load() })
 onMounted(() => load())
 
+// 値段のある回の頭に 1 行の見出し（メンバー・ガチャ・何連・pt・残高から消費した分、A-3）
+const heads = computed(() => drawHeads(items.value ?? []))
 const rows = computed<Row[]>(() => (all.value ?? []).map((h) => ({ at: timeText(h.rolled_at), listener: h.target_name ?? '', gacha: h.gacha_set_name ?? '', prize: h.prize_name ?? '', tag: tagOf(h)?.name ?? null, is_lose: h.is_lose, is_pity: h.is_pity })))
 const sum = computed(() => summarize(rows.value, tagRank))
 const colorOf = (name: string | null) => tags.value.find((t) => t.name === name)?.color ?? null
@@ -121,7 +124,9 @@ const csv = (kind: 'listener' | 'rows') => downloadText(`${props.projectName}-${
             <caption class="sr-only">履歴</caption>
             <thead><tr><th scope="col">日時</th><th scope="col">メンバー</th><th scope="col">ガチャ</th><th scope="col">レアリティ</th><th scope="col">景品</th><th scope="col"><span class="sr-only">印</span></th></tr></thead>
             <tbody>
-              <tr v-for="h in items" :key="h.id" :class="{ void: h.voided }">
+              <template v-for="h in items" :key="h.id">
+              <tr v-if="heads.has(h.id)" class="dhead" :class="{ void: h.voided }"><th colspan="6" scope="colgroup" class="num">{{ heads.get(h.id) }}</th></tr>
+              <tr :class="{ void: h.voided }">
                 <td class="num"><time :datetime="h.rolled_at">{{ timeText(h.rolled_at) }}</time></td>
                 <td class="cut" :title="h.target_name ?? undefined">{{ h.target_name }}<span v-if="h.target_archived" class="badge arc">アーカイブ</span></td>
                 <td class="cut" :title="h.gacha_set_name ?? undefined">{{ h.gacha_set_name }}</td>
@@ -130,11 +135,14 @@ const csv = (kind: 'listener' | 'rows') => downloadText(`${props.projectName}-${
                 <td class="marks"><span v-if="h.voided" class="badge">取り消し</span><span v-if="h.is_lose" class="badge">ハズレ</span><span v-if="h.is_pity" class="badge">天井</span>
                   <button v-if="h.draw_ref" class="btn icon quiet fix" type="button" :aria-label="`${h.target_name ?? ''}の${h.prize_name ?? ''}の回を直す`" @click="sheet?.open(h.draw_ref)"><Icon name="edit" size="sm" /></button></td>
               </tr>
+              </template>
             </tbody>
           </table>
         </div>
         <ul v-else class="list">
-          <li v-for="h in items" :key="h.id" class="item" :class="{ void: h.voided }">
+          <template v-for="h in items" :key="h.id">
+          <li v-if="heads.has(h.id)" class="dhead small num" :class="{ void: h.voided }">{{ heads.get(h.id) }}</li>
+          <li class="item" :class="{ void: h.voided }">
             <span class="rar"><Rarity :name="tagOf(h)?.name" :color="tagOf(h)?.color" /></span>
             <span class="grow"><span class="title" :class="{ muted: h.is_lose }">{{ h.prize_name }}</span>
               <span class="sub num"><time :datetime="h.rolled_at">{{ timeText(h.rolled_at) }}</time> · {{ h.target_name }}<span v-if="h.target_archived" class="badge arc">アーカイブ</span> · {{ h.gacha_set_name }}</span></span>
@@ -143,6 +151,7 @@ const csv = (kind: 'listener' | 'rows') => downloadText(`${props.projectName}-${
             <span v-if="h.is_pity" class="badge">天井</span>
             <button v-if="h.draw_ref" class="btn icon quiet fix" type="button" :aria-label="`${h.target_name ?? ''}の${h.prize_name ?? ''}の回を直す`" @click="sheet?.open(h.draw_ref)"><Icon name="edit" size="sm" /></button>
           </li>
+          </template>
         </ul>
         <button v-if="page < pages" class="btn block" type="button" :disabled="busy" @click="load(true)">もっと見る</button>
       </template>
@@ -196,6 +205,9 @@ const csv = (kind: 'listener' | 'rows') => downloadText(`${props.projectName}-${
 .void td, .void .title { color: var(--color-muted-foreground); }
 .void .nm, .void .title { text-decoration: line-through; }
 .marks { white-space: nowrap; text-align: right; }
+.dhead th { text-align: left; font-weight: 600; background: var(--color-muted); }
+li.dhead { padding: var(--space-2) var(--space-4); font-weight: 600; background: var(--color-muted); overflow-wrap: anywhere; }
+.dhead.void { color: var(--color-muted-foreground); }
 .fix { margin-left: var(--space-1); }
 .inner { gap: var(--space-2); }
 .sk { display: block; height: 16px; width: 70%; }

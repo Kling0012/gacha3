@@ -23,6 +23,7 @@ import DiscordPick from '../../components/account/DiscordPick.vue'
 import WatchShare from '../../components/account/WatchShare.vue'
 import type { DiscordForTarget, DiscordState } from '../../api/index.ts'
 import { errText, nextPitiesServer, num } from '../../components/account/util.ts'
+import { balanceOn, ptInput, setBalanceOn, shortText } from '../../domain/ptEntries.ts'
 
 const props = defineProps<{ pid: number; sid: number }>()
 const g = ref<GachaSet | null>(null)
@@ -85,6 +86,32 @@ const canDraw = computed(() => {
   if (mode.value === 'comp') return true
   return (count.value ?? 0) >= 1 || haipos.value
 })
+
+// pt の残高（A-3）: 選んだメンバーの残高が 1 以上のときだけ「残高から使う」を出す。既定はオン、外したらメンバーごとに覚える
+const lid = computed(() => target.value?.listener_id ?? person.value?.id ?? null)
+const balance = computed(() => people.value.find((p) => p.id === lid.value)?.pt_balance ?? 0)
+const useBal = ref(true)
+watch(lid, (v) => { useBal.value = v == null || balanceOn(v) }, { immediate: true })
+function toggleBal() { if (lid.value != null) setBalanceOn(lid.value, useBal.value) }
+function moveBalance(id: number, by: number) { const p = people.value.find((x) => x.id === id); if (p) p.pt_balance += by }
+// その場で pt を登録（畳んだ形、日時は今）
+const ptOpen = ref(false)
+const ptAdd = ref('')
+const ptMemo = ref('')
+const ptErr = ref('')
+const ptBusy = ref(false)
+async function addPt() {
+  const id = lid.value
+  const n = ptInput(ptAdd.value)
+  ptErr.value = n == null ? '1 以上の整数の pt を入力してください' : ''
+  if (id == null || n == null || ptBusy.value) return
+  ptBusy.value = true
+  try {
+    await api.addPtEntry(id, { occurred_at: new Date().toISOString(), pt: n, memo: ptMemo.value.trim() || null })
+    moveBalance(id, n); ptAdd.value = ''; ptMemo.value = ''; ptOpen.value = false
+    toast(`${num(n)}pt を追加しました`)
+  } catch (e) { ptErr.value = errText(e, '登録できませんでした') } finally { ptBusy.value = false }
+}
 
 interface Shown { res: RollResponse; trial: boolean; owned: Set<number>; at: string; comp: boolean }
 const shown = ref<Shown | null>(null)
@@ -163,11 +190,13 @@ async function draw() {
     let body: RollBody
     if (mode.value === 'comp') body = { target_id: t.id, comp: true }
     else body = count.value ? { target_id: t.id, count: count.value, haipos: haipos.value } : { target_id: t.id, haipos: true }
+    if (!trial.value && useBal.value && balance.value >= 1 && g.value?.pt_per_roll) body.use_balance = true
     const owned = new Set(prog.value?.target_id === t.id ? prog.value.owned_prize_ids : [])
     const res = await (trial.value ? api.testRoll(props.pid, props.sid, body) : api.roll(props.pid, props.sid, body))
     still.value = viaKey.value
     shown.value = { res, trial: trial.value, owned, at: new Date().toISOString(), comp: mode.value === 'comp' }
     last.value = res
+    if (res.balance_used && t.listener_id) moveBalance(t.listener_id, -res.balance_used)
     haipos.value = false
     if (!trial.value) { void loadRecent(); void loadProgress() }
     void nextTick(() => resultEl.value?.focus())
@@ -250,6 +279,15 @@ const lineHint = computed(() => [remaining.value != null ? `残り ${num(remaini
       <ListenerPicker v-model:query="name" v-model:selected="targetId" :items="pickItems" :busy="creating" :error="nameError" :hint="lineHint" :names="dnames" :names-note="dnote" inline @create="createListener">
         <template #create><DiscordPick v-if="bot && !trial" v-model="dpick" :can-create="!!dstate?.can_create" :name="name" compact /></template>
       </ListenerPicker>
+      <div v-if="lid != null" class="ptq">
+        <button class="btn quiet ptq-open" type="button" :aria-expanded="ptOpen" aria-controls="ptq-in" @click="ptOpen = !ptOpen"><Icon name="plus" size="sm" />pt を登録</button>
+        <div v-if="ptOpen" id="ptq-in" class="row ptq-in">
+          <label class="field ptq-pt">pt<input v-model="ptAdd" inputmode="numeric" autocomplete="off" :aria-invalid="!!ptErr" aria-describedby="ptq-err" @keydown.enter.prevent="addPt" /></label>
+          <label class="field grow">メモ<input v-model="ptMemo" maxlength="200" autocomplete="off" @keydown.enter.prevent="addPt" /></label>
+          <button class="btn" type="button" :disabled="ptBusy || !ptAdd.trim()" @click="addPt">登録</button>
+        </div>
+        <p v-if="ptOpen" id="ptq-err" class="err" role="alert"><template v-if="ptErr"><Icon name="alert" size="sm" />{{ ptErr }}</template></p>
+      </div>
 
       <fieldset v-if="g.comp_pt != null" class="seg" aria-label="引き方">
         <label><input v-model="mode" type="radio" value="count" />連数</label>
@@ -280,6 +318,7 @@ const lineHint = computed(() => [remaining.value != null ? `残り ${num(remaini
         <label v-if="g.haipos_free_rolls && mode !== 'comp'" class="check">
           <input v-model="haipos" type="checkbox" /><span class="grow">配ポス特典 +{{ g.haipos_free_rolls }}回</span>
         </label>
+        <label v-if="balance >= 1 && !trial && g.pt_per_roll" class="check"><input v-model="useBal" type="checkbox" @change="toggleBal" /><span class="grow">残高から使う</span><span class="num muted bal">残高 {{ num(balance) }} pt</span></label>
         <label class="check"><input v-model="trial" type="checkbox" /><span class="grow">記録しないで試す</span></label>
         <label class="check"><span class="grow">結果の演出</span><select v-model="reveal" class="rv"><option value="normal">標準</option><option value="rich">強め</option><option value="off">なし</option></select></label>
       </div>
@@ -287,7 +326,7 @@ const lineHint = computed(() => [remaining.value != null ? `残り ${num(remaini
 
     <section v-if="shown" class="result section" aria-labelledby="res-h">
       <div class="res-head">
-        <h2 id="res-h" ref="resultEl" class="res-title" tabindex="-1">{{ shown.res.target_name }}<span class="muted num"> · {{ rollsOf(shown) }}{{ shown.comp ? '個' : '連' }}<template v-if="shown.res.pt_spent"> · {{ num(shown.res.pt_spent) }}pt</template></span></h2>
+        <h2 id="res-h" ref="resultEl" class="res-title" tabindex="-1">{{ shown.res.target_name }}<span class="muted num"> · {{ rollsOf(shown) }}{{ shown.comp ? '個' : '連' }}<template v-if="shown.res.pt_spent"> · {{ num(shown.res.pt_spent) }}pt</template><template v-if="shown.res.balance_used"> · 残高から {{ num(shown.res.balance_used) }}</template></span></h2>
         <span v-if="shown.trial" class="badge">試し</span>
       </div>
       <ul :key="shown.at" class="list" :class="{ still: still || reveal === 'off', rich: reveal === 'rich' }">
@@ -301,6 +340,7 @@ const lineHint = computed(() => [remaining.value != null ? `残り ${num(remaini
       </ul>
       <p v-if="shown.res.stock_out_prize_names.length" class="small muted">在庫切れ: {{ shown.res.stock_out_prize_names.join('、') }}</p>
       <p v-if="shown.res.pt_leftover" class="small muted num">余り {{ num(shown.res.pt_leftover) }}pt</p>
+      <p v-if="shown.res.balance_short" class="small muted num">{{ shortText(shown.res.balance_short) }}</p>
       <div v-if="!shown.trial" class="grid2 share">
         <button class="btn primary span2" type="button" @click="copyLink"><Icon name="link" size="sm" />受け取りリンクをコピー</button>
         <button class="btn" type="button" @click="copyShare"><Icon name="copy" size="sm" />X 用にコピー</button>
@@ -361,6 +401,11 @@ const lineHint = computed(() => [remaining.value != null ? `残り ${num(remaini
 .check input { width: 22px; height: 22px; min-height: 0; accent-color: var(--color-foreground); flex: none; }
 .check .grow { flex: 1; }
 .check .rv { width: auto; flex: none; }
+.check .bal { flex: none; font-weight: 400; }
+.ptq { display: grid; gap: var(--space-1); margin-top: calc(-1 * var(--space-2)); }
+.ptq-open { justify-self: start; padding: 0 var(--space-2); font-size: var(--text-sm); color: var(--color-muted-foreground); }
+.ptq-in { flex-wrap: wrap; align-items: flex-end; }
+.ptq-pt { width: 8em; flex: none; }
 .res-head { display: flex; align-items: center; justify-content: space-between; padding: 0 var(--space-1); }
 .res-title { font-size: var(--text-lg); color: var(--color-foreground); scroll-margin-top: 72px; scroll-margin-bottom: 160px; }
 .res .rar { width: 64px; flex: none; }
