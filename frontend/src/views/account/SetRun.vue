@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { nameKey, sameName } from '../../domain/names.ts'
 import { drawLabel as labelFor } from '../../domain/runLabel.ts'
-import { revealVars, topSort } from '../../domain/reveal.ts'
+import { useReveal } from '../../composables/reveal.ts'
+import { revealTier, revealVars, topSort } from '../../domain/reveal.ts'
 import { afterRollError } from '../../domain/rollError.ts'
 import { ApiError } from '../../api/index.ts'
 import { computed, nextTick, ref, watch } from 'vue'
@@ -178,9 +179,11 @@ async function draw() {
 
 const grouped = computed(() => (shown.value ? resultRows(shown.value.res.items, shown.value.owned, tagOrder.value) : []))
 // 一番上のレアリティ（光らせる行）。キーボードで回したときは結果を動かさない（still）
-const top = computed(() => (g.value ? topSort(g.value.prizes.filter((p) => !p.is_lose && p.tag_id != null).map((p) => -(tagOrder.value.get(p.tag_id!) ?? 0))) : null))
+const winSorts = computed(() => (g.value ? g.value.prizes.filter((p) => !p.is_lose && p.tag_id != null).map((p) => -(tagOrder.value.get(p.tag_id!) ?? 0)) : []))
+const top = computed(() => topSort(winSorts.value))
 const viaKey = ref(false)
 const still = ref(false)
+const reveal = useReveal()
 function keyed(e: KeyboardEvent) { if (e.key === 'Enter' || e.key === ' ') viaKey.value = true }
 const shareOf = (s: Shown) => s.res.share_url ?? s.res.dl_url
 const rollsOf = (s: Shown) => (s.comp ? rollCount(s.res.items) : s.res.paid_rolls + s.res.haipos_rolls)
@@ -277,6 +280,7 @@ const lineHint = computed(() => [remaining.value != null ? `残り ${num(remaini
           <input v-model="haipos" type="checkbox" /><span class="grow">配ポス特典 +{{ g.haipos_free_rolls }}回</span>
         </label>
         <label class="check"><input v-model="trial" type="checkbox" /><span class="grow">記録しないで試す</span></label>
+        <label class="check"><span class="grow">結果の演出</span><select v-model="reveal" class="rv"><option value="normal">標準</option><option value="rich">強め</option><option value="off">なし</option></select></label>
       </div>
     </form>
 
@@ -285,8 +289,8 @@ const lineHint = computed(() => [remaining.value != null ? `残り ${num(remaini
         <h2 id="res-h" ref="resultEl" class="res-title" tabindex="-1">{{ shown.res.target_name }}<span class="muted num"> · {{ rollsOf(shown) }}{{ shown.comp ? '個' : '連' }}<template v-if="shown.res.pt_spent"> · {{ num(shown.res.pt_spent) }}pt</template></span></h2>
         <span v-if="shown.trial" class="badge">試し</span>
       </div>
-      <ul :key="shown.at" class="list" :class="{ still }">
-        <li v-for="(x, i) in grouped" :key="x.key" class="item res reveal" :class="{ lose: x.lose, shine: !x.lose && x.sort === top }" :style="revealVars(i)">
+      <ul :key="shown.at" class="list" :class="{ still: still || reveal === 'off', rich: reveal === 'rich' }">
+        <li v-for="(x, i) in grouped" :key="x.key" class="item res reveal" :class="[{ lose: x.lose, shine: !x.lose && x.sort === top }, reveal === 'rich' ? `t${revealTier(i, x.sort, x.lose, winSorts)}` : '']" :style="{ ...revealVars(i), '--c': x.tag?.color ?? undefined }">
           <span class="rar"><Rarity :name="x.tag?.name" :color="x.tag?.color" /></span>
           <span class="grow"><span class="title" :title="x.name">{{ x.name }}</span><span v-if="x.lose && x.msg" class="sub">{{ x.msg }}</span></span>
           <span v-if="x.pity" class="badge">天井</span>
@@ -353,6 +357,7 @@ const lineHint = computed(() => [remaining.value != null ? `残り ${num(remaini
 .check { display: flex; align-items: center; gap: var(--space-3); min-height: 52px; padding: 0 var(--space-4); font-weight: 600; }
 .check input { width: 22px; height: 22px; min-height: 0; accent-color: var(--color-foreground); flex: none; }
 .check .grow { flex: 1; }
+.check .rv { width: auto; flex: none; }
 .res-head { display: flex; align-items: center; justify-content: space-between; padding: 0 var(--space-1); }
 .res-title { font-size: var(--text-lg); color: var(--color-foreground); scroll-margin-top: 72px; scroll-margin-bottom: 160px; }
 .res .rar { width: 64px; flex: none; }

@@ -269,6 +269,13 @@ details.fold > .body .row { flex-wrap: wrap; }
 @keyframes shine { to { transform: translateX(100%); } }
 .still .reveal { animation: none; }
 .still .shine::after { display: none; }
+/* 強め（.rich）: 上から 5 行だけ動かす。一番上のレアリティ（.t2）は色の縁つきで少し大きく、次（.t1）は大きめに上がる。
+   残り（.t0）は薄く出るだけ。どれも 300ms 以内に終わる（間 95ms＋最長 200ms） */
+.rich .reveal.t0 { animation: appear 180ms var(--ease-out) both; animation-delay: var(--d, 0ms); }
+.rich .reveal.t1 { animation: rise 200ms var(--ease-out) both; animation-delay: var(--d, 0ms); --y: 14px; }
+.rich .reveal.t2 { animation: pop 200ms var(--ease-out) both; animation-delay: var(--d, 0ms); box-shadow: inset 0 0 0 2px var(--c, var(--color-ring)); }
+.rich .t2 .title { font-weight: 800; }
+@keyframes pop { from { opacity: 0; transform: scale(.9); } 70% { transform: scale(1.03); } }
 /* 文の入れ替わりを 2px のぼかしでつなぐ */
 .morph { animation: unblur 150ms ease both; }
 @keyframes unblur { from { filter: blur(2px); opacity: .6; } }
@@ -316,7 +323,7 @@ details.fold > .body .row { flex-wrap: wrap; }
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior: auto; }
   .btn:active { transform: none; }
-  .reveal, .reveal.lose { animation: appear 150ms ease both; animation-delay: 0ms; }
+  .reveal, .reveal.lose, .rich .reveal.t0, .rich .reveal.t1, .rich .reveal.t2 { animation: appear 150ms ease both; animation-delay: 0ms; }
   .shine::after { display: none; }
   .sheet, .sheet::backdrop { transition: opacity 150ms ease !important; }
   .sheet.closing { transform: none; opacity: 0; }
