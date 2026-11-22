@@ -17,6 +17,7 @@ const q = ref('')
 const open = ref<number | null>(null)
 const editName = ref('')
 const editStock = ref('')
+const editCost = ref('')
 const rowErr = ref('')
 const uploading = ref<{ done: number; total: number } | null>(null)
 const textOpen = ref(false)
@@ -51,14 +52,15 @@ const shown = computed(() => files.value ?? [])
 const filtered = computed(() => !!q.value.trim() || !!kind.value || stockSt.value !== 'all')
 const from = computed(() => (total.value ? (page.value - 1) * size.value + 1 : 0))
 const to = computed(() => Math.min(total.value, page.value * size.value))
-const stockText = (f: FileItem) => (f.stock_quantity == null ? '無制限' : f.stock_quantity === 0 ? '在庫切れ' : `残り ${num(f.stock_quantity)}`)
+const stockText = (f: FileItem) => (f.stock_quantity == null ? '無制限' : f.stock_quantity === 0 ? '在庫切れ' : `残り ${num(f.stock_quantity)}`) + (f.cost_yen == null ? '' : ` · 原価 ${num(f.cost_yen)}円`)
+const int0 = (v: string) => (v.trim() === '0' ? 0 : optInt(v))
 const KINDS = [{ v: '', l: '全部' }, { v: 'file', l: 'ファイル' }, { v: 'text', l: 'テキスト' }] as const
 const STOCKS = [{ v: 'all', l: '全部' }, { v: 'unlimited', l: '無制限' }, { v: 'finite', l: '有限' }, { v: 'out_of_stock', l: '切れ' }] as const
 
 function toggle(f: FileItem) {
   rowErr.value = ''
   if (open.value === f.id) { open.value = null; return }
-  open.value = f.id; editName.value = f.original_name; editStock.value = f.stock_quantity == null ? '' : String(f.stock_quantity)
+  open.value = f.id; editName.value = f.original_name; editStock.value = f.stock_quantity == null ? '' : String(f.stock_quantity); editCost.value = f.cost_yen == null ? '' : String(f.cost_yen)
 }
 function replace(f: FileItem) { files.value = (files.value ?? []).map((x) => (x.id === f.id ? f : x)) }
 async function rename(f: FileItem) {
@@ -67,8 +69,14 @@ async function rename(f: FileItem) {
 }
 async function stock(f: FileItem) {
   rowErr.value = ''
-  const v = editStock.value.trim() === '0' ? 0 : optInt(editStock.value)
+  const v = int0(editStock.value)
   try { replace(await api.updateFileStock(props.pid ?? null, f.id, v)); toast(v == null ? '在庫を無制限にしました' : `在庫を ${v} 個にしました`) } catch (e) { rowErr.value = errText(e, '変えられませんでした') }
+}
+// 発注原価（B-6）。入れた景品だけダッシュボードの原価・利益に入る
+async function cost(f: FileItem) {
+  rowErr.value = ''
+  const v = int0(editCost.value)
+  try { replace(await api.updateFileCost(props.pid ?? null, f.id, v)); toast(v == null ? '原価を外しました' : `原価を ${num(v)} 円にしました`) } catch (e) { rowErr.value = errText(e, '変えられませんでした') }
 }
 // 選んだらすぐ保存する（押す手数を増やさない）
 async function setKind(f: FileItem, v: string) {
@@ -148,6 +156,7 @@ async function createText() {
             <tr v-if="open === f.id" :id="`fl-${f.id}`"><td colspan="6"><div class="ops row">
               <form class="row end" novalidate @submit.prevent="rename(f)"><label class="field">名前<input v-model="editName" maxlength="120" autocomplete="off" /></label><button class="btn" type="submit" :disabled="!editName.trim() || editName.trim() === f.original_name">変える</button></form>
               <form class="row end" novalidate @submit.prevent="stock(f)"><label class="field">在庫<span class="unit"><input v-model="editStock" class="pt" inputmode="numeric" placeholder="無制限" /><span>個</span></span></label><button class="btn" type="submit">決める</button></form>
+              <form class="row end" novalidate @submit.prevent="cost(f)"><label class="field">原価<span class="unit"><input v-model="editCost" class="pt" inputmode="numeric" autocomplete="off" /><span>円</span></span></label><button class="btn" type="submit">決める</button></form>
               <label v-if="f.file_type === 'file'" class="field">種類<select :value="f.item_kind ?? ''" @change="setKind(f, ($event.target as HTMLSelectElement).value)"><option value="">未設定</option><option v-for="k in ITEM_KINDS" :key="k" :value="k">{{ KIND_LABEL[k] }}</option></select></label>
               <button class="btn quiet danger" type="button" @click="del(f)"><Icon name="trash" size="sm" />消す</button>
               <p class="err" role="alert"><template v-if="rowErr"><Icon name="alert" size="sm" />{{ rowErr }}</template></p>
@@ -174,6 +183,10 @@ async function createText() {
           </form>
           <form class="row end" novalidate @submit.prevent="stock(f)">
             <label class="field grow">在庫<span class="unit"><input v-model="editStock" class="pt" inputmode="numeric" placeholder="無制限" /><span>個</span></span></label>
+            <button class="btn" type="submit">決める</button>
+          </form>
+          <form class="row end" novalidate @submit.prevent="cost(f)">
+            <label class="field grow">原価<span class="unit"><input v-model="editCost" class="pt" inputmode="numeric" autocomplete="off" /><span>円</span></span></label>
             <button class="btn" type="submit">決める</button>
           </form>
           <label v-if="f.file_type === 'file'" class="field grow">種類<select :value="f.item_kind ?? ''" @change="setKind(f, ($event.target as HTMLSelectElement).value)"><option value="">未設定</option><option v-for="k in ITEM_KINDS" :key="k" :value="k">{{ KIND_LABEL[k] }}</option></select></label>
