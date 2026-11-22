@@ -24,6 +24,7 @@ from app.models.prize_tag import PrizeTag
 from app.services.probability_service import (
     calculate_prize_probabilities,
     weighted_random_select,
+    weighted_random_select_many,
     validate_gacha_set_probability,
 )
 
@@ -1558,11 +1559,12 @@ async def roll_gacha(
         }
 
     # For exhaustible mode: get already drawn prizes based on exhaust scope
-    won_prize_ids = []
+    # set で持つ（#166: list の in を 1 連ごとに回すと景品数・履歴に対して重い）
+    won_prize_ids: set = set()
     if gacha_set.is_exhaustible_set:
-        won_prize_ids = await get_set_drawn_prize_ids(db, gacha_set_id)
+        won_prize_ids = set(await get_set_drawn_prize_ids(db, gacha_set_id))
     elif gacha_set.is_exhaustible_target:
-        won_prize_ids = await get_target_won_prize_ids(db, gacha_set_id, target_id)
+        won_prize_ids = set(await get_target_won_prize_ids(db, gacha_set_id, target_id))
 
     # Get available prizes for exhaustible mode
     available_prizes = [
@@ -1629,113 +1631,114 @@ async def roll_gacha(
 
     # 行はまとめて 1 回で書く（1 万連で 1 万回の INSERT にしない、2026-11-22 上限外し）。天井で入れ替える行は後で UPDATE
     roll_objs: List[Optional[dict]] = []
-    for i in range(total_count):
-        roll_number = current_count + i + 1
-        current_roll_is_free = is_free_draw or i >= count
-
-        # Check pity: if target reaches pity_count, give all remaining un-won prizes
-        if gacha_set.pity_enabled and gacha_set.pity_count and roll_number >= gacha_set.pity_count and not pity_triggered:
-            # Will be handled after the loop
-            pass
-
-        if gacha_set.is_exhaustible:
-            # Refresh available prizes after each roll
-            current_available = [
-                p for p in gacha_set.prizes
-                if p.id not in won_prize_ids and _has_available_stock(p)
-            ]
-
-            if not current_available:
-                # Exhausted - stop rolling
-                break
+    # まとめて引く（2026-11-22 軽量化）: 出せる景品と確率は、変わりうる時だけ作り直す。
+    # 変わるのは (a) 引切型で 1 つ引くたび (b) 在庫のある景品の在庫が尽きた時。
+    # だから引切型は 1 連ずつ、在庫のある景品があれば「一番少ない残りの在庫」の数まで、無ければ残り全部を 1 回でまとめて引く。
+    # この区間の中では出せる景品が変わらないので、1 連ずつ引いた時と分布は同じ。
+    weight_mode = getattr(gacha_set.probability_mode, "value", gacha_set.probability_mode) == "weight"
+    exhaustible = gacha_set.is_exhaustible
+    all_prizes = list(gacha_set.prizes)
+    info = {}
+    for p in all_prizes:
+        info[p.id] = (p.is_lose, p.file_id, p.name, p.point_value or 0, p.lose_message, _tag_dict(p))
+    i = 0
+    while i < total_count:
+        if exhaustible:
+            current_available = [p for p in all_prizes if p.id not in won_prize_ids and _has_available_stock(p)]
         else:
-            # Repeatable - all prizes available
-            current_available = [p for p in gacha_set.prizes if _has_available_stock(p)]
-
-            if not current_available:
-                break
-
-        if getattr(gacha_set.probability_mode, "value", gacha_set.probability_mode) == "weight":
+            current_available = [p for p in all_prizes if _has_available_stock(p)]
+        if not current_available:
+            break
+        if weight_mode:
             # 重み 0 はふだんの抽選には出ない（天井で名指ししたときだけ）
             current_available = [p for p in current_available if (p.weight or 0) > 0]
             if not current_available:
                 break
 
-        # Calculate probabilities and select prize
-        available_ids = [p.id for p in current_available]
         probabilities = calculate_prize_probabilities(
-            gacha_set, list(gacha_set.prizes), tags_dict, available_ids
+            gacha_set, all_prizes, tags_dict, [p.id for p in current_available]
         )
-        selected_prize = weighted_random_select(current_available, probabilities)
-        if not current_roll_is_free:
-            request_points += selected_prize.point_value
-
-        # Record roll (skip if test mode)
-        if not is_test:
-            roll_objs.append(dict(
-                gacha_set_id=gacha_set_id,
-                target_id=target_id,
-                gacha_prize_id=selected_prize.id,
-                roll_number=roll_number,
-                is_pity=False,
-                is_free_draw=current_roll_is_free,
-                is_comp=False,
-                pt_spent=(
-                    (pt_spent if i == 0 and not current_roll_is_free else 0)
-                    if pt_on_first_roll
-                    else (1 if pt_spent and not current_roll_is_free else 0)
-                ),
-                draw_id=draw_id,
-            ))
-
-        # Track for exhaustible mode (set-wide)
-        if gacha_set.is_exhaustible:
-            won_prize_ids.append(selected_prize.id)
-
-        # Determine if this is a new prize for the target
-        is_new = True
-        if selected_prize.is_lose:
-            is_new = False
-        elif selected_prize.file_id:
-            if selected_prize.file_id in already_owned_file_ids or selected_prize.file_id in new_file_ids_this_session:
-                is_new = False
-            else:
-                new_file_ids_this_session.add(selected_prize.file_id)
+        n = total_count - i
+        if exhaustible:
+            n = 1
         else:
-            # file_id が None の非ロス景品は prize_id で判定
-            if selected_prize.id in already_owned_prize_ids or selected_prize.id in new_prize_ids_this_session:
+            finite = [
+                remaining_stock_by_file_id[p.file_id]
+                for p in current_available
+                if not p.is_lose and p.file_id is not None
+                and remaining_stock_by_file_id.get(p.file_id) is not None
+            ]
+            if finite:
+                n = min(n, min(finite))
+        picks = weighted_random_select_many(current_available, probabilities, n)
+
+        for selected_prize in picks:
+            roll_number = current_count + i + 1
+            current_roll_is_free = is_free_draw or i >= count
+            sid_ = selected_prize.id
+            is_lose, file_id, name, point_value, lose_message, tag = info[sid_]
+            if not current_roll_is_free:
+                request_points += point_value
+
+            # Record roll (skip if test mode)
+            if not is_test:
+                roll_objs.append(dict(
+                    gacha_set_id=gacha_set_id,
+                    target_id=target_id,
+                    gacha_prize_id=sid_,
+                    roll_number=roll_number,
+                    is_pity=False,
+                    is_free_draw=current_roll_is_free,
+                    is_comp=False,
+                    pt_spent=(
+                        (pt_spent if i == 0 and not current_roll_is_free else 0)
+                        if pt_on_first_roll
+                        else (1 if pt_spent and not current_roll_is_free else 0)
+                    ),
+                    draw_id=draw_id,
+                ))
+
+            if exhaustible:
+                won_prize_ids.add(sid_)
+
+            # Determine if this is a new prize for the target
+            is_new = True
+            if is_lose:
                 is_new = False
+            elif file_id:
+                if file_id in already_owned_file_ids or file_id in new_file_ids_this_session:
+                    is_new = False
+                else:
+                    new_file_ids_this_session.add(file_id)
             else:
-                new_prize_ids_this_session.add(selected_prize.id)
+                # file_id が None の非ロス景品は prize_id で判定
+                if sid_ in already_owned_prize_ids or sid_ in new_prize_ids_this_session:
+                    is_new = False
+                else:
+                    new_prize_ids_this_session.add(sid_)
 
-        # Track results
-        result = {
-            "roll_number": roll_number,
-            "prize_id": selected_prize.id,
-            "prize_name": selected_prize.name,
-            "is_lose": selected_prize.is_lose,
-            "is_pity": False,
-            "is_new": is_new,
-            "file_id": selected_prize.file_id if not selected_prize.is_lose else None,
-            "lose_message": selected_prize.lose_message if selected_prize.is_lose else None,
-            "tag": _tag_dict(selected_prize),
-            "prize": {
-                "id": selected_prize.id,
-                "name": selected_prize.name,
-                "is_lose": selected_prize.is_lose,
-                "lose_message": selected_prize.lose_message,
-            }
-        }
-        results.append(result)
-        if is_test:
-            roll_objs.append(None)
-        actual_rolls += 1
+            results.append({
+                "roll_number": roll_number,
+                "prize_id": sid_,
+                "prize_name": name,
+                "is_lose": is_lose,
+                "is_pity": False,
+                "is_new": is_new,
+                "file_id": file_id if not is_lose else None,
+                "lose_message": lose_message if is_lose else None,
+                "tag": tag,
+                "prize": {"id": sid_, "name": name, "is_lose": is_lose, "lose_message": lose_message},
+            })
+            if is_test:
+                roll_objs.append(None)
+            actual_rolls += 1
 
-        if selected_prize.is_lose:
-            lose_count += 1
-        elif selected_prize.file_id:
-            won_files.append(selected_prize.file_id)
-        _consume_stock(selected_prize)
+            if is_lose:
+                lose_count += 1
+            elif file_id:
+                won_files.append(file_id)
+            _consume_stock(selected_prize)
+            i += 1
 
     if not is_test and roll_objs:
         for k in range(0, len(roll_objs), 5000):
@@ -1835,7 +1838,7 @@ async def roll_gacha(
             elif prize.file_id:
                 won_files.append(prize.file_id)
             if gacha_set.is_exhaustible:
-                won_prize_ids.append(prize.id)
+                won_prize_ids.add(prize.id)
             _consume_stock(prize)
 
     if gacha_set.point_ceiling_enabled and gacha_set.point_ceiling_count:
