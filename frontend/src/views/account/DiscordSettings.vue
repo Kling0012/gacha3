@@ -154,7 +154,7 @@ async function setLink(e: Event) {
                     <span class="sub"><template v-if="m.channel_id">{{ m.guild_name ?? 'サーバー' }} · #{{ m.channel_name ?? m.channel_id }}</template><template v-else>送り先なし</template></span>
                     <span v-if="m.last_error" class="sub err">{{ m.last_error }}</span>
                     <span v-else-if="m.last_sent_at" class="sub num">{{ timeText(m.last_sent_at) }} に届きました</span></span>
-                  <span class="badge" :class="memberState(m)">{{ stateText[memberState(m)] }}</span>
+                  <span v-if="m.channel_id" class="badge" :class="memberState(m)">{{ stateText[memberState(m)] }}</span>
                   <button v-if="m.channel_id" class="btn quiet" type="button" :disabled="busy" @click="test(m)">テスト</button>
                   <button class="btn quiet" type="button" :aria-expanded="editId === m.id" :aria-controls="`m-${m.id}`" @click="edit(m)">{{ m.channel_id ? '変える' : '付ける' }}</button>
                 </div>
