@@ -215,6 +215,8 @@ class LocalProjectImportPayload(BaseModel):
     gachas: List[LocalProjectImportGacha]
     draws: List[LocalProjectImportDraw] = Field(default_factory=list, max_length=1000)
     with_text_prizes: bool = False  # true なら当たりの景品ごとに名前のテキスト景品を作る（受け取りページに出す）
+    # この端末の目印（#123-4）。端末で出した受け取りリンク（POST /api/local-links）があれば、取り込んだリスナーへ引き継ぐ
+    device_key: Optional[str] = Field(None, min_length=8, max_length=64, pattern=r"^[A-Za-z0-9_-]+$")
 
     @model_validator(mode="after")
     def validate_unique_local_ids(self) -> "LocalProjectImportPayload":

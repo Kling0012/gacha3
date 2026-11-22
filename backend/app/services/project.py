@@ -9,6 +9,7 @@ from typing import Optional, List
 from fastapi import HTTPException, status
 from pathlib import Path
 import hashlib
+from datetime import datetime, timezone
 
 from app.models.project import Project, ProjectStatus
 from app.models.user import User
@@ -303,15 +304,35 @@ async def import_local_project(
         await db.flush()
         tag_id_map[tag_data.local_id] = tag.id
 
+    # 端末で出した受け取りリンク（#123-4）: 同じ端末の「端末のガチャ」に同じ名前のリスナーがいれば、
+    # そのリンク（dl_token）と人を取り込んだリスナーへ移す。配信中に渡したリンクに、取り込んだ後の引きも届く。
+    device_targets: dict = {}
+    if payload.device_key:
+        dev = await db.scalar(select(Project).where(Project.created_by == user_id, Project.local_key == payload.device_key))
+        if dev is not None:
+            for t in (await db.scalars(select(Target).where(Target.project_id == dev.id, Target.is_archived.is_(False)))).all():
+                device_targets.setdefault(t.name, t)
+
     listener_id_map = {}
     for listener_data in payload.listeners:
         from app.services.listeners import add_listener
-        lis = await add_listener(db, user_id, listener_data.name, check=False)  # 名前でまとめない（D1）
+        old = device_targets.pop(listener_data.name, None)
+        if old is not None:
+            # 前のリンクの持ち主はアーカイブして別のトークンにし、そのトークンを新しいリスナーに渡す
+            token, listener_ref = old.dl_token, old.listener_id
+            old.dl_token = Target.generate_dl_token()
+            old.is_archived = True
+            old.archived_at = datetime.now(timezone.utc)
+            old.archived_name = old.name
+            await db.flush()
+        else:
+            lis = await add_listener(db, user_id, listener_data.name, check=False)  # 名前でまとめない（D1）
+            token, listener_ref = Target.generate_dl_token(), lis.id
         listener = Target(
             project_id=project.id,
             name=listener_data.name,
-            dl_token=Target.generate_dl_token(),
-            listener_id=lis.id,
+            dl_token=token,
+            listener_id=listener_ref,
         )
         db.add(listener)
         await db.flush()

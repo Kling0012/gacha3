@@ -255,7 +255,7 @@ export const http: Api = {
         results: d.results.map((r) => ({ prize_local_id: r.prize_local_id, is_pity: r.is_pity })),
       })),
     }
-    const r = await post<{ project_id: number; id_mappings: { gachas: Record<string, number>; listeners: Record<string, number> } }>('/api/projects/import/local', doc)
+    const r = await post<{ project_id: number; id_mappings: { gachas: Record<string, number>; listeners: Record<string, number> } }>('/api/projects/import/local', { ...doc, device_key: deviceKey() })
     return { project_id: r.project_id, gacha_set_ids: r.id_mappings.gachas, target_ids: r.id_mappings.listeners }
   },
 
