@@ -39,3 +39,17 @@ class Listener(Base):
     @staticmethod
     def generate_dl_token() -> str:
         return secrets.token_urlsafe(48)
+
+
+class ListenerPtEntry(Base):
+    """メンバーごとに配信者が登録する pt（2026-11-22 利用者「日付 時間 PT 数 メモ」）。引いた記録とは別に持つ。"""
+    __tablename__ = "listener_pt_entries"
+
+    id = Column(Integer, primary_key=True, index=True)
+    listener_id = Column(Integer, ForeignKey("listeners.id", ondelete="CASCADE"), nullable=False, index=True)
+    owner_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    occurred_at = Column(DateTime(timezone=True), nullable=False)
+    pt = Column(Integer, nullable=False)  # 負は取り消し・調整
+    memo = Column(String(200), nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+    updated_at = Column(DateTime(timezone=True), onupdate=func.now())

@@ -8,13 +8,13 @@ from datetime import datetime, timezone
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, status
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import get_db
 from app.services import roll_store
-from app.models.listener import Listener
+from app.models.listener import Listener, ListenerPtEntry
 from app.models.project import Project
 from app.models.target import Target
 from app.models.user import User
@@ -103,8 +103,10 @@ async def get_listener(lid: int, user: User = Depends(get_current_user), db: Asy
                       "dl_url": None if t.is_archived else f"/dl/{t.dl_token}",
                       "share_url": None if t.is_archived else share_path(t.short_code), "prize_count": st["prize_count"],
                       "total_pt_spent": pt.get(t.id, 0), "created_at": t.created_at})
+    registered = await db.scalar(select(func.coalesce(func.sum(ListenerPtEntry.pt), 0)).where(ListenerPtEntry.listener_id == lis.id))
     return {"id": lis.id, "name": lis.name, "is_archived": lis.is_archived, "discord_channel_id": lis.discord_channel_id,
-            "dl_url": _person_url(lis), "share_url": share_path(lis.short_code), "total_pt_spent": sum(x["total_pt_spent"] for x in parts), "participations": parts}
+            "dl_url": _person_url(lis), "share_url": share_path(lis.short_code), "total_pt_spent": sum(x["total_pt_spent"] for x in parts),
+            "total_pt_registered": int(registered), "participations": parts}
 
 
 class RenameBody(BaseModel):
@@ -152,6 +154,70 @@ async def restore(lid: int, user: User = Depends(get_current_user), db: AsyncSes
     lis.is_archived, lis.archived_at = False, None
     await db.commit()
     return {"id": lis.id, "is_archived": False}
+
+
+class PtEntryBody(BaseModel):
+    occurred_at: Optional[datetime] = None  # 無ければ今
+    pt: int = Field(..., ge=-10_000_000, le=10_000_000)  # 負は取り消し・調整
+    memo: Optional[str] = Field(None, max_length=200)
+
+    @field_validator("pt")
+    @classmethod
+    def _not_zero(cls, v: int) -> int:
+        if v == 0:
+            raise ValueError("0 pt は登録できません")
+        return v
+
+
+def _entry(e: ListenerPtEntry) -> dict:
+    return {"id": e.id, "occurred_at": e.occurred_at, "pt": e.pt, "memo": e.memo}
+
+
+def _apply(e: ListenerPtEntry, data: PtEntryBody) -> None:
+    at = data.occurred_at or datetime.now(timezone.utc)
+    e.occurred_at = at if at.tzinfo else at.replace(tzinfo=timezone.utc)
+    e.pt = data.pt
+    e.memo = (data.memo or "").strip() or None
+
+
+async def _my_entry(db: AsyncSession, lis: Listener, eid: int) -> ListenerPtEntry:
+    e = await db.get(ListenerPtEntry, eid)
+    if e is None or e.listener_id != lis.id:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="pt の記録が見つかりません")
+    return e
+
+
+@router.get("/listeners/{lid}/pt-entries")
+async def list_pt_entries(lid: int, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    """メンバーに登録した pt（新しい順）。引いた分は含めない。"""
+    lis = await _mine(db, user, lid)
+    rows = (await db.scalars(select(ListenerPtEntry).where(ListenerPtEntry.listener_id == lis.id)
+                             .order_by(ListenerPtEntry.occurred_at.desc(), ListenerPtEntry.id.desc()))).all()
+    return {"items": [_entry(e) for e in rows]}
+
+
+@router.post("/listeners/{lid}/pt-entries", status_code=status.HTTP_201_CREATED)
+async def add_pt_entry(lid: int, data: PtEntryBody, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    lis = await _mine(db, user, lid)
+    e = ListenerPtEntry(listener_id=lis.id, owner_id=user.id)
+    _apply(e, data)
+    db.add(e)
+    await db.commit()
+    return _entry(e)
+
+
+@router.put("/listeners/{lid}/pt-entries/{eid}")
+async def edit_pt_entry(lid: int, eid: int, data: PtEntryBody, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    e = await _my_entry(db, await _mine(db, user, lid), eid)
+    _apply(e, data)
+    await db.commit()
+    return _entry(e)
+
+
+@router.delete("/listeners/{lid}/pt-entries/{eid}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_pt_entry(lid: int, eid: int, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    await db.delete(await _my_entry(db, await _mine(db, user, lid), eid))
+    await db.commit()
 
 
 @router.get("/dl-all/{token}")

@@ -92,7 +92,10 @@ export interface Dashboard { sets: Record<string, number>; listeners: number; un
 export interface Person { id: number; name: string; is_archived: boolean; discord_channel_id: string | null; project_ids: number[]; total_pt_spent: number }
 export interface Participation { target_id: number; project_id: number; project_name: string; is_archived: boolean; dl_url: string | null; share_url?: string | null; prize_count: number; total_pt_spent: number; created_at: Iso }
 /** 人の詳細（D1）。dl_url は人ごとの受け取りリンク（D2、全部のプロジェクト分） */
-export interface PersonDetail { id: number; name: string; is_archived: boolean; discord_channel_id: string | null; dl_url: string; share_url?: string | null; total_pt_spent: number; participations: Participation[] }
+export interface PersonDetail { id: number; name: string; is_archived: boolean; discord_channel_id: string | null; dl_url: string; share_url?: string | null; total_pt_spent: number; total_pt_registered: number; participations: Participation[] }
+/** メンバーに登録した pt（引いた分とは別、2026-11-22） */
+export interface PtEntry { id: number; occurred_at: string; pt: number; memo: string | null }
+export interface PtEntryBody { occurred_at: string; pt: number; memo: string | null }
 // ---- Discord の Bot（#113〜#116）
 /** つないだサーバー（配信者ごとに複数、2026-11-22） */
 export interface DiscordGuild { id: string; name: string | null; category_ids: string[]; visible_category_ids?: string[] | null; can_create: boolean }
@@ -201,6 +204,10 @@ export interface Api {
   /** other を keep にまとめる（配信者が選んだときだけ） */ mergePeople(keep: number, other: number): Promise<void>
   archivePerson(id: number): Promise<void>
   restorePerson(id: number): Promise<void>
+  /** GET /api/listeners/{lid}/pt-entries（新しい順） */ listPtEntries(lid: number): Promise<PtEntry[]>
+  addPtEntry(lid: number, body: PtEntryBody): Promise<PtEntry>
+  /** PUT /api/listeners/{lid}/pt-entries/{eid} */ editPtEntry(lid: number, eid: number, body: PtEntryBody): Promise<PtEntry>
+  removePtEntry(lid: number, eid: number): Promise<void>
   /** GET /api/s/{code}（ログイン不要）: 短いリンクの行き先（/dl/… か /dl/all/…） */ resolveShort(code: string): Promise<string>
   /** GET /api/dl-all/{token}（ログイン不要） */ personLinks(token: string): Promise<{ name: string; streamer_name: string | null; links: MyLink[] }>
   // Discord の Bot（#113〜#116）。配信者に 1 つ（/api/discord…、2026-11-22）
