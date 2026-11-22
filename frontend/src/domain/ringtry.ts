@@ -7,12 +7,12 @@ export function isRing(m: RingMeta): boolean {
   if (m.kind != null) return m.kind === 'icon_ring'
   return guessRing(m)
 }
-// shortcut: 縦横の大きさは受け取りの応答に無いので「正方形に近い」は見ない。透過できる小さめの画像で、壁紙・ヘッダーらしい名前を除く。
-// 上げる時に縦横比から item_kind が入るので、ここに来るのは種類が未設定の古い景品だけ
+// 上げる時に縦横比から item_kind が入るので、ここに来るのは種類が未設定の古い景品だけ。
+// 受け取りページの見た目を勝手に変えないよう、名前でリングと分かる透過できる画像だけに出す（大きさだけで出すとスタンプにも出る）
 function guessRing(m: RingMeta): boolean {
   if (m.mime !== 'image/png' && m.mime !== 'image/webp') return false
   if (/壁紙|ヘッダー|背景|wall ?paper|header|banner/i.test(m.name)) return false
-  return /リング|ring|枠|フレーム|frame/i.test(m.name) || (m.size ?? Infinity) <= 2 * 1024 * 1024
+  return /リング|ring|枠|フレーム|frame/i.test(m.name)
 }
 
 /** 自分の画像の置き方。x・y はキャンバスの幅に対する割合のずれ、scale は丸を覆う大きさに対する倍率。 */

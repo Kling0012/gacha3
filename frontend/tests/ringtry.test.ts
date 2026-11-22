@@ -6,7 +6,7 @@ import { compose, isRing, POSE0 } from '../src/domain/ringtry.ts'
 test('試着を出す景品: 種類が分かればそれだけで決め、無ければ透過できる小さめの画像を推定する', () => {
   assert.equal(isRing({ kind: 'icon_ring', mime: 'image/jpeg', name: 'a.jpg' }), true)
   assert.equal(isRing({ kind: 'wallpaper', mime: 'image/png', name: 'リング.png', size: 1 }), false)
-  assert.equal(isRing({ mime: 'image/png', name: 'a.png', size: 300_000 }), true)
+  assert.equal(isRing({ mime: 'image/png', name: 'a.png', size: 300_000 }), false) // 種類が未設定で名前に手がかりが無ければ出さない（スタンプに出さない）
   assert.equal(isRing({ mime: 'image/png', name: 'アイコンリング.png', size: 9_000_000 }), true)
   assert.equal(isRing({ mime: 'image/png', name: 'big.png', size: 9_000_000 }), false)
   assert.equal(isRing({ mime: 'image/png', name: '壁紙.png', size: 300_000 }), false)
