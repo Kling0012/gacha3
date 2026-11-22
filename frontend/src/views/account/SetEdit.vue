@@ -381,8 +381,8 @@ async function del() {
                 <button class="btn icon quiet" type="button" :aria-label="`${p.name} を消す`" @click="removePrize(p)"><Icon name="x" /></button>
               </div>
               <button v-if="!p.is_lose" class="btn quiet attach" :class="{ none: !p.file_id }" type="button" :aria-expanded="picking === p.id" :aria-controls="`pk-${p.id}`"
-                :aria-label="`${p.name} のファイル: ${fileName(p.file_id) ?? 'なし'}`" @click="picking = picking === p.id ? null : p.id">
-                <Icon :name="p.file_id ? 'file' : 'plus'" size="sm" /><span class="fname">{{ fileName(p.file_id) ?? 'ファイル' }}</span><span v-if="p.is_pending" class="badge">未設定</span>
+                :aria-label="`${p.name} のファイル: ${fileName(p.file_id) ?? (p.is_pending ? '未設定' : 'なし')}`" @click="picking = picking === p.id ? null : p.id">
+                <Icon :name="p.file_id ? 'file' : 'plus'" size="sm" /><span class="fname">{{ fileName(p.file_id) ?? 'ファイル' }}</span><span v-if="p.is_pending" class="badge" aria-hidden="true">未設定</span>
               </button>
             </li>
             <li v-if="picking === p.id" :id="`pk-${p.id}`" class="pick-row">
