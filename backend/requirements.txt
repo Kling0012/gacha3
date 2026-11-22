@@ -2,6 +2,7 @@
 fastapi==0.141.1
 starlette==1.6.0
 uvicorn[standard]==0.27.0
+websockets==17.4  # Discord の Bot の常駐する本体（app/discord_gateway.py）
 python-multipart==0.0.32
 
 # Database

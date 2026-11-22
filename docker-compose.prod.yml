@@ -78,6 +78,30 @@ services:
     command: uvicorn app.main:app --host 0.0.0.0 --port 8000
 
   # --------------------------------------------------
+  # Discord の Bot の常駐する本体（Gateway）。Web と同じイメージ・同じ .env（SECRET_KEY で画面の値を読む）
+  # トークンが無ければ待つだけ（何もしない）
+  # --------------------------------------------------
+  discord-bot:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: gacha3-discord-bot
+    restart: unless-stopped
+    env_file:
+      - ./backend/.env
+    environment:
+      REDIS_URL: redis://redis:6379/0
+      PYTHONUNBUFFERED: "1"
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_started
+    networks:
+      - internal
+    command: python -m app.discord_gateway
+
+  # --------------------------------------------------
   # Vue.js フロントエンド（本番ビルド + Nginx）
   # Caddy / FRP はホスト上で別途設定
   # Caddy のリバースプロキシ先: localhost:7083
