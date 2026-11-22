@@ -4,7 +4,8 @@ import { ref, watch } from 'vue'
 import Icon from '../../components/Icon.vue'
 import LoadError from '../../components/account/LoadError.vue'
 import { api, type Dashboard, type Project } from '../../api/index.ts'
-import { fmtBytes, num } from '../../components/account/util.ts'
+import { errText, fmtBytes, num } from '../../components/account/util.ts'
+import { toast } from '../../toast.ts'
 
 const props = defineProps<{ pid: number }>()
 const project = ref<Project | null>(null)
@@ -14,6 +15,18 @@ watch(() => props.pid, async () => {
   project.value = null; d.value = null; loadErr.value = null
   try { [project.value, d.value] = await Promise.all([api.getProject(props.pid), api.dashboard(props.pid)]) } catch (e) { loadErr.value = e }
 }, { immediate: true })
+
+// 発注原価と利益（B-6）。1pt の円は配信者ごとに 1 つ、原価の所に畳んで置く
+const yen = (v: number) => `${num(v)}円`
+const rate = ref('')
+const rateErr = ref('')
+watch(d, (v) => { rate.value = v?.cost?.pt_yen_rate == null ? '' : String(v.cost.pt_yen_rate) })
+async function saveRate() {
+  rateErr.value = ''
+  const v = rate.value.trim() === '' ? null : Number(rate.value)
+  if (v != null && !(v > 0)) { rateErr.value = '0 より大きい数を入れてください'; return }
+  try { await api.setPtYenRate(v); d.value = await api.dashboard(props.pid); toast(v == null ? '円換算を外しました' : `1pt を ${v} 円にしました`) } catch (e) { rateErr.value = errText(e, '変えられませんでした') }
+}
 </script>
 
 <template>
@@ -30,7 +43,22 @@ watch(() => props.pid, async () => {
         <li><RouterLink :to="`/p/${pid}/sets`"><span class="k">ガチャ</span><span class="v num">{{ num(d.sets.active ?? 0) }}<small v-if="d.sets.draft"> · 下書き {{ num(d.sets.draft) }}</small></span></RouterLink></li>
         <li><RouterLink to="/files"><span class="k">景品ファイル</span><span class="v num">{{ num(d.files) }}<small v-if="d.file_bytes"> · {{ fmtBytes(d.file_bytes) }}</small></span></RouterLink></li>
         <li><RouterLink to="/files"><span class="k">在庫切れ</span><span class="v num">{{ num(d.out_of_stock) }}</span></RouterLink></li>
+        <li v-if="d.cost"><RouterLink to="/files"><span class="k">発注原価</span><span class="v num">{{ yen(d.cost.cost_yen) }}</span></RouterLink></li>
+        <template v-if="d.cost?.sales_yen != null">
+          <li><RouterLink :to="`/p/${pid}/history`"><span class="k">売上</span><span class="v num">{{ yen(d.cost.sales_yen) }}</span></RouterLink></li>
+          <li><RouterLink :to="`/p/${pid}/history`"><span class="k">利益</span><span class="v num">{{ yen(d.cost.profit_yen!) }}<small v-if="d.cost.margin != null"> · {{ Math.round(d.cost.margin * 1000) / 10 }}%</small></span></RouterLink></li>
+        </template>
       </ul>
+      <details v-if="d.cost" class="fold">
+        <summary>pt の円換算<span class="val num">{{ d.cost.pt_yen_rate == null ? '未設定' : `1pt ${d.cost.pt_yen_rate}円` }}</span></summary>
+        <div class="body">
+          <form class="row end" novalidate @submit.prevent="saveRate">
+            <label class="field">1pt<span class="unit"><input v-model="rate" class="pt" inputmode="decimal" autocomplete="off" :aria-invalid="!!rateErr" aria-describedby="rate-err" /><span>円</span></span></label>
+            <button class="btn" type="submit">決める</button>
+          </form>
+          <p id="rate-err" class="err" role="alert"><template v-if="rateErr"><Icon name="alert" size="sm" />{{ rateErr }}</template></p>
+        </div>
+      </details>
     </div>
   </main>
 </template>
@@ -40,6 +68,7 @@ watch(() => props.pid, async () => {
 .nums a { display: grid; gap: 2px; padding: var(--space-3) var(--space-4); background: var(--color-card); border: 1px solid var(--color-border); border-radius: var(--radius-lg); color: inherit; text-decoration: none; }
 @media (hover: hover) and (pointer: fine) { .nums a:hover { border-color: var(--color-input); } }
 
+.end { align-items: flex-end; }
 .k { font-size: var(--text-sm); color: var(--color-muted-foreground); }
 
 .v { font-size: var(--text-xl); font-weight: 700; }

@@ -37,7 +37,8 @@ export interface ProjectDoc { format: 'gacha3-project'; version: number; project
 export interface FileItem {
   id: number; project_id: number | null; owner_id?: number | null; filename: string; original_name: string; file_size: number; mime_type: string | null
   uploaded_by: number; file_type: 'file' | 'text'; text_content: string | null; stock_quantity: number | null
-  /** 景品の種類。上げた時に縦横比から推定、null は未設定 */ item_kind?: ItemKind | null; created_at: Iso
+  /** 景品の種類。上げた時に縦横比から推定、null は未設定 */ item_kind?: ItemKind | null
+  /** 1 個あたりの発注原価（円）、null は入れていない（B-6） */ cost_yen?: number | null; created_at: Iso
 }
 export interface FileListSummary { total_files: number; uploaded_file_count: number; text_entry_count: number; total_bytes: number; unlimited_stock_count: number; out_of_stock_count: number }
 export interface FileList { items: FileItem[]; total: number; page: number; page_size: number; pages: number; summary: FileListSummary }
@@ -90,7 +91,9 @@ export interface Target {
 }
 /** 配信者全体のリスナー（人、D1）。project_ids は参加しているプロジェクト */
 /** ダッシュボードの数（設計案 6 章） */
-export interface Dashboard { sets: Record<string, number>; listeners: number; unopened: number; files: number; file_bytes: number; out_of_stock: number; rolls_total: number; rolls_today: number; pt_total: number }
+export interface Dashboard { sets: Record<string, number>; listeners: number; unopened: number; files: number; file_bytes: number; out_of_stock: number; rolls_total: number; rolls_today: number; pt_total: number; cost: DashboardCost | null }
+/** 発注原価と利益（B-6）。原価を 1 つも入れていなければ Dashboard.cost は null、率が空なら sales 以下が null */
+export interface DashboardCost { cost_yen: number; pt_yen_rate: number | null; sales_yen: number | null; profit_yen: number | null; margin: number | null }
 export interface Person { id: number; name: string; is_archived: boolean; discord_channel_id: string | null; project_ids: number[]; total_pt_spent: number }
 export interface Participation { target_id: number; project_id: number; project_name: string; is_archived: boolean; dl_url: string | null; share_url?: string | null; prize_count: number; total_pt_spent: number; created_at: Iso }
 /** 人の詳細（D1）。dl_url は人ごとの受け取りリンク（D2、全部のプロジェクト分） */
@@ -187,6 +190,8 @@ export interface Api {
   /** POST …/files/text */ createTextFile(pid: number | null, body: { label: string; content: string; stock_quantity?: number | null }): Promise<FileItem>
   /** PATCH …/files/{fid} */ renameFile(pid: number | null, fid: number, original_name: string): Promise<FileItem>
   /** PATCH …/files/{fid}/stock */ updateFileStock(pid: number | null, fid: number, stock_quantity: number | null): Promise<FileItem>
+  /** PATCH …/files/{fid}/cost */ updateFileCost(pid: number | null, fid: number, cost_yen: number | null): Promise<FileItem>
+  /** PATCH /api/me/pt-yen-rate（1pt の円、配信者ごと） */ setPtYenRate(pt_yen_rate: number | null): Promise<{ pt_yen_rate: number | null }>
   /** PATCH …/files/{fid}/kind */ updateFileKind(pid: number | null, fid: number, item_kind: ItemKind | null): Promise<FileItem>
   /** DELETE …/files/{fid} */ deleteFile(pid: number | null, fid: number): Promise<void>
   /** GET /api/files/{fid}/content（自分のライブラリの中身。お品書きの画像に使う） */ fileContent(fid: number): Promise<Blob>

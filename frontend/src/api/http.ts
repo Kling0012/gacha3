@@ -292,6 +292,8 @@ export const http: Api = {
   createTextFile: (pid, body) => post(`${fbase(pid)}/text`, body),
   renameFile: (pid, fid, original_name) => patch(`${fbase(pid)}/${fid}`, { original_name }),
   updateFileStock: (pid, fid, stock_quantity) => patch(`${fbase(pid)}/${fid}/stock`, { stock_quantity }),
+  updateFileCost: (pid, fid, cost_yen) => patch(`${fbase(pid)}/${fid}/cost`, { cost_yen }),
+  setPtYenRate: (pt_yen_rate) => patch('/api/me/pt-yen-rate', { pt_yen_rate }),
   updateFileKind: (pid, fid, item_kind) => patch(`${fbase(pid)}/${fid}/kind`, { item_kind }),
   deleteFile: (pid, fid) => del(`${fbase(pid)}/${fid}`),
 
