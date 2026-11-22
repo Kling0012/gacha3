@@ -9,24 +9,25 @@ import type { Gacha, Tag } from '../domain/types.ts'
 
 const props = defineProps<{ gacha: Gacha; tags: Tag[] }>()
 const open = ref(false)
-// 前に打った連数を覚える。無ければまとめ買いの連数、確定枠の連数、10 の順
-const N_KEY = 'gacha3-ratesim-n'
+// 前に打った連数をガチャごとに覚える。無ければまとめ買いの連数、確定枠の連数、10 の順
+const N_KEY = `gacha3-ratesim-n-${props.gacha.local_id}`
 const n = ref(Number(localStorage.getItem(N_KEY)) || props.gacha.pt.bundles[0]?.rolls || props.gacha.pity_rules.find((r) => r.type === 'per_draw')?.n || 10)
 const sim = ref<Sim | null>(null)
 
 const rows = computed(() => {
   const rates = prizeRates(props.gacha)
   const rate = (id: string) => (rates.get(id) ?? 0) / 100
-  const out: { key: string; name: string; color?: string; rate: number; rarity: boolean }[] = []
-  const prizeRow = (p: Gacha['prizes'][number]) => out.push({ key: p.local_id, name: p.name, rate: rate(p.local_id), rarity: false })
+  const out: { key: string; name: string; color?: string; rate: number; rarity: boolean; sub?: boolean }[] = []
+  const prizeRow = (p: Gacha['prizes'][number], sub = false) => out.push({ key: p.local_id, name: p.name, rate: rate(p.local_id), rarity: false, sub })
   for (const t of sortTags(props.tags)) {
     const ps = props.gacha.prizes.filter((p) => p.tag_local_id === t.local_id)
     if (!ps.length) continue
     out.push({ key: `tag:${t.local_id}`, name: t.name, color: t.color, rate: ps.reduce((s, p) => s + rate(p.local_id), 0), rarity: true })
-    ps.forEach(prizeRow)
+    ps.forEach((p) => prizeRow(p, true))
   }
   const known = new Set(props.tags.map((t) => t.local_id))
-  props.gacha.prizes.filter((p) => p.tag_local_id == null || !known.has(p.tag_local_id)).forEach(prizeRow)
+  // レアリティの無い景品・ハズレはどのレアリティの下にも入れない
+  props.gacha.prizes.filter((p) => p.tag_local_id == null || !known.has(p.tag_local_id)).forEach((p) => prizeRow(p))
   return out
 })
 
@@ -85,7 +86,7 @@ const realHit = (key: string) => (sim.value ? pct((sim.value.hit.get(key) ?? 0) 
           </thead>
           <tbody>
             <tr v-for="r in rows" :key="r.key" :class="{ on: r.rarity }">
-              <td class="nm"><Rarity v-if="r.rarity" :name="r.name" :color="r.color" /><span v-else class="prize">{{ r.name }}</span></td>
+              <td class="nm"><Rarity v-if="r.rarity" :name="r.name" :color="r.color" /><span v-else :class="{ sub: r.sub }">{{ r.name }}</span></td>
               <td class="r">{{ pct(r.rate) }}</td>
               <td class="r">{{ pct(atLeastOne(r.rate, n)) }}</td>
               <td class="r">{{ r.rarity ? realTag(r.key) : real(r.key) }}</td>
@@ -101,7 +102,7 @@ const realHit = (key: string) => (sim.value ? pct((sim.value.hit.get(key) ?? 0) 
 
 <style scoped>
 .n { max-width: 160px; }
-.prize { padding-left: var(--space-3); }
+.sub { padding-left: var(--space-3); }
 /* 狭い画面では名前を潰さず、表の枠の中で横に送る */
 .tbl { min-width: 560px; }
 </style>
