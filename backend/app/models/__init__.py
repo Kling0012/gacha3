@@ -9,7 +9,7 @@ from app.models.prize_tag import PrizeTag
 from app.models.distribution import Distribution
 from app.models.distribution import DistributionBonusUse
 from app.models.target import Target
-from app.models.listener import Listener
+from app.models.listener import Listener, ListenerPtEntry
 from app.models.receive_link import ViewerReceiveLink
 from app.models.invitation import InvitationToken
 from app.models.password_reset import PasswordResetToken
@@ -34,6 +34,7 @@ __all__ = [
     "DistributionBonusUse",
     "Target",
     "Listener",
+    "ListenerPtEntry",
     "ViewerReceiveLink",
     "InvitationToken",
     "PasswordResetToken",

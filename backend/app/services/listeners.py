@@ -6,7 +6,7 @@ from fastapi import HTTPException, status
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models.listener import Listener
+from app.models.listener import Listener, ListenerPtEntry
 from app.models.project import Project
 from app.models.target import Target
 from app.services.names import name_key
@@ -75,6 +75,7 @@ async def merge_listeners(db: AsyncSession, keep: Listener, other: Listener) -> 
     if keep.id == other.id or keep.owner_id != other.owner_id:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="同じ配信者の別の人を選んでください")
     await db.execute(update(Target).where(Target.listener_id == other.id).values(listener_id=keep.id))
+    await db.execute(update(ListenerPtEntry).where(ListenerPtEntry.listener_id == other.id).values(listener_id=keep.id))
     if not keep.discord_channel_id and other.discord_channel_id:
         keep.discord_channel_id = other.discord_channel_id
     other.discord_channel_id = None
