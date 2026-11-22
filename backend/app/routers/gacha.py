@@ -5,6 +5,7 @@ from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query as
 from fastapi.responses import JSONResponse
 from app.services import discord
 from app.services import discord_bot
+from app.services import watch
 from sqlalchemy import select
 from datetime import datetime, timezone
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -60,6 +61,7 @@ from app.services.gacha_engine import effective_bundles
 from app.services.project import is_project_owner
 from app.models.gacha import DeferredPityGrant, GachaPityGrant, GachaSet, GachaSetStatus
 from app.models.target import Target
+from app.models.project import Project
 from app.models.prize_tag import PrizeTag
 from app.utils.short_code import share_path
 
@@ -933,6 +935,10 @@ async def roll_gacha_for_target(
     # プロジェクトで選んだチャンネルにも流す（A-2、既定はなし。リンクは付けない）
     if discord_bot.enabled():
         background.add_task(discord_bot.send_feed, project_id, discord.roll_message(result, None))
+    # ウォッチパーティー（C-9、既定はオフ）。試しの引きは別の口なので流さない
+    project = await db.get(Project, project_id)
+    if project is not None and project.watch_on and project.watch_code:
+        background.add_task(watch.publish, project.watch_code, watch.payload(result, summarize_roll_results(result.get("results") or [])))
 
     return _roll_out(result, detail)
 
