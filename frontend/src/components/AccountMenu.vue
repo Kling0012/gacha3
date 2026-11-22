@@ -44,5 +44,6 @@ async function logout() {
 .wide .acct-menu { left: 0; right: auto; top: auto; bottom: calc(100% + 4px); }
 .mail { padding: var(--space-2) var(--space-3); overflow-wrap: anywhere; }
 .mi { display: flex; align-items: center; gap: var(--space-2); min-height: 44px; padding: 0 var(--space-3); border: 0; border-radius: var(--radius-md); background: none; color: var(--color-foreground); font: inherit; font-weight: 600; text-align: left; text-decoration: none; cursor: pointer; }
-.mi:hover, .mi:focus-visible { background: var(--color-muted); }
+.mi:focus-visible { background: var(--color-muted); }
+@media (hover: hover) and (pointer: fine) { .mi:hover { background: var(--color-muted); } }
 </style>

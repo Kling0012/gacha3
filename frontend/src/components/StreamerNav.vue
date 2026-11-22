@@ -84,7 +84,7 @@ function switchProject(e: Event) {
 .brand { padding: var(--space-1) var(--space-2) var(--space-3); font-weight: 700; color: var(--color-foreground); text-decoration: none; }
 .pj { margin-bottom: var(--space-3); }
 .si { display: flex; align-items: center; gap: var(--space-2); min-height: 40px; padding: 0 var(--space-2); border-radius: var(--radius-md); color: var(--color-muted-foreground); font-weight: 600; text-decoration: none; }
-.si:hover { background: var(--color-muted); }
+@media (hover: hover) and (pointer: fine) { .si:hover { background: var(--color-muted); } }
 .si[aria-current="page"] { background: var(--color-muted); color: var(--color-primary-text); box-shadow: inset 3px 0 0 var(--color-primary); }
 .grow { flex: 1; }
 .tabbar.four { grid-template-columns: repeat(4, 1fr); }

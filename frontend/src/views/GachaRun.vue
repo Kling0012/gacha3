@@ -9,6 +9,7 @@ import ListenerPicker from '../components/ListenerPicker.vue'
 import { exhaustibleLeft, listenerState, nextPities, roll, RollError, shareText, toDraw, type RollOutcome, type RollRequest } from '../domain/draw.ts'
 import { uid } from '../domain/templates.ts'
 import { rank } from '../domain/tags.ts'
+import { revealVars, topSort } from '../domain/reveal.ts'
 import type { Draw } from '../domain/types.ts'
 import { addDraw, addListener, findGacha, ready, snapshot, ws } from '../store/workspace.ts'
 import { registrationOpen, user } from '../store/session.ts'
@@ -77,6 +78,7 @@ function draw() {
     const o = roll(ws, g.value, l.local_id, req)
     const at = new Date().toISOString()
     if (!trial.value) addDraw(toDraw(o, g.value.local_id, l.local_id, uid('d')))
+    still.value = viaKey.value
     shown.value = { outcome: o, listenerName: l.name, listenerId: l.local_id, trial: trial.value, at }
     link.value = null
     haipos.value = false
@@ -107,6 +109,10 @@ const grouped = computed(() => {
   return [...m.values()].sort((a, b) => a.sort - b.sort)
 })
 
+const top = computed(() => (g.value ? topSort(g.value.prizes.filter((p) => !p.is_lose && p.tag_local_id).map((p) => -rank(tagMap.value.get(p.tag_local_id!)))) : null))
+const viaKey = ref(false)
+const still = ref(false)
+function keyed(e: KeyboardEvent) { if (e.key === 'Enter' || e.key === ' ') viaKey.value = true }
 const rollsOf = (o: RollOutcome) => (o.kind === 'comp' ? o.results.length : o.paid_rolls + o.haipos_rolls)
 const winNames = computed(() => grouped.value.filter((x) => !x.lose).flatMap((x) => Array(x.n).fill(x.name) as string[]))
 
@@ -154,7 +160,7 @@ const time = (iso: string) => new Date(iso).toLocaleTimeString('ja-JP', { hour: 
     <div v-if="ready && !g" class="empty"><Icon name="box" /><p>このガチャはありません</p><RouterLink class="btn" to="/local">一覧へ</RouterLink></div>
     <div v-else-if="g && !g.prizes.length" class="empty"><Icon name="gift" /><p>景品がありません</p><RouterLink class="btn primary" :to="`/local/g/${id}`">景品を足す</RouterLink></div>
 
-    <form v-if="g && g.prizes.length" id="draw-form" class="stack" novalidate @submit.prevent="draw">
+    <form v-if="g && g.prizes.length" id="draw-form" class="stack" novalidate @keydown.capture="keyed" @pointerdown.capture="viaKey = false" @submit.prevent="draw">
       <ListenerPicker v-model:query="name" v-model:selected="listenerId" :items="pickItems" :error="nameError" :hint="left" @create="createListener" />
 
       <fieldset v-if="g.pt.comp_pt != null" class="seg" aria-label="引き方">
@@ -183,8 +189,8 @@ const time = (iso: string) => new Date(iso).toLocaleTimeString('ja-JP', { hour: 
         <h2 id="res-h" ref="resultEl" class="res-title" tabindex="-1">{{ shown.listenerName }}<span class="muted num"> · {{ rollsOf(shown.outcome) }}{{ shown.outcome.kind === 'comp' ? '個' : '連' }}<template v-if="shown.outcome.pt_spent"> · {{ shown.outcome.pt_spent.toLocaleString('ja-JP') }}pt</template></span></h2>
         <span v-if="shown.trial" class="badge">試し</span>
       </div>
-      <ul :key="shown.at" class="list">
-        <li v-for="(x, i) in grouped" :key="x.key" class="item res reveal" :class="{ lose: x.lose }" :style="{ '--i': Math.min(i, 10) }">
+      <ul :key="shown.at" class="list" :class="{ still }">
+        <li v-for="(x, i) in grouped" :key="x.key" class="item res reveal" :class="{ lose: x.lose, shine: !x.lose && x.sort === top }" :style="revealVars(i)">
           <Rarity class="rar" :name="x.tag?.name" :color="x.tag?.color" />
           <span class="grow"><span class="title">{{ x.name }}</span><span v-if="x.msg" class="sub">{{ x.msg }}</span></span>
           <span v-if="x.pity" class="badge">天井</span>
@@ -215,7 +221,7 @@ const time = (iso: string) => new Date(iso).toLocaleTimeString('ja-JP', { hour: 
       </ul>
     </section>
 
-    <div v-if="g && g.prizes.length" class="actionbar">
+    <div v-if="g && g.prizes.length" class="actionbar" @keydown.capture="keyed" @pointerdown.capture="viaKey = false">
       <div class="inner">
         <p id="conv" class="conv num" aria-live="polite">
           <template v-if="mode === 'comp'"><strong>当たり {{ g.prizes.filter((p) => !p.is_lose).length }} 個</strong><span class="muted"> · {{ g.pt.comp_pt?.toLocaleString('ja-JP') }}pt</span></template>

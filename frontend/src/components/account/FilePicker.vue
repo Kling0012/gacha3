@@ -73,7 +73,7 @@ async function createText() {
 <style scoped>
 .picker { display: grid; gap: var(--space-2); }
 .pick { width: 100%; border: 0; background: transparent; color: inherit; font: inherit; text-align: left; min-height: 52px; }
-.pick:hover { background: var(--color-muted); }
+@media (hover: hover) and (pointer: fine) { .pick:hover { background: var(--color-muted); } }
 .line { display: block; height: 16px; width: 60%; }
 .wrap { flex-wrap: wrap; }
 .file:focus-within { outline: 3px solid var(--color-ring); outline-offset: 2px; }
