@@ -105,11 +105,11 @@ function ruleFromServer(r: BackRule, tags: PrizeTag[]): ServerPityRule {
   return { type: r.type as ServerPityRule['type'], n, quantity, reward, ...(r.type === 'per_draw' && r.include_haipos ? { include_haipos: true } : {}) }
 }
 
-function setFromServer(s: Json, tags: PrizeTag[]): GachaSet {
+export function setFromServer(s: Json, tags: PrizeTag[]): GachaSet {
   const prizes = ((s.prizes as Json[]) ?? []).map((p) => ({
     id: p.id, gacha_set_id: p.gacha_set_id, name: p.name, description: p.description ?? null, weight: p.weight, is_lose: p.is_lose,
     lose_message: p.lose_message ?? null, file_id: p.file_id ?? null, tag_id: p.tag_id ?? null, created_at: p.created_at,
-    calculated_probability: p.calculated_probability ?? null,
+    calculated_probability: p.calculated_probability ?? null, is_pending: p.is_pending === true,
   })) as GachaPrize[]
   const draw = s.draw_mode === 'exhaustible' ? 'exhaustible_set' : s.draw_mode
   return {
