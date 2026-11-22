@@ -1,10 +1,9 @@
 <script setup lang="ts">
-// サイト管理（super_admin だけ）: 数・ユーザー（作る・権限・停止・容量と期限・パスワード・削除）・招待・Discord の Bot。
+// サイト管理のユーザー（super_admin だけ）: 数・ユーザー（作る・権限・停止・容量と期限・パスワード・削除）。招待・Discord は別ページ。
 import { computed, onMounted, ref } from 'vue'
 import Icon from '../../components/Icon.vue'
 import LoadError from '../../components/account/LoadError.vue'
-import InviteManager from '../../components/account/InviteManager.vue'
-import DiscordSecrets from '../../components/account/DiscordSecrets.vue'
+import AdminTabs from '../../components/AdminTabs.vue'
 import { api, type AdminStats, type AdminUser } from '../../api/index.ts'
 import { user } from '../../store/session.ts'
 import { toast } from '../../toast.ts'
@@ -77,8 +76,9 @@ function del(u: AdminUser) {
 <template>
   <main id="main" class="page has-nav" tabindex="-1">
     <header class="bar">
-      <h1>サイト管理</h1>
+      <h1>ユーザー</h1>
     </header>
+    <AdminTabs />
 
     <LoadError v-if="loadErr" :error="loadErr" />
     <template v-else>
@@ -90,7 +90,7 @@ function del(u: AdminUser) {
       </dl>
 
       <section class="section stack" aria-labelledby="u-h">
-        <h2 id="u-h">ユーザー</h2>
+        <h2 id="u-h" class="sr-only">ユーザー</h2>
         <label v-if="(users?.length ?? 0) > 8" class="field"><span class="sr-only">ユーザーを探す</span>
           <input v-model="q" type="search" placeholder="メール・名前で探す" autocomplete="off" />
         </label>
@@ -137,15 +137,6 @@ function del(u: AdminUser) {
         <button v-else class="btn quiet block" type="button" @click="adding = true"><Icon name="plus" size="sm" />ユーザーを作る</button>
       </section>
 
-      <section class="section stack" aria-labelledby="i-h">
-        <h2 id="i-h">招待</h2>
-        <InviteManager admin />
-      </section>
-
-      <section class="section stack" aria-labelledby="d-h">
-        <h2 id="d-h">Discord</h2>
-        <DiscordSecrets />
-      </section>
     </template>
   </main>
 </template>

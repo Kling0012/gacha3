@@ -57,7 +57,13 @@ function switchProject(e: Event) {
         <option v-for="p in projects" :key="p.id" :value="String(p.id)">{{ p.name }}</option>
       </select>
     </template>
-    <RouterLink v-for="i in items" :key="i.to" class="si" :to="i.to" :aria-current="cur(i)"><Icon :name="i.icon" size="sm" />{{ i.label }}</RouterLink>
+    <template v-for="i in items" :key="i.to">
+      <RouterLink v-if="!i.children || !i.match(route.path)" class="si" :to="i.to" :aria-current="cur(i)"><Icon :name="i.icon" size="sm" />{{ i.label }}</RouterLink>
+      <template v-else>
+        <span class="si here"><Icon :name="i.icon" size="sm" />{{ i.label }}</span>
+        <RouterLink v-for="c in i.children" :key="c.to" class="si sub" :to="c.to" :aria-current="cur(c)">{{ c.label }}</RouterLink>
+      </template>
+    </template>
     <div class="grow" />
     <AccountMenu wide />
   </nav>
@@ -97,6 +103,8 @@ function switchProject(e: Event) {
 @media (hover: hover) and (pointer: fine) { .si:hover { background: var(--color-muted); } }
 .si[aria-current="page"] { background: var(--color-muted); color: var(--color-primary-text); box-shadow: inset 3px 0 0 var(--color-primary); }
 .grow { flex: 1; }
+.si.here { color: var(--color-foreground); }
+.si.sub { padding-left: calc(var(--space-2) + 16px + var(--space-2)); min-height: 36px; font-weight: 500; }
 .tabbar.four { grid-template-columns: repeat(4, 1fr); }
 .tabbar button { display: grid; justify-items: center; align-content: center; gap: 2px; min-height: 60px; border: 0; background: none; color: var(--color-muted-foreground); font: inherit; font-size: var(--text-xs); font-weight: 600; }
 .tabbar button[aria-current="page"] { color: var(--color-primary-text); }
