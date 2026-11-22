@@ -2,15 +2,24 @@ import { defineConfig } from 'vite'
 import vue from '@vitejs/plugin-vue'
 
 // 開発（Dev の入れ物）は /api を backend（:8000）へ。サーバー無しのデモは VITE_API=mock vite build --base ./
-export default defineConfig({
-  plugins: [vue()],
-  build: { target: 'es2020', cssCodeSplit: true },
-  server: {
-    host: '0.0.0.0',
-    port: 5173,
-    proxy: {
-      '/api': { target: 'http://localhost:8000', changeOrigin: true },
-      '/health': { target: 'http://localhost:8000', changeOrigin: true },
+// 見せる用の版（pon.klinglab.app）は `npm run build:pon`（--mode pon）: 入口 site.html、出力 dist-pon、ホームとガイドだけ
+export default defineConfig(({ mode }) => {
+  const site = mode === 'pon'
+  return {
+    plugins: [vue()],
+    define: { 'import.meta.env.VITE_SITE': JSON.stringify(site ? 'pon' : '') },
+    build: {
+      target: 'es2020',
+      cssCodeSplit: true,
+      ...(site ? { outDir: 'dist-pon', rollupOptions: { input: 'site.html' } } : {}),
     },
-  },
+    server: {
+      host: '0.0.0.0',
+      port: 5173,
+      proxy: {
+        '/api': { target: 'http://localhost:8000', changeOrigin: true },
+        '/health': { target: 'http://localhost:8000', changeOrigin: true },
+      },
+    },
+  }
 })
