@@ -269,7 +269,7 @@ const lineHint = computed(() => [remaining.value != null ? `残り ${num(remaini
         <label v-if="g.haipos_free_rolls && mode !== 'comp'" class="check">
           <input v-model="haipos" type="checkbox" /><span class="grow">配ポス特典 +{{ g.haipos_free_rolls }}回</span>
         </label>
-        <label class="check"><input v-model="trial" type="checkbox" /><span class="grow">試し（記録しない）</span></label>
+        <label class="check"><input v-model="trial" type="checkbox" /><span class="grow">記録しないで試す</span></label>
       </div>
     </form>
 

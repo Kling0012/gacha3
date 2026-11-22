@@ -113,8 +113,8 @@ function del(u: AdminUser) {
                   {{ u.is_active ? '止める' : '戻す' }}</button>
               </div>
               <form class="grid2 end" novalidate @submit.prevent="saveStorage(u)">
-                <label class="field">容量（MB、空で無制限）<input v-model="quotaMb" type="number" min="0" inputmode="numeric" /></label>
-                <label class="field">ファイルの期限（日、空で無期限）<input v-model="expiry" type="number" min="1" inputmode="numeric" /></label>
+                <label class="field">容量<span class="unit"><input v-model="quotaMb" type="number" min="0" inputmode="numeric" placeholder="無制限" /><span>MB</span></span></label>
+                <label class="field">ファイルの期限<span class="unit"><input v-model="expiry" type="number" min="1" inputmode="numeric" placeholder="無期限" /><span>日</span></span></label>
                 <button class="btn block span2" type="submit" :disabled="busy">容量と期限を保存</button>
               </form>
               <form class="row end" novalidate @submit.prevent="savePw(u)">
@@ -127,7 +127,7 @@ function del(u: AdminUser) {
         </ul>
         <form v-if="adding" class="stack" novalidate @submit.prevent="addUser">
           <label class="field">メールアドレス<input v-model="nu.email" type="email" autocomplete="off" /></label>
-          <label class="field">名前（任意）<input v-model="nu.username" autocomplete="off" /></label>
+          <label class="field">名前<input v-model="nu.username" autocomplete="off" placeholder="なくてもよい" /></label>
           <label class="field">パスワード<input v-model="nu.password" type="password" autocomplete="new-password" :aria-invalid="!!addErr" aria-describedby="nu-err" /></label>
           <span id="nu-err" class="err" role="alert"><template v-if="addErr"><Icon name="alert" size="sm" />{{ addErr }}</template></span>
           <div class="grid2">

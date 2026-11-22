@@ -180,7 +180,7 @@ const time = (iso: string) => new Date(iso).toLocaleTimeString('ja-JP', { hour: 
           <input v-model="haipos" type="checkbox" :disabled="haiposUsed" />
           <span class="grow">配ポス特典 +{{ g.pt.haipos_free_rolls }}回</span><span v-if="haiposUsed" class="badge">使用済み</span>
         </label>
-        <label class="check"><input v-model="trial" type="checkbox" /><span class="grow">試し（記録しない）</span></label>
+        <label class="check"><input v-model="trial" type="checkbox" /><span class="grow">記録しないで試す</span></label>
       </div>
     </form>
 
@@ -205,7 +205,7 @@ const time = (iso: string) => new Date(iso).toLocaleTimeString('ja-JP', { hour: 
         <button class="btn" type="button" @click="copyShare"><Icon name="copy" size="sm" />X 用にコピー</button>
         <button class="btn" type="button" :disabled="carding" @click="saveCard"><Icon name="image" size="sm" />画像で共有</button>
       </div>
-      <p v-if="!shown.trial && !user && registrationOpen" class="small muted">受け取りリンクは<RouterLink to="/signup">アカウントを作る</RouterLink>と出せます（このガチャはそのまま引き継げます）</p>
+      <p v-if="!shown.trial && !user && registrationOpen" class="small muted">受け取りリンクは<RouterLink to="/signup">アカウントを作る</RouterLink>と出せます。このガチャはそのまま引き継げます</p>
       <p v-if="link" class="small muted link"><a :href="link" target="_blank" rel="noopener">{{ link }}</a></p>
     </section>
 

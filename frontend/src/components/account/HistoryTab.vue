@@ -92,10 +92,11 @@ const csv = (kind: 'listener' | 'rows') => downloadText(`${props.projectName}-${
         <label v-for="s in sets" :key="s.id" class="fchip"><input type="checkbox" :checked="setIds.includes(s.id)" @change="toggleSet(s.id)" />{{ s.name }}</label>
       </fieldset>
       <div class="row sorts">
-        <label class="field">期間（から）<input v-model="from" type="date" /></label>
-        <label class="field">期間（まで）<input v-model="to" type="date" /></label>
+        <fieldset class="field period"><legend>期間</legend>
+          <span class="dates"><input v-model="from" type="date" aria-label="期間の始め" /><span aria-hidden="true">〜</span><input v-model="to" type="date" aria-label="期間の終わり" /></span>
+        </fieldset>
         <label v-if="tags.length" class="field">レアリティ<select v-model="tagMin"><option value="">全部</option><option v-for="t in sortedTags" :key="t.id" :value="t.id">{{ t.name }} 以上</option></select></label>
-        <label class="field">引き方<select v-model="mode"><option value="">全部</option><option value="repeatable">重複あり</option><option value="exhaustible_target">引切（1 人ごと）</option><option value="exhaustible_set">引切（全体）</option></select></label>
+        <label class="field">引き方<select v-model="mode"><option value="">全部</option><option value="repeatable">重複あり</option><option value="exhaustible_target">1 人ごとに引切</option><option value="exhaustible_set">全体で引切</option></select></label>
         <label class="field">リスナー<input v-model="who" type="search" autocomplete="off" /></label>
       </div>
       <div class="row">
@@ -119,7 +120,7 @@ const csv = (kind: 'listener' | 'rows') => downloadText(`${props.projectName}-${
             <tbody>
               <tr v-for="h in items" :key="h.id">
                 <td class="num"><time :datetime="h.rolled_at">{{ timeText(h.rolled_at) }}</time></td>
-                <td class="cut" :title="h.target_name ?? undefined">{{ h.target_name }}<span v-if="h.target_archived" class="small muted">（アーカイブ）</span></td>
+                <td class="cut" :title="h.target_name ?? undefined">{{ h.target_name }}<span v-if="h.target_archived" class="badge arc">アーカイブ</span></td>
                 <td class="cut" :title="h.gacha_set_name ?? undefined">{{ h.gacha_set_name }}</td>
                 <td><Rarity :name="tagOf(h)?.name" :color="tagOf(h)?.color" /></td>
                 <td class="nm" :class="{ muted: h.is_lose }" :title="h.prize_name ?? undefined">{{ h.prize_name }}</td>
@@ -132,7 +133,7 @@ const csv = (kind: 'listener' | 'rows') => downloadText(`${props.projectName}-${
           <li v-for="h in items" :key="h.id" class="item">
             <span class="rar"><Rarity :name="tagOf(h)?.name" :color="tagOf(h)?.color" /></span>
             <span class="grow"><span class="title" :class="{ muted: h.is_lose }">{{ h.prize_name }}</span>
-              <span class="sub num"><time :datetime="h.rolled_at">{{ timeText(h.rolled_at) }}</time> · {{ h.target_name }}<template v-if="h.target_archived">（アーカイブ）</template> · {{ h.gacha_set_name }}</span></span>
+              <span class="sub num"><time :datetime="h.rolled_at">{{ timeText(h.rolled_at) }}</time> · {{ h.target_name }}<span v-if="h.target_archived" class="badge arc">アーカイブ</span> · {{ h.gacha_set_name }}</span></span>
             <span v-if="h.is_lose" class="badge">ハズレ</span>
             <span v-if="h.is_pity" class="badge">天井</span>
           </li>
@@ -148,8 +149,8 @@ const csv = (kind: 'listener' | 'rows') => downloadText(`${props.projectName}-${
       <template v-else>
         <p class="small muted num">{{ num(sum.rolls) }} 回 · 当たり {{ num(sum.wins) }} · ハズレ {{ num(sum.loses) }}</p>
         <div class="grid2">
-          <button class="btn" type="button" @click="csv('listener')"><Icon name="download" size="sm" />CSV（リスナー別）</button>
-          <button class="btn" type="button" @click="csv('rows')"><Icon name="download" size="sm" />CSV（1 行ずつ）</button>
+          <button class="btn" type="button" @click="csv('listener')"><Icon name="download" size="sm" />リスナー別の CSV</button>
+          <button class="btn" type="button" @click="csv('rows')"><Icon name="download" size="sm" />1 回ずつの CSV</button>
         </div>
         <div class="sumgrid" :class="{ wide }">
         <section class="section" aria-labelledby="sum-p">
@@ -180,6 +181,11 @@ const csv = (kind: 'listener' | 'rows') => downloadText(`${props.projectName}-${
 </template>
 
 <style scoped>
+.period { border: 0; margin: 0; padding: 0; min-width: 0; }
+.period legend { padding: 0; margin-bottom: var(--space-1); }
+.dates { display: flex; align-items: center; gap: var(--space-1); }
+.dates input { min-width: 0; }
+.arc { margin-left: var(--space-1); }
 .inner { gap: var(--space-2); }
 .sk { display: block; height: 16px; width: 70%; }
 .rar { width: 56px; flex: none; }

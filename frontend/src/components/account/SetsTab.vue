@@ -42,7 +42,7 @@ function create() { sheet.value?.open() }
       <label class="field q">ガチャを探す<input v-model="q" type="search" autocomplete="off" /></label>
       <div class="row sorts">
         <label class="field">状態<select v-model="st"><option value="">全部</option><option value="active">有効</option><option value="draft">下書き</option><option value="distributed">終了</option></select></label>
-        <label class="field">引き方<select v-model="mode"><option value="">全部</option><option value="repeatable">重複あり</option><option value="exhaustible_target">引切（1 人ごと）</option><option value="exhaustible_set">引切（全体）</option></select></label>
+        <label class="field">引き方<select v-model="mode"><option value="">全部</option><option value="repeatable">重複あり</option><option value="exhaustible_target">1 人ごとに引切</option><option value="exhaustible_set">全体で引切</option></select></label>
       </div>
     </div>
     <ul v-if="sets == null" class="list" aria-busy="true" aria-label="読み込み中"><li v-for="i in 2" :key="i" class="item"><span class="sk" /></li></ul>

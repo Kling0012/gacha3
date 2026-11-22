@@ -74,7 +74,7 @@ async function createText() {
     </div>
     <form v-if="textOpen" :id="`tx-${uid}`" class="stack tx" novalidate @submit.prevent="createText">
       <label class="field">名前<input v-model="tLabel" maxlength="80" autocomplete="off" /></label>
-      <label class="field">中身（URL ならリンク）<input v-model="tContent" maxlength="2000" autocomplete="off" /></label>
+      <label class="field">中身<input v-model="tContent" maxlength="2000" autocomplete="off" placeholder="URL か文章" /></label>
       <button class="btn" type="submit" :disabled="busy">作って選ぶ</button>
     </form>
     <p class="err" role="alert"><template v-if="error"><Icon name="alert" size="sm" />{{ error }}</template></p>

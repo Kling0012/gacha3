@@ -19,7 +19,7 @@ function submit() {
   <details class="folds paste">
     <summary>まとめて貼る</summary>
     <form class="stack" novalidate @submit.prevent="submit">
-      <label class="field">1 行に 1 つ（最大 {{ PASTE_MAX }}）
+      <label class="field">1 行に 1 つ、{{ PASTE_MAX }} 行まで
         <textarea v-model="text" rows="6" spellcheck="false" placeholder="特攻隊長&#10;推しの盾&#10;深夜組" />
       </label>
       <p v-if="parsed.over" class="small muted">{{ parsed.over }} 行は上限を超えたので足しません</p>

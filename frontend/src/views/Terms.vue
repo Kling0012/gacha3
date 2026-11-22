@@ -9,7 +9,7 @@ import { TERMS, TERMS_UPDATED } from '../domain/terms.ts'
     <article class="doc">
       <p class="muted small">最終更新日: {{ TERMS_UPDATED }}</p>
       <section v-for="s in TERMS" :key="s.h"><h2>{{ s.h }}</h2><p v-for="(t, i) in s.p" :key="i">{{ t }}</p></section>
-      <p><RouterLink to="/privacy">バックアップ（Google Drive）の取り扱い</RouterLink></p>
+      <p><RouterLink to="/privacy">Google Drive へのバックアップの取り扱い</RouterLink></p>
     </article>
   </main>
 </template>

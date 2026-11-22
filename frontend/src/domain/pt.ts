@@ -64,7 +64,7 @@ export function bundleProblem(b: Bundle, ptPerRoll: number | null): string | nul
   if (ptPerRoll == null) return '1 回の pt を先に決めてください'
   if (!Number.isInteger(b.rolls) || b.rolls < 2) return '2 連以上にしてください'
   if (!Number.isInteger(b.pt) || b.pt < 1) return 'pt は 1 以上です'
-  if (b.pt >= b.rolls * ptPerRoll) return `単発 ${b.rolls} 回（${(b.rolls * ptPerRoll).toLocaleString('ja-JP')}pt）より安くしてください`
+  if (b.pt >= b.rolls * ptPerRoll) return `単発 ${b.rolls} 回の ${(b.rolls * ptPerRoll).toLocaleString('ja-JP')}pt より安くしてください`
   return null
 }
 
