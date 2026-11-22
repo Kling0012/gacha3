@@ -55,6 +55,14 @@ def _make_unique_name(original_name: str, used_names: set) -> str:
         counter += 1
 
 
+def sanitize_zip_entry_name(original_name: str) -> str:
+    """Return only the final path component for a ZIP entry name."""
+    name = Path(original_name.replace("\\", "/")).name
+    if name in ("", ".", ".."):
+        return "file"
+    return name
+
+
 def generate_zip_stream(files: List[File]) -> Iterator[bytes]:
     """
     Generate ZIP content as a streaming iterator.
@@ -73,8 +81,7 @@ def generate_zip_stream(files: List[File]) -> Iterator[bytes]:
         for file in files:
             original_name = file.original_name
 
-            # SECURITY: Strip any directory components to prevent ZIP Slip
-            safe_base = Path(original_name).name
+            safe_base = sanitize_zip_entry_name(original_name)
             unique_name = _make_unique_name(safe_base, used_names)
             used_names.add(unique_name)
 
@@ -112,8 +119,7 @@ async def create_zip_from_files(files: List[File]) -> io.BytesIO:
         for file in files:
             original_name = file.original_name
 
-            # SECURITY: Strip directory components (ZIP Slip prevention)
-            safe_base = Path(original_name).name
+            safe_base = sanitize_zip_entry_name(original_name)
             unique_name = _make_unique_name(safe_base, used_names)
             used_names.add(unique_name)
 
