@@ -6,6 +6,7 @@ import BackLink from '../components/BackLink.vue'
 import { isLoseTag, LOSE_TAG_ID, nextTopOrder, RARITY_PRESETS, sortTags } from '../domain/tags.ts'
 import Icon from '../components/Icon.vue'
 import Rarity from '../components/Rarity.vue'
+import RateSim from '../components/RateSim.vue'
 import { bundleProblem } from '../domain/pt.ts'
 import { prizeRates } from '../domain/draw.ts'
 import { uid } from '../domain/templates.ts'
@@ -395,6 +396,8 @@ function del() {
             </ul>
           </div>
         </details>
+
+        <RateSim :gacha="g" :tags="ws.tags" />
       </div>
 
       <div class="row ends">

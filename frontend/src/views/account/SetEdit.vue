@@ -5,12 +5,14 @@ import { useRouter } from 'vue-router'
 import BackLink from '../../components/BackLink.vue'
 import Icon from '../../components/Icon.vue'
 import Rarity from '../../components/Rarity.vue'
+import RateSim from '../../components/RateSim.vue'
 import FilePicker from '../../components/account/FilePicker.vue'
 import LoadError from '../../components/account/LoadError.vue'
 import { allFiles } from '../../domain/files.ts'
 import { useWide } from '../../composables/wide.ts'
 import { api, type FileItem, type GachaPrize, type GachaSet, type GachaSetPatch, type PrizeTag, type ServerPityRule } from '../../api/index.ts'
 import { bundleProblem } from '../../domain/pt.ts'
+import { fromServerSet } from '../../domain/rateSim.ts'
 import { RARITY_PRESETS } from '../../domain/tags.ts'
 import type { Bundle, PityType } from '../../domain/types.ts'
 import { toast } from '../../toast.ts'
@@ -29,6 +31,7 @@ const selId = ref<number | null>(null)
 const sel = computed(() => g.value?.prizes.find((p) => p.id === selId.value) ?? null)
 const fileStock = (fid: number | null) => { if (!fid) return null; const f = files.value.find((x) => x.id === fid); return f ? f.stock_quantity : null }
 const stockText = (fid: number | null) => { if (!fid) return '—'; const v = fileStock(fid); return v == null ? '無限' : v === 0 ? '在庫切れ' : String(v) }
+const simSet = computed(() => (g.value ? fromServerSet(g.value, tags.value, fileStock) : null))
 const outCount = computed(() => (g.value?.prizes ?? []).filter((p) => p.file_id && fileStock(p.file_id) === 0).length)
 const weightSum = computed(() => (g.value?.prizes ?? []).reduce((a, p) => a + p.weight, 0))
 function setWeight(p: GachaPrize, v: string) { const n = Math.max(0, Math.round(Number(v))); if (Number.isFinite(n) && n !== p.weight) void updatePrize(p, { weight: n }) }
@@ -539,6 +542,8 @@ async function del() {
             <label class="check"><input type="checkbox" :checked="g.show_rates" @change="patch({ show_rates: ($event.target as HTMLInputElement).checked })" /><span class="grow">受け取りページに排出率を出す</span></label>
           </div>
         </details>
+
+        <RateSim v-if="simSet" :gacha="simSet.gacha" :tags="simSet.tags" />
 
         <details class="fold">
           <summary>説明<span class="val">{{ g.description ? '' : 'なし' }}</span></summary>
