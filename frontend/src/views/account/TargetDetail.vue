@@ -5,6 +5,7 @@ import BackLink from '../../components/BackLink.vue'
 import Icon from '../../components/Icon.vue'
 import Rarity from '../../components/Rarity.vue'
 import FilePicker from '../../components/account/FilePicker.vue'
+import { addEach } from '../../domain/pickMany.ts'
 import LoadError from '../../components/account/LoadError.vue'
 import { api, type DLPage, type DLTagColor, type FileItem, type Target } from '../../api/index.ts'
 import { copyText, toast } from '../../toast.ts'
@@ -55,6 +56,12 @@ const common = computed(() => (page.value ? [...page.value.common_files.map((f) 
 async function addCommon(f: FileItem) {
   picking.value = false
   try { await api.addCommonFile(props.pid, props.tid, f.id); await loadPage(); toast(`「${f.original_name}」を足しました`) } catch (e) { toast(errText(e, '足せませんでした')) }
+}
+async function addCommonMany(fs: FileItem[]) {
+  picking.value = false
+  const r = await addEach(fs.map((f) => ({ id: f.id, name: f.original_name })), (id) => api.addCommonFile(props.pid, props.tid, id))
+  await loadPage()
+  toast(r.failed.length ? `${r.ok} 件を足しました（足せなかった: ${r.failed.join('、')}）` : `${r.ok} 件を足しました`)
 }
 async function removeCommon(id: number, name: string) {
   try {
@@ -128,7 +135,7 @@ const won = computed(() => {
         </ul>
         <button class="btn" type="button" :aria-expanded="picking" aria-controls="cm-pick" @click="picking = !picking"><Icon name="plus" size="sm" />個別に景品を足す</button>
         <div v-if="picking" id="cm-pick" class="pick">
-          <FilePicker :pid="pid" label="個別に足す景品" :exclude="common.map((c) => c.id)" @pick="addCommon" />
+          <FilePicker :pid="pid" label="個別に足す景品" multiple :exclude="common.map((c) => c.id)" @pick="addCommon" @pick-many="addCommonMany" />
         </div>
       </section>
 

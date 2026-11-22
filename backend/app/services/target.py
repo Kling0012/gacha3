@@ -432,12 +432,12 @@ async def add_common_file_to_target(
         )
     
     # Initialize common_files if None
-    common_files = target.common_files or []
+    # JSON の list をその場で書き換えると変更が検知されず保存されないので、新しい list を入れる
+    common_files = list(target.common_files or [])
     
     # Add file if not already present
     if file_id not in common_files:
-        common_files.append(file_id)
-        target.common_files = common_files
+        target.common_files = common_files + [file_id]
         await db.commit()
         await db.refresh(target)
     
@@ -465,10 +465,10 @@ async def remove_common_file_from_target(
         )
     
     # Remove file if present
-    common_files = target.common_files or []
+    common_files = list(target.common_files or [])
     if file_id in common_files:
-        common_files.remove(file_id)
-        target.common_files = common_files if common_files else None
+        rest = [x for x in common_files if x != file_id]
+        target.common_files = rest if rest else None
         await db.commit()
         await db.refresh(target)
     
