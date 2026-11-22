@@ -7,7 +7,7 @@ import { nameKey, sameName } from '../domain/names.ts'
 import { LOSE_TAG_ID, tagsForServer } from '../domain/tags.ts'
 import {
   ApiError, type Api, type AuthUser, type DLFile, type DLHistorySet, type DLPage, type DLText, type FileItem, type GachaPrize, type GachaSet,
-  type HistoryItem, type MyLink, type PrizeTag, type Project, type RollBody, type RollResponse, type ServerPityRule, type Target,
+  type DiscordChannel, type DiscordChannels, type DiscordForTarget, type HistoryItem, type MyLink, type PrizeTag, type Project, type RollBody, type RollResponse, type ServerPityRule, type Target,
 } from './types.ts'
 import { itemsOf } from '../domain/rollItems.ts'
 
@@ -24,6 +24,8 @@ interface DB {
   invites: { token: string; email: string | null; expires_at: string; used: boolean }[]
   links: (MyLink & { user_id: number; token: string })[]
   local: Record<string, LocalReceive>
+  // デモの Discord（偽のサーバー。本物の Discord には何も送らない）。ch はリスナー（デモでは target）→ チャンネル
+  discord?: { guild: { id: string; name: string } | null; category_ids: string[]; chans: DiscordChannel[]; ch: Record<number, string> }
 }
 
 const KEY = 'gachabox-demo:server:v2'
@@ -78,13 +80,48 @@ function setOut(s: DBSet): GachaSet {
   const rolls = db.draws.filter((d) => d.gacha_set_id === s.id).reduce((a, d) => a + d.results.length, 0)
   return { ...structuredClone(s), prizes: prizes.map((p) => ({ ...p, calculated_probability: total ? Math.round((p.weight / total) * 10000) / 100 : 0 })), roll_count: rolls, has_rolls: rolls > 0, can_edit: true }
 }
+// ---- デモの Discord
+const D_PER_CATEGORY = 50
+const D_CATS: Record<string, string> = { '50': '個人', '70': '個人2' }
+function dsc() {
+  return (db.discord ??= { guild: null, category_ids: [], ch: {}, chans: [
+    { id: '51', name: 'みるく', parent_id: '50', category: '個人' }, { id: '52', name: 'あお', parent_id: '50', category: '個人' },
+    { id: '53', name: '雑談', parent_id: null, category: null },
+  ] })
+}
+function dGuild() {
+  const d = dsc()
+  if (!d.guild) throw new ApiError(409, '先に Bot をサーバーに招待してください')
+  return d
+}
+function dChannelFor(name: string, opt: DiscordForTarget): string {
+  const d = dGuild()
+  if ('channel_id' in opt) {
+    if (!d.chans.some((c) => c.id === opt.channel_id)) throw new ApiError(422, 'このサーバーのテキストチャンネルを選んでください')
+    return opt.channel_id
+  }
+  if (!d.category_ids.length) throw new ApiError(409, 'Discord の設定で、チャンネルを作るカテゴリを選んでください')
+  const cat = d.category_ids.find((k) => d.chans.filter((c) => c.parent_id === k).length < D_PER_CATEGORY)
+  if (!cat) throw new ApiError(409, '選んだカテゴリがどれもいっぱいです。Discord で新しいカテゴリを作って選んでください')
+  const c = { id: String(1000 + nid()), name: name.trim().toLowerCase().replace(/\s+/g, '-'), parent_id: cat, category: D_CATS[cat] }
+  d.chans.push(c)
+  return c.id
+}
+function dSet(id: number, discord: DiscordForTarget | null, name: string) {
+  const d = dsc()
+  if (discord == null) delete d.ch[id]
+  else d.ch[id] = dChannelFor(name, discord)
+  save()
+  return { discord_channel_id: d.ch[id] ?? null }
+}
+
 function targetOut(t: DBTarget): Target {
   const ds = db.draws.filter((d) => d.target_id === t.id)
   const won = ds.flatMap((d) => d.results).map((r) => db.prizes.find((p) => p.id === r.prize_id)).filter((p) => p && !p.is_lose)
   const { common: _c, ...rest } = t
   return { ...rest, dl_url: t.is_archived ? null : dlUrl(t.dl_token), prize_count: won.length,
     file_count: new Set([...won.map((p) => p!.file_id).filter(Boolean), ...t.common.map((c) => c.file_id)]).size,
-    total_pt_spent: ds.reduce((a, d) => a + d.pt_spent, 0) }
+    total_pt_spent: ds.reduce((a, d) => a + d.pt_spent, 0), discord_channel_id: db.discord?.ch[t.id] ?? null }
 }
 
 // ---- サーバーのガチャ → ローカルの形（抽選をローカルと同じ決まりで回すため）
@@ -510,13 +547,43 @@ export const api: Api = {
     await wait(); owned(pid)
     return db.targets.filter((t) => t.project_id === pid && (include_archived || !t.is_archived)).sort((a, b) => b.created_at.localeCompare(a.created_at) || b.id - a.id).map(targetOut)
   },
-  // デモでは Discord の Bot は使えない（3 択も出ない）
-  async discordState() { await wait(); return { enabled: false, guild: null, invite_url: null, can_create: false } },
-  async discordLink() { throw new ApiError(503, 'デモでは Discord を使えません') },
-  async discordUnlink() { await wait() },
-  async discordChannels() { throw new ApiError(503, 'デモでは Discord を使えません') },
-  async saveDiscordSettings() { await wait() },
-  async linkTargetChannel() { throw new ApiError(503, 'デモでは Discord を使えません') },
+  // デモの Discord: 招待は Discord へ行かずに戻り先（/discord/callback）へ。偽のサーバーにつながる（3 択はつないだ後だけ）
+  async discordState() {
+    await wait(); me()
+    const d = dsc()
+    return { enabled: true, guild: d.guild, invite_url: `${location.pathname}#/discord/callback?code=demo&state=demo`, can_create: !!d.guild && d.category_ids.length > 0 }
+  },
+  async discordLink(code) {
+    await wait(); me()
+    if (code !== 'demo') throw new ApiError(400, '招待の確認が切れました。もう一度招待してください')
+    const d = dsc()
+    d.guild = { id: '9001', name: 'デモの特典サーバー' }; save()
+    return { project_id: null, guild: d.guild }
+  },
+  async discordUnlink() { await wait(); me(); const d = dsc(); d.guild = null; d.category_ids = []; d.ch = {}; save() },
+  async discordChannels(): Promise<DiscordChannels> {
+    await wait(); me()
+    const d = dGuild()
+    const count = (k: string) => d.chans.filter((c) => c.parent_id === k).length
+    return { guild: d.guild!, missing_permissions: d.category_ids.length ? ['チャンネルの管理'] : [], channels: d.chans,
+      categories: Object.entries(D_CATS).map(([id, name]) => ({ id, name, count: count(id) })), total: d.chans.length + Object.keys(D_CATS).length, limit: 500,
+      per_category: D_PER_CATEGORY, category_ids: d.category_ids, categories_full: d.category_ids.length > 0 && d.category_ids.every((k) => count(k) >= D_PER_CATEGORY) }
+  },
+  async saveDiscordSettings(body) {
+    await wait(); me()
+    const d = dGuild()
+    if (body.category_ids.some((k) => !(k in D_CATS))) throw new ApiError(422, 'このサーバーのカテゴリを選んでください')
+    d.category_ids = [...new Set(body.category_ids)]; save()
+  },
+  async linkTargetChannel(pid, tid, discord) { await wait(); const t = targetOf(pid, tid); return dSet(t.id, discord, t.name) },
+  async linkListenerChannel(lid, discord) {
+    await wait()
+    const t = db.targets.find((x) => x.id === lid)
+    if (!t) throw new ApiError(404, 'リスナーが見つかりません')
+    owned(t.project_id)
+    if (t.is_archived) throw new ApiError(409, 'アーカイブ済みのリスナーです')
+    return dSet(t.id, discord, t.name)
+  },
   async dashboard(pid) {
     await wait(); owned(pid)
     const ts = db.targets.filter((t) => t.project_id === pid && !t.is_archived)
@@ -531,7 +598,7 @@ export const api: Api = {
   },
   async listPeople() {
     await wait()
-    return db.targets.filter((t) => !t.is_archived && db.projects.some((p) => p.id === t.project_id && p.owner === me().id)).map((t) => ({ id: t.id, name: t.name, is_archived: false, discord_channel_id: null, project_ids: [t.project_id], total_pt_spent: db.draws.filter((d) => d.target_id === t.id).reduce((a, d) => a + d.pt_spent, 0) }))
+    return db.targets.filter((t) => !t.is_archived && db.projects.some((p) => p.id === t.project_id && p.owner === me().id)).map((t) => ({ id: t.id, name: t.name, is_archived: false, discord_channel_id: db.discord?.ch[t.id] ?? null, project_ids: [t.project_id], total_pt_spent: db.draws.filter((d) => d.target_id === t.id).reduce((a, d) => a + d.pt_spent, 0) }))
   },
   // デモ: 人はリスナー 1 人ずつ（まとめる・人ごとのリンクはサーバーだけ）
   async getPerson(id) {
@@ -541,7 +608,7 @@ export const api: Api = {
     owned(t.project_id)
     const p = db.projects.find((x) => x.id === t.project_id)!
     const pt = db.draws.filter((d) => d.target_id === t.id).reduce((a, d) => a + d.pt_spent, 0)
-    return { id, name: t.name, is_archived: t.is_archived, discord_channel_id: null, dl_url: dlUrl(t.dl_token), total_pt_spent: pt,
+    return { id, name: t.name, is_archived: t.is_archived, discord_channel_id: db.discord?.ch[t.id] ?? null, dl_url: dlUrl(t.dl_token), total_pt_spent: pt,
       participations: [{ target_id: t.id, project_id: p.id, project_name: p.name, is_archived: t.is_archived, dl_url: t.is_archived ? null : dlUrl(t.dl_token), prize_count: 0, total_pt_spent: pt, created_at: t.created_at }] }
   },
   async renamePerson(id, name) { const t = db.targets.find((x) => x.id === id); if (t) await api.renameTarget(t.project_id, id, name) },
@@ -549,14 +616,18 @@ export const api: Api = {
   async archivePerson() { throw new ApiError(503, 'デモではアーカイブできません') },
   async restorePerson() { await wait() },
   async personLinks() { throw new ApiError(404, '無効なダウンロードリンクです') },
-  async createTarget(pid, name) {
+  async createTarget(pid, name, discord) {
     await wait(); owned(pid)
     const n = name
     if (!nameKey(n)) throw new ApiError(422, 'リスナーの名前を入れてください')
     const same = sameName(db.targets.filter((t) => t.project_id === pid && !t.is_archived), n)
     if (same) throw new ApiError(400, `「${same.name}」と同じ名前のリスナーがいます。その人を選ぶか、別の名前にしてください。`)
+    // 送り先を先に決める（作れないときはリスナーも作らない、サーバーと同じ順）
+    const ch = discord ? dChannelFor(n, discord) : null
     const t: DBTarget = { id: nid(), project_id: pid, name: n, dl_token: token(), is_archived: false, archived_at: null, archived_name: null, created_at: now(), updated_at: null, receive_last_opened_at: null, common: [] }
-    db.targets.push(t); save(); return targetOut(t)
+    db.targets.push(t)
+    if (ch) dsc().ch[t.id] = ch
+    save(); return targetOut(t)
   },
   async renameTarget(pid, tid, name) {
     await wait()

@@ -42,8 +42,10 @@ def _sign(raw: bytes) -> str:
     return hmac.new(settings.SECRET_KEY.encode(), raw, hashlib.sha256).hexdigest()[:32]
 
 
-def make_state(project_id: int, user_id: int, ttl: int = 1800) -> str:
-    raw = base64.urlsafe_b64encode(json.dumps({"p": project_id, "u": user_id, "e": int(time.time()) + ttl}).encode()).decode().rstrip("=")
+def make_state(project_id: Optional[int], user_id: int, ttl: int = 1800) -> str:
+    # p は古いプロジェクトの画面からの招待だけ（配信者の画面からは付けない）
+    body = {"u": user_id, "e": int(time.time()) + ttl} | ({"p": project_id} if project_id else {})
+    raw = base64.urlsafe_b64encode(json.dumps(body).encode()).decode().rstrip("=")
     return f"{raw}.{_sign(raw.encode())}"
 
 
@@ -58,7 +60,7 @@ def read_state(state: str) -> Optional[dict]:
         return None
 
 
-def invite_url(project_id: int, user_id: int, manage_channels: bool = False) -> str:
+def invite_url(project_id: Optional[int], user_id: int, manage_channels: bool = False) -> str:
     q = {
         "client_id": settings.DISCORD_CLIENT_ID,
         "scope": "bot",

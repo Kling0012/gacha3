@@ -32,7 +32,9 @@ export const router = createRouter({
       props: (r) => ({ pid: Number(r.params.pid), section: r.params.section }), meta: { title: 'プロジェクト', project: true } },
     { path: '/p/:pid/g/:sid', component: () => import('./views/account/SetEdit.vue'), props: nums('pid', 'sid'), meta: { title: 'ガチャの中身' } },
     { path: '/p/:pid/g/:sid/run', component: () => import('./views/account/SetRun.vue'), props: nums('pid', 'sid'), meta: { title: '回す' } },
-    { path: '/p/:pid/discord', component: () => import('./views/account/DiscordSettings.vue'), props: num('pid'), meta: { title: 'Discord' } },
+    // Discord は配信者全体の 1 ページ（2026-11-22）。古いプロジェクトの下の URL はそこへ
+    { path: '/discord', component: () => import('./views/account/DiscordSettings.vue'), meta: { title: 'Discord' } },
+    { path: '/p/:pid/discord', redirect: '/discord' },
     { path: '/discord/callback', component: () => import('./views/account/DiscordCallback.vue'), meta: { title: 'Discord' } },
     { path: '/p/:pid/t/:tid', component: () => import('./views/account/TargetDetail.vue'), props: nums('pid', 'tid'), meta: { title: 'リスナー' } },
     { path: '/listeners', component: () => import('./views/people/People.vue'), meta: { title: 'リスナー' } },

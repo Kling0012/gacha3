@@ -28,7 +28,7 @@ const dRow = computed(() => discordRow(dstate.value))
 watch(() => [props.pid, props.section], () => {
   if (props.section !== 'settings') return
   dstate.value = null
-  api.discordState(props.pid).then((d) => (dstate.value = d)).catch(() => (dstate.value = null))
+  api.discordState().then((d) => (dstate.value = d)).catch(() => (dstate.value = null))
 }, { immediate: true })
 
 watch(() => props.pid, async () => {
@@ -127,7 +127,7 @@ async function del() {
           <summary>Discord<span class="val">{{ dRow.val }}</span></summary>
           <div class="body stack">
             <a v-if="!dRow.linked && dstate?.invite_url" class="btn quiet start" :href="dstate.invite_url"><Icon name="link" size="sm" />Bot をサーバーに招待する</a>
-            <RouterLink class="btn quiet start" :to="`/p/${pid}/discord`"><Icon name="settings" size="sm" />{{ dRow.linked ? 'Discord の設定を開く' : 'Discord の設定' }}</RouterLink>
+            <RouterLink class="btn quiet start" to="/discord"><Icon name="settings" size="sm" />{{ dRow.linked ? 'Discord の設定を開く' : 'Discord の設定' }}</RouterLink>
           </div>
         </details>
         <p id="pj-err" class="err" role="alert"><template v-if="error"><Icon name="alert" size="sm" />{{ error }}</template></p>

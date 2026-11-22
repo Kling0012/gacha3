@@ -1,6 +1,6 @@
 <script setup lang="ts">
-// Discord の Bot の設定（#113・#116）: Bot の招待と、リスナーの個人チャンネルを新しく作るカテゴリの選択だけ。
-import { computed, ref, watch } from 'vue'
+// Discord の Bot の設定（#113・#116）: 配信者全体の 1 ページ（/discord、2026-11-22）。Bot の招待と、リスナーの個人チャンネルを新しく作るカテゴリの選択だけ。
+import { computed, onMounted, ref } from 'vue'
 import BackLink from '../../components/BackLink.vue'
 import Icon from '../../components/Icon.vue'
 import LoadError from '../../components/account/LoadError.vue'
@@ -8,7 +8,6 @@ import { api, type DiscordChannels, type DiscordState } from '../../api/index.ts
 import { toast } from '../../toast.ts'
 import { errText } from '../../components/account/util.ts'
 
-const props = defineProps<{ pid: number }>()
 const st = ref<DiscordState | null>(null)
 const data = ref<DiscordChannels | null>(null)
 const loadErr = ref<unknown>(null)
@@ -19,12 +18,12 @@ const cats = ref<string[]>([])
 async function load() {
   loadErr.value = null; chErr.value = ''
   try {
-    st.value = await api.discordState(props.pid)
-    data.value = st.value.guild ? await api.discordChannels(props.pid).catch((e) => { chErr.value = errText(e, 'チャンネルを読めませんでした'); return null }) : null
+    st.value = await api.discordState()
+    data.value = st.value.guild ? await api.discordChannels().catch((e) => { chErr.value = errText(e, 'チャンネルを読めませんでした'); return null }) : null
     cats.value = [...(data.value?.category_ids ?? [])]
   } catch (e) { loadErr.value = e }
 }
-watch(() => props.pid, load, { immediate: true })
+onMounted(load)
 
 // 使う順は画面の上から
 const ordered = computed(() => (data.value?.categories ?? []).map((c) => c.id).filter((id) => cats.value.includes(id)))
@@ -32,20 +31,20 @@ const dirty = computed(() => !!data.value && ordered.value.join() !== data.value
 
 async function save() {
   busy.value = true
-  try { await api.saveDiscordSettings(props.pid, { category_ids: ordered.value }); toast('保存しました'); await load() }
+  try { await api.saveDiscordSettings({ category_ids: ordered.value }); toast('保存しました'); await load() }
   catch (e) { toast(errText(e, '保存できませんでした')) } finally { busy.value = false }
 }
 async function unlink() {
   if (!confirm('Bot との結び付けを外します。リスナーの送り先も外れます。')) return
-  try { await api.discordUnlink(props.pid); await load(); toast('外しました') } catch (e) { toast(errText(e, '外せませんでした')) }
+  try { await api.discordUnlink(); await load(); toast('外しました') } catch (e) { toast(errText(e, '外せませんでした')) }
 }
 </script>
 
 <template>
   <main id="main" class="page" tabindex="-1">
     <header class="bar">
-      <BackLink :to="`/p/${pid}/settings`" label="プロジェクトの設定へ" />
-      <h1>Discord Bot</h1>
+      <BackLink to="/p" label="プロジェクトへ" />
+      <h1>Discord</h1>
     </header>
 
     <LoadError v-if="loadErr" :error="loadErr" />
@@ -64,14 +63,14 @@ async function unlink() {
             <a class="btn quiet" :href="st.invite_url!">招待し直す</a>
             <button class="btn icon quiet" type="button" aria-label="Bot との結び付けを外す" @click="unlink"><Icon name="x" /></button>
           </div>
-          <p v-if="data?.missing_permissions?.length" class="err" role="alert"><Icon name="alert" size="sm" />Bot に足りない権限: {{ data.missing_permissions.join('・') }}（招待し直すと直ります）</p>
+          <p v-if="data?.missing_permissions?.length" class="err" role="alert"><Icon name="alert" size="sm" />Bot に足りない権限: {{ data.missing_permissions.join('・') }}。招待し直すと直ります</p>
           <p v-if="chErr" class="err" role="alert"><Icon name="alert" size="sm" />{{ chErr }}</p>
         </template>
       </section>
 
       <section v-if="data" class="section stack" aria-labelledby="cat-h">
         <h2 id="cat-h">チャンネルを作るカテゴリ</h2>
-        <p class="small muted">リスナーを作るときに「新しく作る」を選ぶと、ここで選んだカテゴリにプライベートチャンネルを作ります。上から順に使い、満杯（{{ data.per_category }}）なら次へ。カテゴリは Discord で作ってください。</p>
+        <p class="small muted">リスナーを作るときに「新しく作る」を選ぶと、ここで選んだカテゴリにプライベートチャンネルを作ります。上から順に使い、{{ data.per_category }} 個で満杯になったら次へ。カテゴリは Discord で作ってください。</p>
         <p v-if="data.categories_full" class="err" role="alert"><Icon name="alert" size="sm" />カテゴリがいっぱいです。Discord で新しいカテゴリを作って選んでください</p>
         <fieldset v-if="data.categories.length" class="cats">
           <legend class="sr-only">カテゴリ</legend>
