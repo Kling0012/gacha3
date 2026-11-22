@@ -60,7 +60,7 @@ const groups = computed(() => {
       <p v-else-if="chans == null" class="small muted" aria-live="polite">読み込み中…</p>
       <template v-else>
         <label class="field">チャンネルを探す<input v-model="q" type="search" autocomplete="off" /></label>
-        <div class="chans" role="radiogroup" :aria-label="`${name || 'リスナー'} の送り先チャンネル`">
+        <div class="chans" role="radiogroup" :aria-label="`${name || 'メンバー'} の送り先チャンネル`">
           <template v-for="g in groups" :key="g.name">
             <p class="cat small muted" aria-hidden="true">{{ g.name }}</p>
             <label v-for="c in g.chans" :key="c.id" class="check ch"><input v-model="picked" type="radio" :name="`${uid}-ch`" :value="c.id" :aria-label="`#${c.name}（${g.name}）`" /><span class="grow">#{{ c.name }}</span></label>
@@ -70,7 +70,7 @@ const groups = computed(() => {
         </div>
       </template>
     </template>
-    <p v-else-if="mode === 'create'" class="small muted">選んだカテゴリに「{{ name.trim() || 'リスナーの名前' }}」のプライベートチャンネルを作ります</p>
+    <p v-else-if="mode === 'create'" class="small muted">選んだカテゴリに「{{ name.trim() || 'メンバーの名前' }}」のプライベートチャンネルを作ります</p>
   </fieldset>
 </template>
 

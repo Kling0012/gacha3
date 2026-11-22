@@ -140,7 +140,7 @@ async function draw() {
   let t = target.value
   const joining = !t ? person.value : null
   if (!t && !joining && newName.value && trial.value) return void testNew()
-  if (!t && !joining) { nameError.value = name.value.trim() ? 'リスナーを選ぶか、新しく作ってください' : 'リスナーの名前を入れてください'; return }
+  if (!t && !joining) { nameError.value = name.value.trim() ? 'メンバーを選ぶか、新しく作ってください' : 'メンバーの名前を入れてください'; return }
   if (!canDraw.value) { error.value = '連数を入れてください'; return }
   // 試しは記録しないので、まだこのプロジェクトにいない人の参加も作らない
   if (joining && trial.value) { error.value = `${joining.name} さんはまだこのプロジェクトにいません。試しで引くときは、このプロジェクトの人を選んでください`; return }
@@ -232,7 +232,7 @@ const lineHint = computed(() => [remaining.value != null ? `残り ${num(remaini
 
     <LoadError v-if="loadErr" :error="loadErr" />
     <div v-else-if="!g" class="stack" aria-busy="true" aria-label="読み込み中"><span class="sk a" /><span class="sk b" /></div>
-    <div v-else-if="!g.prizes.length" class="empty"><Icon name="gift" /><p>景品がありません</p><RouterLink class="btn primary" :to="`/p/${pid}/g/${sid}`">景品を足す</RouterLink></div>
+    <div v-else-if="!g.prizes.length" class="empty"><Icon name="gift" /><p>景品がありません</p><RouterLink class="btn primary" :to="`/p/${pid}/g/${sid}`">景品を追加</RouterLink></div>
 
     <div v-else-if="g.status === 'distributed'" class="empty"><Icon name="box" /><p>このガチャは終えました</p><RouterLink class="btn" :to="`/p/${pid}/g/${sid}`">ガチャの中身へ</RouterLink></div>
 
@@ -315,7 +315,7 @@ const lineHint = computed(() => [remaining.value != null ? `残り ${num(remaini
         <p id="conv" class="conv num" aria-live="polite">
           <template v-if="mode === 'comp'"><strong>当たり {{ g.prizes.filter((p) => !p.is_lose).length }} 個</strong><span class="muted"> · {{ num(g.comp_pt ?? 0) }}pt</span></template>
           <template v-else-if="count"><strong>{{ count }}連</strong><span v-if="cost" class="muted"> · {{ num(cost) }}pt</span></template>
-          <span v-else class="muted">{{ target || newName ? '連数を入れる' : 'リスナーを選ぶ' }}</span>
+          <span v-else class="muted">{{ target || newName ? '連数を入れる' : 'メンバーを選ぶ' }}</span>
           <template v-if="haipos && mode !== 'comp'"><span class="muted"> + 配ポス {{ g.haipos_free_rolls }}回</span></template>
         </p>
         <p class="err" role="alert"><template v-if="error"><Icon name="alert" size="sm" />{{ error }}</template></p>

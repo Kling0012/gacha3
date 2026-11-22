@@ -79,7 +79,7 @@ async def create_target(
     if listener_id is not None:
         lis = await db.get(Listener, listener_id)
         if lis is None or lis.owner_id != owner:
-            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="リスナーが見つかりません")
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="メンバーが見つかりません")
         target = await join_project(db, project_id, lis)
     else:
         # 名簿にいる人ならその人の参加だけ、いなければ名簿に作って参加。もう参加者なら止める（選ぶのは listener_id で）

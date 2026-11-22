@@ -479,7 +479,7 @@ async def add_gacha_prize(
     if gacha_set.status == GachaSetStatus.DISTRIBUTED.value or gacha_set.rolls:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="終了したか、もう回したガチャには景品を足せません。複製して新しいガチャを作ってください"
+            detail="終了したか、もう回したガチャには景品を追加できません。複製して新しいガチャを作ってください"
         )
 
     normalized_name = name.strip() if name else ""

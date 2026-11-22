@@ -29,12 +29,12 @@ async def find_same_listener(db: AsyncSession, owner_id: int, name: str, exclude
 
 async def ensure_listener_name_free(db: AsyncSession, owner_id: int, name: str, exclude_id: Optional[int] = None) -> None:
     if not name_key(name):
-        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="リスナーの名前を入れてください")
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="メンバーの名前を入れてください")
     same = await find_same_listener(db, owner_id, name, exclude_id)
     if same is not None:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail=f"「{same.name}」と同じ名前のリスナーがいます。その人を選ぶか、別の名前にしてください。",
+            detail=f"「{same.name}」と同じ名前のメンバーがいます。その人を選ぶか、別の名前にしてください。",
         )
 
 

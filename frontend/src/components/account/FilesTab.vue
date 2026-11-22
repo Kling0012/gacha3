@@ -89,13 +89,13 @@ async function upload(e: Event) {
   uploading.value = null
   input.value = ''
   if (failed.length) addErr.value = failed.join(' / ')
-  if (list.length > failed.length) toast(`${list.length - failed.length} 件を足しました`)
+  if (list.length > failed.length) toast(`${list.length - failed.length} 件を追加しました`)
   await load()
 }
 async function createText() {
   addErr.value = ''
   if (!tLabel.value.trim() || !tContent.value.trim()) { addErr.value = '名前と中身を入れてください'; return }
-  try { await api.createTextFile(props.pid ?? null, { label: tLabel.value, content: tContent.value }); tLabel.value = ''; tContent.value = ''; textOpen.value = false; toast('足しました'); await load() } catch (e) { addErr.value = errText(e, '足せませんでした') }
+  try { await api.createTextFile(props.pid ?? null, { label: tLabel.value, content: tContent.value }); tLabel.value = ''; tContent.value = ''; textOpen.value = false; toast('追加しました'); await load() } catch (e) { addErr.value = errText(e, '追加できませんでした') }
 }
 </script>
 
@@ -182,15 +182,15 @@ async function createText() {
 
     <div class="grid2 add">
       <label class="btn file" :class="{ primary: files != null && !files.length }" :aria-disabled="!!uploading">
-        <Icon name="upload" size="sm" /><span aria-live="polite">{{ uploading ? `上げています ${uploading.done}/${uploading.total}` : 'ファイルを足す' }}</span>
+        <Icon name="upload" size="sm" /><span aria-live="polite">{{ uploading ? `上げています ${uploading.done}/${uploading.total}` : 'ファイルを追加' }}</span>
         <input class="sr-only" type="file" multiple :disabled="!!uploading" @change="upload" />
       </label>
-      <button class="btn" type="button" :aria-expanded="textOpen" aria-controls="fl-text" @click="textOpen = !textOpen"><Icon name="text" size="sm" />テキスト・リンクを足す</button>
+      <button class="btn" type="button" :aria-expanded="textOpen" aria-controls="fl-text" @click="textOpen = !textOpen"><Icon name="text" size="sm" />テキスト・リンクを追加</button>
     </div>
     <form v-if="textOpen" id="fl-text" class="stack" novalidate @submit.prevent="createText">
       <label class="field">名前<input v-model="tLabel" maxlength="80" autocomplete="off" /></label>
       <label class="field">中身<input v-model="tContent" maxlength="2000" autocomplete="off" placeholder="URL か文章" /></label>
-      <button class="btn primary" type="submit">足す</button>
+      <button class="btn primary" type="submit">追加</button>
     </form>
     <p class="err" role="alert"><template v-if="addErr"><Icon name="alert" size="sm" />{{ addErr }}</template></p>
     <footer v-if="wide && summary" class="statusbar num" aria-label="景品ファイルの状態">

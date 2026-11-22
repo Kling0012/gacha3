@@ -342,7 +342,7 @@ async def get_project_gacha_history(
     # 今の本番と同じ絞り込み（D13、2026-11-21 設計案）
     gacha_set_ids: Optional[str] = Query(None, description="ガチャ（複数、カンマ区切り）"),
     tag_ids: Optional[str] = Query(None, description="レアリティ（複数、カンマ区切り）"),
-    q: Optional[str] = Query(None, description="景品・リスナー・ガチャの名前を含む"),
+    q: Optional[str] = Query(None, description="景品・メンバー・ガチャの名前を含む"),
     draw_mode: Optional[str] = Query(None, description="引き方"),
     date_from: Optional[datetime] = Query(None),
     date_to: Optional[datetime] = Query(None),

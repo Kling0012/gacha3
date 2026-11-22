@@ -31,7 +31,7 @@ watch(() => props.tid, async () => {
   t.value = null; page.value = null; loadErr.value = null; picking.value = false
   try {
     const found = (await api.listTargets(props.pid)).find((x) => x.id === props.tid)
-    if (!found) throw Object.assign(new Error('リスナーが見つかりません'), { status: 404 })
+    if (!found) throw Object.assign(new Error('メンバーが見つかりません'), { status: 404 })
     t.value = found; newName.value = found.name
     await loadPage()
   } catch (e) { loadErr.value = e }
@@ -56,13 +56,13 @@ async function archive() {
 const common = computed(() => (page.value ? [...page.value.common_files.map((f) => ({ ...f, text: null as string | null })), ...page.value.common_text_entries.map((x) => ({ ...x, file_size: 0, mime_type: null, text: x.text_content }))] : []))
 async function addCommon(f: FileItem) {
   picking.value = false
-  try { await api.addCommonFile(props.pid, props.tid, f.id); await loadPage(); toast(`「${f.original_name}」を足しました`) } catch (e) { toast(errText(e, '足せませんでした')) }
+  try { await api.addCommonFile(props.pid, props.tid, f.id); await loadPage(); toast(`「${f.original_name}」を追加しました`) } catch (e) { toast(errText(e, '追加できませんでした')) }
 }
 async function addCommonMany(fs: FileItem[]) {
   picking.value = false
   const r = await addEach(fs.map((f) => ({ id: f.id, name: f.original_name })), (id) => api.addCommonFile(props.pid, props.tid, id))
   await loadPage()
-  toast(r.failed.length ? `${r.ok} 件を足しました。足せなかった物: ${r.failed.join('、')}` : `${r.ok} 件を足しました`)
+  toast(r.failed.length ? `${r.ok} 件を追加しました。追加できなかった物: ${r.failed.join('、')}` : `${r.ok} 件を追加しました`)
 }
 async function removeCommon(id: number, name: string) {
   try {
@@ -89,8 +89,8 @@ const won = computed(() => {
 <template>
   <main id="main" class="page" tabindex="-1">
     <header class="bar">
-      <BackLink :to="back" label="リスナー一覧へ" />
-      <h1>{{ t?.name ?? 'リスナー' }}</h1>
+      <BackLink :to="back" label="メンバー一覧へ" />
+      <h1>{{ t?.name ?? 'メンバー' }}</h1>
     </header>
 
     <LoadError v-if="loadErr" :error="loadErr" />
@@ -134,9 +134,9 @@ const won = computed(() => {
             <button class="btn icon quiet" type="button" :aria-label="`${c.original_name} を外す`" @click="removeCommon(c.id, c.original_name)"><Icon name="x" /></button>
           </li>
         </ul>
-        <button class="btn" type="button" :aria-expanded="picking" aria-controls="cm-pick" @click="picking = !picking"><Icon name="plus" size="sm" />個別に景品を足す</button>
+        <button class="btn" type="button" :aria-expanded="picking" aria-controls="cm-pick" @click="picking = !picking"><Icon name="plus" size="sm" />個別に景品を追加</button>
         <div v-if="picking" id="cm-pick" class="pick">
-          <FilePicker :pid="pid" label="個別に足す景品" multiple :exclude="common.map((c) => c.id)" @pick="addCommon" @pick-many="addCommonMany" />
+          <FilePicker :pid="pid" label="個別に追加する景品" multiple :exclude="common.map((c) => c.id)" @pick="addCommon" @pick-many="addCommonMany" />
         </div>
       </section>
 

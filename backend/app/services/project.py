@@ -176,7 +176,7 @@ async def import_local_payload(
     if len(payload.gachas) > settings.IMPORT_MAX_GACHAS:
         raise HTTPException(status_code=422, detail="ガチャ数が上限を超えています")
     if len(payload.listeners) > settings.IMPORT_MAX_LISTENERS:
-        raise HTTPException(status_code=422, detail="リスナー数が上限を超えています")
+        raise HTTPException(status_code=422, detail="メンバー数が上限を超えています")
 
     prizes = [prize for gacha in payload.gachas for prize in gacha.prizes]
     if len(prizes) > settings.IMPORT_MAX_PRIZES:
@@ -237,7 +237,7 @@ async def import_local_project(
     if len(payload.gachas) > settings.IMPORT_MAX_GACHAS:
         raise HTTPException(status_code=422, detail="ガチャ数が上限を超えています")
     if len(payload.listeners) > settings.IMPORT_MAX_LISTENERS:
-        raise HTTPException(status_code=422, detail="リスナー数が上限を超えています")
+        raise HTTPException(status_code=422, detail="メンバー数が上限を超えています")
 
     prizes = [prize for gacha in payload.gachas for prize in gacha.prizes]
     if len(prizes) > settings.IMPORT_MAX_PRIZES:
@@ -271,7 +271,7 @@ async def import_local_project(
                 raise HTTPException(status_code=422, detail="天井の決まりに存在しない景品参照があります")
     for draw in payload.draws:
         if draw.gacha_local_id not in gacha_prize_ids or draw.listener_local_id not in listener_local_ids:
-            raise HTTPException(status_code=422, detail="引いた記録に存在しないガチャ・リスナー参照があります")
+            raise HTTPException(status_code=422, detail="引いた記録に存在しないガチャ・メンバー参照があります")
         for r in draw.results:
             if r.prize_local_id is not None and r.prize_local_id not in gacha_prize_ids[draw.gacha_local_id]:
                 raise HTTPException(status_code=422, detail="引いた記録に存在しない景品参照があります")

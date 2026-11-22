@@ -949,7 +949,7 @@ async def test_roll_gacha(
 
     if roll_data.target_id is None:
         if not (roll_data.name or "").strip():
-            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="リスナーを選ぶか、名前を入れてください")
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="メンバーを選ぶか、名前を入れてください")
         await _set_in_project(db, project_id, gacha_set_id)
     else:
         await _get_roll_target(db, project_id, gacha_set_id, roll_data.target_id)
@@ -1140,7 +1140,7 @@ async def gacha_progress(
     if target_id is not None:
         t = await db.get(Target, target_id)
         if t is None or t.project_id != project_id:
-            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="リスナーが見つかりません")
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="メンバーが見つかりません")
 
     rolls = pt = 0
     owned: list = []

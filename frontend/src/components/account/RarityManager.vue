@@ -55,7 +55,7 @@ function del(t: PrizeTag) {
     </ul>
     <div v-else class="empty"><Icon name="tag" /><p>レアリティがありません</p></div>
     <form class="stack" novalidate @submit.prevent="add">
-      <label class="field">足すレアリティ
+      <label class="field">追加するレアリティ
         <select v-model="newRarity">
           <option v-for="r in presetLeft" :key="r.name" :value="r.name">{{ r.name }}</option>
           <option value="">自分で決める</option>
@@ -65,7 +65,7 @@ function del(t: PrizeTag) {
         <label class="field grow">名前<input v-model="customName" maxlength="20" autocomplete="off" /></label>
         <label class="field">色<input v-model="customColor" type="color" class="color" /></label>
       </div>
-      <button class="btn start" type="submit"><Icon name="plus" size="sm" />レアリティを足す</button>
+      <button class="btn start" type="submit"><Icon name="plus" size="sm" />レアリティを追加</button>
     </form>
     <p class="err" role="alert"><template v-if="err"><Icon name="alert" size="sm" />{{ err }}</template></p>
   </div>

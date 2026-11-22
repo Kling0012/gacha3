@@ -37,15 +37,15 @@ const samePerson = computed(() => (nameKey(newName.value) ? sameName(people.valu
 async function add() {
   addErr.value = ''
   if (!nameKey(newName.value)) { addErr.value = '名前を入れてください'; return }
-  if (samePerson.value) { addErr.value = `「${samePerson.value.name}」と同じ名前のリスナーがいます`; return }
+  if (samePerson.value) { addErr.value = `「${samePerson.value.name}」と同じ名前のメンバーがいます`; return }
   const d = bot.value ? dpick.value : null
   if (d && 'channel_id' in d && !d.channel_id) { addErr.value = '送り先のチャンネルを選んでください'; return }
   adding.value = true
   try {
     const p = await api.createPerson(newName.value, d)
     people.value = [p, ...(people.value ?? [])]; newName.value = ''; dpick.value = null
-    toast(`${p.name} を足しました`)
-  } catch (e) { addErr.value = errText(e, '足せませんでした') } finally { adding.value = false }
+    toast(`${p.name} を追加しました`)
+  } catch (e) { addErr.value = errText(e, '追加できませんでした') } finally { adding.value = false }
 }
 
 const shown = computed(() => {
@@ -65,7 +65,7 @@ async function restore(p: Person) {
 <template>
   <main id="main" class="page has-nav" tabindex="-1">
     <header class="bar">
-      <h1>リスナー</h1>
+      <h1>メンバー</h1>
     </header>
     <LoadError v-if="loadErr" :error="loadErr" />
     <ul v-else-if="people == null" class="list" aria-busy="true" aria-label="読み込み中"><li v-for="i in 3" :key="i" class="item"><span class="sk row" /></li></ul>
@@ -79,10 +79,10 @@ async function restore(p: Person) {
         </label>
       </div>
       <form class="add" novalidate @submit.prevent="add">
-        <label class="field grow">リスナーを足す
+        <label class="field grow">メンバーを追加
           <input v-model="newName" maxlength="40" autocomplete="off" enterkeyhint="done" :aria-invalid="!!addErr" aria-describedby="add-err" @input="addErr = ''" />
         </label>
-        <button class="btn" type="submit" :disabled="adding">足す</button>
+        <button class="btn" type="submit" :disabled="adding">追加</button>
       </form>
       <DiscordPick v-if="bot" v-model="dpick" class="dp" :can-create="!!dstate?.can_create" :name="newName" />
       <p id="add-err" class="err" role="alert"><template v-if="addErr"><Icon name="alert" size="sm" />{{ addErr }}<RouterLink v-if="samePerson" class="open" :to="`/listeners/${samePerson.id}`">{{ samePerson.name }} を開く</RouterLink></template></p>
@@ -95,7 +95,7 @@ async function restore(p: Person) {
           </RouterLink>
         </li>
       </ul>
-      <div v-else-if="!q" class="empty"><Icon name="users" /><p>リスナーがいません</p></div>
+      <div v-else-if="!q" class="empty"><Icon name="users" /><p>メンバーがいません</p></div>
       <p v-else class="small muted">見つかりません</p>
 
       <details v-if="archived.length" class="fold">

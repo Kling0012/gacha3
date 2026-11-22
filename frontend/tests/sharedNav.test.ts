@@ -2,9 +2,9 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { sharedNav, sharedTop } from '../src/domain/sharedNav.ts'
 
-test('入る前のメニュー: プロジェクト一覧・リスナー・景品ファイル・Discord（Bot の有無に関わらず Discord を出す）', () => {
+test('入る前のメニュー: プロジェクト一覧・メンバー・景品ファイル・Discord（Bot の有無に関わらず Discord を出す）', () => {
   const items = sharedNav()
-  assert.deepEqual(items.map((i) => [i.to, i.label]), [['/p', 'プロジェクト一覧'], ['/listeners', 'リスナー'], ['/files', '景品ファイル'], ['/discord', 'Discord']])
+  assert.deepEqual(items.map((i) => [i.to, i.label]), [['/p', 'プロジェクト一覧'], ['/listeners', 'メンバー'], ['/files', '景品ファイル'], ['/discord', 'Discord']])
   assert.deepEqual(sharedTop, items.map((i) => i.to))
 })
 test('入る前のメニュー: 今いるページの判定', () => {

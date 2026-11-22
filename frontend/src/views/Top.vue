@@ -16,7 +16,7 @@ watch(sessionReady, (r) => { if (r && user.value && lastProject) router.replace(
       <h1 class="brand"><svg class="mark" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="6" fill="var(--color-primary)" /><path d="M8 13h16v11H8zM6 9h20v4H6zM16 9v15" fill="none" stroke="var(--color-on-primary)" stroke-width="2.5" stroke-linejoin="round" /></svg><span translate="no">ガチャボックス</span></h1>
 
       <figure class="preview" aria-label="引いた結果の見本">
-        <figcaption class="pv-head"><span>リスナーA</span><span class="muted num">11連 · 3,000pt</span></figcaption>
+        <figcaption class="pv-head"><span>メンバーA</span><span class="muted num">11連 · 3,000pt</span></figcaption>
         <ul>
           <li class="pv-row"><span class="chip" style="--c:#d97706">SSR</span><span>ボイス「ただいま」</span><span class="badge accent">NEW</span></li>
           <li class="pv-row"><span class="chip" style="--c:#7c3aed">SR</span><span>ロック画面</span><span /></li>

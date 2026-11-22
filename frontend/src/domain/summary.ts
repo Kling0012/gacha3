@@ -43,14 +43,14 @@ const cell = (v: string | number) => {
 /** リスナー別×景品の CSV（発送・配り漏れの確認用）。Excel で文字化けしないよう BOM を付ける。 */
 export function toCsv(rows: Row[], tagRank?: (tag: string | null) => number): string {
   const s = summarize(rows, tagRank)
-  const lines = [['リスナー', 'レアリティ', '景品', '個数'].map(cell).join(',')]
+  const lines = [['メンバー', 'レアリティ', '景品', '個数'].map(cell).join(',')]
   for (const l of s.listeners) for (const it of l.items) lines.push([l.listener, it.tag ?? '', it.prize, it.n].map(cell).join(','))
   return '\uFEFF' + lines.join('\r\n') + '\r\n'
 }
 
 /** 1 行ずつの履歴の CSV。 */
 export function historyCsv(rows: Row[]): string {
-  const lines = [['日時', 'リスナー', 'ガチャ', 'レアリティ', '景品', 'ハズレ', '天井'].map(cell).join(',')]
+  const lines = [['日時', 'メンバー', 'ガチャ', 'レアリティ', '景品', 'ハズレ', '天井'].map(cell).join(',')]
   for (const r of rows) lines.push([r.at, r.listener, r.gacha, r.tag ?? '', r.prize, r.is_lose ? '1' : '', r.is_pity ? '1' : ''].map(cell).join(','))
   return '\uFEFF' + lines.join('\r\n') + '\r\n'
 }

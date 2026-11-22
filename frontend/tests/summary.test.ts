@@ -15,7 +15,7 @@ test('集計: 景品別の総数と当選者数、リスナー別の個数。ハ
 
 test('CSV: 見出し・BOM・カンマと引用符の逃がし', () => {
   const csv = toCsv([r('A, "x"', '壁紙', 'R')], rank)
-  assert.ok(csv.startsWith('\uFEFFリスナー,レアリティ,景品,個数\r\n'))
+  assert.ok(csv.startsWith('\uFEFFメンバー,レアリティ,景品,個数\r\n'))
   assert.ok(csv.includes('"A, ""x""",R,壁紙,1'))
   assert.equal(historyCsv([r('A', 'ハズレ', null, true)]).split('\r\n')[1], '2026-11-18T12:00:00Z,A,G,,ハズレ,1,')
 })
