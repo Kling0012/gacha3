@@ -1,6 +1,7 @@
 // 本物のサーバーの口。types.ts の Api を fetch で実装する（同じオリジンの /api、ログインは HttpOnly の cookie）。
 // サーバーとデモの形の違い（天井の決まり・コンプ/配ポスの名前・状態・名前だけの景品）はここで吸収する。
 import type { Bundle, Workspace } from '../domain/types.ts'
+import { chunkPlan, retryable, type Session } from '../domain/chunks.ts'
 import { tagsForServer } from '../domain/tags.ts'
 import {
   ApiError, type Api, type AuthUser, type DLPage, type DLTagColor, type FileItem, type GachaPrize, type GachaSet, type GachaSetPatch,
@@ -28,9 +29,10 @@ async function refresh(): Promise<boolean> {
   return refreshing
 }
 
-async function req<T>(method: string, path: string, body?: unknown, opts: { raw?: boolean; form?: FormData; retry?: boolean } = {}): Promise<T> {
+async function req<T>(method: string, path: string, body?: unknown, opts: { raw?: boolean; form?: FormData; blob?: Blob; retry?: boolean } = {}): Promise<T> {
   const init: RequestInit = { method, credentials: 'same-origin', headers: {} }
   if (opts.form) init.body = opts.form
+  else if (opts.blob) { init.body = opts.blob; (init.headers as Record<string, string>)['Content-Type'] = 'application/octet-stream' }
   else if (body !== undefined) { init.body = JSON.stringify(body); (init.headers as Record<string, string>)['Content-Type'] = 'application/json' }
   let r: Response
   try { r = await fetch(path, init) } catch { throw new ApiError(0, '通信できませんでした。電波の良い所でもう一度お試しください') }
@@ -259,11 +261,24 @@ export const http: Api = {
 
   // 景品のファイル
   listFiles: (pid, q = {}) => get(`/api/projects/${pid}/files${qs(q)}`),
-  uploadFile(pid, file, stock_quantity = null) {
-    const f = new FormData()
-    f.append('file', file)
-    if (stock_quantity != null) f.append('stock_quantity', String(stock_quantity))
-    return req<FileItem>('POST', `/api/projects/${pid}/files/upload`, undefined, { form: f })
+  // 分割で上げる（1 回 100MB の上限を越える物も上がる。かけらは 3 本ずつ、失敗はやり直す）
+  async uploadFile(pid, file, stock_quantity = null) {
+    const s = await post<Session>(`/api/projects/${pid}/files/uploads`, { filename: file.name, size: file.size, content_type: file.type || null, stock_quantity })
+    const todo = chunkPlan(file.size, s)
+    const send = async (c: { index: number; start: number; end: number }) => {
+      for (let attempt = 1; ; attempt++) {
+        try { await req('PUT', `/api/uploads/${s.upload_id}/chunks/${c.index}`, undefined, { blob: file.slice(c.start, c.end) }); return }
+        catch (e) { if (attempt >= 4 || !(e instanceof ApiError) || !retryable(e.status)) throw e; await new Promise((r) => setTimeout(r, 1000 * 2 ** (attempt - 1))) }
+      }
+    }
+    try {
+      await Promise.all(Array.from({ length: Math.min(3, todo.length) }, async () => { for (let c = todo.shift(); c; c = todo.shift()) await send(c) }))
+      return await post<FileItem>(`/api/uploads/${s.upload_id}/complete`)
+    } catch (e) {
+      todo.length = 0
+      await del(`/api/uploads/${s.upload_id}`).catch(() => undefined)
+      throw e
+    }
   },
   createTextFile: (pid, body) => post(`/api/projects/${pid}/files/text`, body),
   renameFile: (pid, fid, original_name) => patch(`/api/projects/${pid}/files/${fid}`, { original_name }),
