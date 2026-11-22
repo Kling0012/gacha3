@@ -1,10 +1,10 @@
 // 受け取りページの並べ方（ガチャごとの組）。画面に依らない計算だけ。
 import type { DLFile, DLPage, DLText } from '../api/types.ts'
 
-export interface RecvRow { key: string; id: number; name: string; tag: string | null; size: number | null; mime: string | null; text: string | null }
+export interface RecvRow { key: string; id: number; name: string; tag: string | null; size: number | null; mime: string | null; kind?: string | null; text: string | null }
 export interface RecvGroup { key: string; set_id: number | null; name: string; at: string | null; rows: RecvRow[] }
 
-const fileRow = (g: string, f: DLFile): RecvRow => ({ key: `${g}:f${f.id}`, id: f.id, name: f.original_name, tag: f.tag_name, size: f.file_size, mime: f.mime_type, text: null })
+const fileRow = (g: string, f: DLFile): RecvRow => ({ key: `${g}:f${f.id}`, id: f.id, name: f.original_name, tag: f.tag_name, size: f.file_size, mime: f.mime_type, kind: f.item_kind, text: null })
 const textRow = (g: string, t: DLText): RecvRow => ({ key: `${g}:t${t.id}`, id: t.id, name: t.original_name, tag: t.tag_name, size: null, mime: null, text: t.text_content })
 
 /** 個別にもらった物を先頭に、あとはガチャごと（最後に当てた日が新しい順）。 */

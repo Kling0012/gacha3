@@ -10,6 +10,8 @@ import { copyText, toast } from '../toast.ts'
 import { middleName } from '../domain/middle.ts'
 import { histView, slotKey, type HistKind, type HistSlot } from '../domain/histPage.ts'
 import { useActState } from '../composables/actState.ts'
+import RingTry from '../components/RingTry.vue'
+import { isRing } from '../domain/ringtry.ts'
 
 const props = defineProps<{ token: string }>()
 const info = ref<DownloadInfo | null>(null)
@@ -114,6 +116,8 @@ watch([hist, histTab], () => {
   if (!hist.value) { slots.value = {}; return } // 別のリンクを開き直した
   for (const s of hist.value) if (view(s).need) void loadRolls(s, false)
 })
+const ringTry = ref<InstanceType<typeof RingTry>>()
+const tryOn = (r: RecvRow) => ringTry.value?.open(r.name, () => api.downloadFile(props.token, r.id))
 const histTotal = computed(() => hist.value?.reduce((a, s) => a + s.total_rolls, 0) ?? null)
 </script>
 
@@ -179,7 +183,8 @@ const histTotal = computed(() => hist.value?.reduce((a, s) => a + s.total_rolls,
                 </span>
                 <a v-if="r.text != null && isUrl(r.text)" class="btn quiet" :href="r.text" target="_blank" rel="noopener" :aria-label="`${r.name} を開く`"><Icon name="external" size="sm" />開く</a>
                 <button v-else-if="r.text != null" class="btn quiet" type="button" :aria-label="`${r.name} をコピー`" @click="copy(r)"><span :key="st[r.key] ?? 'idle'" class="morph"><Icon :name="st[r.key] === 'done' ? 'check' : 'copy'" size="sm" />{{ st[r.key] === 'done' ? 'コピー済み' : 'コピー' }}</span></button>
-                <button v-else class="btn quiet" type="button" :aria-label="`${r.name} を保存`" :aria-busy="st[r.key] === 'busy'" @click="save(r.key, () => api.downloadFile(token, r.id))"><span :key="st[r.key] ?? 'idle'" class="morph"><Icon :name="st[r.key] === 'done' ? 'check' : 'download'" size="sm" />{{ st[r.key] === 'busy' ? '保存中' : st[r.key] === 'done' ? '保存済み' : '保存' }}</span></button>
+                <button v-if="r.text == null && isRing(r)" class="btn quiet" type="button" :aria-label="`${r.name} を試着`" @click="tryOn(r)"><Icon name="user" size="sm" />試着</button>
+                <button v-if="r.text == null" class="btn quiet" type="button" :aria-label="`${r.name} を保存`" :aria-busy="st[r.key] === 'busy'" @click="save(r.key, () => api.downloadFile(token, r.id))"><span :key="st[r.key] ?? 'idle'" class="morph"><Icon :name="st[r.key] === 'done' ? 'check' : 'download'" size="sm" />{{ st[r.key] === 'busy' ? '保存中' : st[r.key] === 'done' ? '保存済み' : '保存' }}</span></button>
               </li>
           </ul>
           <details v-if="g.set_id != null && rateOf(g.set_id)" class="folds rates">
@@ -234,6 +239,7 @@ const histTotal = computed(() => hist.value?.reduce((a, s) => a + s.total_rolls,
       </div>
     </template>
 
+    <RingTry ref="ringTry" />
     <footer class="foot small"><RouterLink to="/">ガチャボックスで作られています</RouterLink></footer>
   </main>
 </template>
