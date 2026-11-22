@@ -103,6 +103,7 @@ class TargetDLFileResponse(BaseModel):
     original_name: str
     file_size: int
     mime_type: Optional[str] = None
+    item_kind: Optional[str] = None  # 景品の種類（受け取りページの「試着」に使う）
     won_at: Optional[datetime] = None  # None for common files
     gacha_set_name: Optional[str] = None  # None for common files
     gacha_set_id: Optional[int] = None  # None for common files
