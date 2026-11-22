@@ -118,10 +118,10 @@ async function restore(p: Person) {
             <label class="field grow">メモ<input v-model="bulkMemo" maxlength="200" autocomplete="off" /></label>
             <button class="btn" type="submit" :disabled="bulkBusy || !bulkText.trim()">登録</button>
           </div>
-          <ul v-if="bulkRes && (bulkRes.errors.length || bulkRes.short.length)" class="small bulk-out" role="status">
+          <div role="status"><ul v-if="bulkRes && (bulkRes.errors.length || bulkRes.short.length)" class="small bulk-out">
             <li v-for="e in bulkRes.errors" :key="`e${e.line}`" class="err"><Icon name="alert" size="sm" /><span class="num">{{ e.line }} 行目</span> {{ e.text }} · {{ e.reason }}</li>
             <li v-for="x in bulkRes.short" :key="`s${x.listener_id}`" class="muted">{{ x.name }} · {{ shortText(x.short) }}</li>
-          </ul>
+          </ul></div>
         </form>
       </details>
       <ul v-if="shown.length" class="list">
