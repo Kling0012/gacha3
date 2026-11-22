@@ -20,17 +20,18 @@
   --color-primary-text: #be123c;   /* 背景の上に置く rose の文字（#e11d48 は 4.28 で足りない） */
   --color-accent: #2563eb;
   --color-on-accent: #ffffff;
-  --color-background: #fff1f2;
-  --color-foreground: #881337;
+  /* D17: 地は白と薄いグレー、文字は墨。ローズは主ボタン・今いる場所・NEW・フォーカスの輪だけ */
+  --color-background: #fafafa;
+  --color-foreground: #18181b;
   --color-card: #ffffff;
-  --color-muted: #ffe4e6;
-  --color-muted-foreground: #475569;
-  --color-border: #fecdd3;         /* 区切り線（飾り） */
-  --color-input: #a8718a;          /* 入力欄・押せる物の縁（3:1 以上） */
+  --color-muted: #f4f4f5;
+  --color-muted-foreground: #52525b;
+  --color-border: #e4e4e7;         /* 区切り線（飾り） */
+  --color-input: #8a8a93;          /* 入力欄・押せる物の縁（3:1 以上） */
   --color-destructive: #b91c1c;
   --color-success: #15803d;
   --color-ring: #e11d48;
-  --color-scrim: rgb(136 19 55 / .5);
+  --color-scrim: rgb(24 24 27 / .5);
 
   /* 字 */
   --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Noto Sans JP", "Yu Gothic UI", "Segoe UI", sans-serif;
@@ -60,13 +61,13 @@
     --color-primary-text: #fda4af;
     --color-accent: #93c5fd;
     --color-on-accent: #0b1220;
-    --color-background: #160b10;
-    --color-foreground: #ffe4e8;
-    --color-card: #22111a;
-    --color-muted: #2e1622;
-    --color-muted-foreground: #c4aeb6;
-    --color-border: #4a2333;
-    --color-input: #8e6676;
+    --color-background: #0f0f11;
+    --color-foreground: #f4f4f5;
+    --color-card: #18181b;
+    --color-muted: #27272a;
+    --color-muted-foreground: #a1a1aa;
+    --color-border: #3f3f46;
+    --color-input: #71717a;
     --color-destructive: #fca5a5;
     --color-success: #86efac;
     --color-ring: #fb7185;
@@ -90,7 +91,7 @@ h1, h2 { text-wrap: balance; line-height: 1.3; letter-spacing: -.01em; }
 h1 { font-size: var(--text-xl); font-weight: 700; }
 h2 { font-size: var(--text-sm); font-weight: 600; color: var(--color-muted-foreground); }
 ul { margin: 0; padding: 0; list-style: none; }
-a { color: var(--color-primary-text); text-underline-offset: 3px; }
+a { color: var(--color-foreground); text-decoration: underline; text-underline-offset: 3px; }
 :focus-visible { outline: 3px solid var(--color-ring); outline-offset: 2px; }
 button, a, label, summary, select, [role="button"] { cursor: pointer; touch-action: manipulation; }
 .num { font-variant-numeric: tabular-nums; }
@@ -149,7 +150,7 @@ svg.i.lg { width: var(--icon-lg); height: var(--icon-lg); }
 .btn.primary:active { background: color-mix(in srgb, var(--color-primary) 76%, black); }
 .btn.big { min-height: 56px; font-size: var(--text-lg); width: 100%; }
 .btn.block { width: 100%; }
-.btn.quiet { border-color: transparent; background: transparent; color: var(--color-primary-text); padding: 0 var(--space-3); }
+.btn.quiet { border-color: transparent; background: transparent; color: var(--color-foreground); padding: 0 var(--space-3); }
 .btn.quiet:hover { background: var(--color-muted); }
 .btn.danger { color: var(--color-destructive); }
 .btn.icon { width: var(--tap); padding: 0; }
@@ -174,7 +175,7 @@ input[aria-invalid="true"] { border-color: var(--color-destructive); border-widt
 input.inline { border-color: transparent; background: transparent; padding: 0 var(--space-2); min-height: 44px; }
 input.inline:hover { border-color: var(--color-input); }
 input.pt { text-align: right; font-variant-numeric: tabular-nums; }
-input[type="checkbox"], input[type="radio"] { flex: none; width: 20px; height: 20px; min-height: 0; padding: 0; margin: 0; accent-color: var(--color-primary); }
+input[type="checkbox"], input[type="radio"] { flex: none; width: 20px; height: 20px; min-height: 0; padding: 0; margin: 0; accent-color: var(--color-foreground); }
 .unit { position: relative; display: block; }
 .unit input { padding-right: 44px; }
 .unit > span { position: absolute; right: var(--space-3); top: 50%; transform: translateY(-50%); color: var(--color-muted-foreground); font-size: var(--text-sm); font-weight: 600; pointer-events: none; }
