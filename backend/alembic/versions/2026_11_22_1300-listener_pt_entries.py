@@ -3,14 +3,14 @@
 足すだけ: listener_pt_entries を作る。引いた記録（gacha_rolls）には触らない。
 
 Revision ID: listener_pt_entries_001
-Revises: discord_visible_cats_001
+Revises: compact_draws_001
 Create Date: 2026-11-22 12:00:00
 """
 import sqlalchemy as sa
 from alembic import op
 
 revision = "listener_pt_entries_001"
-down_revision = "discord_visible_cats_001"
+down_revision = "compact_draws_001"
 branch_labels = None
 depends_on = None
 
