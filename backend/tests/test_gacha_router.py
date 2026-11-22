@@ -440,15 +440,14 @@ async def test_get_target_summary_without_gacha_set_id(
     test_project: Project,
     test_target: Target
 ):
-    """Test getting target summary without gacha_set_id returns message."""
+    """Test that missing gacha_set_id is rejected as invalid request."""
     response = await client.get(
         f"/api/projects/{test_project.id}/targets/{test_target.id}/gacha-summary",
         headers={"Authorization": f"Bearer {test_user_token}"},
     )
 
-    assert response.status_code == 200
-    data = response.json()
-    assert "message" in data
+    assert response.status_code == 422
+    assert response.json() == {"detail": "gacha_set_id を指定してください"}
 
 
 # ============== Delete Gacha Prize Tests ==============

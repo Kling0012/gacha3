@@ -1110,12 +1110,14 @@ async def get_target_summary(
             detail="この操作にはプロジェクトオーナー権限が必要です"
         )
 
-    if gacha_set_id:
-        summary = await get_target_gacha_summary(db, gacha_set_id, target_id, offset=offset, limit=limit)
-        return summary
-    else:
-        # TODO: Get summary across all gacha sets
-        return {"message": "Please specify gacha_set_id"}
+    if gacha_set_id is None:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="gacha_set_id を指定してください"
+        )
+
+    summary = await get_target_gacha_summary(db, gacha_set_id, target_id, offset=offset, limit=limit)
+    return summary
 
 
 @router.get("/projects/{project_id}/gacha-sets/{gacha_set_id}/progress")
