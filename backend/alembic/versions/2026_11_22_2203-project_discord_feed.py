@@ -3,14 +3,14 @@
 足すだけ: projects.discord_feed_channel_id・discord_feed_guild_id・discord_feed_last_error（全部 null = 流さない＝今まで通り）。
 
 Revision ID: project_discord_feed_001
-Revises: discord_visible_cats_001
+Revises: listener_pt_entries_001
 Create Date: 2026-11-22 13:00:00
 """
 import sqlalchemy as sa
 from alembic import op
 
 revision = "project_discord_feed_001"
-down_revision = "discord_visible_cats_001"
+down_revision = "listener_pt_entries_001"
 branch_labels = None
 depends_on = None
 
