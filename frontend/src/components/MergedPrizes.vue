@@ -6,6 +6,8 @@ import Rarity from './Rarity.vue'
 import { api, type MyLink } from '../api/index.ts'
 import { isUrl, kindIcon, saveBlob } from '../domain/receive.ts'
 import { copyText, toast } from '../toast.ts'
+import { middleName } from '../domain/middle.ts'
+import { useActState } from '../composables/actState.ts'
 
 const props = defineProps<{ links: MyLink[] }>()
 interface Row { key: string; token: string; id: number; name: string; tag: string | null; color: string | null; text: string | null; mime: string | null; at: string | null; from: string }
@@ -33,9 +35,10 @@ const shown = computed(() => {
   const s = q.value.trim().toLowerCase()
   return (rows.value ?? []).filter((r) => !s || r.name.toLowerCase().includes(s) || r.from.toLowerCase().includes(s))
 })
-async function copy(r: Row) { toast((await copyText(r.text ?? '')) ? 'コピーしました' : 'コピーできませんでした') }
+const { st, act } = useActState()
+async function copy(r: Row) { await act(r.key, async () => { if (await copyText(r.text ?? '')) return; toast('コピーできませんでした'); return false }) }
 async function save(r: Row) {
-  try { const f = await api.downloadFile(r.token, r.id); saveBlob(f) } catch { toast('保存できませんでした') }
+  try { await act(r.key, async () => saveBlob(await api.downloadFile(r.token, r.id))) } catch { toast('保存できませんでした') }
 }
 </script>
 
@@ -49,10 +52,10 @@ async function save(r: Row) {
       <li v-for="r in shown" :key="r.key" class="item">
         <Rarity class="rar" :name="r.tag" :color="r.color" />
         <Icon :name="r.text == null ? kindIcon(r.mime) : isUrl(r.text) ? 'link' : 'text'" class="kind" />
-        <span class="grow"><span class="title">{{ r.name }}</span><span class="sub">{{ r.from }}</span></span>
+        <span class="grow"><span class="title" :title="r.name">{{ r.text == null ? middleName(r.name) : r.name }}</span><span class="sub">{{ r.from }}</span></span>
         <a v-if="r.text != null && isUrl(r.text)" class="btn quiet" :href="r.text" target="_blank" rel="noopener" :aria-label="`${r.name} を開く`"><Icon name="external" size="sm" />開く</a>
-        <button v-else-if="r.text != null" class="btn quiet" type="button" :aria-label="`${r.name} をコピー`" @click="copy(r)"><Icon name="copy" size="sm" />コピー</button>
-        <button v-else class="btn icon quiet" type="button" :aria-label="`${r.name} を保存`" @click="save(r)"><Icon name="download" /></button>
+        <button v-else-if="r.text != null" class="btn quiet" type="button" :aria-label="`${r.name} をコピー`" @click="copy(r)"><span :key="st[r.key] ?? 'idle'" class="morph"><Icon :name="st[r.key] === 'done' ? 'check' : 'copy'" size="sm" />{{ st[r.key] === 'done' ? 'コピー済み' : 'コピー' }}</span></button>
+        <button v-else class="btn quiet" type="button" :aria-label="`${r.name} を保存`" :aria-busy="st[r.key] === 'busy'" @click="save(r)"><span :key="st[r.key] ?? 'idle'" class="morph"><Icon :name="st[r.key] === 'done' ? 'check' : 'download'" size="sm" />{{ st[r.key] === 'busy' ? '保存中' : st[r.key] === 'done' ? '保存済み' : '保存' }}</span></button>
       </li>
     </ul>
     <div v-else class="empty"><Icon name="inbox" /><p class="muted">まだありません</p></div>

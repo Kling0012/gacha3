@@ -52,7 +52,7 @@ function create() { sheet.value?.open() }
         <thead><tr><SortTh v-model="sort" k="name" label="ガチャ" /><SortTh v-model="sort" k="status" label="状態" /><SortTh v-model="sort" k="mode" label="引き方" /><SortTh v-model="sort" k="prizes" label="景品" first="desc" right /><SortTh v-model="sort" k="pt" label="値段" first="desc" /><SortTh v-model="sort" k="rolls" label="回数" first="desc" right /><th scope="col"><span class="sr-only">操作</span></th></tr></thead>
         <tbody>
           <tr v-for="s in shown" :key="s.id">
-            <td class="nm"><RouterLink :to="`/p/${pid}/g/${s.id}`">{{ s.name }}</RouterLink></td>
+            <td class="nm" :title="s.name"><RouterLink :to="`/p/${pid}/g/${s.id}`">{{ s.name }}</RouterLink></td>
             <td><span class="badge" :class="{ accent: s.status === 'active' }">{{ statusLabel(s.status) }}</span></td>
             <td>{{ modeLabel(s.draw_mode) }}</td>
             <td class="r num">{{ num(s.prizes.length) }}</td>
