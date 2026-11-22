@@ -9,7 +9,8 @@ import ListenerPicker from '../components/ListenerPicker.vue'
 import { exhaustibleLeft, listenerState, nextPities, roll, RollError, shareText, toDraw, type RollOutcome, type RollRequest } from '../domain/draw.ts'
 import { uid } from '../domain/templates.ts'
 import { rank } from '../domain/tags.ts'
-import { revealVars, topSort } from '../domain/reveal.ts'
+import { useReveal } from '../composables/reveal.ts'
+import { revealTier, revealVars, topSort } from '../domain/reveal.ts'
 import type { Draw } from '../domain/types.ts'
 import { addDraw, addListener, findGacha, ready, snapshot, ws } from '../store/workspace.ts'
 import { registrationOpen, user } from '../store/session.ts'
@@ -109,9 +110,11 @@ const grouped = computed(() => {
   return [...m.values()].sort((a, b) => a.sort - b.sort)
 })
 
-const top = computed(() => (g.value ? topSort(g.value.prizes.filter((p) => !p.is_lose && p.tag_local_id).map((p) => -rank(tagMap.value.get(p.tag_local_id!)))) : null))
+const winSorts = computed(() => (g.value ? g.value.prizes.filter((p) => !p.is_lose && p.tag_local_id).map((p) => -rank(tagMap.value.get(p.tag_local_id!))) : []))
+const top = computed(() => topSort(winSorts.value))
 const viaKey = ref(false)
 const still = ref(false)
+const reveal = useReveal()
 function keyed(e: KeyboardEvent) { if (e.key === 'Enter' || e.key === ' ') viaKey.value = true }
 const rollsOf = (o: RollOutcome) => (o.kind === 'comp' ? o.results.length : o.paid_rolls + o.haipos_rolls)
 const winNames = computed(() => grouped.value.filter((x) => !x.lose).flatMap((x) => Array(x.n).fill(x.name) as string[]))
@@ -181,6 +184,7 @@ const time = (iso: string) => new Date(iso).toLocaleTimeString('ja-JP', { hour: 
           <span class="grow">配ポス特典 +{{ g.pt.haipos_free_rolls }}回</span><span v-if="haiposUsed" class="badge">使用済み</span>
         </label>
         <label class="check"><input v-model="trial" type="checkbox" /><span class="grow">記録しないで試す</span></label>
+        <label class="check"><span class="grow">結果の演出</span><select v-model="reveal" class="rv"><option value="normal">標準</option><option value="rich">強め</option><option value="off">なし</option></select></label>
       </div>
     </form>
 
@@ -189,8 +193,8 @@ const time = (iso: string) => new Date(iso).toLocaleTimeString('ja-JP', { hour: 
         <h2 id="res-h" ref="resultEl" class="res-title" tabindex="-1">{{ shown.listenerName }}<span class="muted num"> · {{ rollsOf(shown.outcome) }}{{ shown.outcome.kind === 'comp' ? '個' : '連' }}<template v-if="shown.outcome.pt_spent"> · {{ shown.outcome.pt_spent.toLocaleString('ja-JP') }}pt</template></span></h2>
         <span v-if="shown.trial" class="badge">試し</span>
       </div>
-      <ul :key="shown.at" class="list" :class="{ still }">
-        <li v-for="(x, i) in grouped" :key="x.key" class="item res reveal" :class="{ lose: x.lose, shine: !x.lose && x.sort === top }" :style="revealVars(i)">
+      <ul :key="shown.at" class="list" :class="{ still: still || reveal === 'off', rich: reveal === 'rich' }">
+        <li v-for="(x, i) in grouped" :key="x.key" class="item res reveal" :class="[{ lose: x.lose, shine: !x.lose && x.sort === top }, reveal === 'rich' ? `t${revealTier(i, x.sort, x.lose, winSorts)}` : '']" :style="{ ...revealVars(i), '--c': x.tag?.color ?? undefined }">
           <Rarity class="rar" :name="x.tag?.name" :color="x.tag?.color" />
           <span class="grow"><span class="title" :title="x.name">{{ x.name }}</span><span v-if="x.msg" class="sub">{{ x.msg }}</span></span>
           <span v-if="x.pity" class="badge">天井</span>
@@ -250,6 +254,7 @@ const time = (iso: string) => new Date(iso).toLocaleTimeString('ja-JP', { hour: 
 .check { display: flex; align-items: center; gap: var(--space-3); min-height: 52px; padding: 0 var(--space-4); font-weight: 600; }
 .check input { width: 22px; height: 22px; min-height: 0; accent-color: var(--color-foreground); flex: none; }
 .check .grow { flex: 1; }
+.check .rv { width: auto; flex: none; }
 .check.off { color: var(--color-muted-foreground); }
 .res-head { display: flex; align-items: center; justify-content: space-between; padding: 0 var(--space-1); }
 .res-title { font-size: var(--text-lg); color: var(--color-foreground); scroll-margin-top: 72px; scroll-margin-bottom: 160px; }
