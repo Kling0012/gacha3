@@ -6,6 +6,7 @@ import Icon from '../Icon.vue'
 import { api, type FileItem, type FileListSummary, type FileQuery } from '../../api/index.ts'
 import { toast } from '../../toast.ts'
 import { errText, fileIcon, fmtBytes, isUrl, num, optInt } from './util.ts'
+import { middleName } from '../../domain/middle.ts'
 
 const props = defineProps<{ pid: number }>()
 const files = ref<FileItem[] | null>(null)
@@ -128,7 +129,7 @@ async function createText() {
         <tbody>
           <template v-for="f in shown" :key="f.id">
             <tr :class="{ on: open === f.id }">
-              <td class="nm"><Icon :name="fileIcon(f)" size="sm" class="muted" /><span>{{ f.original_name }}</span></td>
+              <td class="nm" :title="f.original_name"><Icon :name="fileIcon(f)" size="sm" class="muted" /><span>{{ f.file_type === 'file' ? middleName(f.original_name, 40) : f.original_name }}</span></td>
               <td><template v-if="f.file_type === 'text'"><a v-if="isUrl(f.text_content)" :href="f.text_content!" target="_blank" rel="noopener">リンク</a><template v-else>テキスト</template></template><template v-else>{{ f.mime_type?.split('/')[0] ?? 'ファイル' }}</template></td>
               <td class="r num">{{ f.file_type === 'text' ? '—' : fmtBytes(f.file_size) }}</td>
               <td class="r num" :class="{ warn: f.stock_quantity === 0 }">{{ stockText(f) }}</td>

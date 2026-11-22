@@ -119,10 +119,10 @@ const csv = (kind: 'listener' | 'rows') => downloadText(`${props.projectName}-${
             <tbody>
               <tr v-for="h in items" :key="h.id">
                 <td class="num"><time :datetime="h.rolled_at">{{ timeText(h.rolled_at) }}</time></td>
-                <td>{{ h.target_name }}<span v-if="h.target_archived" class="small muted">（アーカイブ）</span></td>
-                <td>{{ h.gacha_set_name }}</td>
+                <td class="cut" :title="h.target_name ?? undefined">{{ h.target_name }}<span v-if="h.target_archived" class="small muted">（アーカイブ）</span></td>
+                <td class="cut" :title="h.gacha_set_name ?? undefined">{{ h.gacha_set_name }}</td>
                 <td><Rarity :name="tagOf(h)?.name" :color="tagOf(h)?.color" /></td>
-                <td class="nm" :class="{ muted: h.is_lose }">{{ h.prize_name }}</td>
+                <td class="nm" :class="{ muted: h.is_lose }" :title="h.prize_name ?? undefined">{{ h.prize_name }}</td>
                 <td><span v-if="h.is_lose" class="badge">ハズレ</span><span v-if="h.is_pity" class="badge">天井</span></td>
               </tr>
             </tbody>

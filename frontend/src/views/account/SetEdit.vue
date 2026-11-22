@@ -320,7 +320,7 @@ async function del() {
               <tbody>
                 <tr v-for="p in g.prizes" :key="p.id" :class="{ on: selId === p.id }">
                   <td><Rarity v-if="p.tag_id && tagMap.get(p.tag_id)" :name="tagMap.get(p.tag_id)!.name" :color="tagMap.get(p.tag_id)!.color" /><span v-else-if="p.is_lose" class="small muted">ハズレ</span></td>
-                  <td class="nm"><button class="linkbtn" type="button" :aria-pressed="selId === p.id" @click="selId = selId === p.id ? null : p.id">{{ p.name }}</button></td>
+                  <td class="nm" :title="p.name"><button class="linkbtn" type="button" :aria-pressed="selId === p.id" @click="selId = selId === p.id ? null : p.id">{{ p.name }}</button></td>
                   <td class="small muted">{{ p.is_lose ? (p.lose_message ?? '') : fileName(p.file_id) ?? '—' }}</td>
                   <td class="r num">{{ num(p.weight) }}</td>
                   <td class="r num">{{ fmtRate(p.calculated_probability ?? 0) }}%</td>

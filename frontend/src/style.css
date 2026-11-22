@@ -189,8 +189,10 @@ a.item { transition: background-color 150ms ease; }
 a.item:active { background: var(--color-border); }
 .item .grow, li > .item.grow { flex: 1; min-width: 0; }
 .item .title, .item .sub { display: block; }
-.item .title { font-weight: 600; overflow-wrap: anywhere; }
+.item .title { font-weight: 600; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .item .sub { font-size: var(--text-sm); color: var(--color-muted-foreground); }
+.item .sub:not(.txt) { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.res .title { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .chev { color: var(--color-muted-foreground); }
 
 /* 等級: 色だけに頼らず、形（点）と名前を必ず並べる */
@@ -351,7 +353,12 @@ details.fold > .body .row { flex-wrap: wrap; }
 .tbl .r { text-align: right; }
 .tbl .nm { font-weight: 600; }
 .tbl .nm svg { vertical-align: middle; margin-right: var(--space-2); }
-.tbl .nm span, .tbl .nm a { overflow-wrap: anywhere; }
+/* 最悪のデータで崩さない（skill 版・break-ui）: 表は折り返さず、名前の列は残りの幅で「…」（全文は title）。数は等幅 */
+.tbl td { white-space: nowrap; }
+.tbl td.r, .tbl .num { font-variant-numeric: tabular-nums; }
+.tbl td.nm { max-width: 0; width: 45%; overflow: hidden; text-overflow: ellipsis; }
+.tbl td.cut { max-width: 0; width: 20%; overflow: hidden; text-overflow: ellipsis; }
+.tbl td.nm > a, .tbl td.nm > span, .tbl td.nm > button { display: inline-block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: middle; }
 .tbl .btn { min-height: 32px; }
 .tbl .btn.icon { width: 32px; }
 .tbl .ops { flex-wrap: wrap; gap: var(--space-3); align-items: flex-end; padding: var(--space-2) 0; }

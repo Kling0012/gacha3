@@ -270,7 +270,7 @@ const lineHint = computed(() => [remaining.value != null ? `残り ${num(remaini
       <ul :key="shown.at" class="list" :class="{ still }">
         <li v-for="(x, i) in grouped" :key="x.key" class="item res reveal" :class="{ lose: x.lose, shine: !x.lose && x.sort === top }" :style="revealVars(i)">
           <span class="rar"><Rarity :name="x.tag?.name" :color="x.tag?.color" /></span>
-          <span class="grow"><span class="title">{{ x.name }}</span><span v-if="x.lose && x.msg" class="sub">{{ x.msg }}</span></span>
+          <span class="grow"><span class="title" :title="x.name">{{ x.name }}</span><span v-if="x.lose && x.msg" class="sub">{{ x.msg }}</span></span>
           <span v-if="x.pity" class="badge">天井</span>
           <span v-if="x.isNew" class="badge accent">NEW</span>
           <span v-if="x.n > 1" class="num cnt">×{{ x.n }}</span>

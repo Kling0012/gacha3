@@ -109,7 +109,7 @@ async function copy(t: Target) {
         <tbody>
           <template v-for="t in shown" :key="t.id">
             <tr :class="{ on: openId === t.id }">
-              <td class="nm"><RouterLink :to="`/p/${pid}/t/${t.id}`">{{ t.name }}</RouterLink><span v-if="t.discord_channel_id" class="badge dc">Discord</span></td>
+              <td class="nm" :title="t.name"><RouterLink :to="`/p/${pid}/t/${t.id}`">{{ t.name }}</RouterLink><span v-if="t.discord_channel_id" class="badge dc">Discord</span></td>
               <td class="r num">{{ num(t.prize_count) }}</td>
               <td class="r num">{{ num(t.total_pt_spent) }}</td>
               <td><span v-if="unopened(t)" class="badge">未開封</span><span v-else-if="t.prize_count" class="small muted">開いた</span></td>
