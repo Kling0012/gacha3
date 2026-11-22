@@ -1,0 +1,395 @@
+"""履歴から直す（A-1、2026-11-22）: 1 回の引きの取り消し・戻す・個数の修正・譲渡・変換・再送信。
+
+単位は「1 回の引き」。参照は d<引きの id>（引きの行がある物）か r<行の id>（引きの無い古い 1 行）。
+- 古い形の引きを直すときは、古い 1 連 1 行に印（voided_at）を付けて残し、直した後の中身を新しい形（seq）で持つ。
+  古い行は消さない。r<行> は新しい引き（kind="fix"、時刻は元の行のまま）にする。
+- 取り消しは消さずに引きに印（voided_at）。集計・受け取り・天井・引切・pt は roll_store.lines が印の物を数えないので戻る。
+  在庫は戻す。戻す（取り消しの取り消し）もできる（在庫が足りなければ止める）。
+- どの操作も gacha_draw_logs に誰がいつ何をしたかを残す。
+"""
+from __future__ import annotations
+
+from collections import Counter
+from datetime import datetime, timezone
+from typing import Dict, List, Optional, Tuple
+
+from fastapi import HTTPException, status
+from sqlalchemy import delete, select, update
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.models.distribution import Distribution
+from app.models.file import File
+from app.models.gacha import GachaDraw, GachaDrawItem, GachaDrawLog, GachaPrize, GachaRoll, GachaSet
+from app.models.target import Target
+from app.services import roll_store
+
+ACTIONS = {"void", "restore", "adjust", "transfer", "convert", "resend"}
+
+
+def _bad(msg: str, code: int = status.HTTP_400_BAD_REQUEST):
+    raise HTTPException(status_code=code, detail=msg)
+
+
+async def _set_of(db: AsyncSession, pid: int, gacha_set_id: int) -> GachaSet:
+    gs = await db.get(GachaSet, gacha_set_id)
+    if gs is None or gs.project_id != pid:
+        _bad("記録が見つかりません", status.HTTP_404_NOT_FOUND)
+    return gs
+
+
+async def resolve(db: AsyncSession, pid: int, ref: str) -> Tuple[Optional[GachaDraw], Optional[GachaRoll], GachaSet]:
+    """参照から引き（か引きの無い古い 1 行）を探す。プロジェクトの物でなければ 404。"""
+    try:
+        kind, n = ref[0], int(ref[1:])
+    except (ValueError, IndexError):
+        _bad("記録が見つかりません", status.HTTP_404_NOT_FOUND)
+    if kind == "d":
+        d = await db.get(GachaDraw, n)
+        if d is None:
+            _bad("記録が見つかりません", status.HTTP_404_NOT_FOUND)
+        return d, None, await _set_of(db, pid, d.gacha_set_id)
+    if kind == "r":
+        r = await db.get(GachaRoll, n)
+        if r is None or r.voided_at is not None:
+            _bad("記録が見つかりません", status.HTTP_404_NOT_FOUND)
+        if r.draw_id is not None:
+            d = await db.get(GachaDraw, r.draw_id)
+            return d, None, await _set_of(db, pid, d.gacha_set_id)
+        return None, r, await _set_of(db, pid, r.gacha_set_id)
+    _bad("記録が見つかりません", status.HTTP_404_NOT_FOUND)
+
+
+async def current_rolls(db: AsyncSession, draw: Optional[GachaDraw], roll: Optional[GachaRoll]) -> List[roll_store.RollView]:
+    """今の中身（1 連ずつ、印の無い物）。"""
+    if roll is not None:
+        return [roll_store.from_legacy(roll)]
+    if draw.seq is not None:
+        return roll_store.expand(draw)
+    rows = (await db.scalars(select(GachaRoll).where(GachaRoll.draw_id == draw.id, GachaRoll.voided_at.is_(None))
+                             .order_by(GachaRoll.roll_number, GachaRoll.id))).all()
+    return [roll_store.from_legacy(r) for r in rows]
+
+
+async def to_compact(db: AsyncSession, draw: Optional[GachaDraw], roll: Optional[GachaRoll]) -> GachaDraw:
+    """直す前に新しい形へ: 古い 1 連 1 行に印を付けて残し、同じ中身を seq で持つ。新しい形ならそのまま。"""
+    now = datetime.now(timezone.utc)
+    if draw is not None and draw.seq is not None:
+        return draw
+    if roll is not None:
+        rolls = [roll_store.from_legacy(roll)]
+        draw = GachaDraw(gacha_set_id=roll.gacha_set_id, target_id=roll.target_id, kind="fix",
+                         created_at=roll.rolled_at or now)
+        db.add(draw)
+        await db.flush()
+        roll.voided_at = now
+    else:
+        rolls = await current_rolls(db, draw, None)
+        await db.execute(update(GachaRoll).where(GachaRoll.draw_id == draw.id, GachaRoll.voided_at.is_(None)).values(voided_at=now))
+        if draw.created_at is None:
+            draw.created_at = rolls[0].rolled_at if rolls and rolls[0].rolled_at else now
+    await _rewrite(db, draw, [_as_dict(r) for r in rolls])
+    return draw
+
+
+def _as_dict(r: roll_store.RollView) -> dict:
+    return dict(gacha_prize_id=r.gacha_prize_id, roll_number=r.roll_number, is_pity=r.is_pity,
+                is_free_draw=r.is_free_draw, is_comp=r.is_comp, pt_spent=r.pt_spent)
+
+
+async def _rewrite(db: AsyncSession, draw: GachaDraw, rolls: List[dict]) -> None:
+    """引きの中身を書き直す（seq と個数の行）。空になっても引きの行は残す。"""
+    await db.execute(delete(GachaDrawItem).where(GachaDrawItem.draw_id == draw.id))
+    if rolls:
+        await roll_store.write_draw(db, gacha_set_id=draw.gacha_set_id, target_id=draw.target_id, rolls=rolls, draw=draw)
+    else:
+        draw.seq = {"v": 1, "p": [], "i": []}
+        draw.first_roll, draw.roll_count, draw.pt_total = draw.first_roll or 1, 0, 0
+
+
+async def _stock(db: AsyncSession, prize_ids: Counter, sign: int) -> None:
+    """在庫を動かす。sign=+1 は戻す、-1 は使う（足りなければ止める）。無制限（NULL）は動かさない。"""
+    if not prize_ids:
+        return
+    prizes = {p.id: p for p in (await db.scalars(select(GachaPrize).where(GachaPrize.id.in_(list(prize_ids))))).all()}
+    by_file: Counter = Counter()
+    for pid_, n in prize_ids.items():
+        p = prizes.get(pid_)
+        if p and not p.is_lose and p.file_id:
+            by_file[p.file_id] += n
+    if not by_file:
+        return
+    files = {f.id: f for f in (await db.scalars(select(File).where(File.id.in_(list(by_file))).with_for_update())).all()}
+    for fid, n in by_file.items():
+        f = files.get(fid)
+        if f is None or f.stock_quantity is None:
+            continue
+        if sign < 0 and f.stock_quantity < n:
+            _bad(f"「{f.original_name}」の在庫が足りません（残り {f.stock_quantity}）", status.HTTP_409_CONFLICT)
+        f.stock_quantity += sign * n
+
+
+async def _resync_distribution(db: AsyncSession, project_id: int, target_id: int) -> None:
+    """受け取りの配布（Distribution.file_ids）を今の記録から作り直す。"""
+    L = roll_store.lines(cols=("target_id", "gacha_prize_id"))
+    fids = sorted(set((await db.execute(
+        select(GachaPrize.file_id).join(L, L.c.gacha_prize_id == GachaPrize.id)
+        .where(L.c.target_id == target_id, GachaPrize.is_lose == False, GachaPrize.file_id.isnot(None))  # noqa: E712
+    )).scalars().all()))
+    d = await db.scalar(select(Distribution).where(Distribution.target_id == target_id, Distribution.project_id == project_id))
+    if d is not None:
+        d.file_ids = fids
+
+
+async def _log(db: AsyncSession, pid: int, user_id: int, action: str, draw: Optional[GachaDraw], detail: dict,
+               target_id: Optional[int] = None) -> None:
+    db.add(GachaDrawLog(project_id=pid, draw_id=draw.id if draw is not None else None,
+                        target_id=target_id if target_id is not None else (draw.target_id if draw is not None else None),
+                        action=action, detail=detail, user_id=user_id))
+
+
+async def _exhaust_check(db: AsyncSession, gs: GachaSet, target_id: int, prize_id: int, draw: GachaDraw) -> None:
+    """引切型: その景品がもう出ているなら足せない（この引きの中の分は除く）。"""
+    if not gs.is_exhaustible:
+        return
+    L = roll_store.lines(cols=("gacha_set_id", "target_id", "gacha_prize_id", "draw_id"))
+    q = select(L.c.gacha_prize_id).where(L.c.gacha_set_id == gs.id, L.c.gacha_prize_id == prize_id,
+                                         (L.c.draw_id != draw.id) | L.c.draw_id.is_(None))
+    if gs.is_exhaustible_target:
+        q = q.where(L.c.target_id == target_id)
+    if (await db.execute(q.limit(1))).first() is not None:
+        _bad("引切型なので、この景品はもう出ています", status.HTTP_409_CONFLICT)
+
+
+def _counts(rolls) -> Counter:
+    return Counter(r["gacha_prize_id"] if isinstance(r, dict) else r.gacha_prize_id for r in rolls)
+
+
+async def _prize_in_set(db: AsyncSession, gs: GachaSet, prize_id: int) -> GachaPrize:
+    p = await db.get(GachaPrize, prize_id)
+    if p is None or p.gacha_set_id != gs.id:
+        _bad("このガチャの景品ではありません")
+    return p
+
+
+# ---- 操作 ----
+
+async def void(db: AsyncSession, pid: int, ref: str, user_id: int) -> GachaDraw:
+    draw, roll, gs = await resolve(db, pid, ref)
+    if draw is not None and draw.voided_at is not None:
+        _bad("もう取り消してあります", status.HTTP_409_CONFLICT)
+    draw = await to_compact(db, draw, roll)
+    rolls = roll_store.expand(draw)
+    await _stock(db, _counts(rolls), +1)
+    draw.voided_at = datetime.now(timezone.utc)
+    draw.voided_by = user_id
+    await _log(db, pid, user_id, "void", draw, {"rolls": len(rolls), "pt": draw.pt_total or 0})
+    await db.flush()
+    await _resync_distribution(db, pid, draw.target_id)
+    return draw
+
+
+async def restore(db: AsyncSession, pid: int, ref: str, user_id: int) -> GachaDraw:
+    draw, roll, gs = await resolve(db, pid, ref)
+    if draw is None or draw.voided_at is None:
+        _bad("取り消していない記録です", status.HTTP_409_CONFLICT)
+    rolls = roll_store.expand(draw)
+    if gs.is_exhaustible:
+        for p in set(r.gacha_prize_id for r in rolls):
+            await _exhaust_check(db, gs, draw.target_id, p, draw)
+    await _stock(db, _counts(rolls), -1)
+    draw.voided_at = None
+    draw.voided_by = None
+    await _log(db, pid, user_id, "restore", draw, {"rolls": len(rolls)})
+    await db.flush()
+    await _resync_distribution(db, pid, draw.target_id)
+    return draw
+
+
+async def adjust(db: AsyncSession, pid: int, ref: str, user_id: int, prize_id: int, count: int) -> GachaDraw:
+    """景品の個数を count にする（減らすときは後ろから、増やすときは後ろに足す。足した分は値段 0・天井でない）。"""
+    if count < 0:
+        _bad("個数は 0 以上にしてください")
+    draw, roll, gs = await resolve(db, pid, ref)
+    if draw is not None and draw.voided_at is not None:
+        _bad("取り消した記録は直せません。先に戻してください", status.HTTP_409_CONFLICT)
+    await _prize_in_set(db, gs, prize_id)
+    draw = await to_compact(db, draw, roll)
+    rolls = [_as_dict(r) for r in roll_store.expand(draw)]
+    have = sum(1 for r in rolls if r["gacha_prize_id"] == prize_id)
+    if count == have:
+        return draw
+    if count < have:
+        drop = have - count
+        out = []
+        for r in reversed(rolls):
+            if drop and r["gacha_prize_id"] == prize_id:
+                drop -= 1
+                continue
+            out.append(r)
+        rolls = list(reversed(out))
+        await _stock(db, Counter({prize_id: have - count}), +1)
+    else:
+        await _exhaust_check(db, gs, draw.target_id, prize_id, draw)
+        if gs.is_exhaustible and count > 1:
+            _bad("引切型では同じ景品は 1 個までです")
+        await _stock(db, Counter({prize_id: count - have}), -1)
+        nxt = await roll_store.max_roll_number(db, gs.id, draw.target_id)
+        for k in range(count - have):
+            rolls.append(dict(gacha_prize_id=prize_id, roll_number=nxt + 1 + k, is_pity=False, is_free_draw=False, is_comp=False, pt_spent=0))
+    await _rewrite(db, draw, rolls)
+    await _log(db, pid, user_id, "adjust", draw, {"prize_id": prize_id, "from": have, "to": count})
+    await db.flush()
+    await _resync_distribution(db, pid, draw.target_id)
+    return draw
+
+
+async def transfer(db: AsyncSession, pid: int, ref: str, user_id: int, to_target_id: int,
+                   prize_id: Optional[int] = None, count: Optional[int] = None) -> GachaDraw:
+    """別のメンバーへ移す。景品を指定しなければ引きごと（pt も一緒に）、指定すればその個数だけ（pt は元のまま）。"""
+    draw, roll, gs = await resolve(db, pid, ref)
+    if draw is not None and draw.voided_at is not None:
+        _bad("取り消した記録は直せません。先に戻してください", status.HTTP_409_CONFLICT)
+    to = await db.get(Target, to_target_id)
+    if to is None or to.project_id != pid:
+        _bad("移す先のメンバーが見つかりません", status.HTTP_404_NOT_FOUND)
+    if to.is_archived:
+        _bad("アーカイブしたメンバーには移せません")
+    draw = await to_compact(db, draw, roll)
+    src = draw.target_id
+    if to.id == src:
+        _bad("同じメンバーです")
+    rolls = [_as_dict(r) for r in roll_store.expand(draw)]
+    if prize_id is None:
+        for p in set(r["gacha_prize_id"] for r in rolls):
+            await _exhaust_check(db, gs, to.id, p, draw)
+        nxt = await roll_store.max_roll_number(db, gs.id, to.id)
+        for k, r in enumerate(rolls):
+            r["roll_number"] = nxt + 1 + k
+        draw.target_id = to.id
+        await _rewrite(db, draw, rolls)
+        moved = draw
+        detail = {"from_target_id": src, "to_target_id": to.id, "rolls": len(rolls)}
+    else:
+        n = int(count or 0)
+        have = sum(1 for r in rolls if r["gacha_prize_id"] == prize_id)
+        if n < 1 or n > have:
+            _bad(f"移せる個数は 1〜{have} です")
+        await _exhaust_check(db, gs, to.id, prize_id, draw)
+        take, out = n, []
+        for r in reversed(rolls):
+            if take and r["gacha_prize_id"] == prize_id:
+                take -= 1
+                continue
+            out.append(r)
+        await _rewrite(db, draw, list(reversed(out)))
+        nxt = await roll_store.max_roll_number(db, gs.id, to.id)
+        moved = await roll_store.write_draw(db, gacha_set_id=gs.id, target_id=to.id, kind="transfer", created_at=draw.created_at,
+                                            rolls=[dict(gacha_prize_id=prize_id, roll_number=nxt + 1 + k, is_pity=False, is_free_draw=False,
+                                                        is_comp=False, pt_spent=0) for k in range(n)])
+        detail = {"from_target_id": src, "to_target_id": to.id, "prize_id": prize_id, "count": n, "new_draw_id": moved.id}
+    await _log(db, pid, user_id, "transfer", draw, detail, target_id=src)
+    await db.flush()
+    await _resync_distribution(db, pid, src)
+    from app.services.gacha_engine import sync_target_distribution  # noqa: F401（受け取りの配布は作り直しで合わせる）
+    await _ensure_distribution(db, pid, to.id, gs.id)
+    await _resync_distribution(db, pid, to.id)
+    return draw
+
+
+async def _ensure_distribution(db: AsyncSession, pid: int, target_id: int, gacha_set_id: int) -> None:
+    d = await db.scalar(select(Distribution).where(Distribution.target_id == target_id, Distribution.project_id == pid))
+    if d is None:
+        import secrets
+        db.add(Distribution(project_id=pid, target_id=target_id, gacha_set_id=gacha_set_id,
+                            download_token=secrets.token_urlsafe(32), file_ids=[]))
+        await db.flush()
+
+
+async def convert(db: AsyncSession, pid: int, ref: str, user_id: int, from_prize_id: int, to_prize_id: int, count: int) -> GachaDraw:
+    """景品を別の景品に替える（後ろから count 個）。在庫は替えた分だけ動く。"""
+    draw, roll, gs = await resolve(db, pid, ref)
+    if draw is not None and draw.voided_at is not None:
+        _bad("取り消した記録は直せません。先に戻してください", status.HTTP_409_CONFLICT)
+    if from_prize_id == to_prize_id:
+        _bad("同じ景品です")
+    await _prize_in_set(db, gs, from_prize_id)
+    await _prize_in_set(db, gs, to_prize_id)
+    draw = await to_compact(db, draw, roll)
+    rolls = [_as_dict(r) for r in roll_store.expand(draw)]
+    have = sum(1 for r in rolls if r["gacha_prize_id"] == from_prize_id)
+    if count < 1 or count > have:
+        _bad(f"替えられる個数は 1〜{have} です")
+    await _exhaust_check(db, gs, draw.target_id, to_prize_id, draw)
+    if gs.is_exhaustible and count > 1:
+        _bad("引切型では同じ景品は 1 個までです")
+    await _stock(db, Counter({to_prize_id: count}), -1)
+    await _stock(db, Counter({from_prize_id: count}), +1)
+    left = count
+    for r in reversed(rolls):
+        if left and r["gacha_prize_id"] == from_prize_id:
+            r["gacha_prize_id"] = to_prize_id
+            left -= 1
+    await _rewrite(db, draw, rolls)
+    await _log(db, pid, user_id, "convert", draw, {"from_prize_id": from_prize_id, "to_prize_id": to_prize_id, "count": count})
+    await db.flush()
+    await _resync_distribution(db, pid, draw.target_id)
+    return draw
+
+
+async def detail(db: AsyncSession, pid: int, ref: str) -> dict:
+    """1 回の引きの中身（景品ごとの個数）と操作の記録。"""
+    from sqlalchemy.orm import selectinload
+    from app.models.user import User
+    draw, roll, gs = await resolve(db, pid, ref)
+    rolls = roll_store.expand(draw) if draw is not None and draw.seq is not None else await current_rolls(db, draw, roll)
+    tid = draw.target_id if draw is not None else roll.target_id
+    t = await db.get(Target, tid)
+    prizes = {p.id: p for p in (await db.scalars(select(GachaPrize).options(selectinload(GachaPrize.tag)).where(GachaPrize.gacha_set_id == gs.id))).all()}
+    c, pity = Counter(), Counter()
+    order: List[int] = []
+    for r in rolls:
+        if r.gacha_prize_id not in c:
+            order.append(r.gacha_prize_id)
+        c[r.gacha_prize_id] += 1
+        if r.is_pity:
+            pity[r.gacha_prize_id] += 1
+    items = []
+    for p_id in order:
+        p = prizes.get(p_id)
+        items.append({"prize_id": p_id, "prize_name": p.name if p else None, "is_lose": bool(p and p.is_lose),
+                      "tag": {"name": p.tag.name, "color": p.tag.color, "sort_order": p.tag.sort_order} if p and p.tag else None,
+                      "count": c[p_id], "pity_count": pity[p_id]})
+    logs = []
+    if draw is not None:
+        rows = (await db.execute(select(GachaDrawLog, User.username).outerjoin(User, User.id == GachaDrawLog.user_id)
+                                 .where(GachaDrawLog.draw_id == draw.id).order_by(GachaDrawLog.id))).all()
+        logs = [{"action": g.action, "detail": g.detail, "by": name, "at": g.created_at.isoformat() if g.created_at else None} for g, name in rows]
+    from app.services import discord_bot
+    can_resend = False
+    if discord_bot.enabled() and t is not None and t.listener_id:
+        from app.models.listener import Listener
+        lis = await db.get(Listener, t.listener_id)
+        can_resend = bool(lis and lis.discord_channel_id)
+    at = draw.created_at if draw is not None else roll.rolled_at
+    return {
+        "ref": f"d{draw.id}" if draw is not None else f"r{roll.id}",
+        "gacha_set_id": gs.id, "gacha_set_name": gs.name, "draw_mode": gs.draw_mode,
+        "target_id": tid, "target_name": (t.archived_name if t and t.is_archived and t.archived_name else t.name) if t else None,
+        "at": at.isoformat() if at else None,
+        "kind": draw.kind if draw is not None else None,
+        "voided": bool(draw is not None and draw.voided_at is not None),
+        "rolls": len(rolls), "pt_spent": sum(r.pt_spent for r in rolls),
+        "items": items,
+        "prizes": [{"id": p.id, "name": p.name, "is_lose": p.is_lose} for p in sorted(prizes.values(), key=lambda x: -(x.weight or 0))],
+        "logs": logs,
+        "can_resend": can_resend,
+    }
+
+
+def message_for(d: dict) -> dict:
+    """再送信の本文（回した時と同じ形）。"""
+    results = []
+    for it in d["items"]:
+        for k in range(it["count"]):
+            results.append({"prize_name": it["prize_name"], "is_lose": it["is_lose"], "tag": it["tag"], "is_pity": k < it["pity_count"]})
+    return {"results": results, "pt_spent": d["pt_spent"], "gacha_set_name": d["gacha_set_name"], "target_name": d["target_name"]}

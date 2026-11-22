@@ -3,6 +3,7 @@ import { computed, onMounted, ref, watch } from 'vue'
 import { useWide } from '../../composables/wide.ts'
 import Icon from '../Icon.vue'
 import Rarity from '../Rarity.vue'
+import DrawSheet from './DrawSheet.vue'
 import { api, type GachaSet, type HistoryItem, type HistoryQuery, type PrizeTag } from '../../api/index.ts'
 import { downloadText, historyCsv, summarize, toCsv, type Row } from '../../domain/summary.ts'
 import { toast } from '../../toast.ts'
@@ -28,6 +29,7 @@ const page = ref(1)
 const pages = ref(0)
 const busy = ref(false)
 const all = ref<HistoryItem[] | null>(null)
+const sheet = ref<InstanceType<typeof DrawSheet>>()
 
 onMounted(async () => {
   try { [sets.value, tags.value] = await Promise.all([api.listSets(props.pid), api.listTags(props.pid)]) } catch { /* 名前とレアリティが出ないだけ */ }
@@ -59,7 +61,8 @@ function toggleSet(id: number) { setIds.value = setIds.value.includes(id) ? setI
 async function load(more = false) {
   busy.value = true
   try {
-    const r = await api.history(props.pid, { ...query(), page: more ? page.value + 1 : 1, page_size: 50 })
+    // 一覧は取り消した回も印つきで出す（直す・戻すため）。集計と CSV は出さない側
+    const r = await api.history(props.pid, { ...query(), include_voided: true, page: more ? page.value + 1 : 1, page_size: 50 })
     items.value = more ? [...(items.value ?? []), ...r.items] : r.items
     total.value = r.total; page.value = r.page; pages.value = r.pages
   } catch (e) { toast(errText(e, '履歴を読めませんでした')); items.value ??= [] } finally { busy.value = false }
@@ -118,24 +121,27 @@ const csv = (kind: 'listener' | 'rows') => downloadText(`${props.projectName}-${
             <caption class="sr-only">履歴</caption>
             <thead><tr><th scope="col">日時</th><th scope="col">メンバー</th><th scope="col">ガチャ</th><th scope="col">レアリティ</th><th scope="col">景品</th><th scope="col"><span class="sr-only">印</span></th></tr></thead>
             <tbody>
-              <tr v-for="h in items" :key="h.id">
+              <tr v-for="h in items" :key="h.id" :class="{ void: h.voided }">
                 <td class="num"><time :datetime="h.rolled_at">{{ timeText(h.rolled_at) }}</time></td>
                 <td class="cut" :title="h.target_name ?? undefined">{{ h.target_name }}<span v-if="h.target_archived" class="badge arc">アーカイブ</span></td>
                 <td class="cut" :title="h.gacha_set_name ?? undefined">{{ h.gacha_set_name }}</td>
                 <td><Rarity :name="tagOf(h)?.name" :color="tagOf(h)?.color" /></td>
                 <td class="nm" :class="{ muted: h.is_lose }" :title="h.prize_name ?? undefined">{{ h.prize_name }}</td>
-                <td><span v-if="h.is_lose" class="badge">ハズレ</span><span v-if="h.is_pity" class="badge">天井</span></td>
+                <td class="marks"><span v-if="h.voided" class="badge">取り消し</span><span v-if="h.is_lose" class="badge">ハズレ</span><span v-if="h.is_pity" class="badge">天井</span>
+                  <button v-if="h.draw_ref" class="btn icon quiet fix" type="button" :aria-label="`${h.target_name ?? ''}の${h.prize_name ?? ''}の回を直す`" @click="sheet?.open(h.draw_ref)"><Icon name="edit" size="sm" /></button></td>
               </tr>
             </tbody>
           </table>
         </div>
         <ul v-else class="list">
-          <li v-for="h in items" :key="h.id" class="item">
+          <li v-for="h in items" :key="h.id" class="item" :class="{ void: h.voided }">
             <span class="rar"><Rarity :name="tagOf(h)?.name" :color="tagOf(h)?.color" /></span>
             <span class="grow"><span class="title" :class="{ muted: h.is_lose }">{{ h.prize_name }}</span>
               <span class="sub num"><time :datetime="h.rolled_at">{{ timeText(h.rolled_at) }}</time> · {{ h.target_name }}<span v-if="h.target_archived" class="badge arc">アーカイブ</span> · {{ h.gacha_set_name }}</span></span>
+            <span v-if="h.voided" class="badge">取り消し</span>
             <span v-if="h.is_lose" class="badge">ハズレ</span>
             <span v-if="h.is_pity" class="badge">天井</span>
+            <button v-if="h.draw_ref" class="btn icon quiet fix" type="button" :aria-label="`${h.target_name ?? ''}の${h.prize_name ?? ''}の回を直す`" @click="sheet?.open(h.draw_ref)"><Icon name="edit" size="sm" /></button>
           </li>
         </ul>
         <button v-if="page < pages" class="btn block" type="button" :disabled="busy" @click="load(true)">もっと見る</button>
@@ -176,6 +182,7 @@ const csv = (kind: 'listener' | 'rows') => downloadText(`${props.projectName}-${
         </div>
       </template>
     </div>
+    <DrawSheet ref="sheet" :pid="pid" @changed="all = null; load()" />
     <footer v-if="wide && items?.length && view === 'list'" class="statusbar num" aria-label="履歴の状態"><span>{{ num(total) }} 件</span><span v-if="filtered">絞り込み中</span></footer>
   </section>
 </template>
@@ -186,6 +193,10 @@ const csv = (kind: 'listener' | 'rows') => downloadText(`${props.projectName}-${
 .dates { display: flex; align-items: center; gap: var(--space-1); }
 .dates input { min-width: 0; }
 .arc { margin-left: var(--space-1); }
+.void td, .void .title { color: var(--color-muted-foreground); }
+.void .nm, .void .title { text-decoration: line-through; }
+.marks { white-space: nowrap; text-align: right; }
+.fix { margin-left: var(--space-1); }
 .inner { gap: var(--space-2); }
 .sk { display: block; height: 16px; width: 70%; }
 .rar { width: 56px; flex: none; }
