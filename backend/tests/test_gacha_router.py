@@ -203,7 +203,7 @@ async def test_add_prize_without_file_rejected_api(
     test_project: Project,
     test_gacha_set: GachaSet
 ):
-    """名前だけの非はずれ景品は登録を拒否する（受け取りページに表示されないため）"""
+    """名前だけの当たり景品は「仮置き」として作れる（2026-11-22 利用者決定。以前は 400 で断っていた）"""
     response = await client.post(
         f"/api/projects/{test_project.id}/gacha-sets/{test_gacha_set.id}/prizes",
         json={
@@ -214,8 +214,8 @@ async def test_add_prize_without_file_rejected_api(
         headers={"Authorization": f"Bearer {test_user_token}"},
     )
 
-    assert response.status_code == 400
-    assert "ファイルを紐付け" in response.json()["detail"]
+    assert response.status_code == 201
+    assert response.json()["is_pending"] is True
 
 
 @pytest.mark.asyncio
@@ -225,7 +225,7 @@ async def test_update_prize_cannot_become_fileless_normal_prize(
     test_project: Project,
     test_gacha_set: GachaSet
 ):
-    """はずれ景品をファイル無しの非はずれへ変更することも拒否する"""
+    """はずれ景品をファイル無しの当たりへ変えると仮置きになる（2026-11-22 利用者決定。以前は 400）"""
     add = await client.post(
         f"/api/projects/{test_project.id}/gacha-sets/{test_gacha_set.id}/prizes",
         json={"name": "Lose", "weight": 90, "is_lose": True, "lose_message": "miss"},
@@ -240,8 +240,8 @@ async def test_update_prize_cannot_become_fileless_normal_prize(
         headers={"Authorization": f"Bearer {test_user_token}"},
     )
 
-    assert response.status_code == 400
-    assert "ファイルを紐付け" in response.json()["detail"]
+    assert response.status_code == 200
+    assert response.json()["is_pending"] is True
 
 
 # ============== Gacha Roll Router Tests ==============

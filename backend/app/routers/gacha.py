@@ -99,6 +99,7 @@ def _build_prize_response(p, calculated_probability: Optional[float] = None) -> 
         created_at=p.created_at,
         file=file_dict,
         calculated_probability=calculated_probability,
+        is_pending=bool(getattr(p, "is_pending", False)),
     )
 
 
@@ -603,14 +604,7 @@ async def add_prize(
             detail="この操作にはプロジェクトオーナー権限が必要です"
         )
 
-    # 名前のみの非はずれ景品は受け取りページに表示されないため登録を拒否する
-    # （はずれ景品はファイル不要）
-    if not prize_data.is_lose and prize_data.file_id is None:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="はずれ景品以外にはファイルを紐付けてください（名前のみの景品は受け取りページに表示されません）",
-        )
-
+    # ファイル無しの当たり景品は「仮置き」として作る（受け取りページでは名前と「準備中」。後からファイルを設定する）
     prize = await add_gacha_prize(
         db=db,
         gacha_set_id=gacha_set_id,
@@ -674,15 +668,23 @@ async def update_prize(
     gacha_set = await get_gacha_set_by_id(db, gacha_set_id, project_id)
     if not gacha_set:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="ガチャセットが見つかりません")
-    if gacha_set._roll_count:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="既にガチャ実行履歴があるため景品を編集できません"
-        )
-
     prize = await db.get(GachaPrize, prize_id)
     if not prize or prize.gacha_set_id != gacha_set_id:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="景品が見つかりません")
+
+    sent = {k for k in prize_data.model_fields_set if getattr(prize_data, k) is not None or k in ("file_id", "tag_id")}
+    if gacha_set._roll_count:
+        # 引いた後も、ファイル未設定の当たり景品にファイルを設定することだけはできる（仮置きの仕上げ。
+        # 先に引いた人の受け取りページにも同じリンクで出る）。それ以外は今まで通り断る
+        attach_only = (
+            sent == {"file_id"} and prize_data.file_id is not None
+            and not prize.is_lose and prize.file_id is None
+        )
+        if not attach_only:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="既にガチャ実行履歴があるため景品を編集できません"
+            )
 
     if prize_data.name is not None:
         prize.name = prize_data.name
@@ -697,18 +699,38 @@ async def update_prize(
     if prize_data.point_value is not None:
         prize.point_value = prize_data.point_value
     if prize_data.file_id is not None:
+        from app.models.file import File as _File
+        f = await db.get(_File, prize_data.file_id)
+        owner = await db.scalar(select(Project.created_by).where(Project.id == project_id))
+        if f is None or f.owner_id != owner:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="ファイルが見つかりません")
+        was_pending_after_rolls = bool(gacha_set._roll_count) and prize.file_id is None
         prize.file_id = prize_data.file_id
+        if was_pending_after_rolls:
+            # 先に引いた人の配布（Distribution.file_ids）にも入れる。受け取りページは記録から作るので、同じリンクで出る
+            from app.services import roll_store as _rs
+            from app.services.draw_edit import _resync_distribution
+            L = _rs.lines(cols=("target_id", "gacha_prize_id"))
+            winners = sorted(set((await db.execute(
+                select(L.c.target_id).where(L.c.gacha_prize_id == prize.id))).scalars().all()))
+            await db.flush()
+            for tid in winners:
+                await _resync_distribution(db, project_id, tid)
+    elif 'file_id' in prize_data.model_fields_set and not prize.is_lose:
+        # ファイルを外すと仮置きに戻る
+        prize.file_id = None
+        prize.is_placeholder = True
     if prize_data.tag_id is not None:
         prize.tag_id = prize_data.tag_id
     elif 'tag_id' in prize_data.model_fields_set:
         prize.tag_id = None
 
-    # 更新後の最終状態でも「非はずれ × ファイル無し」は作らせない
-    if not prize.is_lose and prize.file_id is None:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="はずれ景品以外にはファイルを紐付けてください（名前のみの景品は受け取りページに表示されません）",
-        )
+    if prize.is_lose:
+        prize.file_id = None
+        prize.is_placeholder = False
+    elif prize.file_id is None and 'is_lose' in sent:
+        # ハズレから当たりに変えてファイルが無いときは仮置き
+        prize.is_placeholder = True
 
     await db.commit()
     await db.refresh(prize)
@@ -1090,7 +1112,7 @@ async def choose_gacha_pity_grant(
         db=db,
         target_id=grant.target_id,
         project_id=project_id,
-        file_ids=[grant.prize.file_id],
+        file_ids=[grant.prize.file_id] if grant.prize.file_id is not None else [],
         gacha_set_id=gacha_set_id,
     )
     return GachaPityGrantChooseResponse(

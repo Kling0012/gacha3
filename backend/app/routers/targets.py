@@ -19,6 +19,7 @@ from app.schemas.target import (
     TargetDLPageResponse,
     TargetDLFileResponse,
     TargetDLTextEntryResponse,
+    TargetDLPendingResponse,
     CommonFileAdd,
     CommonFileRemove,
 )
@@ -341,16 +342,22 @@ async def get_target_dl_page(
         for t in data.get("common_text_entries", [])
     ]
 
+    pending_entries = [
+        TargetDLPendingResponse(**{k: t.get(k) for k in TargetDLPendingResponse.model_fields})
+        for t in data.get("pending_entries", [])
+    ]
+
     return TargetDLPageResponse(
         target_name=data["target_name"],
         is_archived=data["is_archived"],
         files=files,
         text_entries=text_entries,
+        pending_entries=pending_entries,
         common_files=common_files,
         common_text_entries=common_text_entries,
         total_files=data["total_files"],
         total_size=data["total_size"],
-        rates=await _rates_for(db, {x.gacha_set_id for x in files + text_entries if x.gacha_set_id}),
+        rates=await _rates_for(db, {x.gacha_set_id for x in files + text_entries + pending_entries if x.gacha_set_id}),
     )
 
 

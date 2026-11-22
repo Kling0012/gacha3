@@ -47,6 +47,7 @@ class GachaPrizeResponse(GachaPrizeBase):
     created_at: datetime
     file: Optional[dict] = None
     calculated_probability: Optional[float] = None  # 計算後の実際の確率（%）
+    is_pending: bool = False  # 仮置きのまま（ファイル未設定）
 
     class Config:
         from_attributes = True
