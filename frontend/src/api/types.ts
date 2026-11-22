@@ -181,14 +181,17 @@ export interface Api {
   archivePerson(id: number): Promise<void>
   restorePerson(id: number): Promise<void>
   /** GET /api/dl-all/{token}（ログイン不要） */ personLinks(token: string): Promise<{ name: string; streamer_name: string | null; links: MyLink[] }>
-  // Discord の Bot（#113〜#116）
-  discordState(pid: number): Promise<DiscordState>
-  discordLink(code: string, state: string): Promise<{ project_id: number; guild: { id: string; name: string } }>
-  discordUnlink(pid: number): Promise<void>
-  discordChannels(pid: number): Promise<DiscordChannels>
-  saveDiscordSettings(pid: number, body: { category_ids: string[] }): Promise<void>
-  /** 既存のリスナーの送り先。null = 外す（チャンネルは消さない） */
+  // Discord の Bot（#113〜#116）。配信者に 1 つ（/api/discord…、2026-11-22）
+  /** 引数は古い呼び手（参加者タブ）のためだけ。使わない */
+  discordState(_pid?: number): Promise<DiscordState>
+  discordLink(code: string, state: string): Promise<{ project_id: number | null; guild: { id: string; name: string } }>
+  discordUnlink(): Promise<void>
+  discordChannels(): Promise<DiscordChannels>
+  saveDiscordSettings(body: { category_ids: string[] }): Promise<void>
+  /** 既存のリスナーの送り先（参加者の行から）。null = 外す（チャンネルは消さない） */
   linkTargetChannel(pid: number, tid: number, discord: DiscordForTarget | null): Promise<{ discord_channel_id: string | null }>
+  /** 人の詳細から送り先を付け替える・外す */
+  linkListenerChannel(lid: number, discord: DiscordForTarget | null): Promise<{ discord_channel_id: string | null }>
   /** PATCH /api/projects/{pid}/targets/{tid} */ renameTarget(pid: number, tid: number, name: string): Promise<Target>
   /** DELETE /api/projects/{pid}/targets/{tid}（アーカイブ。リンクは無効になる） */ archiveTarget(pid: number, tid: number): Promise<void>
   /** POST /api/projects/{pid}/targets/{tid}/rotate-token */ rotateToken(pid: number, tid: number): Promise<Target>
@@ -242,5 +245,6 @@ export interface Api {
 }
 
 export class ApiError extends Error {
-  constructor(public status: number, message: string) { super(message) }
+  status: number
+  constructor(status: number, message: string) { super(message); this.status = status }
 }

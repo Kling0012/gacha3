@@ -93,7 +93,7 @@ watch(() => props.sid, async () => {
     api.listPeople().then((ps) => (people.value = ps)).catch(() => (people.value = []))
     api.myProjects().then((ps) => (projectNames.value = new Map(ps.map((p) => [p.id, p.name])))).catch(() => {})
     g.value = s; targets.value = ts; tagOrder.value = new Map(tags.map((t) => [t.id, t.sort_order]))
-    api.discordState(props.pid).then((d) => (dstate.value = d)).catch(() => (dstate.value = null))
+    api.discordState().then((d) => (dstate.value = d)).catch(() => (dstate.value = null))
     await loadRecent()
   } catch (e) { loadErr.value = e }
 }, { immediate: true })
@@ -237,7 +237,7 @@ const lineHint = computed(() => [remaining.value != null ? `残り ${num(remaini
 
     <form v-if="g && g.prizes.length && g.status !== 'distributed'" id="draw-form" class="stack" novalidate @keydown.capture="keyed" @pointerdown.capture="viaKey = false" @submit.prevent="draw">
       <ListenerPicker v-model:query="name" v-model:selected="targetId" :items="pickItems" :busy="creating" :error="nameError" :hint="lineHint" inline @create="createListener">
-        <template #create><DiscordPick v-if="bot && !trial" v-model="dpick" :pid="pid" :can-create="!!dstate?.can_create" :name="name" compact /></template>
+        <template #create><DiscordPick v-if="bot && !trial" v-model="dpick" :can-create="!!dstate?.can_create" :name="name" compact /></template>
       </ListenerPicker>
 
       <fieldset v-if="g.comp_pt != null" class="seg" aria-label="引き方">

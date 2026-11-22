@@ -1,13 +1,13 @@
 <script setup lang="ts">
 // リスナーの Discord の送り先（#114）: 付けない（既定）／既存から選ぶ／新しく作る。
 // 作る場面（TargetsTab の追加・SetRun の新しいリスナー）とタブの行（既存のリスナー、current あり）で同じ物を使う。
-// Bot をつないだプロジェクトだけで出す。既存から選ぶでまだ選んでいないときは { channel_id: '' } を返す（作る側で止める）。
+// Bot をつないだ配信者だけに出す。既存から選ぶでまだ選んでいないときは { channel_id: '' } を返す（作る側で止める）。
 import { computed, ref, watch } from 'vue'
 import { api, type DiscordChannel, type DiscordForTarget } from '../../api/index.ts'
 import { errText } from './util.ts'
 
 // compact: 1 行に畳む（回す画面、D16）。開くと今と同じ 3 択
-const props = defineProps<{ pid: number; canCreate: boolean; name: string; current?: string | null; compact?: boolean }>()
+const props = defineProps<{ pid?: number; canCreate: boolean; name: string; current?: string | null; compact?: boolean }>()
 const model = defineModel<DiscordForTarget | null>({ default: null })
 const uid = `dp${Math.random().toString(36).slice(2, 8)}`
 const mode = ref<'none' | 'pick' | 'create'>(props.current ? 'pick' : 'none')
@@ -24,7 +24,7 @@ watch(model, (v) => { if (v == null) { mode.value = 'none'; picked.value = '' } 
 watch([mode, picked], async ([m, c]) => {
   model.value = m === 'none' ? null : m === 'create' ? { create: true } : { channel_id: c }
   if (m === 'pick' && chans.value == null) {
-    try { chans.value = (await api.discordChannels(props.pid)).channels } catch (e) { chans.value = []; loadErr.value = errText(e, 'チャンネルを読めませんでした') }
+    try { chans.value = (await api.discordChannels()).channels } catch (e) { chans.value = []; loadErr.value = errText(e, 'チャンネルを読めませんでした') }
   }
 }, { immediate: !!props.current })
 // カテゴリごと（カテゴリ無しは最後）。名前・カテゴリ名の部分一致で絞る
@@ -44,7 +44,7 @@ const groups = computed(() => {
 <template>
   <details v-if="compact" class="dfold">
     <summary><span>Discord</span><span class="val">{{ summary }}</span></summary>
-    <DiscordPick v-model="model" :pid="pid" :can-create="canCreate" :name="name" :current="current" />
+    <DiscordPick v-model="model" :can-create="canCreate" :name="name" :current="current" />
   </details>
   <fieldset v-else class="dpick">
     <legend class="small">Discord の送り先</legend>
@@ -54,7 +54,7 @@ const groups = computed(() => {
       <label :class="{ off: !canCreate }"><input v-model="mode" type="radio" :name="uid" value="create" :disabled="!canCreate" />新しく作る</label>
     </div>
     <p v-if="current && mode === 'none'" class="small muted">送らなくなります。Discord のチャンネルは消しません</p>
-    <p v-if="!canCreate" class="small muted">新しく作るには、プロジェクトの設定の Discord Bot でカテゴリを選んでください</p>
+    <p v-if="!canCreate" class="small muted">新しく作るには、Discord のページでカテゴリを選んでください</p>
     <template v-if="mode === 'pick'">
       <p v-if="loadErr" class="err" role="alert">{{ loadErr }}</p>
       <p v-else-if="chans == null" class="small muted" aria-live="polite">読み込み中…</p>
