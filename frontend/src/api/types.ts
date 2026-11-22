@@ -94,12 +94,19 @@ export interface Participation { target_id: number; project_id: number; project_
 /** 人の詳細（D1）。dl_url は人ごとの受け取りリンク（D2、全部のプロジェクト分） */
 export interface PersonDetail { id: number; name: string; is_archived: boolean; discord_channel_id: string | null; dl_url: string; share_url?: string | null; total_pt_spent: number; participations: Participation[] }
 // ---- Discord の Bot（#113〜#116）
-export interface DiscordState { enabled: boolean; guild: { id: string; name: string | null } | null; invite_url: string | null; can_create: boolean }
+/** つないだサーバー（配信者ごとに複数、2026-11-22） */
+export interface DiscordGuild { id: string; name: string | null; category_ids: string[]; can_create: boolean }
+/** guild・can_create は最初のサーバー（前の画面のため） */
+export interface DiscordState { enabled: boolean; guild: { id: string; name: string | null } | null; invite_url: string | null; can_create: boolean
+  guilds?: DiscordGuild[]; bot?: { online: boolean; user: string | null } | null; send_link?: boolean }
+/** Discord のページの送り先の一覧の 1 行 */
+export interface DiscordMember { id: number; name: string; channel_id: string | null; channel_name: string | null; guild_id: string | null; guild_name: string | null
+  last_sent_at: string | null; last_error: string | null }
 export interface DiscordChannel { id: string; name: string; parent_id: string | null; category: string | null }
 export interface DiscordChannels { guild: { id: string; name: string | null }; missing_permissions: string[] | null; channels: DiscordChannel[]; categories: { id: string; name: string; count: number }[]
   total: number; limit: number; per_category: number; category_ids: string[]; categories_full: boolean }
 /** リスナーを作るときの送り先。null = 付けない */
-export type DiscordForTarget = { channel_id: string } | { create: true }
+export type DiscordForTarget = { channel_id: string; guild_id?: string } | { create: true; guild_id?: string }
 
 // ---- 履歴（GET /api/projects/{pid}/gacha-history の 1 行。is_pity は仕様 3.1）
 export interface HistoryItem {
@@ -198,8 +205,13 @@ export interface Api {
   discordState(): Promise<DiscordState>
   discordLink(code: string, state: string): Promise<{ project_id: number | null; guild: { id: string; name: string } }>
   discordUnlink(): Promise<void>
-  discordChannels(): Promise<DiscordChannels>
-  saveDiscordSettings(body: { category_ids: string[] }): Promise<void>
+  discordChannels(guildId?: string): Promise<DiscordChannels>
+  saveDiscordSettings(body: { category_ids: string[]; guild_id?: string }): Promise<void>
+  /** DELETE /api/discord/guilds/{gid}: そのサーバーだけ外す */ discordUnlinkGuild(guildId: string): Promise<void>
+  /** PUT /api/discord/preferences */ saveDiscordPrefs(body: { send_link: boolean }): Promise<void>
+  /** GET /api/discord/members */ discordMembers(): Promise<DiscordMember[]>
+  /** PUT /api/discord/members/{lid} */ setMemberChannel(lid: number, discord: DiscordForTarget | null): Promise<void>
+  /** POST /api/discord/members/{lid}/test */ testMember(lid: number): Promise<{ ok: boolean; error: string | null }>
   /** 既存のリスナーの送り先（参加者の行から）。null = 外す（チャンネルは消さない） */
   linkTargetChannel(pid: number, tid: number, discord: DiscordForTarget | null): Promise<{ discord_channel_id: string | null }>
   /** PATCH /api/projects/{pid}/targets/{tid} */ renameTarget(pid: number, tid: number, name: string): Promise<Target>

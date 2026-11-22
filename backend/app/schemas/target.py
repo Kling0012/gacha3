@@ -12,6 +12,7 @@ class DiscordForTarget(BaseModel):
     """リスナーを作るときの送り先（#114）。既存のチャンネルを選ぶか、新しく作るか。付けないなら送らない。"""
     channel_id: Optional[str] = Field(None, max_length=32, pattern=r"^\d+$")
     create: bool = False
+    guild_id: Optional[str] = Field(None, max_length=32, pattern=r"^\d+$")  # 複数のサーバー（2026-11-22）。無ければ最初のサーバー
 
     @model_validator(mode="after")
     def one_of(self) -> "DiscordForTarget":

@@ -77,12 +77,13 @@ class ListenerCreate(BaseModel):
 async def create_listener(data: ListenerCreate, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
     """共通の名簿に人を足す（利用者 2026-11-22 16:29）。どのプロジェクトにも参加させない。同じ名前の人がいれば止める。"""
     await ensure_listener_name_free(db, user.id, data.name)  # チャンネルを作る前に確かめる
-    channel_id = None
+    channel_id = guild_id = None
     if data.discord is not None:
         from app.routers.discord_bot import channel_for
-        channel_id = await channel_for(user, data.name, data.discord)
+        channel_id, guild_id = await channel_for(db, user, data.name, data.discord)
     lis = await add_listener(db, user.id, data.name)
     lis.discord_channel_id = channel_id
+    lis.discord_guild_id = guild_id
     await db.commit()
     return {"id": lis.id, "name": lis.name, "is_archived": False, "discord_channel_id": lis.discord_channel_id,
             "project_ids": [], "total_pt_spent": 0}

@@ -83,7 +83,7 @@ async def test_disabled_without_settings(client, test_user_token, test_project, 
     monkeypatch.setattr(settings, "DISCORD_BOT_TOKEN", "")
     h = {"Authorization": f"Bearer {test_user_token}"}
     r = (await client.get(f"/api/projects/{test_project.id}/discord", headers=h)).json()
-    assert r == {"enabled": False, "guild": None, "invite_url": None, "can_create": False}
+    assert {k: r[k] for k in ("enabled", "guild", "invite_url", "can_create")} == {"enabled": False, "guild": None, "invite_url": None, "can_create": False}
     # 付けないなら今までどおり作れる
     t = (await client.post(f"/api/projects/{test_project.id}/targets", json={"name": "ふつう"}, headers=h)).json()
     assert t["discord_channel_id"] is None

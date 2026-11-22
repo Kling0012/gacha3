@@ -59,14 +59,14 @@ async def create_new_target(
             detail="この操作にはプロジェクトオーナー権限が必要です"
         )
 
-    channel_id = None
+    channel_id = guild_id = None
     if target_data.discord is not None:
         # 名前の重複を先に確かめる（作れないリスナーのためにチャンネルだけ残さない）
         if target_data.listener_id is None:
             from app.services.target import ensure_name_free
             await ensure_name_free(db, project_id, target_data.name)
         from app.routers.discord_bot import channel_for_new_target
-        channel_id = await channel_for_new_target(db, project_id, target_data.name, target_data.discord)
+        channel_id, guild_id = await channel_for_new_target(db, project_id, target_data.name, target_data.discord)
 
     target = await create_target(
         db=db,
@@ -77,6 +77,7 @@ async def create_new_target(
     lis = await db.get(Listener, target.listener_id) if target.listener_id else None
     if channel_id and lis is not None:
         lis.discord_channel_id = channel_id
+        lis.discord_guild_id = guild_id
         await db.commit()
         await db.refresh(target)
 

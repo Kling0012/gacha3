@@ -1,17 +1,19 @@
-"""Discord の Bot（#113〜#116）。配信者の特典配布用サーバーに Bot を招待し、リスナーごとに個人チャンネルを結び付ける。
+"""Discord の Bot（#113〜#116）。配信者の特典配布用サーバーに Bot を招待し、メンバーごとに個人チャンネルを結び付ける。
 
-D3（2026-11-21）: サーバーとカテゴリは配信者（users）に 1 つ、送り先は人（listeners）。
-口は配信者の /discord…（2026-11-22）。今までの /projects/{pid}/discord… は古い読み手のために残し、
-そのプロジェクトのオーナーの値を同じ中身で返す。
+サーバーは配信者ごとに複数（discord_guilds、2026-11-22 利用者「複数」）。カテゴリはサーバーごと、送り先は人（listeners）に
+チャンネルとそのサーバー。口は配信者の /discord…。guild_id を付けない古い口・古い画面は最初のサーバーを使う。
+今までの /projects/{pid}/discord… は古い読み手のために残し、そのプロジェクトのオーナーの値を同じ中身で返す。
 """
+import asyncio
 from typing import List, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import get_db
+from app.models.discord_guild import DiscordGuild
 from app.models.listener import Listener
 from app.models.project import Project
 from app.models.target import Target
@@ -19,6 +21,7 @@ from app.models.user import User
 from app.routers.auth import get_current_user
 from app.schemas.target import DiscordForTarget
 from app.services import discord_bot as bot
+from app.services import discord_guilds as guilds
 from app.services.project import is_project_owner
 
 router = APIRouter()
@@ -37,19 +40,14 @@ async def _owner(db: AsyncSession, p: Project) -> User:
     return await db.get(User, p.created_by)
 
 
-def _need_guild(u: User) -> str:
+async def _need_guild(db: AsyncSession, u: User, guild_id: Optional[str] = None) -> DiscordGuild:
     if not bot.enabled():
         raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="Discord の Bot は準備中です")
-    if not u.discord_guild_id:
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="先に Bot をサーバーに招待してください")
-    return u.discord_guild_id
-
-
-async def _clear_channels(db: AsyncSession, owner_id: int) -> None:
-    """サーバーを替えた・外したら、その配信者の人の送り先を外す（チャンネル自体は消さない）。"""
-    for lis in (await db.scalars(select(Listener).where(Listener.owner_id == owner_id))).all():
-        lis.discord_channel_id = None
-        lis.discord_last_error = None
+    g = await guilds.find(db, u, guild_id)
+    if g is None:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT,
+                            detail="先に Bot をサーバーに招待してください" if guild_id is None else "このサーバーはつないでいません")
+    return g
 
 
 async def _target(db: AsyncSession, pid: int, tid: int) -> Target:
@@ -61,91 +59,107 @@ async def _target(db: AsyncSession, pid: int, tid: int) -> Target:
 
 # ---- 中身（配信者 u の値）。新しい口も古い口もここを通る
 
-def _state_out(u: User, project_id: Optional[int]) -> dict:
-    """招待の権限は最小（見る・送る・埋め込み・添付）。カテゴリを選んだ（新しく作るを使う）ときだけ管理の権限を足す。"""
+async def _state_out(db: AsyncSession, u: User, project_id: Optional[int]) -> dict:
+    """招待の権限は最小（見る・送る・埋め込み・添付）。カテゴリを選んだサーバーがあれば管理の権限を足す。
+    guild・can_create は前の画面のため（最初のサーバー）。"""
     on = bot.enabled()
+    gs = await guilds.guilds_of(db, u) if on or u.discord_guild_id else []
+    await db.commit()
+    out_gs = [{"id": g.guild_id, "name": g.name, "category_ids": g.category_ids or [], "can_create": bool(on and g.category_ids)} for g in gs]
+    gw = None
+    if on:
+        from app.discord_gateway import read_status
+        st = await read_status()
+        gw = {"online": bool(st and st.get("state") == "online"), "user": (st or {}).get("user")}
     return {
         "enabled": on,
-        "guild": {"id": u.discord_guild_id, "name": u.discord_guild_name} if u.discord_guild_id else None,
-        "invite_url": bot.invite_url(project_id, u.id, bool(u.discord_category_ids)) if on else None,
-        # リスナーを作るときの 3 択用: 「新しく作る」を出せるか
-        "can_create": bool(on and u.discord_guild_id and u.discord_category_ids),
+        "guilds": out_gs,
+        "guild": {"id": out_gs[0]["id"], "name": out_gs[0]["name"]} if out_gs else None,
+        "invite_url": bot.invite_url(project_id, u.id, any(g.category_ids for g in gs)) if on else None,
+        "can_create": bool(out_gs and out_gs[0]["can_create"]),
+        "bot": gw,
+        "send_link": u.discord_send_link is not False,
     }
 
 
-async def _unlink(db: AsyncSession, u: User) -> Response:
-    u.discord_guild_id = u.discord_guild_name = None
-    u.discord_category_ids = None
-    await _clear_channels(db, u.id)
+async def _unlink_all(db: AsyncSession, u: User) -> Response:
+    gs = await guilds.guilds_of(db, u)
+    for g in gs:
+        await guilds.remove(db, u, g, only_one=True)
     await db.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
-async def _channels(u: User) -> dict:
+async def _channels(db: AsyncSession, u: User, guild_id: Optional[str]) -> dict:
     """サーバーのテキストチャンネル（カテゴリごと）と、カテゴリの埋まり具合・Bot の足りない権限。"""
-    gid = _need_guild(u)
-    st, chans, cats = await bot.list_channels(gid)
+    g = await _need_guild(db, u, guild_id)
+    await db.commit()
+    st, chans, cats = await bot.list_channels(g.guild_id)
     if st != 200:
         raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=bot.reason(st))
-    total = await bot.count_all(gid)
+    total = await bot.count_all(g.guild_id)
+    ids = g.category_ids or []
     return {
-        "guild": {"id": gid, "name": u.discord_guild_name},
-        "missing_permissions": await bot.missing_permissions(gid, for_create=bool(u.discord_category_ids)),
+        "guild": {"id": g.guild_id, "name": g.name},
+        "missing_permissions": await bot.missing_permissions(g.guild_id, for_create=bool(ids)),
         "channels": chans,
         "categories": [{"id": k, "name": v, "count": sum(1 for c in chans if c["parent_id"] == k)} for k, v in cats.items()],
         "total": total, "limit": bot.PER_GUILD, "per_category": bot.PER_CATEGORY,
-        "category_ids": u.discord_category_ids or [],
-        "categories_full": bool(u.discord_category_ids) and all(sum(1 for c in chans if c["parent_id"] == x) >= bot.PER_CATEGORY for x in u.discord_category_ids),
+        "category_ids": ids,
+        "categories_full": bool(ids) and all(sum(1 for c in chans if c["parent_id"] == x) >= bot.PER_CATEGORY for x in ids),
     }
 
 
 class SettingsBody(BaseModel):
     category_ids: List[str] = Field(default_factory=list, max_length=20)  # 上から順に使う
+    guild_id: Optional[str] = Field(None, max_length=32, pattern=r"^\d+$")
 
 
 async def _save_settings(db: AsyncSession, u: User, data: SettingsBody) -> dict:
-    gid = _need_guild(u)
+    g = await _need_guild(db, u, data.guild_id)
     ids = list(dict.fromkeys(data.category_ids))
     if ids:
-        st, _, cats = await bot.list_channels(gid)
+        st, _, cats = await bot.list_channels(g.guild_id)
         if st != 200:
             raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=bot.reason(st))
         if any(not x.isdigit() or x not in cats for x in ids):
             raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="このサーバーのカテゴリを選んでください")
-    u.discord_category_ids = ids or None
+    g.category_ids = ids or None
+    if u.discord_guild_id == g.guild_id:  # 前の形の列も合わせておく（前の版に戻したとき同じ値）
+        u.discord_category_ids = g.category_ids
     await db.commit()
     return {"category_ids": ids}
 
 
-async def channel_for(u: User, name: str, opt: DiscordForTarget) -> str:
-    """人の送り先を決める。既存はこのサーバーのテキストチャンネルか確かめ、新しくは選んだカテゴリに作る（#116）。"""
-    gid = _need_guild(u)
+async def channel_for(db: AsyncSession, u: User, name: str, opt: DiscordForTarget) -> tuple[str, str]:
+    """人の送り先を決める: (チャンネル, サーバー)。既存はそのサーバーのテキストチャンネルか確かめ、新しくは選んだカテゴリに作る（#116）。"""
+    g = await _need_guild(db, u, opt.guild_id)
     if opt.channel_id:
-        st, chans, _ = await bot.list_channels(gid)
+        st, chans, _ = await bot.list_channels(g.guild_id)
         if st != 200:
             raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=bot.reason(st))
         if opt.channel_id not in {c["id"] for c in chans}:
             raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="このサーバーのテキストチャンネルを選んでください")
-        return opt.channel_id
-    if not u.discord_category_ids:
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Discord の設定で、チャンネルを作るカテゴリを選んでください")
+        return opt.channel_id, g.guild_id
+    if not g.category_ids:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Discord のページで、チャンネルを作るカテゴリを選んでください")
     try:
-        ch = await bot.create_personal_channel(gid, u.discord_category_ids, name)
+        ch = await bot.create_personal_channel(g.guild_id, g.category_ids, name)
     except bot.CreateError as e:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=e.message)
-    return ch["id"]
+    return ch["id"], g.guild_id
 
 
 class TargetDiscordBody(BaseModel):
-    """既存のリスナーの送り先（参加者の行、#114）。null = 外す（チャンネル自体は消さない）。"""
+    """既存のメンバーの送り先。null = 外す（チャンネル自体は消さない）。"""
     discord: Optional[DiscordForTarget] = None
 
 
 async def _set_listener_channel(db: AsyncSession, u: User, lis: Listener, data: TargetDiscordBody) -> None:
     if data.discord is None:
-        lis.discord_channel_id = None
+        lis.discord_channel_id = lis.discord_guild_id = None
     else:
-        lis.discord_channel_id = await channel_for(u, lis.name, data.discord)
+        lis.discord_channel_id, lis.discord_guild_id = await channel_for(db, u, lis.name, data.discord)
     lis.discord_last_error = None
     await db.commit()
 
@@ -153,23 +167,115 @@ async def _set_listener_channel(db: AsyncSession, u: User, lis: Listener, data: 
 # ---- 配信者の口（2026-11-22）
 
 @router.get("/discord")
-async def get_discord_mine(user: User = Depends(get_current_user)):
-    return _state_out(user, None)
+async def get_discord_mine(user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    return await _state_out(db, user, None)
 
 
 @router.delete("/discord", status_code=status.HTTP_204_NO_CONTENT)
-async def unlink_guild_mine(user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
-    return await _unlink(db, user)
+async def unlink_all_mine(user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    return await _unlink_all(db, user)
+
+
+@router.delete("/discord/guilds/{guild_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def unlink_guild_mine(guild_id: str, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    gs = await guilds.guilds_of(db, user)
+    g = next((x for x in gs if x.guild_id == guild_id), None)
+    if g is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="このサーバーはつないでいません")
+    await guilds.remove(db, user, g, only_one=len(gs) == 1)
+    await db.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @router.get("/discord/channels")
-async def channels_mine(user: User = Depends(get_current_user)):
-    return await _channels(user)
+async def channels_mine(guild_id: Optional[str] = Query(None, max_length=32), user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    return await _channels(db, user, guild_id)
 
 
 @router.put("/discord/settings")
 async def save_settings_mine(data: SettingsBody, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
     return await _save_settings(db, user, data)
+
+
+class PrefsBody(BaseModel):
+    send_link: bool
+
+
+@router.put("/discord/preferences")
+async def save_prefs(data: PrefsBody, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    """送る中身（受け取りリンクを付けるか）。配信者ごと。"""
+    user.discord_send_link = data.send_link
+    await db.commit()
+    return {"send_link": data.send_link}
+
+
+@router.get("/discord/members")
+async def members(user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    """メンバーごとの送り先と、最後に送れた時刻・失敗の理由（届かなかった人に気付いて直すための一覧）。
+    チャンネルの名前はサーバーごとに 1 回だけ Discord に聞く。読めなければ名前は空。"""
+    gs = await guilds.guilds_of(db, user)
+    await db.commit()
+    people = (await db.scalars(select(Listener).where(Listener.owner_id == user.id, Listener.is_archived.is_(False)).order_by(Listener.name_key))).all()
+    names: dict[str, str] = {}
+    where: dict[str, str] = {}
+    if bot.enabled() and gs:
+        res = await asyncio.gather(*(bot.list_channels(g.guild_id) for g in gs))
+        for g, (st, chans, _) in zip(gs, res):
+            if st == 200:
+                for c in chans:
+                    names[c["id"]] = c["name"]
+                    where[c["id"]] = g.guild_id
+    gname = {g.guild_id: g.name for g in gs}
+    items = []
+    for p in people:
+        gid = p.discord_guild_id or (where.get(p.discord_channel_id) if p.discord_channel_id else None)
+        items.append({
+            "id": p.id, "name": p.name,
+            "channel_id": p.discord_channel_id, "channel_name": names.get(p.discord_channel_id) if p.discord_channel_id else None,
+            "guild_id": gid if p.discord_channel_id else None, "guild_name": gname.get(gid) if p.discord_channel_id else None,
+            "last_sent_at": p.discord_last_sent_at, "last_error": p.discord_last_error,
+        })
+    return {"items": items}
+
+
+async def _mine(db: AsyncSession, user: User, lid: int) -> Listener:
+    lis = await db.get(Listener, lid)
+    if lis is None or lis.owner_id != user.id:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="メンバーが見つかりません")
+    if lis.is_archived:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="アーカイブ済みのメンバーです")
+    return lis
+
+
+@router.put("/discord/members/{lid}")
+async def set_member_channel(lid: int, data: TargetDiscordBody, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    """送り先の付け替え・外す（Discord のページの一覧から）。"""
+    lis = await _mine(db, user, lid)
+    await _set_listener_channel(db, user, lis, data)
+    return {"id": lis.id, "channel_id": lis.discord_channel_id, "guild_id": lis.discord_guild_id}
+
+
+@router.post("/discord/members/{lid}/test")
+async def test_member(lid: int, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    """押した人が選んだメンバーのチャンネルに、テストの 1 通を送る。結果は一覧の時刻・失敗の理由に残る。"""
+    lis = await _mine(db, user, lid)
+    if not bot.enabled():
+        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="Discord の Bot は準備中です")
+    if not lis.discord_channel_id:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="送り先がありません")
+    st = await bot.post_message(lis.discord_channel_id, {
+        "content": f"{lis.name} さんへ: ガチャボックスからのテストです。ガチャの結果はここに届きます",
+        "allowed_mentions": {"parse": []},
+    })
+    from datetime import datetime, timezone
+    ok = 200 <= st < 300
+    if ok:
+        lis.discord_last_sent_at = datetime.now(timezone.utc)
+        lis.discord_last_error = None
+    else:
+        lis.discord_last_error = bot.reason(st)
+    await db.commit()
+    return {"ok": ok, "error": None if ok else lis.discord_last_error}
 
 
 class LinkBody(BaseModel):
@@ -179,7 +285,8 @@ class LinkBody(BaseModel):
 
 @router.post("/discord/link")
 async def link_guild(data: LinkBody, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
-    """招待から戻ってきた code を交換して、Discord が返したサーバーだけを結び付ける。
+    """招待から戻ってきた code を交換して、Discord が返したサーバーを足す（前につないだサーバーはそのまま）。
+    同じサーバーを招待し直したら名前だけ新しくする。
     state に p があるのは古いプロジェクトの画面から出した招待（そのプロジェクトのオーナーに付ける・project_id を返す）。"""
     st = bot.read_state(data.state)
     if not st or st.get("u") != user.id:
@@ -191,30 +298,32 @@ async def link_guild(data: LinkBody, user: User = Depends(get_current_user), db:
     g = await bot.exchange_code(data.code)
     if g is None:
         raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail="Discord でサーバーを確かめられませんでした。もう一度招待してください")
-    if u.discord_guild_id and u.discord_guild_id != g["id"]:
-        u.discord_category_ids = None
-        # 別のサーバーに替えたら、前のサーバーのチャンネルの結び付けは外す
-        await _clear_channels(db, u.id)
-    u.discord_guild_id, u.discord_guild_name = g["id"], g["name"]
+    row = await guilds.find(db, u, g["id"])
+    if row is None:
+        db.add(DiscordGuild(owner_id=u.id, guild_id=g["id"], name=g["name"]))
+    else:
+        row.name = g["name"]
+    if u.discord_guild_id == g["id"]:
+        u.discord_guild_name = g["name"]
     await db.commit()
     return {"project_id": p.id if p else None, "guild": g}
 
 
-# ---- 古い口（/projects/{pid}/…）。そのプロジェクトのオーナーの値を同じ中身で返す
+# ---- 古い口（/projects/{pid}/…）。そのプロジェクトのオーナーの最初のサーバーの値を同じ中身で返す
 
 @router.get("/projects/{pid}/discord")
 async def get_discord(pid: int, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
-    return _state_out(await _owner(db, await _project(db, user, pid)), pid)
+    return await _state_out(db, await _owner(db, await _project(db, user, pid)), pid)
 
 
 @router.delete("/projects/{pid}/discord", status_code=status.HTTP_204_NO_CONTENT)
 async def unlink_guild(pid: int, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
-    return await _unlink(db, await _owner(db, await _project(db, user, pid)))
+    return await _unlink_all(db, await _owner(db, await _project(db, user, pid)))
 
 
 @router.get("/projects/{pid}/discord/channels")
 async def channels(pid: int, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
-    return await _channels(await _owner(db, await _project(db, user, pid)))
+    return await _channels(db, await _owner(db, await _project(db, user, pid)), None)
 
 
 @router.put("/projects/{pid}/discord/settings")
@@ -222,12 +331,12 @@ async def save_settings(pid: int, data: SettingsBody, user: User = Depends(get_c
     return await _save_settings(db, await _owner(db, await _project(db, user, pid)), data)
 
 
-async def channel_for_new_target(db: AsyncSession, pid: int, name: str, opt: DiscordForTarget) -> str:
-    """リスナーを作る前に送り先を決める（targets の作成から）。"""
+async def channel_for_new_target(db: AsyncSession, pid: int, name: str, opt: DiscordForTarget) -> tuple[str, str]:
+    """メンバーを作る前に送り先を決める（targets の作成から）。"""
     p = await db.get(Project, pid)
     if p is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="プロジェクトが見つかりません")
-    return await channel_for(await _owner(db, p), name, opt)
+    return await channel_for(db, await _owner(db, p), name, opt)
 
 
 @router.put("/projects/{pid}/targets/{tid}/discord-channel")

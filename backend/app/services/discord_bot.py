@@ -238,8 +238,9 @@ async def create_personal_channel(guild_id: str, category_ids: list, listener_na
     return {"id": str(ch["id"]), "name": ch.get("name", name)}
 
 
-async def send_if_set(project_id: int, target_id: int, payload: dict) -> None:
-    """回した後（応答の後）: 送り先があれば送る。結果はリスナーに記録。チャンネルは作らない。"""
+async def send_if_set(project_id: int, target_id: int, payload: dict, payload_no_link: Optional[dict] = None) -> None:
+    """回した後（応答の後）: 送り先があれば送る。結果はメンバーに記録。チャンネルは作らない。
+    配信者がリンクを付けない設定なら payload_no_link を送る。サーバーをつないでいなければ送らない。"""
     from app.database import async_session_maker
     from app.models.listener import Listener
     from app.models.project import Project
@@ -253,7 +254,12 @@ async def send_if_set(project_id: int, target_id: int, payload: dict) -> None:
             return
         u = await db.get(User, p.created_by)
         lis = await db.get(Listener, t.listener_id)
-        if u is None or lis is None or not u.discord_guild_id or not lis.discord_channel_id:
+        if u is None or lis is None or not lis.discord_channel_id:
             return
+        from app.services.discord_guilds import guilds_of
+        if not await guilds_of(db, u):
+            return
+        await db.commit()
         lid, cid = lis.id, lis.discord_channel_id
-    await send_and_record(lid, cid, payload)
+        body = payload_no_link if (u.discord_send_link is False and payload_no_link is not None) else payload
+    await send_and_record(lid, cid, body)
