@@ -11,6 +11,7 @@ import Rarity from '../../components/Rarity.vue'
 import LoadError from '../../components/account/LoadError.vue'
 import { api, type GachaProgress, type GachaSet, type HistoryItem, type RollBody, type RollResponse, type Target, type Person } from '../../api/index.ts'
 import { costForRolls } from '../../domain/pt.ts'
+import { ptToRolls } from '../../domain/ptCalc.ts'
 import ListenerPicker from '../../components/ListenerPicker.vue'
 import { shareText } from '../../domain/draw.ts'
 import { copyText, toast } from '../../toast.ts'
@@ -70,6 +71,9 @@ const remaining = computed(() => (!g.value || g.value.draw_mode === 'repeatable'
 const quick = computed(() => [...new Set([1, 10, 11, ...(g.value?.bundles ?? []).map((b) => b.rolls)])].sort((a, b) => a - b).slice(0, 6))
 // 記録される pt（1 回の値段×連数、まとめ買いがあれば一番安い組み合わせ）
 const cost = computed(() => (g.value && count.value ? costForRolls(count.value, g.value.pt_per_roll, g.value.bundles) : 0))
+// 『pt から』: 持っている pt で引ける連数を出すだけ（記録は連数から）。配ポスの無料分は数えない
+const ptIn = ref<number | null>(null)
+const ptCalc = computed(() => (g.value && ptIn.value != null && ptIn.value !== ('' as unknown) ? ptToRolls(Math.floor(Number(ptIn.value)), g.value.pt_per_roll, g.value.bundles, remaining.value) : null))
 const canDrawCount = computed(() => mode.value === 'comp' || (count.value ?? 0) >= 1 || haipos.value)
 const canDraw = computed(() => {
   if (!g.value || !(target.value || person.value) || !g.value.prizes.length) return false
@@ -256,6 +260,19 @@ const lineHint = computed(() => [remaining.value != null ? `残り ${num(remaini
         <div class="quick" role="group" aria-label="連数">
           <button v-for="n in quick" :key="n" class="btn" type="button" :aria-pressed="count === n" @click="count = n">{{ n }}連</button>
         </div>
+        <details v-if="g.pt_per_roll" class="fold ptc">
+          <summary>pt から</summary>
+          <div class="ptc-in">
+            <span class="unit"><input v-model.number="ptIn" type="number" inputmode="numeric" min="0" step="1" aria-label="持っている pt" aria-describedby="ptc-out" /><span>pt</span></span>
+            <p id="ptc-out" class="ptc-out" aria-live="polite">
+              <template v-if="ptCalc?.kind === 'ok'">
+                <button class="btn" type="button" @click="count = ptCalc.rolls"><strong>{{ ptCalc.rolls }}連</strong><span class="muted num"> · 余り {{ num(ptCalc.leftover) }}pt</span></button>
+                <span v-if="ptCalc.capped" class="small muted">{{ ptCalc.capped === 'max' ? '1 回は 1,000 連まで' : `残り ${num(remaining ?? 0)} 回まで` }}</span>
+              </template>
+              <span v-else-if="ptCalc?.kind === 'short'" class="muted">あと {{ num(ptCalc.need) }}pt で 1 連</span>
+            </p>
+          </div>
+        </details>
       </div>
 
       <div class="opts">
@@ -329,6 +346,9 @@ const lineHint = computed(() => [remaining.value != null ? `残り ${num(remaini
 .quick .btn { flex: 1 1 0; min-width: 76px; flex-direction: column; gap: 0; min-height: 56px; }
 .quick .btn[aria-pressed="true"] { border-color: var(--color-foreground); box-shadow: inset 0 0 0 1px var(--color-foreground); }
 .quick .btn.quiet { flex: 0 0 auto; }
+.ptc { border-radius: var(--radius-lg); }
+.ptc-in { display: grid; gap: var(--space-2); padding: 0 var(--space-4) var(--space-3); }
+.ptc-out { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); min-height: 44px; margin: 0; }
 .conv { min-height: 26px; font-size: var(--text-md); }
 .conv strong { font-size: var(--text-lg); }
 .opts { display: grid; background: var(--color-card); border: 1px solid var(--color-border); border-radius: var(--radius-lg); }
