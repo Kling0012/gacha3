@@ -1,0 +1,15 @@
+{
+  "_": "同じ設定から同じ排出率（0〜1）が出ることを frontend/tests/rateSim.test.ts と backend/tests/test_rates_parity.py の両方で確かめる",
+  "cases": [
+    { "name": "重み", "mode": "weight", "tags": {}, "prizes": [{ "id": 1, "tag": null, "weight": 70 }, { "id": 2, "tag": null, "weight": 20 }, { "id": 3, "tag": null, "weight": 10 }],
+      "expected": { "1": 0.7, "2": 0.2, "3": 0.1 } },
+    { "name": "重み 0 は出ない", "mode": "weight", "tags": {}, "prizes": [{ "id": 1, "tag": 1, "weight": 3 }, { "id": 2, "tag": 1, "weight": 0 }, { "id": 3, "tag": 2, "weight": 1 }],
+      "expected": { "1": 0.75, "2": 0, "3": 0.25 } },
+    { "name": "固定はレアリティの確率を等分", "mode": "fixed", "tags": { "1": 3, "2": 97 }, "prizes": [{ "id": 1, "tag": 1, "weight": 1 }, { "id": 2, "tag": 1, "weight": 9 }, { "id": 3, "tag": 2, "weight": 1 }],
+      "expected": { "1": 0.015, "2": 0.015, "3": 0.97 } },
+    { "name": "固定の合計が 100 未満は割り戻す", "mode": "fixed", "tags": { "1": 20, "2": 30 }, "prizes": [{ "id": 1, "tag": 1, "weight": 1 }, { "id": 2, "tag": 2, "weight": 1 }, { "id": 3, "tag": 2, "weight": 1 }],
+      "expected": { "1": 0.4, "2": 0.3, "3": 0.3 } },
+    { "name": "固定で確率の無いレアリティ・レアリティの無い景品は出ない", "mode": "fixed", "tags": { "1": 10, "2": null }, "prizes": [{ "id": 1, "tag": 1, "weight": 1 }, { "id": 2, "tag": 2, "weight": 1 }, { "id": 3, "tag": null, "weight": 1 }],
+      "expected": { "1": 1, "2": 0, "3": 0 } }
+  ]
+}
