@@ -28,7 +28,7 @@ async function logout() {
     <div v-if="open" id="acct-menu" class="acct-menu" role="group" aria-label="アカウント">
       <p class="small muted mail">{{ user.email }}</p>
       <RouterLink class="mi" to="/p" @click="open = false"><Icon name="box" size="sm" />プロジェクト</RouterLink>
-      <RouterLink class="mi" to="/me" @click="open = false"><Icon name="gift" size="sm" />受け取った景品（受け取る人）</RouterLink>
+      <RouterLink class="mi" to="/me" @click="open = false"><Icon name="gift" size="sm" />受け取った景品</RouterLink>
       <RouterLink v-if="user.site_role === 'super_admin'" class="mi" to="/admin" @click="open = false"><Icon name="settings" size="sm" />サイト管理</RouterLink>
       <button class="mi" type="button" @click="logout"><Icon name="logout" size="sm" />ログアウト</button>
     </div>

@@ -61,7 +61,7 @@ async function addCommonMany(fs: FileItem[]) {
   picking.value = false
   const r = await addEach(fs.map((f) => ({ id: f.id, name: f.original_name })), (id) => api.addCommonFile(props.pid, props.tid, id))
   await loadPage()
-  toast(r.failed.length ? `${r.ok} 件を足しました（足せなかった: ${r.failed.join('、')}）` : `${r.ok} 件を足しました`)
+  toast(r.failed.length ? `${r.ok} 件を足しました。足せなかった物: ${r.failed.join('、')}` : `${r.ok} 件を足しました`)
 }
 async function removeCommon(id: number, name: string) {
   try {

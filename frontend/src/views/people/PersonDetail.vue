@@ -87,7 +87,7 @@ async function restore() {
     <div v-else class="stack">
       <p v-if="p.is_archived" class="small muted">アーカイブ中 <button class="btn quiet" type="button" @click="restore">戻す</button></p>
       <dl class="stats">
-        <div><dt class="small muted">pt（全部）</dt><dd class="num">{{ num(p.total_pt_spent) }}</dd></div>
+        <div><dt class="small muted">全部の pt</dt><dd class="num">{{ num(p.total_pt_spent) }}</dd></div>
         <div><dt class="small muted">プロジェクト</dt><dd class="num">{{ active.length }}</dd></div>
       </dl>
 

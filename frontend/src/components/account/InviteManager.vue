@@ -53,12 +53,12 @@ async function copy(i: Invitation) { toast((await copyText(link(i))) ? 'コピ�
   <LoadError v-if="loadErr" :error="loadErr" />
   <div v-else class="stack">
     <form class="stack" novalidate @submit.prevent="create">
-      <label class="field">メールアドレス（任意）
+      <label class="field">メールアドレス
         <input v-model="email" type="email" autocomplete="off" inputmode="email" placeholder="空なら誰でも使えるリンク" />
       </label>
       <div class="grid2">
-        <label class="field">有効期限（日）
-          <input v-model.number="days" type="number" min="1" max="30" inputmode="numeric" :aria-invalid="!!error" aria-describedby="inv-err" />
+        <label class="field">有効期限
+          <span class="unit"><input v-model.number="days" type="number" min="1" max="30" inputmode="numeric" :aria-invalid="!!error" aria-describedby="inv-err" /><span>日</span></span>
         </label>
         <label v-if="admin" class="field">権限
           <select v-model="role"><option value="normal">ふつう</option><option value="super_admin">サイト管理者</option></select>

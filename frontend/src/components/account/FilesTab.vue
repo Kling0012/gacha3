@@ -8,7 +8,8 @@ import { toast } from '../../toast.ts'
 import { errText, fileIcon, fmtBytes, isUrl, num, optInt } from './util.ts'
 import { middleName } from '../../domain/middle.ts'
 
-const props = defineProps<{ pid: number }>()
+// 景品ファイルは配信者全体の景品ライブラリ（2026-11-22）。pid が無ければ全体の口から
+const props = defineProps<{ pid?: number | null }>()
 const files = ref<FileItem[] | null>(null)
 const summary = ref<FileListSummary | null>(null)
 const q = ref('')
@@ -36,7 +37,7 @@ async function load() {
   loading.value = true
   const [sort_by, sort_order] = sort.value.split(':') as [FileQuery['sort_by'], FileQuery['sort_order']]
   try {
-    const r = await api.listFiles(props.pid, { search: q.value.trim() || undefined, file_type: kind.value || undefined, stock_status: stockSt.value, sort_by, sort_order, page: page.value, page_size: size.value })
+    const r = await api.listFiles(props.pid ?? null, { search: q.value.trim() || undefined, file_type: kind.value || undefined, stock_status: stockSt.value, sort_by, sort_order, page: page.value, page_size: size.value })
     files.value = r.items; summary.value = r.summary; total.value = r.total; pages.value = r.pages
   } catch (e) { files.value = []; toast(errText(e, '景品を読めませんでした')) } finally { loading.value = false }
 }
@@ -61,17 +62,17 @@ function toggle(f: FileItem) {
 function replace(f: FileItem) { files.value = (files.value ?? []).map((x) => (x.id === f.id ? f : x)) }
 async function rename(f: FileItem) {
   rowErr.value = ''
-  try { replace(await api.renameFile(props.pid, f.id, editName.value)); toast('名前を変えました') } catch (e) { rowErr.value = errText(e, '変えられませんでした') }
+  try { replace(await api.renameFile(props.pid ?? null, f.id, editName.value)); toast('名前を変えました') } catch (e) { rowErr.value = errText(e, '変えられませんでした') }
 }
 async function stock(f: FileItem) {
   rowErr.value = ''
   const v = editStock.value.trim() === '0' ? 0 : optInt(editStock.value)
-  try { replace(await api.updateFileStock(props.pid, f.id, v)); toast(v == null ? '在庫を無制限にしました' : `在庫を ${v} 個にしました`) } catch (e) { rowErr.value = errText(e, '変えられませんでした') }
+  try { replace(await api.updateFileStock(props.pid ?? null, f.id, v)); toast(v == null ? '在庫を無制限にしました' : `在庫を ${v} 個にしました`) } catch (e) { rowErr.value = errText(e, '変えられませんでした') }
 }
 async function del(f: FileItem) {
   if (!confirm(`「${f.original_name}」を消します`)) return
   rowErr.value = ''
-  try { await api.deleteFile(props.pid, f.id); open.value = null; toast('消しました'); await load() } catch (e) { rowErr.value = errText(e, '消せませんでした') }
+  try { await api.deleteFile(props.pid ?? null, f.id); open.value = null; toast('消しました'); await load() } catch (e) { rowErr.value = errText(e, '消せませんでした') }
 }
 
 async function upload(e: Event) {
@@ -82,7 +83,7 @@ async function upload(e: Event) {
   uploading.value = { done: 0, total: list.length }
   const failed: string[] = []
   for (const f of list) {
-    try { await api.uploadFile(props.pid, f) } catch (err) { failed.push(`${f.name}: ${errText(err, '上げられませんでした')}`) }
+    try { await api.uploadFile(props.pid ?? null, f) } catch (err) { failed.push(`${f.name}: ${errText(err, '上げられませんでした')}`) }
     uploading.value.done++
   }
   uploading.value = null
@@ -94,7 +95,7 @@ async function upload(e: Event) {
 async function createText() {
   addErr.value = ''
   if (!tLabel.value.trim() || !tContent.value.trim()) { addErr.value = '名前と中身を入れてください'; return }
-  try { await api.createTextFile(props.pid, { label: tLabel.value, content: tContent.value }); tLabel.value = ''; tContent.value = ''; textOpen.value = false; toast('足しました'); await load() } catch (e) { addErr.value = errText(e, '足せませんでした') }
+  try { await api.createTextFile(props.pid ?? null, { label: tLabel.value, content: tContent.value }); tLabel.value = ''; tContent.value = ''; textOpen.value = false; toast('足しました'); await load() } catch (e) { addErr.value = errText(e, '足せませんでした') }
 }
 </script>
 
@@ -188,7 +189,7 @@ async function createText() {
     </div>
     <form v-if="textOpen" id="fl-text" class="stack" novalidate @submit.prevent="createText">
       <label class="field">名前<input v-model="tLabel" maxlength="80" autocomplete="off" /></label>
-      <label class="field">中身（URL ならリンク）<input v-model="tContent" maxlength="2000" autocomplete="off" /></label>
+      <label class="field">中身<input v-model="tContent" maxlength="2000" autocomplete="off" placeholder="URL か文章" /></label>
       <button class="btn primary" type="submit">足す</button>
     </form>
     <p class="err" role="alert"><template v-if="addErr"><Icon name="alert" size="sm" />{{ addErr }}</template></p>

@@ -356,3 +356,95 @@ async def delete_project_file(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="ファイルが見つかりません"
         )
+
+
+# ---- 景品ライブラリ（配信者の全部の景品ファイル、プロジェクトを選ばない口、2026-11-22）
+# どのプロジェクトのガチャからでも同じファイルを使う。上の /projects/{id}/files も同じライブラリを見る。
+
+@router.get("/files", response_model=FileListResponse)
+async def list_library_files(
+    search: str | None = Query(None),
+    file_type: Literal["file", "text"] | None = Query(None),
+    stock_status: Literal["all", "unlimited", "finite", "out_of_stock"] = Query("all"),
+    sort_by: Literal["created_at", "original_name", "file_size", "stock_quantity"] = Query("created_at"),
+    sort_order: Literal["asc", "desc"] = Query("desc"),
+    page: int = Query(1, ge=1),
+    page_size: int = Query(50, ge=1, le=200),
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db)
+):
+    files, total, summary = await get_project_files(
+        db, None, search=search, file_type=file_type, stock_status=stock_status,
+        sort_by=sort_by, sort_order=sort_order, page=page, page_size=page_size, owner_id=current_user.id,
+    )
+    return FileListResponse(
+        items=[FileResponse.model_validate(f) for f in files],
+        total=total, page=page, page_size=page_size,
+        pages=(total + page_size - 1) // page_size if total > 0 else 0,
+        summary=FileListSummary.model_validate(summary),
+    )
+
+
+@router.post("/files/uploads", response_model=ChunkedUploadSessionResponse, status_code=status.HTTP_201_CREATED)
+async def create_library_chunked_upload(
+    data: ChunkedUploadCreate,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db)
+):
+    cleanup_expired_sessions()
+    session = await create_upload_session(
+        db=db, project_id=None, user_id=current_user.id, filename=data.filename,
+        size=data.size, content_type=data.content_type, stock_quantity=data.stock_quantity,
+    )
+    return ChunkedUploadSessionResponse(**session)
+
+
+@router.post("/files/text", response_model=FileResponse, status_code=status.HTTP_201_CREATED)
+async def create_library_text_entry(
+    data: TextEntryCreate,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db)
+):
+    file_record = await create_text_entry(
+        db=db, project_id=None, label=data.label, content=data.content,
+        user_id=current_user.id, stock_quantity=data.stock_quantity, owner_id=current_user.id,
+    )
+    return FileResponse.model_validate(file_record)
+
+
+@router.patch("/files/{file_id}", response_model=FileResponse)
+async def rename_library_file(
+    file_id: int,
+    data: FileRename,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db)
+):
+    file_record = await rename_file(db=db, file_id=file_id, project_id=None, original_name=data.original_name,
+                                    user=current_user, owner_id=current_user.id)
+    if not file_record:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="ファイルが見つかりません")
+    return FileResponse.model_validate(file_record)
+
+
+@router.patch("/files/{file_id}/stock", response_model=FileResponse)
+async def update_library_file_stock(
+    file_id: int,
+    data: FileStockUpdate,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db)
+):
+    file_record = await update_file_stock(db=db, file_id=file_id, project_id=None,
+                                          stock_quantity=data.stock_quantity, owner_id=current_user.id)
+    if not file_record:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="ファイルが見つかりません")
+    return FileResponse.model_validate(file_record)
+
+
+@router.delete("/files/{file_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_library_file(
+    file_id: int,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db)
+):
+    if not await delete_file(db, file_id, None, owner_id=current_user.id):
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="ファイルが見つかりません")

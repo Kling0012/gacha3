@@ -47,6 +47,11 @@ function me(): AuthUser {
   if (!u) throw new ApiError(401, 'ログインしてください')
   return { id: u.id, email: u.email, username: u.username }
 }
+// 景品ライブラリ: 持ち主（無ければ上げたプロジェクトの持ち主）が自分の景品ファイル
+function mineFile(f: FileItem) {
+  const u = me()
+  return f.owner_id != null ? f.owner_id === u.id : db.projects.some((p) => p.id === f.project_id && p.owner === u.id)
+}
 function owned(pid: number) {
   const u = me()
   const p = db.projects.find((x) => x.id === pid)
@@ -167,7 +172,7 @@ function doRoll(pid: number, sid: number, body: RollBody, write: boolean): RollR
   }
   const paid = o.paid_rolls + o.haipos_rolls
   if (left != null && req.mode !== 'comp' && paid > left && !o.results.some((r) => r.is_pity)) {
-    throw new ApiError(400, `引切型（${s.draw_mode === 'exhaustible_set' ? 'セット' : '対象者'}ベース）の残り抽選可能回数は ${left} 回です`)
+    throw new ApiError(400, `${s.draw_mode === 'exhaustible_set' ? '全体で引切' : '1 人ごとに引切'}の残り抽選可能回数は ${left} 回です`)
   }
   const before = db.draws.filter((d) => d.gacha_set_id === s.id && d.target_id === t.id).reduce((a, d) => a + d.results.length, 0)
   const results = o.results.map((r, i) => {
@@ -309,7 +314,7 @@ export const api: Api = {
     db.resets = db.resets.filter((r) => r.email !== email)
     if (db.users.some((u) => u.email === email)) db.resets.push({ email, code: '123456', tries: 0 })
     save()
-    return { message: 'パスワードリセット用の認証コードを送信しました（メールアドレスが登録されている場合）' }
+    return { message: 'メールアドレスが登録されていれば、パスワードリセット用の認証コードを送信しました' }
   },
   async resetPassword({ email, code, new_password }) {
     await wait()
@@ -366,11 +371,14 @@ export const api: Api = {
     owned(pid)
     const sids = new Set(db.sets.filter((s) => s.project_id === pid).map((s) => s.id))
     db.projects = db.projects.filter((p) => p.id !== pid)
-    db.files = db.files.filter((f) => f.project_id !== pid); db.tags = db.tags.filter((t) => t.project_id !== pid)
+    for (const f of db.files) if (f.project_id === pid) { f.owner_id = me().id; f.project_id = null } // 景品は残す
+    db.tags = db.tags.filter((t) => t.project_id !== pid)
     db.prizes = db.prizes.filter((p) => !sids.has(p.gacha_set_id)); db.sets = db.sets.filter((s) => !sids.has(s.id))
     db.draws = db.draws.filter((d) => !sids.has(d.gacha_set_id)); db.targets = db.targets.filter((t) => t.project_id !== pid)
     save()
   },
+  async exportProject() { await wait(); throw new ApiError(501, 'デモでは書き出せません') },
+  async importProject() { await wait(); throw new ApiError(501, 'デモでは取り込めません') },
   async importLocal(ws) {
     await wait(300)
     const p = await api.createProject({ name: ws.name || '端末のガチャ' })
@@ -393,10 +401,10 @@ export const api: Api = {
     return { project_id: p.id, gacha_set_ids, target_ids }
   },
 
-  // ---- 景品のファイル
+  // ---- 景品のファイル（配信者の景品ライブラリ。pid が null なら全体の口）
   async listFiles(pid, q = {}) {
-    await wait(); owned(pid)
-    let items = db.files.filter((f) => f.project_id === pid)
+    await wait(); if (pid != null) owned(pid)
+    let items = db.files.filter(mineFile)
     const all = items
     if (q.search) items = items.filter((f) => f.original_name.toLowerCase().includes(q.search!.toLowerCase()))
     if (q.file_type) items = items.filter((f) => f.file_type === q.file_type)
@@ -412,34 +420,34 @@ export const api: Api = {
     return { items: items.slice((page - 1) * size, page * size), total: items.length, page, page_size: size, pages: Math.ceil(items.length / size), summary }
   },
   async uploadFile(pid, file, stock_quantity = null) {
-    await wait(400); const u = me(); owned(pid)
-    if (file.size > 500 * 1024 * 1024) throw new ApiError(413, 'ファイルが大きすぎます（500MB まで）')
-    const f: FileItem = { id: nid(), project_id: pid, filename: `f${db.seq}`, original_name: file.name, file_size: file.size, mime_type: file.type || null, uploaded_by: u.id, file_type: 'file', text_content: null, stock_quantity, created_at: now() }
+    await wait(400); const u = me(); if (pid != null) owned(pid)
+    if (file.size > 500 * 1024 * 1024) throw new ApiError(413, 'ファイルが大きすぎます。500MB までです')
+    const f: FileItem = { id: nid(), project_id: pid, owner_id: u.id, filename: `f${db.seq}`, original_name: file.name, file_size: file.size, mime_type: file.type || null, uploaded_by: u.id, file_type: 'file', text_content: null, stock_quantity, created_at: now() }
     db.files.push(f); save(); return f
   },
   async createTextFile(pid, { label, content, stock_quantity = null }) {
-    await wait(); const u = me(); owned(pid)
+    await wait(); const u = me(); if (pid != null) owned(pid)
     if (!label.trim() || !content.trim()) throw new ApiError(422, '名前と中身を入れてください')
-    const f: FileItem = { id: nid(), project_id: pid, filename: `t${db.seq}`, original_name: label.trim(), file_size: 0, mime_type: null, uploaded_by: u.id, file_type: 'text', text_content: content.trim(), stock_quantity, created_at: now() }
+    const f: FileItem = { id: nid(), project_id: pid, owner_id: u.id, filename: `t${db.seq}`, original_name: label.trim(), file_size: 0, mime_type: null, uploaded_by: u.id, file_type: 'text', text_content: content.trim(), stock_quantity, created_at: now() }
     db.files.push(f); save(); return f
   },
   async renameFile(pid, fid, name) {
-    await wait(); owned(pid)
-    const f = db.files.find((x) => x.id === fid && x.project_id === pid)
+    await wait(); if (pid != null) owned(pid)
+    const f = db.files.find((x) => x.id === fid && mineFile(x))
     if (!f) throw new ApiError(404, 'ファイルが見つかりません')
     if (!name.trim()) throw new ApiError(422, '名前を入れてください')
     f.original_name = name.trim(); save(); return f
   },
   async updateFileStock(pid, fid, stock) {
-    await wait(); owned(pid)
-    const f = db.files.find((x) => x.id === fid && x.project_id === pid)
+    await wait(); if (pid != null) owned(pid)
+    const f = db.files.find((x) => x.id === fid && mineFile(x))
     if (!f) throw new ApiError(404, 'ファイルが見つかりません')
     f.stock_quantity = stock; save(); return f
   },
   async deleteFile(pid, fid) {
-    await wait(); owned(pid)
+    await wait(); if (pid != null) owned(pid)
     if (db.prizes.some((p) => p.file_id === fid)) throw new ApiError(400, 'ガチャの景品に使われているので消せません。先に景品から外してください')
-    db.files = db.files.filter((f) => !(f.id === fid && f.project_id === pid))
+    db.files = db.files.filter((f) => !(f.id === fid && mineFile(f)))
     for (const t of db.targets) t.common = t.common.filter((c) => c.file_id !== fid)
     save()
   },
@@ -492,7 +500,7 @@ export const api: Api = {
     owned(pid)
     const from = db.sets.find((x) => x.id === sid)
     const s = setOf(from ? from.project_id : pid, sid)
-    const c: DBSet = { ...structuredClone(s), id: nid(), project_id: pid, name: body.name?.trim() || `${s.name}（コピー）`, draw_mode: body.draw_mode ?? s.draw_mode, status: 'draft', source_set_id: s.id, created_at: now() }
+    const c: DBSet = { ...structuredClone(s), id: nid(), project_id: pid, name: body.name?.trim() || `${s.name} のコピー`, draw_mode: body.draw_mode ?? s.draw_mode, status: 'draft', source_set_id: s.id, created_at: now() }
     db.sets.push(c)
     for (const p of db.prizes.filter((x) => x.gacha_set_id === s.id)) db.prizes.push({ ...p, id: nid(), gacha_set_id: c.id, created_at: now() })
     save(); return setOut(c)
@@ -600,6 +608,7 @@ export const api: Api = {
     await wait()
     return db.targets.filter((t) => !t.is_archived && db.projects.some((p) => p.id === t.project_id && p.owner === me().id)).map((t) => ({ id: t.id, name: t.name, is_archived: false, discord_channel_id: db.discord?.ch[t.id] ?? null, project_ids: [t.project_id], total_pt_spent: db.draws.filter((d) => d.target_id === t.id).reduce((a, d) => a + d.pt_spent, 0) }))
   },
+  async createPerson() { await wait(); throw new ApiError(501, 'デモでは名簿だけの人を作れません') },
   // デモ: 人はリスナー 1 人ずつ（まとめる・人ごとのリンクはサーバーだけ）
   async getPerson(id) {
     await wait()
@@ -729,13 +738,13 @@ export const api: Api = {
     const page = await api.dlPage(tok)
     const fs = page.files.concat(page.common_files).filter((f) => gacha_set_id == null || f.gacha_set_id === gacha_set_id)
     const name = gacha_set_id != null ? fs[0]?.gacha_set_name ?? 'gacha' : page.target_name
-    return { blob: new Blob([`（デモ: 本物はファイルの ZIP）\n${fs.map((f) => f.original_name).join('\n')}\n`], { type: 'text/plain' }), filename: `${name}.txt` }
+    return { blob: new Blob([`デモ: 本物はファイルの ZIP\n${fs.map((f) => f.original_name).join('\n')}\n`], { type: 'text/plain' }), filename: `${name}.txt` }
   },
   async downloadFile(tok, fid) {
     const page = await api.dlPage(tok)
     const f = page.files.concat(page.common_files).find((x) => x.id === fid)
     if (!f) noLink()
-    return { blob: new Blob([`${f.original_name}\n（デモ: 本物では景品のファイルそのもの）\n`], { type: 'text/plain' }), filename: `${f.original_name}.txt` }
+    return { blob: new Blob([`${f.original_name}\nデモ: 本物では景品のファイルそのもの\n`], { type: 'text/plain' }), filename: `${f.original_name}.txt` }
   },
   tagColors(tok) {
     const t = findTarget(tok)

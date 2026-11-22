@@ -10,7 +10,14 @@ const route = useRoute()
 // 端末のガチャだけ前の下のタブ。受け取る人（/me・/dl）にはタブを出さない（D4）
 const showTabs = computed(() => ['/local', '/local/history'].includes(route.path))
 // 配信者のプロジェクトの中: PC は左のメニュー（深い画面も）、スマホは上の階層のページだけ下のタブ
-const pid = computed(() => { const m = /^\/p\/(\d+)(\/|$)/.exec(route.path); return m ? Number(m[1]) : null })
+// 全体の画面（リスナー・景品ファイル）でも PC は左のメニュー。プロジェクトの組は最後に開いたプロジェクト
+const pid = computed(() => {
+  const m = /^\/p\/(\d+)(\/|$)/.exec(route.path)
+  if (m) return Number(m[1])
+  if (!route.meta.global) return null
+  const last = Number(localStorage.getItem('gacha3-last-project'))
+  return last > 0 ? last : null
+})
 const projectTabs = computed(() => !!route.meta.project)
 function skip() { document.getElementById('main')?.focus() }
 

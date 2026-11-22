@@ -215,11 +215,11 @@ function addBundle() {
 type UIType = PityType | 'all'
 interface UIRule { type: UIType; n: number; quantity: number; reward: string; include_haipos?: boolean }
 const PITY_TYPES: { v: UIType; label: string }[] = [
-  { v: 'per_draw', label: '確定枠（1 回で n 連以上）' },
+  { v: 'per_draw', label: '1 回 n 連以上で確定枠' },
   { v: 'every_n', label: 'n 連ごと' },
-  { v: 'total_count', label: '回数天井（累計 n 連）' },
-  { v: 'total_pt', label: 'pt 天井（累計 n pt）' },
-  { v: 'all', label: '残り全部確定（累計 n 連）' },
+  { v: 'total_count', label: '累計 n 連で天井' },
+  { v: 'total_pt', label: '累計 n pt で天井' },
+  { v: 'all', label: '累計 n 連で残り全部確定' },
 ]
 const rewardStr = (r: ServerPityRule) => (r.reward.kind === 'choice' ? 'choice' : r.reward.kind === 'prize' ? `p:${r.reward.prize_id}` : `t:${r.reward.tag_id}`)
 const rules = ref<UIRule[]>([])
@@ -273,7 +273,7 @@ async function copy() {
   try { const c = await api.copySet(props.pid, props.sid); toast(`「${c.name}」を作りました`); router.push(`/p/${props.pid}/g/${c.id}`) } catch (e) { toast(errText(e, '複製できませんでした')) }
 }
 async function finish() {
-  if (!g.value || !confirm(`「${g.value.name}」を終えます。回せなくなります（受け取りリンクと記録はそのまま）`)) return
+  if (!g.value || !confirm(`「${g.value.name}」を終えます。回せなくなります。受け取りリンクと記録はそのまま残ります`)) return
   try {
     await api.finishSet(props.pid, props.sid); await reload()
     toast('終えました', { label: '元に戻す', run: () => void api.reopenSet(props.pid, props.sid).then(reload).catch((e) => toast(errText(e, '戻せませんでした'))) })
@@ -347,7 +347,7 @@ async function del() {
                 <button v-if="sel.file_id" class="btn quiet danger" type="button" @click="attach(sel, null)">ファイルを外す</button>
               </div>
               <label class="field">重み<input :value="sel.weight" inputmode="numeric" @change="setWeight(sel, val($event))" /></label>
-              <label v-if="sel.file_id" class="field">在庫（ファイル）<input :value="fileStock(sel.file_id) ?? ''" inputmode="numeric" placeholder="無限" @change="setStock(sel.file_id!, val($event))" /></label>
+              <label v-if="sel.file_id" class="field">ファイルの在庫<input :value="fileStock(sel.file_id) ?? ''" inputmode="numeric" placeholder="無限" @change="setStock(sel.file_id!, val($event))" /></label>
               <p class="small muted num">確率 {{ fmtRate(sel.calculated_probability ?? 0) }}%</p>
               <button class="btn quiet danger start" type="button" @click="removePrize(sel); selId = null"><Icon name="trash" size="sm" />消す</button>
             </template>
@@ -465,7 +465,7 @@ async function del() {
         <details class="fold">
           <summary>配ポス特典<span class="val num">{{ g.haipos_free_rolls ? `${g.haipos_free_rolls}回無料` : 'なし' }}</span></summary>
           <div class="body">
-            <label class="field">無料の回数（1 人 1 回まで）
+            <label class="field">1 人 1 回だけ無料で引ける回数
               <span class="unit"><input class="pt" inputmode="numeric" :value="g.haipos_free_rolls ?? ''" placeholder="なし" @change="patch({ haipos_free_rolls: optInt(val($event)) })" /><span>回</span></span>
             </label>
           </div>
@@ -543,7 +543,7 @@ async function del() {
         <details class="fold">
           <summary>説明<span class="val">{{ g.description ? '' : 'なし' }}</span></summary>
           <div class="body">
-            <label class="field">ガチャの説明（公開ページに出る）
+            <label class="field">公開ページに出す説明
               <textarea :value="g.description ?? ''" rows="3" maxlength="1000" @change="patch({ description: (($event.target as HTMLTextAreaElement).value).trim() || null })" />
             </label>
           </div>

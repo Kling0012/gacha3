@@ -6,7 +6,7 @@ import { useWide } from '../../composables/wide.ts'
 import Icon from '../Icon.vue'
 import DiscordPick from './DiscordPick.vue'
 import { nameKey, sameName, searchNames } from '../../domain/names.ts'
-import { api, type DiscordForTarget, type DiscordState, type Target } from '../../api/index.ts'
+import { api, type DiscordForTarget, type DiscordState, type Person, type Target } from '../../api/index.ts'
 import { copyText, toast } from '../../toast.ts'
 import { dateText, errText, num } from './util.ts'
 
@@ -47,13 +47,18 @@ async function saveRow(t: Target) {
   } catch (e) { rowErr.value = errText(e, '変えられませんでした') } finally { rowBusy.value = false }
 }
 
+// 足す欄は共通の名簿（全部のプロジェクトのリスナー）から探す（2026-11-22）
+const people = ref<Person[]>([])
+const projectNames = ref(new Map<number, string>())
 onMounted(async () => {
+  api.listPeople().then((ps) => (people.value = ps)).catch(() => (people.value = []))
+  api.myProjects().then((ps) => (projectNames.value = new Map(ps.map((p) => [p.id, p.name])))).catch(() => {})
   api.discordState(props.pid).then((d) => (dstate.value = d)).catch(() => (dstate.value = null))
   try {
     const [ts, h] = await Promise.all([api.listTargets(props.pid, true), api.history(props.pid, { page_size: 200 })])
     all.value = ts
     for (const r of h.items) if (!lastRoll.value.has(r.target_id)) lastRoll.value.set(r.target_id, r.rolled_at)
-  } catch (e) { all.value = []; toast(errText(e, 'リスナーを読めませんでした')) }
+  } catch (e) { all.value = []; toast(errText(e, '参加者を読めませんでした')) }
 })
 const active = computed(() => (all.value ?? []).filter((t) => !t.is_archived))
 const archived = computed(() => (all.value ?? []).filter((t) => t.is_archived))
@@ -71,19 +76,38 @@ const unopened = (t: Target) => {
   return !t.receive_last_opened_at || (!!r && t.receive_last_opened_at < r)
 }
 
+// 名簿の人: もう参加者／ほかのプロジェクトだけ。打った名前で全員から探す
+const here = computed(() => new Set(active.value.map((t) => t.listener_id).filter((x) => x != null)))
+const hits = computed(() => (nameKey(name.value) ? searchNames(people.value, name.value).slice(0, 8) : []))
+const exactPerson = computed(() => sameName(people.value, name.value))
+const where = (p: Person) => (here.value.has(p.id) ? '参加者' : p.project_ids.map((x) => projectNames.value.get(x)).filter(Boolean).join('・') || 'ほかのプロジェクト')
+function showHere(p: Person) { q.value = p.name; name.value = ''; toast(`${p.name} はもう参加者です`) }
+
+async function join(p: Person) {
+  if (here.value.has(p.id)) { showHere(p); return }
+  error.value = ''; busy.value = true
+  try {
+    const t = await api.createTarget(props.pid, p.name, null, p.id)
+    all.value = [t, ...(all.value ?? [])]; name.value = ''
+    p.project_ids = [...p.project_ids, props.pid]
+    toast(`${t.name} を参加者に足しました`)
+  } catch (e) { error.value = errText(e, '足せませんでした') } finally { busy.value = false }
+}
+
 async function add() {
   error.value = ''
   if (!nameKey(name.value)) { error.value = '名前を入れてください'; return }
-  // 空白・全角半角・大文字小文字だけ違う名前は同じ人として止める（サーバーでも止める）
-  const same = sameName(active.value, name.value)
-  if (same) { error.value = `「${same.name}」と同じ名前のリスナーがいます`; q.value = same.name; return }
+  // 名簿にいる名前（空白・全角半角・大文字小文字だけ違う物も同じ人）はその人を参加させる。いなければ名簿に作って参加
+  const same = exactPerson.value
+  if (same) { await join(same); return }
   const d = bot.value ? dpick.value : null
   if (d && 'channel_id' in d && !d.channel_id) { error.value = '送り先のチャンネルを選んでください'; return }
   busy.value = true
   try {
     const t = await api.createTarget(props.pid, name.value, d)
     all.value = [t, ...(all.value ?? [])]; name.value = ''; dpick.value = null
-    toast(t.discord_channel_id ? `${t.name} を足して、Discord の送り先を付けました` : `${t.name} を足しました`)
+    api.listPeople().then((ps) => (people.value = ps)).catch(() => {})
+    toast(t.discord_channel_id ? `${t.name} を名簿に作って参加者に足し、Discord の送り先を付けました` : `${t.name} を名簿に作って参加者に足しました`)
   } catch (e) { error.value = errText(e, '足せませんでした') } finally { busy.value = false }
 }
 async function copy(t: Target) {
@@ -93,7 +117,7 @@ async function copy(t: Target) {
 
 <template>
   <section class="section" aria-labelledby="tg-h">
-    <h2 id="tg-h" class="sr-only">リスナー</h2>
+    <h2 id="tg-h" class="sr-only">参加者</h2>
     <div v-if="wide && active.length" class="tools">
       <label class="field q">名前で探す<input v-model="q" type="search" autocomplete="off" /></label>
       <div class="row sorts">
@@ -104,7 +128,7 @@ async function copy(t: Target) {
     <ul v-if="all == null" class="list" aria-busy="true" aria-label="読み込み中"><li v-for="i in 3" :key="i" class="item"><span class="sk" /></li></ul>
     <div v-else-if="wide && shown.length" class="tablewrap">
       <table class="tbl">
-        <caption class="sr-only">リスナー</caption>
+        <caption class="sr-only">参加者</caption>
         <thead><tr><SortTh v-model="sort" k="name" label="名前" /><SortTh v-model="sort" k="prizes" label="景品" first="desc" right /><SortTh v-model="sort" k="pt" label="pt" first="desc" right /><SortTh v-model="sort" k="opened" label="受け取り" /><SortTh v-model="sort" k="created_at" label="登録日" first="desc" /><th scope="col"><span class="sr-only">操作</span></th></tr></thead>
         <tbody>
           <template v-for="t in shown" :key="t.id">
@@ -152,19 +176,27 @@ async function copy(t: Target) {
         </div>
       </li>
     </ul>
-    <div v-else-if="!q" class="empty"><Icon name="users" /><p>リスナーがいません</p></div>
+    <div v-else-if="!q" class="empty"><Icon name="users" /><p>参加者がいません</p></div>
     <p v-else class="small muted">見つかりません</p>
 
     <form class="row end" novalidate @submit.prevent="add">
-      <label class="field grow">リスナーを足す
-        <input v-model="name" maxlength="40" autocomplete="off" enterkeyhint="done" :aria-invalid="!!error" aria-describedby="tg-err" @input="error = ''" />
+      <label class="field grow">参加者を足す
+        <input v-model="name" type="search" maxlength="40" autocomplete="off" enterkeyhint="done" placeholder="名前で探す" :aria-invalid="!!error" aria-describedby="tg-err" @input="error = ''" />
       </label>
-      <button class="btn" type="submit" :disabled="busy">足す</button>
+      <button class="btn" type="submit" :disabled="busy">{{ exactPerson ? '足す' : nameKey(name) ? '作って足す' : '足す' }}</button>
     </form>
+    <ul v-if="hits.length" class="hits" aria-label="名簿で見つかったリスナー">
+      <li v-for="p in hits" :key="p.id">
+        <button class="hit" type="button" :disabled="busy" @click="join(p)">
+          <span class="grow">{{ p.name }}<span class="hsub">{{ where(p) }}</span></span>
+          <span v-if="here.has(p.id)" class="small muted">参加中</span><span v-else class="small add"><Icon name="plus" size="sm" />足す</span>
+        </button>
+      </li>
+    </ul>
     <DiscordPick v-if="bot" v-model="dpick" class="dp" :pid="pid" :can-create="!!dstate?.can_create" :name="name" />
     <p id="tg-err" class="err" role="alert"><template v-if="error"><Icon name="alert" size="sm" />{{ error }}</template></p>
 
-    <footer v-if="wide && active.length" class="statusbar num" aria-label="リスナーの状態"><span>{{ num(active.length) }} 人</span><span :class="{ warn: unopenedCount }">未開封 {{ num(unopenedCount) }}</span><span>{{ num(ptTotal) }}pt</span><span>アーカイブ {{ num(archived.length) }}</span></footer>
+    <footer v-if="wide && active.length" class="statusbar num" aria-label="参加者の状態"><span>{{ num(active.length) }} 人</span><span :class="{ warn: unopenedCount }">未開封 {{ num(unopenedCount) }}</span><span>{{ num(ptTotal) }}pt</span><span>アーカイブ {{ num(archived.length) }}</span></footer>
     <details v-if="archived.length" class="fold arch">
       <summary>アーカイブ済み<span class="val num">{{ archived.length }} 人</span></summary>
       <ul class="list body-list">
@@ -185,6 +217,12 @@ async function copy(t: Target) {
 .check { display: flex; gap: var(--space-2); align-items: center; min-height: 44px; }
 .dc { margin-left: var(--space-2); }
 .dp { margin-top: var(--space-3); }
+.hits { list-style: none; margin: var(--space-2) 0 0; padding: var(--space-1) 0; max-height: 280px; overflow-y: auto; border: 1px solid var(--color-border); border-radius: var(--radius-lg); background: var(--color-card); }
+.hit { display: flex; align-items: center; gap: var(--space-2); width: 100%; min-height: 44px; padding: 0 var(--space-4); text-align: left; background: none; border: 0; font: inherit; font-weight: 600; color: var(--color-foreground); cursor: pointer; }
+.hit:focus-visible { background: var(--color-muted); }
+@media (hover: hover) and (pointer: fine) { .hit:hover { background: var(--color-muted); } }
+.hsub { margin-left: var(--space-2); font-size: var(--text-sm); font-weight: 400; color: var(--color-muted-foreground); }
+.hit .add { display: inline-flex; align-items: center; gap: 2px; color: var(--color-primary-text); }
 .sk { display: block; height: 16px; width: 50%; }
 .arch { border-radius: var(--radius-lg); margin-top: var(--space-4); }
 .body-list { border-radius: 0; border-left: 0; border-right: 0; border-bottom: 0; }

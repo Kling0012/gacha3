@@ -27,8 +27,10 @@ export const router = createRouter({
     { path: '/p', component: () => import('./views/account/ProjectList.vue'), meta: { title: 'プロジェクト' } },
     // プロジェクトの 8 ページ（設計案 6 章）。旧い ?tab= は新しいページへ
     { path: '/p/:pid(\\d+)', component: () => import('./views/project/Dashboard.vue'), props: num('pid'), meta: { title: 'ダッシュボード', project: true },
-      beforeEnter: (to) => { const m: Record<string, string> = { sets: 'sets', targets: 'targets', files: 'files', history: 'history' }; const t = m[String(to.query.tab ?? '')]; return t ? `/p/${to.params.pid}/${t}` : true } },
-    { path: '/p/:pid(\\d+)/:section(sets|run|files|tags|targets|history|settings)', component: () => import('./views/project/ProjectSection.vue'),
+      beforeEnter: (to) => { const m: Record<string, string> = { sets: 'sets', targets: 'targets', history: 'history' }; if (to.query.tab === 'files') return '/files'; const t = m[String(to.query.tab ?? '')]; return t ? `/p/${to.params.pid}/${t}` : true } },
+    // 景品ファイルは配信者全体の景品ライブラリ（2026-11-22）。前のプロジェクトの URL は全体へ
+    { path: '/p/:pid(\\d+)/files', redirect: '/files' },
+    { path: '/p/:pid(\\d+)/:section(sets|run|tags|targets|history|settings)', component: () => import('./views/project/ProjectSection.vue'),
       props: (r) => ({ pid: Number(r.params.pid), section: r.params.section }), meta: { title: 'プロジェクト', project: true } },
     { path: '/p/:pid/g/:sid', component: () => import('./views/account/SetEdit.vue'), props: nums('pid', 'sid'), meta: { title: 'ガチャの中身' } },
     { path: '/p/:pid/g/:sid/run', component: () => import('./views/account/SetRun.vue'), props: nums('pid', 'sid'), meta: { title: '回す' } },
@@ -36,9 +38,10 @@ export const router = createRouter({
     { path: '/discord', component: () => import('./views/account/DiscordSettings.vue'), meta: { title: 'Discord' } },
     { path: '/p/:pid/discord', redirect: '/discord' },
     { path: '/discord/callback', component: () => import('./views/account/DiscordCallback.vue'), meta: { title: 'Discord' } },
-    { path: '/p/:pid/t/:tid', component: () => import('./views/account/TargetDetail.vue'), props: nums('pid', 'tid'), meta: { title: 'リスナー' } },
-    { path: '/listeners', component: () => import('./views/people/People.vue'), meta: { title: 'リスナー' } },
-    { path: '/listeners/:lid', component: () => import('./views/people/PersonDetail.vue'), props: num('lid'), meta: { title: 'リスナー' } },
+    { path: '/p/:pid/t/:tid', component: () => import('./views/account/TargetDetail.vue'), props: nums('pid', 'tid'), meta: { title: '参加者' } },
+    { path: '/listeners', component: () => import('./views/people/People.vue'), meta: { title: 'リスナー', global: true } },
+    { path: '/listeners/:lid', component: () => import('./views/people/PersonDetail.vue'), props: num('lid'), meta: { title: 'リスナー', global: true } },
+    { path: '/files', component: () => import('./views/people/Library.vue'), meta: { title: '景品ファイル', global: true } },
     // 招待はサイト管理の中だけ（D5）
     { path: '/invites', redirect: '/admin' },
     { path: '/admin', component: () => import('./views/admin/SiteAdmin.vue'), meta: { title: 'サイト管理' } },

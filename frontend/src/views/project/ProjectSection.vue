@@ -6,7 +6,6 @@ import Icon from '../../components/Icon.vue'
 import LoadError from '../../components/account/LoadError.vue'
 import SetsTab from '../../components/account/SetsTab.vue'
 import TargetsTab from '../../components/account/TargetsTab.vue'
-import FilesTab from '../../components/account/FilesTab.vue'
 import HistoryTab from '../../components/account/HistoryTab.vue'
 import RarityManager from '../../components/account/RarityManager.vue'
 import { api, type DiscordState, type GachaSet, type Project } from '../../api/index.ts'
@@ -14,10 +13,10 @@ import { discordRow } from '../../domain/discordRow.ts'
 import { toast } from '../../toast.ts'
 import { errText, num } from '../../components/account/util.ts'
 
-type Section = 'sets' | 'run' | 'files' | 'tags' | 'targets' | 'history' | 'settings'
+type Section = 'sets' | 'run' | 'tags' | 'targets' | 'history' | 'settings'
 const props = defineProps<{ pid: number; section: Section }>()
 const router = useRouter()
-const TITLES: Record<Section, string> = { sets: 'ガチャ設定', run: 'ガチャ実行', files: '景品ファイル', tags: 'レアリティ', targets: 'リスナー', history: '履歴', settings: 'プロジェクトの設定' }
+const TITLES: Record<Section, string> = { sets: 'ガチャ設定', run: 'ガチャ実行', tags: 'レアリティ', targets: '参加者', history: '履歴', settings: 'プロジェクトの設定' }
 const title = computed(() => TITLES[props.section])
 
 const project = ref<Project | null>(null)
@@ -39,7 +38,7 @@ watch(() => props.pid, async () => {
 // ---- ガチャ実行: 前に回したガチャがあればそこへ、無ければ有効なガチャを選ぶ
 // 企画を終える（D9）: まだのガチャを全部終える。回せなくなるだけで受け取りリンクはそのまま
 async function finishAll() {
-  if (!confirm('この企画のガチャを全部終えます。回せなくなります（受け取りリンクと記録はそのまま）')) return
+  if (!confirm('この企画のガチャを全部終えます。回せなくなります。受け取りリンクと記録はそのまま残ります')) return
   try {
     const r = await api.finishProject(props.pid)
     toast(r.finished ? `${r.finished} 個のガチャを終えました` : '終えていないガチャはありません', r.finished ? { label: '元に戻す', run: () => void Promise.all(r.gacha_set_ids.map((id) => api.reopenSet(props.pid, id))).then(() => toast('戻しました')).catch((e) => toast(errText(e, '戻せませんでした'))) } : undefined)
@@ -57,6 +56,20 @@ watch(() => [props.pid, props.section], async () => {
     runSets.value = all
   } catch (e) { runSets.value = []; toast(errText(e, 'ガチャを読めませんでした')) }
 }, { immediate: true })
+
+// ---- 書き出す（既定はひな形だけ。参加者・記録はチェックしたときだけ）
+const exPeople = ref(false)
+const exRecords = ref(false)
+async function exportFile() {
+  busy.value = true
+  try {
+    const doc = await api.exportProject(props.pid, { participants: exPeople.value, records: exRecords.value })
+    const url = URL.createObjectURL(new Blob([JSON.stringify(doc)], { type: 'application/json' }))
+    const a = Object.assign(document.createElement('a'), { href: url, download: `${project.value?.name ?? 'project'}.gachabox.json` })
+    a.click(); setTimeout(() => URL.revokeObjectURL(url), 1000)
+    toast('書き出しました')
+  } catch (e) { error.value = errText(e, '書き出せませんでした') } finally { busy.value = false }
+}
 
 // ---- プロジェクトの設定
 const newName = ref('')
@@ -81,13 +94,13 @@ async function setDesc(v: string) {
   try { await api.updateProject(props.pid, { description: d }); project.value.description = d; toast('説明を保存しました') } catch (e) { error.value = errText(e, '保存できませんでした') }
 }
 async function del() {
-  if (!project.value || !confirm(`「${project.value.name}」を、ガチャ・景品・リスナー・履歴ごと消します`)) return
+  if (!project.value || !confirm(`「${project.value.name}」を消します。ガチャ・レアリティ・参加者・履歴が消えます。景品ファイルとリスナーは残ります`)) return
   try { await api.deleteProject(props.pid); toast('消しました'); router.replace('/p') } catch (e) { error.value = errText(e, '消せませんでした') }
 }
 </script>
 
 <template>
-  <main id="main" class="page has-nav" :class="{ wide: section === 'sets' || section === 'files' || section === 'history' || section === 'targets' }" tabindex="-1">
+  <main id="main" class="page has-nav" :class="{ wide: section === 'sets' || section === 'history' || section === 'targets' }" tabindex="-1">
     <header class="bar">
       <h1>{{ title }}<span v-if="project" class="pjname muted small">{{ project.name }}</span></h1>
     </header>
@@ -95,7 +108,6 @@ async function del() {
     <template v-else>
       <SetsTab v-if="section === 'sets'" :key="`s${pid}`" :pid="pid" />
       <TargetsTab v-else-if="section === 'targets'" :key="`t${pid}`" :pid="pid" />
-      <FilesTab v-else-if="section === 'files'" :key="`f${pid}`" :pid="pid" />
       <HistoryTab v-else-if="section === 'history'" :key="`h${pid}`" :pid="pid" :project-name="project?.name ?? 'プロジェクト'" />
       <RarityManager v-else-if="section === 'tags'" :key="`r${pid}`" :pid="pid" />
       <template v-else-if="section === 'run'">
@@ -117,7 +129,7 @@ async function del() {
         <details class="fold">
           <summary>公開<span class="val">{{ project.is_public ? '公開ページあり' : '出さない' }}</span></summary>
           <div class="body stack">
-            <label class="check"><input type="checkbox" :checked="project.is_public === true" :disabled="busy" @change="setPage(($event.target as HTMLInputElement).checked)" />公開ページ（誰でもガチャと引いた記録を見られる）</label>
+            <label class="check"><input type="checkbox" :checked="project.is_public === true" :disabled="busy" @change="setPage(($event.target as HTMLInputElement).checked)" />ガチャと引いた記録を公開ページで誰でも見られるようにする</label>
             <a v-if="project.is_public" class="small" :href="`/pp/${pid}`" target="_blank" rel="noopener">公開ページを開く</a>
             <label class="check"><input type="checkbox" :checked="project.allow_search === true" :disabled="busy" @change="setPublic(($event.target as HTMLInputElement).checked)" />公開一覧に出す</label>
             <label class="field">説明<textarea :value="project.description ?? ''" rows="3" maxlength="1000" @change="setDesc(($event.target as HTMLTextAreaElement).value)" /></label>
@@ -128,6 +140,14 @@ async function del() {
           <div class="body stack">
             <a v-if="!dRow.linked && dstate?.invite_url" class="btn quiet start" :href="dstate.invite_url"><Icon name="link" size="sm" />Bot をサーバーに招待する</a>
             <RouterLink class="btn quiet start" to="/discord"><Icon name="settings" size="sm" />{{ dRow.linked ? 'Discord の設定を開く' : 'Discord の設定' }}</RouterLink>
+          </div>
+        </details>
+        <details class="fold">
+          <summary>書き出す<span class="val">{{ exRecords ? '記録まで' : exPeople ? '参加者まで' : 'ひな形' }}</span></summary>
+          <div class="body stack">
+            <label class="check"><input v-model="exPeople" type="checkbox" />参加者を入れる</label>
+            <label class="check"><input v-model="exRecords" type="checkbox" />回した記録を入れる</label>
+            <button class="btn quiet start" type="button" :disabled="busy" @click="exportFile"><Icon name="download" size="sm" />ファイルに書き出す</button>
           </div>
         </details>
         <p id="pj-err" class="err" role="alert"><template v-if="error"><Icon name="alert" size="sm" />{{ error }}</template></p>

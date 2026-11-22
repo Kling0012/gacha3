@@ -31,6 +31,7 @@ from app.services.file_upload import (
     create_file_record,
     generate_filename,
     get_upload_path,
+    get_owner_upload_path,
     validate_file_name_and_type,
 )
 from app.services.project import is_project_owner
@@ -111,7 +112,7 @@ def cleanup_expired_sessions() -> int:
 
 async def create_upload_session(
     db: AsyncSession,
-    project_id: int,
+    project_id: Optional[int],
     user_id: int,
     filename: str,
     size: int,
@@ -325,7 +326,8 @@ async def complete_upload(db: AsyncSession, meta: Dict) -> File:
         )
 
     # 作成後に状況が変わっている場合があるので権限と容量を再確認する
-    if not await is_project_owner(db, meta["user_id"], meta["project_id"]):
+    # project_id が無いのは景品ライブラリへ直接上げたとき（持ち主は上げた本人）
+    if meta["project_id"] is not None and not await is_project_owner(db, meta["user_id"], meta["project_id"]):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="この操作にはプロジェクト管理者権限が必要です",
@@ -333,7 +335,7 @@ async def complete_upload(db: AsyncSession, meta: Dict) -> File:
     await check_storage_quota(db, meta["user_id"], meta["size"])
 
     # 同じボリューム内へ rename し、既存と同じ項目で File レコードを作る
-    dest_dir = get_upload_path(meta["project_id"])
+    dest_dir = get_upload_path(meta["project_id"]) if meta["project_id"] is not None else get_owner_upload_path(meta["user_id"])
     dest_path = dest_dir / generate_filename(meta["filename"])
     os.replace(data_path, dest_path)
 
@@ -348,6 +350,7 @@ async def complete_upload(db: AsyncSession, meta: Dict) -> File:
             mime_type=meta["content_type"],
             user_id=meta["user_id"],
             stock_quantity=meta["stock_quantity"],
+            owner_id=meta["user_id"] if meta["project_id"] is None else None,
         )
     except Exception:
         # DB書き込みに失敗したらファイルをセッションへ戻す（戻せなければ削除）

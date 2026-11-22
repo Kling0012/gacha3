@@ -21,6 +21,19 @@ logger = logging.getLogger(__name__)
 UPLOAD_CHUNK_SIZE = 1024 * 1024
 
 
+def in_library_of(project_id: int):
+    """そのプロジェクトの配信者の景品ライブラリにある File（景品ファイルは配信者の持ち物、2026-11-22）。"""
+    from app.models.project import Project
+    return File.owner_id == select(Project.created_by).where(Project.id == project_id).scalar_subquery()
+
+
+def get_owner_upload_path(owner_id: int) -> Path:
+    """プロジェクトを選ばずに景品ライブラリへ上げたファイルの置き場。"""
+    upload_dir = Path(settings.UPLOAD_DIR) / "owners" / str(owner_id)
+    upload_dir.mkdir(parents=True, exist_ok=True)
+    return upload_dir
+
+
 def get_upload_path(project_id: int) -> Path:
     """Get the upload directory path for a project."""
     upload_dir = Path(settings.UPLOAD_DIR) / "projects" / str(project_id)
@@ -101,7 +114,7 @@ async def check_storage_quota(db: AsyncSession, user_id: int, file_size: int) ->
 
 async def create_file_record(
     db: AsyncSession,
-    project_id: int,
+    project_id: Optional[int],
     filename: str,
     original_name: str,
     file_path: str,
@@ -109,9 +122,11 @@ async def create_file_record(
     mime_type: Optional[str],
     user_id: int,
     stock_quantity: Optional[int] = None,
+    owner_id: Optional[int] = None,
 ) -> File:
     """Create and commit a File record for an uploaded file."""
     file_record = File(
+        owner_id=owner_id,
         project_id=project_id,
         filename=filename,
         original_name=original_name,
@@ -132,10 +147,11 @@ async def create_file_record(
 
 async def upload_file(
     db: AsyncSession,
-    project_id: int,
+    project_id: Optional[int],
     file: UploadFile,
     user_id: int,
     stock_quantity: Optional[int] = None,
+    owner_id: Optional[int] = None,
 ) -> File:
     """
     Upload a file to a project.
@@ -153,7 +169,7 @@ async def upload_file(
 
     # Generate unique filename
     filename = generate_filename(file.filename)
-    upload_dir = get_upload_path(project_id)
+    upload_dir = get_upload_path(project_id) if project_id is not None else get_owner_upload_path(owner_id)
     file_path = upload_dir / filename
 
     # Stream the file to disk in chunks, enforcing the size limit while
@@ -191,6 +207,7 @@ async def upload_file(
         mime_type=file.content_type,
         user_id=user_id,
         stock_quantity=stock_quantity,
+        owner_id=owner_id,
     )
 
     return file_record
@@ -198,11 +215,12 @@ async def upload_file(
 
 async def create_text_entry(
     db: AsyncSession,
-    project_id: int,
+    project_id: Optional[int],
     label: str,
     content: str,
     user_id: int,
     stock_quantity: Optional[int] = None,
+    owner_id: Optional[int] = None,
 ) -> File:
     """
     Create a text entry (e.g. external DL link) as a prize instead of an uploaded file.
@@ -220,6 +238,7 @@ async def create_text_entry(
         )
 
     file_record = File(
+        owner_id=owner_id,
         project_id=project_id,
         filename='text_entry',
         original_name=label.strip(),
@@ -241,7 +260,7 @@ async def create_text_entry(
 
 async def get_project_files(
     db: AsyncSession,
-    project_id: int,
+    project_id: Optional[int],
     search: Optional[str] = None,
     file_type: Optional[str] = None,
     stock_status: str = "all",
@@ -249,9 +268,14 @@ async def get_project_files(
     sort_order: str = "desc",
     page: int = 1,
     page_size: int = 50,
+    owner_id: Optional[int] = None,
 ) -> tuple[List[File], int, dict[str, int]]:
-    """Get paginated project files with filtering, sorting, and summary stats."""
-    filters = [File.project_id == project_id]
+    """景品ライブラリ（配信者の全部の景品ファイル）を、絞り込み・並べ替え・まとめの数つきで返す。
+
+    project_id を渡すとそのプロジェクトの配信者のライブラリ、owner_id を渡すとその配信者のライブラリ。
+    """
+    owned = in_library_of(project_id) if owner_id is None else File.owner_id == owner_id
+    filters = [owned]
 
     trimmed_search = search.strip() if search else None
     if trimmed_search:
@@ -288,7 +312,7 @@ async def get_project_files(
                 func.coalesce(func.sum(case((File.stock_quantity.is_(None), 1), else_=0)), 0),
                 func.coalesce(func.sum(case((File.stock_quantity == 0, 1), else_=0)), 0),
             )
-            .where(File.project_id == project_id)
+            .where(owned)
         )
     ).one()
 
@@ -339,13 +363,16 @@ async def get_project_files(
 async def get_file_by_id(
     db: AsyncSession,
     file_id: int,
-    project_id: Optional[int] = None
+    project_id: Optional[int] = None,
+    owner_id: Optional[int] = None,
 ) -> Optional[File]:
-    """Get a file by ID, optionally filtering by project."""
+    """Get a file by ID. project_id・owner_id を渡すと、その配信者のライブラリの物だけ。"""
     query = select(File).where(File.id == file_id)
 
     if project_id:
-        query = query.where(File.project_id == project_id)
+        query = query.where(in_library_of(project_id))
+    if owner_id:
+        query = query.where(File.owner_id == owner_id)
 
     result = await db.execute(query)
     return result.scalar_one_or_none()
@@ -367,14 +394,15 @@ async def unlink_if_unshared(db: AsyncSession, path: str, exclude_ids: set) -> N
 async def delete_file(
     db: AsyncSession,
     file_id: int,
-    project_id: int
+    project_id: Optional[int],
+    owner_id: Optional[int] = None,
 ) -> bool:
     """
     Delete a file from a project.
 
     Returns True if deleted, False if not found.
     """
-    file = await get_file_by_id(db, file_id, project_id)
+    file = await get_file_by_id(db, file_id, project_id, owner_id)
 
     if not file:
         return False
@@ -412,7 +440,7 @@ async def get_files_by_ids(
     query = select(File).where(File.id.in_(file_ids))
 
     if project_id:
-        query = query.where(File.project_id == project_id)
+        query = query.where(in_library_of(project_id))
 
     result = await db.execute(query)
     return list(result.scalars().all())
@@ -421,11 +449,12 @@ async def get_files_by_ids(
 async def update_file_stock(
     db: AsyncSession,
     file_id: int,
-    project_id: int,
+    project_id: Optional[int],
     stock_quantity: Optional[int],
+    owner_id: Optional[int] = None,
 ) -> Optional[File]:
     """Update stock for a file. NULL means unlimited."""
-    file = await get_file_by_id(db, file_id, project_id)
+    file = await get_file_by_id(db, file_id, project_id, owner_id)
 
     if not file:
         return None
@@ -455,12 +484,13 @@ def display_name_with_extension(file: File, new_name: str) -> str:
 async def rename_file(
     db: AsyncSession,
     file_id: int,
-    project_id: int,
+    project_id: Optional[int],
     original_name: str,
     user: Optional[User] = None,
+    owner_id: Optional[int] = None,
 ) -> Optional[File]:
     """Update only the display name of a project file or text entry."""
-    file = await get_file_by_id(db, file_id, project_id)
+    file = await get_file_by_id(db, file_id, project_id, owner_id)
 
     if not file:
         return None
@@ -481,12 +511,12 @@ async def rename_file(
     except SQLAlchemyError:
         # 更新対象が変更中に削除された場合は404扱いにする（500にしない）
         await db.rollback()
-        if await get_file_by_id(db, file_id, project_id) is None:
+        if await get_file_by_id(db, file_id, project_id, owner_id) is None:
             return None
         raise
 
     logger.info(
-        "file renamed: project_id=%d file_id=%d old_name=%r new_name=%r user_id=%s user_email=%s",
+        "file renamed: project_id=%s file_id=%d old_name=%r new_name=%r user_id=%s user_email=%s",
         project_id,
         file_id,
         old_name,

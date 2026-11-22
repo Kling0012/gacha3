@@ -60,10 +60,11 @@ async def get_project_with_counts(db: AsyncSession, project_id: int) -> Optional
         )
     )
 
-    # Count files uploaded to this project
+    # 景品ライブラリ（配信者の全部の景品ファイル）の数
+    from app.services.file_upload import in_library_of
     file_count = await db.scalar(
         select(func.count(File.id)).where(
-            File.project_id == project_id
+            in_library_of(project_id)
         )
     )
 
@@ -182,26 +183,21 @@ async def import_local_payload(
         raise HTTPException(status_code=422, detail="賞品数が上限を超えています")
 
     file_ids = {prize.file_id for prize in prizes}
+    from app.services.file_upload import in_library_of
     if file_ids:
         files_result = await db.execute(
-            select(File.id).where(File.project_id == project_id, File.id.in_(file_ids))
+            select(File.id).where(in_library_of(project_id), File.id.in_(file_ids))
         )
         missing_file_ids = file_ids - set(files_result.scalars().all())
         if missing_file_ids:
             raise HTTPException(status_code=422, detail="存在しないファイル参照があります")
 
-    from app.services.listeners import add_listener, project_owner_id
+    from app.services.listeners import get_or_add_listener, join_project, project_owner_id
     owner_id = await project_owner_id(db, project_id)
     for listener_data in payload.listeners:
-        lis = await add_listener(db, owner_id, listener_data.name, check=False)  # 名前でまとめない（D1）
-        db.add(
-            Target(
-                project_id=project_id,
-                name=listener_data.name,
-                dl_token=Target.generate_dl_token(),
-                listener_id=lis.id,
-            )
-        )
+        # 同じ名前の人は共通の名簿の人（2026-11-22）。もうこのプロジェクトの参加者なら参加も増やさない
+        lis = await get_or_add_listener(db, owner_id, listener_data.name)
+        await join_project(db, project_id, lis)
 
     for gacha_data in payload.gachas:
         gacha_set = GachaSet(
@@ -315,7 +311,7 @@ async def import_local_project(
 
     listener_id_map = {}
     for listener_data in payload.listeners:
-        from app.services.listeners import add_listener
+        from app.services.listeners import get_or_add_listener, join_project
         old = device_targets.pop(listener_data.name, None)
         if old is not None:
             # 前のリンクの持ち主はアーカイブして別のトークンにし、そのトークンを新しいリスナーに渡す
@@ -326,8 +322,10 @@ async def import_local_project(
             old.archived_name = old.name
             await db.flush()
         else:
-            lis = await add_listener(db, user_id, listener_data.name, check=False)  # 名前でまとめない（D1）
-            token, listener_ref = Target.generate_dl_token(), lis.id
+            # 同じ名前の人は共通の名簿の人（2026-11-22）。同じ取り込みの中の同じ名前は同じ参加にまとまる
+            lis = await get_or_add_listener(db, user_id, listener_data.name)
+            listener_id_map[listener_data.local_id] = (await join_project(db, project.id, lis)).id
+            continue
         listener = Target(
             project_id=project.id,
             name=listener_data.name,
@@ -590,9 +588,9 @@ async def delete_project(
     user_id: int
 ) -> None:
     """
-    Permanently delete a project and all associated data.
+    企画（プロジェクト）の分だけを消す。全体の持ち物（景品ファイル・リスナーの人）は残す。
 
-    Deletes in order: PityGrants → GachaRolls → GachaDraws → Distributions → GachaPrizes → GachaSets → Targets → Files (physical + DB) → Project
+    Deletes in order: PityGrants → GachaRolls → GachaDraws → Distributions → GachaPrizes → GachaSets → Targets(参加) → PrizeTags → Project
     """
     project = await verify_project_access(db, user_id, project_id)
 
@@ -677,16 +675,13 @@ async def delete_project(
     for tag in prize_tags.scalars().all():
         await db.delete(tag)
 
-    # 9. Delete Files (physical + DB)
+    # 9. 景品ファイルは配信者の持ち物（景品ライブラリ）なので消さない。上げたプロジェクトの記録だけ空にする。
+    #    リスナー（人、listeners）も全体の名簿なので消さない（消えるのはこの企画への参加 targets だけ）
     files = await db.execute(
         select(File).where(File.project_id == project_id)
     )
-    from app.services.file_upload import unlink_if_unshared
-    project_files = files.scalars().all()
-    ids = {f.id for f in project_files}
-    for file in project_files:
-        await unlink_if_unshared(db, file.file_path, exclude_ids=ids)
-        await db.delete(file)
+    for file in files.scalars().all():
+        file.project_id = None
 
     # 10. Delete the Project
     await db.delete(project)

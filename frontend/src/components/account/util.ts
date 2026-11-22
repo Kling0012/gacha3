@@ -60,5 +60,5 @@ export function rescale(prizes: { weight: number; mine: boolean }[], pct: number
   })
 }
 
-export const modeLabel = (m: GachaSet['draw_mode']) => (m === 'repeatable' ? '重複あり' : m === 'exhaustible_target' ? '引切（1 人ごと）' : '引切（全体）')
+export const modeLabel = (m: GachaSet['draw_mode']) => (m === 'repeatable' ? '重複あり' : m === 'exhaustible_target' ? '1 人ごとに引切' : '全体で引切')
 export const statusLabel = (st: GachaSet['status']) => (st === 'active' ? '有効' : st === 'draft' ? '下書き' : '終了')

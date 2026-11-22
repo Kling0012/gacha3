@@ -33,7 +33,7 @@ class User(Base):
     updated_at = Column(DateTime(timezone=True), onupdate=func.now())
 
     # Relationships
-    uploaded_files = relationship("File", back_populates="uploader", lazy="raise")
+    uploaded_files = relationship("File", back_populates="uploader", lazy="raise", foreign_keys="File.uploaded_by")
     owned_projects = relationship("Project", back_populates="owner", lazy="raise")
 
     def __repr__(self):

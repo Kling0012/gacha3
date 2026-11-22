@@ -198,6 +198,9 @@ async function textFileFor(pid: number, name: string): Promise<number> {
   return f.id
 }
 
+// 景品ライブラリの口（pid が null なら配信者全体の /api/files）
+const fbase = (pid: number | null) => (pid == null ? '/api/files' : `/api/projects/${pid}/files`)
+
 export const http: Api = {
   // アカウント
   registration: () => get('/api/auth/registration'),
@@ -225,6 +228,8 @@ export const http: Api = {
   },
   async updateProject(pid, body) { const p = await patch<Json>(`/api/projects/${pid}`, body); return { ...(p as unknown as Project), file_count: 0 } },
   deleteProject: (pid) => del(`/api/projects/${pid}`),
+  exportProject: (pid, opt = {}) => get(`/api/projects/${pid}/export${qs({ participants: opt.participants || undefined, records: opt.records || undefined })}`),
+  importProject: (doc, opt = {}) => post('/api/projects/import', { document: doc, include_participants: !!opt.participants, include_records: !!opt.records }),
   async importLocal(ws: Workspace) {
     const tags = tagsForServer(ws)
     const tagIds = new Set(tags.map((t) => t.local_id))
@@ -263,10 +268,10 @@ export const http: Api = {
   },
 
   // 景品のファイル
-  listFiles: (pid, q = {}) => get(`/api/projects/${pid}/files${qs(q)}`),
+  listFiles: (pid, q = {}) => get(`${fbase(pid)}${qs(q)}`),
   // 分割で上げる（1 回 100MB の上限を越える物も上がる。かけらは 3 本ずつ、失敗はやり直す）
   async uploadFile(pid, file, stock_quantity = null) {
-    const s = await post<Session>(`/api/projects/${pid}/files/uploads`, { filename: file.name, size: file.size, content_type: file.type || null, stock_quantity })
+    const s = await post<Session>(`${fbase(pid)}/uploads`, { filename: file.name, size: file.size, content_type: file.type || null, stock_quantity })
     const todo = chunkPlan(file.size, s)
     const send = async (c: { index: number; start: number; end: number }) => {
       for (let attempt = 1; ; attempt++) {
@@ -283,10 +288,10 @@ export const http: Api = {
       throw e
     }
   },
-  createTextFile: (pid, body) => post(`/api/projects/${pid}/files/text`, body),
-  renameFile: (pid, fid, original_name) => patch(`/api/projects/${pid}/files/${fid}`, { original_name }),
-  updateFileStock: (pid, fid, stock_quantity) => patch(`/api/projects/${pid}/files/${fid}/stock`, { stock_quantity }),
-  deleteFile: (pid, fid) => del(`/api/projects/${pid}/files/${fid}`),
+  createTextFile: (pid, body) => post(`${fbase(pid)}/text`, body),
+  renameFile: (pid, fid, original_name) => patch(`${fbase(pid)}/${fid}`, { original_name }),
+  updateFileStock: (pid, fid, stock_quantity) => patch(`${fbase(pid)}/${fid}/stock`, { stock_quantity }),
+  deleteFile: (pid, fid) => del(`${fbase(pid)}/${fid}`),
 
   // レアリティ（上から順）
   async listTags(pid) { const r = await get<{ items: PrizeTag[] }>(`/api/projects/${pid}/tags`); return [...r.items].sort((a, b) => b.sort_order - a.sort_order) },
@@ -334,6 +339,7 @@ export const http: Api = {
   async listTargets(pid, include_archived = false) { const r = await get<{ items: Json[] }>(`/api/projects/${pid}/targets${qs({ include_archived: include_archived || undefined })}`); return r.items.map(targetFromServer) },
   async createTarget(pid, name, discord, listenerId) { return targetFromServer(await post(`/api/projects/${pid}/targets`, { name, ...(discord ? { discord } : {}), ...(listenerId != null ? { listener_id: listenerId } : {}) })) },
   async dashboard(pid) { return get<Dashboard>(`/api/projects/${pid}/dashboard${qs({ tz_offset_min: -new Date().getTimezoneOffset() })}`) },
+  createPerson: (name, discord) => post('/api/listeners', { name, ...(discord ? { discord } : {}) }),
   async listPeople(includeArchived = false) { return (await get<{ items: Person[] }>(`/api/listeners${qs({ include_archived: includeArchived || undefined })}`)).items },
   async getPerson(id) { const d = await get<PersonDetail>(`/api/listeners/${id}`); return { ...d, dl_url: abs(d.dl_url) ?? d.dl_url, participations: d.participations.map((x) => ({ ...x, dl_url: abs(x.dl_url) })) } },
   async renamePerson(id, name) { await patch(`/api/listeners/${id}`, { name }) },

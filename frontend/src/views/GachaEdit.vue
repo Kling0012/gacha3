@@ -93,11 +93,11 @@ function addBundle() {
 // 天井
 // 'all' = サーバーの既存の天井（g.pity_count。累計 n 連で、持っていない当たりを全部）。1 つまで。
 const PITY_TYPES: { v: PityType | 'all'; label: string }[] = [
-  { v: 'all', label: '残り全部確定（累計 n 連）' },
-  { v: 'per_draw', label: '確定枠（1 回で n 連以上）' },
+  { v: 'all', label: '累計 n 連で残り全部確定' },
+  { v: 'per_draw', label: '1 回 n 連以上で確定枠' },
   { v: 'every_n', label: 'n 連ごと' },
-  { v: 'total_count', label: '回数天井（累計 n 連）' },
-  { v: 'total_pt', label: 'pt 天井（累計 n pt）' },
+  { v: 'total_count', label: '累計 n 連で天井' },
+  { v: 'total_pt', label: '累計 n pt で天井' },
 ]
 function addPity() {
   if (!g.value || g.value.pity_rules.length >= 5) return
@@ -171,7 +171,7 @@ function removeRarity(t: Tag) {
     for (const r of x.pity_rules) if (r.reward.kind === 'tag_at_least' && r.reward.tag_local_id === t.local_id) r.reward.tag_local_id = to.local_id
   }
   ws.tags = ws.tags.filter((x) => x !== t)
-  toast(`「${t.name}」を消しました（景品は ${to.name} へ）`, { label: '元に戻す', run: () => { ws.tags = before.tags; ws.gachas = before.gachas } })
+  toast(`「${t.name}」を消しました。景品は ${to.name} へ移しました`, { label: '元に戻す', run: () => { ws.tags = before.tags; ws.gachas = before.gachas } })
 }
 const loses = computed(() => g.value?.prizes.filter((p) => p.is_lose) ?? [])
 
@@ -179,7 +179,7 @@ function duplicate() {
   if (!g.value) return
   const c = JSON.parse(JSON.stringify(g.value)) as Gacha
   c.local_id = uid('g')
-  c.name = `${g.value.name}（コピー）`
+  c.name = `${g.value.name} のコピー`
   ws.gachas.push(c)
   toast('複製しました')
   router.push(`/local/g/${c.local_id}`)
@@ -313,7 +313,7 @@ function del() {
         <details class="fold">
           <summary>配ポス特典<span class="val num">{{ g.pt.haipos_free_rolls ? `${g.pt.haipos_free_rolls}回無料` : 'なし' }}</span></summary>
           <div class="body">
-            <label class="field">無料の回数（1 人 1 回まで）
+            <label class="field">1 人 1 回だけ無料で引ける回数
               <span class="unit"><input class="pt" inputmode="numeric" :value="g.pt.haipos_free_rolls ?? ''" placeholder="なし"
                 @change="g.pt.haipos_free_rolls = optInt(($event.target as HTMLInputElement).value)" /><span>回</span></span>
             </label>
@@ -379,7 +379,7 @@ function del() {
         </details>
 
         <details class="fold">
-          <summary>引き方・在庫<span class="val">{{ g.draw_mode === 'repeatable' ? '重複あり' : g.draw_mode === 'exhaustible_target' ? '引切（1 人ごと）' : '引切（全体）' }}</span></summary>
+          <summary>引き方・在庫<span class="val">{{ g.draw_mode === 'repeatable' ? '重複あり' : g.draw_mode === 'exhaustible_target' ? '1 人ごとに引切' : '全体で引切' }}</span></summary>
           <div class="body">
             <fieldset class="seg" aria-label="引き方">
               <label><input v-model="g.draw_mode" type="radio" value="repeatable" />重複あり</label>

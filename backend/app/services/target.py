@@ -74,7 +74,7 @@ async def create_target(
 ) -> Target:
     """このプロジェクトにリスナーを足す。listener_id があれば既にいる人の参加、無ければ新しい人を作る。"""
     from app.models.listener import Listener
-    from app.services.listeners import add_listener, join_project, project_owner_id
+    from app.services.listeners import get_or_add_listener, join_project, project_owner_id
     owner = await project_owner_id(db, project_id)
     if listener_id is not None:
         lis = await db.get(Listener, listener_id)
@@ -82,9 +82,12 @@ async def create_target(
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="リスナーが見つかりません")
         target = await join_project(db, project_id, lis)
     else:
-        lis = await add_listener(db, owner, name)
-        target = Target(project_id=project_id, name=name, dl_token=Target.generate_dl_token(), listener_id=lis.id)
-        db.add(target)
+        # 名簿にいる人ならその人の参加だけ、いなければ名簿に作って参加。もう参加者なら止める（選ぶのは listener_id で）
+        lis = await get_or_add_listener(db, owner, name)
+        here = await db.scalar(select(Target).where(Target.project_id == project_id, Target.listener_id == lis.id, Target.is_archived.is_(False)))
+        if here is not None:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=f"「{lis.name}」はもうこのプロジェクトの参加者です")
+        target = await join_project(db, project_id, lis)
     await db.commit()
     await db.refresh(target)
     return target
@@ -420,9 +423,10 @@ async def add_common_file_to_target(
             detail="アーカイブされた対象者には追加できません"
         )
     
-    # Verify file exists and belongs to same project
+    # 景品ファイルはこの配信者のライブラリの物（どのプロジェクトで上げた物でもよい）
+    from app.services.file_upload import in_library_of
     file_result = await db.execute(
-        select(File).where(File.id == file_id, File.project_id == project_id)
+        select(File).where(File.id == file_id, in_library_of(project_id))
     )
     file = file_result.scalar_one_or_none()
     if not file:
