@@ -19,7 +19,8 @@ from app.models.project import Project
 from app.models.target import Target
 from app.models.user import User
 from app.routers.auth import get_current_user
-from app.services.listeners import ensure_listener_name_free, merge_listeners, rename_listener
+from app.schemas.target import DiscordForTarget
+from app.services.listeners import add_listener, ensure_listener_name_free, merge_listeners, rename_listener
 from app.services.target import get_target_prize_stats
 
 router = APIRouter()
@@ -64,6 +65,26 @@ async def list_listeners(include_archived: bool = False, user: User = Depends(ge
         "id": p.id, "name": p.name, "is_archived": p.is_archived, "discord_channel_id": p.discord_channel_id,
         "project_ids": sorted(joined.get(p.id, [])), "total_pt_spent": sum(pt.get(t, 0) for t in tids_by.get(p.id, [])),
     } for p in people]}
+
+
+class ListenerCreate(BaseModel):
+    name: str = Field(..., min_length=1, max_length=255)
+    discord: Optional[DiscordForTarget] = None  # Bot をつないだ配信者だけ。無ければ送り先を付けない
+
+
+@router.post("/listeners", status_code=status.HTTP_201_CREATED)
+async def create_listener(data: ListenerCreate, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    """共通の名簿に人を足す（利用者 2026-11-22 16:29）。どのプロジェクトにも参加させない。同じ名前の人がいれば止める。"""
+    await ensure_listener_name_free(db, user.id, data.name)  # チャンネルを作る前に確かめる
+    channel_id = None
+    if data.discord is not None:
+        from app.routers.discord_bot import channel_for
+        channel_id = await channel_for(user, data.name, data.discord)
+    lis = await add_listener(db, user.id, data.name)
+    lis.discord_channel_id = channel_id
+    await db.commit()
+    return {"id": lis.id, "name": lis.name, "is_archived": False, "discord_channel_id": lis.discord_channel_id,
+            "project_ids": [], "total_pt_spent": 0}
 
 
 @router.get("/listeners/{lid}")

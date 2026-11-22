@@ -339,6 +339,7 @@ export const http: Api = {
   async listTargets(pid, include_archived = false) { const r = await get<{ items: Json[] }>(`/api/projects/${pid}/targets${qs({ include_archived: include_archived || undefined })}`); return r.items.map(targetFromServer) },
   async createTarget(pid, name, discord, listenerId) { return targetFromServer(await post(`/api/projects/${pid}/targets`, { name, ...(discord ? { discord } : {}), ...(listenerId != null ? { listener_id: listenerId } : {}) })) },
   async dashboard(pid) { return get<Dashboard>(`/api/projects/${pid}/dashboard${qs({ tz_offset_min: -new Date().getTimezoneOffset() })}`) },
+  createPerson: (name, discord) => post('/api/listeners', { name, ...(discord ? { discord } : {}) }),
   async listPeople(includeArchived = false) { return (await get<{ items: Person[] }>(`/api/listeners${qs({ include_archived: includeArchived || undefined })}`)).items },
   async getPerson(id) { const d = await get<PersonDetail>(`/api/listeners/${id}`); return { ...d, dl_url: abs(d.dl_url) ?? d.dl_url, participations: d.participations.map((x) => ({ ...x, dl_url: abs(x.dl_url) })) } },
   async renamePerson(id, name) { await patch(`/api/listeners/${id}`, { name }) },

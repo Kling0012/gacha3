@@ -180,6 +180,7 @@ export interface Api {
   /** POST /api/projects/{pid}/targets（listenerId: 既にいる人をこのプロジェクトに参加させる） */ createTarget(pid: number, name: string, discord?: DiscordForTarget | null, listenerId?: number): Promise<Target>
   /** GET /api/projects/{pid}/dashboard */ dashboard(pid: number): Promise<Dashboard>
   /** GET /api/listeners */ listPeople(includeArchived?: boolean): Promise<Person[]>
+  /** POST /api/listeners（共通の名簿に足すだけ。どのプロジェクトにも参加させない） */ createPerson(name: string, discord?: DiscordForTarget | null): Promise<Person>
   getPerson(id: number): Promise<PersonDetail>
   renamePerson(id: number, name: string): Promise<void>
   /** other を keep にまとめる（配信者が選んだときだけ） */ mergePeople(keep: number, other: number): Promise<void>

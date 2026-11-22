@@ -88,3 +88,24 @@ async def test_import_into_project_reuses_participant(client, test_user_token, d
     assert sorted(x.name for x in rows) == ["みかん", "りんご"]
     assert [x.listener_id for x in rows if x.name == "みかん"] == [t["listener_id"]]
 
+
+
+async def test_add_listener_from_listener_page(client, test_user_token, test_other_user_token, db_session):
+    h = H(test_user_token)
+    r = await client.post("/api/listeners", json={"name": "ほのか"}, headers=h)
+    assert r.status_code == 201, r.text
+    p = r.json()
+    assert p["project_ids"] == [] and p["discord_channel_id"] is None
+    assert (await db_session.scalars(select(Target).where(Target.listener_id == p["id"]))).all() == []
+    items = (await client.get("/api/listeners", headers=h)).json()["items"]
+    assert [x["name"] for x in items] == ["ほのか"]
+    # 空白・全角半角だけ違う名前も同じ名前として止める
+    r = await client.post("/api/listeners", json={"name": "ほのか "}, headers=h)
+    assert r.status_code == 400 and "ほのか" in r.json()["detail"]
+    assert (await client.post("/api/listeners", json={"name": "  "}, headers=h)).status_code == 422
+    # 別の配信者には関係ない
+    assert (await client.post("/api/listeners", json={"name": "ほのか"}, headers=H(test_other_user_token))).status_code == 201
+    # 足した人をプロジェクトの参加者にできる
+    pid = (await client.post("/api/projects", json={"name": "A"}, headers=h)).json()["id"]
+    t = (await client.post(f"/api/projects/{pid}/targets", json={"name": "ほのか"}, headers=h)).json()
+    assert t["listener_id"] == p["id"]

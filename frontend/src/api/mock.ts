@@ -608,6 +608,7 @@ export const api: Api = {
     await wait()
     return db.targets.filter((t) => !t.is_archived && db.projects.some((p) => p.id === t.project_id && p.owner === me().id)).map((t) => ({ id: t.id, name: t.name, is_archived: false, discord_channel_id: db.discord?.ch[t.id] ?? null, project_ids: [t.project_id], total_pt_spent: db.draws.filter((d) => d.target_id === t.id).reduce((a, d) => a + d.pt_spent, 0) }))
   },
+  async createPerson() { await wait(); throw new ApiError(501, 'デモでは名簿だけの人を作れません') },
   // デモ: 人はリスナー 1 人ずつ（まとめる・人ごとのリンクはサーバーだけ）
   async getPerson(id) {
     await wait()
