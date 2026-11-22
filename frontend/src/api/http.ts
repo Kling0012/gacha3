@@ -181,10 +181,11 @@ function rollOut(r: Json): RollResponse {
   }
 }
 function rollBody(b: RollBody): Json {
-  if ('comp' in b) return { target_id: b.target_id, comp: true }
-  if ('pt' in b) return { target_id: b.target_id, pt: b.pt, haipos: !!b.haipos }
-  if ('count' in b) return { target_id: b.target_id, count: b.count, haipos: !!b.haipos }
-  return { target_id: b.target_id, haipos: true }
+  const who: Json = b.target_id == null ? { name: b.name ?? '' } : { target_id: b.target_id }
+  if ('comp' in b) return { ...who, comp: true }
+  if ('pt' in b) return { ...who, pt: b.pt, haipos: !!b.haipos }
+  if ('count' in b) return { ...who, count: b.count, haipos: !!b.haipos }
+  return { ...who, haipos: true }
 }
 
 async function textFileFor(pid: number, name: string): Promise<number> {

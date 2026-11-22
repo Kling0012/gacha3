@@ -6,7 +6,8 @@ import { computed, ref, watch } from 'vue'
 import { api, type DiscordChannel, type DiscordForTarget } from '../../api/index.ts'
 import { errText } from './util.ts'
 
-const props = defineProps<{ pid: number; canCreate: boolean; name: string; current?: string | null }>()
+// compact: 1 行に畳む（回す画面、D16）。開くと今と同じ 3 択
+const props = defineProps<{ pid: number; canCreate: boolean; name: string; current?: string | null; compact?: boolean }>()
 const model = defineModel<DiscordForTarget | null>({ default: null })
 const uid = `dp${Math.random().toString(36).slice(2, 8)}`
 const mode = ref<'none' | 'pick' | 'create'>(props.current ? 'pick' : 'none')
@@ -14,6 +15,8 @@ const picked = ref(props.current ?? '')
 // 出るたびに今の値（作る場面なら「付けない」）から始める（#122: 前の選択が残らない）
 model.value = props.current ? { channel_id: props.current } : null
 const chans = ref<DiscordChannel[] | null>(null)
+// 畳んだときの 1 行（中の 3 択が model を変える）
+const summary = computed(() => { const v = model.value; return v == null ? (props.current ? '外す' : '付けない') : 'create' in v ? '新しく作る' : '既存のチャンネル' })
 const loadErr = ref('')
 const q = ref('')
 
@@ -39,7 +42,11 @@ const groups = computed(() => {
 </script>
 
 <template>
-  <fieldset class="dpick">
+  <details v-if="compact" class="dfold">
+    <summary><span>Discord</span><span class="val">{{ summary }}</span></summary>
+    <DiscordPick v-model="model" :pid="pid" :can-create="canCreate" :name="name" :current="current" />
+  </details>
+  <fieldset v-else class="dpick">
     <legend class="small">Discord の送り先</legend>
     <div class="seg">
       <label><input v-model="mode" type="radio" :name="uid" value="none" />{{ current ? '外す' : '付けない' }}</label>
@@ -71,6 +78,9 @@ const groups = computed(() => {
 .dpick { border: 0; padding: 0; margin: 0; display: grid; gap: var(--space-2); min-width: 0; }
 .dpick legend { padding: 0; margin-bottom: var(--space-1); font-weight: 600; }
 .off { opacity: .5; }
+.dfold > summary { display: flex; gap: var(--space-2); align-items: center; min-height: 44px; cursor: pointer; font-size: var(--text-sm); font-weight: 600; }
+.dfold > summary .val { color: var(--color-muted-foreground); font-weight: 400; }
+.dfold[open] > summary { margin-bottom: var(--space-2); }
 .chans { max-height: 240px; overflow-y: auto; border: 1px solid var(--color-border); border-radius: var(--radius-lg); padding: var(--space-1) var(--space-3); background: var(--color-card); }
 .cat { margin: var(--space-2) 0 0; }
 .ch { display: flex; gap: var(--space-3); align-items: center; min-height: 44px; }

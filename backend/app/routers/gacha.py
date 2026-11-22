@@ -14,6 +14,7 @@ from app.database import get_db
 from app.models.user import User
 from app.routers.auth import get_current_user
 from app.schemas.gacha import (
+    GachaTestRollRequest,
     GachaSetCreate,
     GachaSetUpdate,
     GachaSetResponse,
@@ -885,7 +886,7 @@ async def roll_gacha_for_target(
 async def test_roll_gacha(
     project_id: int,
     gacha_set_id: int,
-    roll_data: GachaRollRequest,
+    roll_data: GachaTestRollRequest,
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db)
 ):
@@ -898,7 +899,12 @@ async def test_roll_gacha(
             detail="この操作にはプロジェクトオーナー権限が必要です"
         )
 
-    await _get_roll_target(db, project_id, gacha_set_id, roll_data.target_id)
+    if roll_data.target_id is None:
+        if not (roll_data.name or "").strip():
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="リスナーを選ぶか、名前を入れてください")
+        await _set_in_project(db, project_id, gacha_set_id)
+    else:
+        await _get_roll_target(db, project_id, gacha_set_id, roll_data.target_id)
 
     q = await _resolve_roll_quantity(db, gacha_set_id, roll_data)
     result = await roll_gacha(
@@ -913,6 +919,7 @@ async def test_roll_gacha(
         create_draw=False,
         comp=roll_data.comp,
         pt_leftover=q["pt_leftover"],
+        test_name=roll_data.name,
     )
 
     result["dl_url"] = None

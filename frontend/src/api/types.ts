@@ -59,7 +59,8 @@ export type PrizeCreate = { name?: string; weight: number; is_lose?: boolean; lo
 export type PrizePatch = Partial<PrizeCreate>
 
 // ---- 回す（仕様 3 章の本文。count・pt・haipos・comp）
-export type RollBody = { target_id: number } & ({ count: number; haipos?: boolean } | { pt: number; haipos?: boolean } | { haipos: true } | { comp: true })
+// target_id が null は試しでまだいない人（name で引く、D16）。本当に引くときは必ず ID
+export type RollBody = { target_id: number | null; name?: string } & ({ count: number; haipos?: boolean } | { pt: number; haipos?: boolean } | { haipos: true } | { comp: true })
 export interface RollResult { roll_number: number; prize_id: number | null; prize_name: string; is_lose: boolean; file_id: number | null; lose_message: string | null; is_pity: boolean; pity_rule_index: number | null; tag: { id: number; name: string; color: string | null } | null }
 export interface PityGrant { id: number; gacha_set_id: number; target_id: number; status: string; created_at: Iso | null }
 export interface RollResponse {
