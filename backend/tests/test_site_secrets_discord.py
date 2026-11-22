@@ -37,13 +37,14 @@ async def test_only_super_admin(client, test_user_token):
 async def test_save_returns_status_only_and_encrypts(client, super_admin_token, test_user_token, db_session):
     h = _h(super_admin_token)
     r = (await client.get("/api/auth/admin/discord", headers=h)).json()
-    assert r == {k: {"configured": False, "saved": False} for k in site_secrets.KEYS}
+    assert {k: r[k] for k in site_secrets.KEYS} == {k: {"configured": False, "saved": False} for k in site_secrets.KEYS}
+    assert "gateway" in r
     assert (await client.get("/api/discord", headers=_h(test_user_token))).json()["enabled"] is False
 
     r = await client.put("/api/auth/admin/discord", json={"discord_bot_token": TOKEN, "discord_client_id": "123", "discord_client_secret": SECRET}, headers=h)
     assert r.status_code == 200
     assert TOKEN not in r.text and SECRET not in r.text and "123" not in r.text
-    assert r.json() == {k: {"configured": True, "saved": True} for k in site_secrets.KEYS}
+    assert {k: r.json()[k] for k in site_secrets.KEYS} == {k: {"configured": True, "saved": True} for k in site_secrets.KEYS}
     rows = (await db_session.execute(select(SiteSecret))).scalars().all()
     assert {x.key for x in rows} == set(site_secrets.KEYS)
     assert all(TOKEN not in x.value_enc and SECRET not in x.value_enc for x in rows)

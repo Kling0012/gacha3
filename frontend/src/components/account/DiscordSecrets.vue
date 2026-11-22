@@ -6,6 +6,7 @@ import Icon from '../Icon.vue'
 import { api, type DiscordSecretKey, type DiscordSecrets } from '../../api/index.ts'
 import { toast } from '../../toast.ts'
 import { errText } from './util.ts'
+import { gatewayText } from '../../domain/gatewayText.ts'
 
 const rows: { key: DiscordSecretKey; label: string }[] = [
   { key: 'discord_bot_token', label: 'Bot のトークン' },
@@ -20,6 +21,8 @@ const err = ref('')
 onMounted(async () => {
   try { st.value = await api.adminDiscord() } catch (e) { err.value = errText(e, '読めませんでした') }
 })
+const gw = () => gatewayText(st.value?.gateway)
+async function refresh() { try { st.value = await api.adminDiscord() } catch { /* そのまま */ } }
 const dirty = () => rows.some((r) => vals.value[r.key].trim())
 
 async function save() {
@@ -28,6 +31,7 @@ async function save() {
     const body: Partial<Record<DiscordSecretKey, string>> = {}
     for (const r of rows) if (vals.value[r.key].trim()) body[r.key] = vals.value[r.key].trim()
     st.value = await api.adminSaveDiscord(body)
+    setTimeout(refresh, 5000)
     vals.value = { discord_bot_token: '', discord_client_id: '', discord_client_secret: '' }
     toast('保存しました')
   } catch (e) { toast(errText(e, '保存できませんでした')) } finally { busy.value = false }
@@ -42,7 +46,8 @@ async function clear(r: { key: DiscordSecretKey; label: string }) {
 
 <template>
   <p v-if="err" class="err" role="alert"><Icon name="alert" size="sm" />{{ err }}</p>
-  <form v-else-if="st" class="stack" novalidate @submit.prevent="save">
+  <p v-if="st && !err" class="gw" :class="{ ok: gw().ok }" role="status"><span class="dot" aria-hidden="true" />{{ gw().text }}</p>
+  <form v-if="st && !err" class="stack" novalidate @submit.prevent="save">
     <div v-for="r in rows" :key="r.key" class="row end">
       <label class="field grow">
         <span class="lbl">{{ r.label }}<span class="badge" :class="{ accent: st[r.key].configured }">{{ st[r.key].configured ? '設定済み' : '未設定' }}</span></span>
@@ -58,4 +63,8 @@ async function clear(r: { key: DiscordSecretKey; label: string }) {
 <style scoped>
 .lbl { display: flex; align-items: center; gap: var(--space-2); }
 .end { align-items: end; }
+.gw { display: flex; align-items: center; gap: var(--space-2); margin: 0 0 var(--space-2); font-weight: 600; color: var(--color-muted-foreground); }
+.gw.ok { color: var(--color-foreground); }
+.dot { width: 8px; height: 8px; border-radius: 50%; background: var(--color-muted-foreground); }
+.gw.ok .dot { background: #16a34a; }
 </style>

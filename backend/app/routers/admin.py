@@ -387,7 +387,8 @@ class DiscordSecretsIn(BaseModel):
 @router.get("/discord")
 async def get_discord_secrets():
     from app.services import site_secrets
-    return site_secrets.status()
+    from app.discord_gateway import read_status
+    return site_secrets.status() | {"gateway": await read_status()}
 
 
 @router.put("/discord")
@@ -403,4 +404,5 @@ async def put_discord_secrets(body: DiscordSecretsIn, db: AsyncSession = Depends
             raise HTTPException(status_code=422, detail="消せない項目です")
         values.setdefault(k, None)
     await site_secrets.save(db, values)
-    return site_secrets.status()
+    from app.discord_gateway import read_status
+    return site_secrets.status() | {"gateway": await read_status()}

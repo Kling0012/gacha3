@@ -11,7 +11,9 @@ export interface AuthUser { id: number; email: string; username: string | null; 
 export interface AdminUser { id: number; email: string; username: string | null; site_role: string; is_active: boolean; storage_quota_bytes: number | null; file_expiry_days: number | null; total_upload_bytes: number | null; created_at: Iso }
 /** サイト管理の Discord の値: 値は返らず、入っているか（configured）と画面から入れた値か（saved）だけ */
 export type DiscordSecretKey = 'discord_bot_token' | 'discord_client_id' | 'discord_client_secret'
-export type DiscordSecrets = Record<DiscordSecretKey, { configured: boolean; saved: boolean }>
+/** Bot の常駐する本体の状態（Redis、止まっていれば null） */
+export interface DiscordGateway { state: 'online' | 'connecting' | 'no_token' | 'bad_token' | 'bad_config' | 'bad_intents' | 'sharding_required'; user: string | null; guilds: number; at: number }
+export type DiscordSecrets = Record<DiscordSecretKey, { configured: boolean; saved: boolean }> & { gateway?: DiscordGateway | null }
 export interface AdminStats { users: { total: number; active: number; super_admins: number }; projects: { total: number } }
 export interface Invitation { id: number; token: string; site_role: string; invite_email: string | null; created_by_email: string; expires_at: Iso; used_at: Iso | null; used_by_email: string | null; created_at: Iso; is_used: boolean; is_expired: boolean }
 export interface PublicProject { id: number; name: string; description: string | null; target_count: number; gacha_set_count: number; created_at: Iso; is_public?: boolean }

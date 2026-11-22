@@ -81,6 +81,31 @@ services:
     networks:
       - internal
 
+  # Discord の Bot の常駐する本体（Gateway）。トークンはサイト管理で入れた値か環境変数。無ければ待つだけ
+  discord-bot:
+    build:
+      context: .
+      dockerfile: Dockerfile.dev
+    container_name: gacha3-dev-discord-bot
+    restart: unless-stopped
+    env_file:
+      - ./backend/.env.dev
+    environment:
+      - DATABASE_URL=postgresql+asyncpg://postgres:postgres@db:5432/gacha3
+      - REDIS_URL=redis://redis:6379/0
+      - PYTHONUNBUFFERED=1
+    working_dir: /app/backend
+    volumes:
+      - ./backend:/app/backend
+    command: python -m app.discord_gateway
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_started
+    networks:
+      - internal
+
 volumes:
   postgres_data:
   backend_uploads:
