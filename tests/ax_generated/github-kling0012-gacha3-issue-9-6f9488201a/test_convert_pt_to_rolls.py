@@ -70,9 +70,8 @@ def test_convert_pt_to_rolls_exactly_1000_rolls_is_allowed():
     assert _convert_pt_to_rolls(1000, 1, []) == (1000, 1000, 0)
 
 
-def test_convert_pt_to_rolls_over_1000_rolls_raises_value_error():
-    with pytest.raises(ValueError):
-        _convert_pt_to_rolls(1001, 1, [])
+def test_convert_pt_to_rolls_over_1000_rolls_is_allowed():  # 2026-11-22 上限 1000 を外した
+    assert _convert_pt_to_rolls(1001, 1, []) == (1001, 1001, 0)
 
 
 def test_convert_pt_to_rolls_does_not_use_db_or_http(monkeypatch):

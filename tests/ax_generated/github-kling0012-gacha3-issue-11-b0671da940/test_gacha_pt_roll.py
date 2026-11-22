@@ -157,7 +157,7 @@ async def test_roll_rejects_non_integer_pt(
     assert response.status_code == 422
 
 
-async def test_roll_rejects_pt_exceeding_existing_roll_limit(
+async def test_roll_accepts_pt_over_1000_rolls(  # 2026-11-22 上限 1000 を外した
     client,
     test_user_token,
     test_project,
@@ -170,4 +170,5 @@ async def test_roll_rejects_pt_exceeding_existing_roll_limit(
         headers={"Authorization": f"Bearer {test_user_token}"},
     )
 
-    assert response.status_code == 422
+    assert response.status_code == 200, response.text
+    assert response.json()["total_rolls"] == 1001

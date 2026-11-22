@@ -200,7 +200,7 @@ class LocalProjectImportDraw(BaseModel):
     kind: Literal["count", "pt", "comp"] = "count"
     pt_spent: int = Field(0, ge=0)
     at: Optional[datetime] = None
-    results: List[LocalProjectImportDrawResult] = Field(default_factory=list, max_length=1000)
+    results: List[LocalProjectImportDrawResult] = Field(default_factory=list)
 
     class Config:
         extra = "ignore"

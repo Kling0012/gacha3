@@ -1,4 +1,4 @@
-import { MAX_ROLLS, type Bundle } from './types.ts'
+import type { Bundle } from './types.ts'
 
 export class PtError extends Error {}
 
@@ -8,29 +8,55 @@ export interface Conversion {
   leftover: number
 }
 
+// 連数に上限は無い（2026-11-22 利用者「1000 の上限を無くして」）。サーバーの services/pt.py と同じ作り:
+// 一番割安な買い方（k 連 p pt）以外は合計 k 個未満で足りるので、(k-1)×最大の連数 までだけ表を作り、
+// 残りは割安な買い方を足す。1 万連・何百万 pt でも表は小さい。
+export interface Plan { k: number; p: number; dp: number[] }
+
+export function ptPlan(ptPerRoll: number, bundles: Bundle[] = []): Plan {
+  const opts = [{ rolls: 1, pt: ptPerRoll }, ...bundles.filter((b) => Number.isInteger(b.rolls) && b.rolls >= 1)]
+  let best = opts[0]
+  for (const o of opts) if (o.pt / o.rolls < best.pt / best.rolls || (o.pt / o.rolls === best.pt / best.rolls && o.rolls < best.rolls)) best = o
+  const size = (best.rolls - 1) * Math.max(...opts.map((o) => o.rolls))
+  const dp = [0]
+  for (let r = 1; r <= size; r++) {
+    let c = Infinity
+    for (const o of opts) if (o.rolls <= r && dp[r - o.rolls] + o.pt < c) c = dp[r - o.rolls] + o.pt
+    dp[r] = c
+  }
+  return { k: best.rolls, p: best.pt, dp }
+}
+
+/** ちょうど r 連の一番安い pt。 */
+export function planCost(r: number, { k, p, dp }: Plan): number {
+  let best = Infinity
+  for (let s = r % k; s < dp.length && s <= r; s += k) best = Math.min(best, dp[s] + ((r - s) / k) * p)
+  return best
+}
+
+/** pt で引ける一番多い連数（cap 連まで）。0 なら 1 連に足りない。 */
+export function planMax(pt: number, plan: Plan, cap = Infinity): number {
+  let best = 0
+  plan.dp.forEach((c, s) => {
+    if (c > pt || s > cap) return
+    const j = Math.min(Math.floor((pt - c) / plan.p), Math.floor((cap - s) / plan.k))
+    best = Math.max(best, s + j * plan.k)
+  })
+  return best
+}
+
 /**
  * pt → 連数（docs/spec-p0.md 3 章）。サーバーの convert_pt_to_rolls と同じ決まり:
- * 使う pt ≤ 持っている pt の中で連数が最大、同じ連数なら使う pt が少ない方。
+ * 使う pt ≤ 持っている pt の中で連数が最大、同じ連数なら使う pt が少ない方。上限なし。
  */
 export function convertPtToRolls(pt: number, ptPerRoll: number, bundles: Bundle[] = []): Conversion {
   if (!Number.isInteger(pt) || pt < 0) throw new PtError('pt は 0 以上の整数です')
   if (!Number.isInteger(ptPerRoll) || ptPerRoll < 1) throw new PtError('1 回の pt が正しくありません')
-  const cost = new Array<number>(MAX_ROLLS + 2).fill(Infinity)
-  cost[0] = 0
-  for (let r = 1; r <= MAX_ROLLS + 1; r++) {
-    let c = cost[r - 1] + ptPerRoll
-    for (const b of bundles) {
-      if (b.rolls <= r && cost[r - b.rolls] + b.pt < c) c = cost[r - b.rolls] + b.pt
-    }
-    cost[r] = c
-  }
-  if (cost[MAX_ROLLS + 1] <= pt) throw new PtError(`${MAX_ROLLS} 連を超えます`)
-  let best = 0
-  for (let r = MAX_ROLLS; r >= 1; r--) {
-    if (cost[r] <= pt) { best = r; break }
-  }
+  const plan = ptPlan(ptPerRoll, bundles)
+  const best = planMax(pt, plan)
   if (best === 0) throw new PtError('pt が 1 回分に足りません')
-  return { rolls: best, spent: cost[best], leftover: pt - cost[best] }
+  const spent = planCost(best, plan)
+  return { rolls: best, spent, leftover: pt - spent }
 }
 
 /** バンドルの検査（3 章）。問題があれば文を返す。 */
@@ -48,11 +74,5 @@ export function bundleProblem(b: Bundle, ptPerRoll: number | null): string | nul
  */
 export function costForRolls(rolls: number, ptPerRoll: number | null, bundles: Bundle[] = []): number {
   if (!ptPerRoll || !Number.isInteger(rolls) || rolls <= 0) return 0
-  const cost = [0]
-  for (let r = 1; r <= rolls; r++) {
-    let c = cost[r - 1] + ptPerRoll
-    for (const b of bundles) if (b.rolls >= 1 && b.rolls <= r && cost[r - b.rolls] + b.pt < c) c = cost[r - b.rolls] + b.pt
-    cost[r] = c
-  }
-  return cost[rolls]
+  return planCost(rolls, ptPlan(ptPerRoll, bundles))
 }

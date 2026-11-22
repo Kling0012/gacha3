@@ -10,7 +10,7 @@ from decimal import Decimal
 from datetime import datetime, timezone
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select, func, text
+from sqlalchemy import select, func, text, insert, update
 from sqlalchemy.orm import selectinload
 from typing import Optional, List, Dict
 from fastapi import HTTPException, status
@@ -1627,7 +1627,8 @@ async def roll_gacha(
         await db.flush()
         draw_id = draw.id
 
-    roll_objs: List[Optional[GachaRoll]] = []
+    # 行はまとめて 1 回で書く（1 万連で 1 万回の INSERT にしない、2026-11-22 上限外し）。天井で入れ替える行は後で UPDATE
+    roll_objs: List[Optional[dict]] = []
     for i in range(total_count):
         roll_number = current_count + i + 1
         current_roll_is_free = is_free_draw or i >= count
@@ -1671,22 +1672,21 @@ async def roll_gacha(
 
         # Record roll (skip if test mode)
         if not is_test:
-            roll = GachaRoll(
+            roll_objs.append(dict(
                 gacha_set_id=gacha_set_id,
                 target_id=target_id,
                 gacha_prize_id=selected_prize.id,
                 roll_number=roll_number,
                 is_pity=False,
                 is_free_draw=current_roll_is_free,
+                is_comp=False,
                 pt_spent=(
                     (pt_spent if i == 0 and not current_roll_is_free else 0)
                     if pt_on_first_roll
                     else (1 if pt_spent and not current_roll_is_free else 0)
                 ),
                 draw_id=draw_id,
-            )
-            db.add(roll)
-            roll_objs.append(roll)
+            ))
 
         # Track for exhaustible mode (set-wide)
         if gacha_set.is_exhaustible:
@@ -1736,6 +1736,10 @@ async def roll_gacha(
         elif selected_prize.file_id:
             won_files.append(selected_prize.file_id)
         _consume_stock(selected_prize)
+
+    if not is_test and roll_objs:
+        for k in range(0, len(roll_objs), 5000):
+            await db.execute(insert(GachaRoll), roll_objs[k:k + 5000])
 
     choice_count = 0  # 好きな物と交換の天井で、今回できた件数
     # 天井の決まり（pity_rules: per_draw・every_n・total_count・total_pt）
@@ -1791,8 +1795,16 @@ async def roll_gacha(
                 elif old.get("file_id") in won_files:
                     won_files.remove(old["file_id"])
                 if roll_objs and roll_objs[idx] is not None:
-                    roll_objs[idx].gacha_prize_id = prize.id
-                    roll_objs[idx].is_pity = True
+                    await db.execute(
+                        update(GachaRoll)
+                        .where(
+                            GachaRoll.gacha_set_id == gacha_set_id,
+                            GachaRoll.target_id == target_id,
+                            GachaRoll.roll_number == roll_objs[idx]["roll_number"],
+                            GachaRoll.draw_id == draw_id if draw_id is not None else GachaRoll.draw_id.is_(None),
+                        )
+                        .values(gacha_prize_id=prize.id, is_pity=True)
+                    )
                 roll_number = old["roll_number"]
             else:
                 bonus_number += 1

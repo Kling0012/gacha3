@@ -169,7 +169,7 @@ const time = (iso: string) => new Date(iso).toLocaleTimeString('ja-JP', { hour: 
       </fieldset>
 
       <div v-if="mode === 'count'" class="amount">
-        <span class="unit"><input v-model.number="count" class="pt big-in" type="number" inputmode="numeric" min="1" max="1000" step="1" aria-label="連数" /><span>連</span></span>
+        <span class="unit"><input v-model.number="count" class="pt big-in" type="number" inputmode="numeric" min="1" step="1" aria-label="連数" /><span>連</span></span>
         <div class="quick" role="group" aria-label="連数">
           <button v-for="n in quick" :key="n" class="btn" type="button" :aria-pressed="count === n" @click="count = n">{{ n }}連</button>
         </div>

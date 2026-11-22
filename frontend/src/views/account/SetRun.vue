@@ -256,7 +256,7 @@ const lineHint = computed(() => [remaining.value != null ? `残り ${num(remaini
       </fieldset>
 
       <div v-if="mode === 'count'" class="amount">
-        <span class="unit"><input v-model.number="count" class="pt big-in" type="number" inputmode="numeric" min="1" max="1000" step="1" aria-label="連数" /><span>連</span></span>
+        <span class="unit"><input v-model.number="count" class="pt big-in" type="number" inputmode="numeric" min="1" step="1" aria-label="連数" /><span>連</span></span>
         <div class="quick" role="group" aria-label="連数">
           <button v-for="n in quick" :key="n" class="btn" type="button" :aria-pressed="count === n" @click="count = n">{{ n }}連</button>
         </div>
@@ -267,7 +267,7 @@ const lineHint = computed(() => [remaining.value != null ? `残り ${num(remaini
             <p id="ptc-out" class="ptc-out" aria-live="polite">
               <template v-if="ptCalc?.kind === 'ok'">
                 <button class="btn" type="button" @click="count = ptCalc.rolls"><strong>{{ ptCalc.rolls }}連</strong><span class="muted num"> · 余り {{ num(ptCalc.leftover) }}pt</span></button>
-                <span v-if="ptCalc.capped" class="small muted">{{ ptCalc.capped === 'max' ? '1 回は 1,000 連まで' : `残り ${num(remaining ?? 0)} 回まで` }}</span>
+                <span v-if="ptCalc.capped" class="small muted">残り {{ num(remaining ?? 0) }} 回まで</span>
               </template>
               <span v-else-if="ptCalc?.kind === 'short'" class="muted">あと {{ num(ptCalc.need) }}pt で 1 連</span>
             </p>
