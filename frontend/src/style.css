@@ -271,6 +271,28 @@ details.fold > .body .row { flex-wrap: wrap; }
 .morph { animation: unblur 150ms ease both; }
 @keyframes unblur { from { filter: blur(2px); opacity: .6; } }
 
+/* シート（skill 版）: スマホは下から 500ms の iOS の曲線、PC は右から 300ms。閉じるのは同じ辺へ 300ms（composables/sheet.ts） */
+.sheet { width: min(100vw, 480px); max-width: 100vw; max-height: 90dvh; margin: auto auto 0; padding: var(--space-2) var(--space-4) var(--space-4); border: 0; border-radius: var(--radius-lg) var(--radius-lg) 0 0; background: var(--color-background); color: var(--color-foreground);
+  box-shadow: 0 0 0 1px rgb(0 0 0 / .06), 0 -8px 32px rgb(0 0 0 / .12); transition: transform 500ms var(--ease-drawer), opacity 500ms var(--ease-drawer); }
+.sheet[open] { display: grid; gap: var(--space-3); align-content: start; transform: none; }
+.sheet.closing { transform: translateY(100%); transition-duration: 300ms; }
+.sheet::backdrop { background: rgb(0 0 0 / .4); opacity: var(--bd, 1); transition: opacity 500ms var(--ease-drawer); }
+.sheet.closing::backdrop { opacity: 0; transition-duration: 300ms; }
+@starting-style { .sheet[open] { transform: translateY(100%); } .sheet[open]::backdrop { opacity: 0; } }
+.sheet-grab { display: grid; gap: var(--space-1); touch-action: none; }
+.sheet-grip { justify-self: center; width: 36px; height: 5px; border-radius: 3px; background: var(--color-border); }
+.sheet-head { display: flex; align-items: center; justify-content: space-between; }
+@media (min-width: 1024px) {
+  .sheet { margin: 0 0 0 auto; height: 100dvh; max-height: none; border-radius: var(--radius-lg) 0 0 var(--radius-lg); transition-duration: 300ms; box-shadow: 0 0 0 1px rgb(0 0 0 / .06), -8px 0 32px rgb(0 0 0 / .12); }
+  .sheet.closing { transform: translateX(100%); }
+  .sheet-grab { touch-action: auto; }
+  .sheet-grip { display: none; }
+  @starting-style { .sheet[open] { transform: translateX(100%); } }
+}
+/* 止める文は 4px 上から 150ms で出る（どこに出たかを目で追える） */
+.err:not(:empty) { animation: drop 150ms var(--ease-out) both; }
+@keyframes drop { from { opacity: 0; transform: translateY(-4px); } }
+
 /* hover はマウスのときだけ（タップで残らない） */
 @media (hover: hover) and (pointer: fine) {
   .back:hover, .btn:hover, .btn.quiet:hover, a.item:hover { background: var(--color-muted); }
@@ -294,6 +316,10 @@ details.fold > .body .row { flex-wrap: wrap; }
   .btn:active { transform: none; }
   .reveal, .reveal.lose { animation: appear 150ms ease both; animation-delay: 0ms; }
   .shine::after { display: none; }
+  .sheet, .sheet::backdrop { transition: opacity 150ms ease !important; }
+  .sheet.closing { transform: none; opacity: 0; }
+  @starting-style { .sheet[open] { transform: none; opacity: 0; } }
+  .err:not(:empty) { animation-name: appear; }
   .toast { transition: opacity 150ms ease; }
   .toast-enter-from, .toast-leave-to { transform: none !important; }
 }

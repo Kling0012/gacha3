@@ -7,10 +7,12 @@ import { api, type GachaSet } from '../../api/index.ts'
 import { copySources } from '../../domain/createSheet.ts'
 import { toast } from '../../toast.ts'
 import { errText, modeLabel } from './util.ts'
+import { useSheet } from '../../composables/sheet.ts'
 
 const props = defineProps<{ pid: number }>()
 const router = useRouter()
 const dlg = ref<HTMLDialogElement>()
+const sh = useSheet(dlg)
 const tab = ref<'new' | 'copy'>('new')
 const name = ref('')
 const mode = ref<GachaSet['draw_mode']>('repeatable')
@@ -34,7 +36,7 @@ watch(tab, async (t) => {
     } catch (e) { lists.value = []; err.value = errText(e, 'ガチャを読めませんでした') }
   }
 })
-function open() { tab.value = 'new'; name.value = ''; mode.value = 'repeatable'; src.value = null; q.value = ''; err.value = ''; dlg.value?.showModal() }
+function open() { tab.value = 'new'; name.value = ''; mode.value = 'repeatable'; src.value = null; q.value = ''; err.value = ''; sh.open() }
 defineExpose({ open })
 
 async function make() {
@@ -46,14 +48,14 @@ async function make() {
     const s = tab.value === 'new'
       ? await api.createSet(props.pid, { name: n || '新しいガチャ', draw_mode: mode.value })
       : await api.copySet(props.pid, src.value!, { name: n || undefined, draw_mode: mode.value })
-    dlg.value?.close(); toast(`「${s.name}」を作りました`); router.push(`/p/${props.pid}/g/${s.id}`)
+    sh.close(); toast(`「${s.name}」を作りました`); router.push(`/p/${props.pid}/g/${s.id}`)
   } catch (e) { err.value = errText(e, '作れませんでした') } finally { busy.value = false }
 }
 </script>
 
 <template>
-  <dialog ref="dlg" class="sheet csheet" aria-labelledby="cs-h">
-    <div class="sheet-head"><h2 id="cs-h">新しいガチャ</h2><button class="btn icon quiet" type="button" aria-label="閉じる" @click="dlg?.close()"><Icon name="x" /></button></div>
+  <dialog ref="dlg" class="sheet csheet" aria-labelledby="cs-h" @cancel="sh.onCancel">
+    <div class="sheet-grab" v-on="sh.grab"><span class="sheet-grip" aria-hidden="true" /><div class="sheet-head"><h2 id="cs-h">新しいガチャ</h2><button class="btn icon quiet" type="button" aria-label="閉じる" @click="sh.close()"><Icon name="x" /></button></div></div>
     <form class="stack" novalidate @submit.prevent="make">
       <fieldset class="seg" aria-label="作り方">
         <label><input v-model="tab" type="radio" name="cs-tab" value="new" />新しく作る</label>
@@ -78,7 +80,6 @@ async function make() {
 
 <style scoped>
 .csheet { width: min(100vw, 520px); }
-@media (min-width: 1024px) { .csheet { margin: auto; border-radius: var(--radius-lg); } }
 .srcs { max-height: 300px; overflow-y: auto; border: 1px solid var(--color-border); border-radius: var(--radius-lg); padding: var(--space-1) var(--space-3); background: var(--color-card); }
 .src { display: flex; gap: var(--space-3); align-items: center; min-height: 52px; }
 .src .title { display: block; font-weight: 600; overflow-wrap: anywhere; }

@@ -2,6 +2,7 @@
 // 配信者のメニュー（設計案 6 章「ページは減らさない」）: 今の本番の 8 ページを 1 対 1 で。
 // PC（1024px 以上）は左の縦のメニュー、スマホは下のタブ 4 つ＋「その他」で同じ行き先を全部。
 import { computed, nextTick, ref, watch } from 'vue'
+import { useSheet } from '../composables/sheet.ts'
 import { useRoute, useRouter } from 'vue-router'
 import Icon from './Icon.vue'
 import AccountMenu from './AccountMenu.vue'
@@ -32,8 +33,9 @@ const tabItems = computed(() => [items.value[0], items.value[2], items.value[5]]
 const moreOn = computed(() => !tabItems.value.some((i) => i.match(route.path)))
 
 const sheet = ref<HTMLDialogElement>()
-async function openMore() { sheet.value?.showModal(); await nextTick() }
-watch(() => route.fullPath, () => sheet.value?.close())
+const more = useSheet(sheet)
+async function openMore() { more.open(); await nextTick() }
+watch(() => route.fullPath, () => more.close())
 function switchProject(e: Event) {
   const v = (e.target as HTMLSelectElement).value
   router.push(v === 'new' ? '/p' : `/p/${v}`)
@@ -59,8 +61,8 @@ function switchProject(e: Event) {
     <button type="button" :aria-current="moreOn ? 'page' : undefined" aria-haspopup="dialog" @click="openMore"><Icon name="menu" size="lg" /><span>その他</span></button>
   </nav>
 
-  <dialog ref="sheet" class="sheet" aria-labelledby="more-h">
-    <div class="sheet-head"><h2 id="more-h">{{ name || 'メニュー' }}</h2><button class="btn icon quiet" type="button" aria-label="閉じる" @click="sheet?.close()"><Icon name="x" /></button></div>
+  <dialog ref="sheet" class="sheet" aria-labelledby="more-h" @cancel="more.onCancel">
+    <div class="sheet-grab" v-on="more.grab"><span class="sheet-grip" aria-hidden="true" /><div class="sheet-head"><h2 id="more-h">{{ name || 'メニュー' }}</h2><button class="btn icon quiet" type="button" aria-label="閉じる" @click="more.close()"><Icon name="x" /></button></div></div>
     <label class="field">プロジェクト
       <select :value="String(pid)" @change="switchProject">
         <option v-for="p in projects" :key="p.id" :value="String(p.id)">{{ p.name }}</option>
@@ -90,9 +92,5 @@ function switchProject(e: Event) {
 .tabbar.four { grid-template-columns: repeat(4, 1fr); }
 .tabbar button { display: grid; justify-items: center; align-content: center; gap: 2px; min-height: 60px; border: 0; background: none; color: var(--color-muted-foreground); font: inherit; font-size: var(--text-xs); font-weight: 600; }
 .tabbar button[aria-current="page"] { color: var(--color-primary-text); }
-.sheet { width: min(100vw, 480px); max-height: 90dvh; margin: auto auto 0; padding: var(--space-4); border: 0; border-radius: var(--radius-lg) var(--radius-lg) 0 0; background: var(--color-background); color: var(--color-foreground); }
-.sheet[open] { display: grid; gap: var(--space-3); }
-.sheet::backdrop { background: rgb(0 0 0 / 0.4); }
-.sheet-head { display: flex; align-items: center; justify-content: space-between; }
 .item[aria-current="page"] { font-weight: 700; color: var(--color-primary-text); }
 </style>
