@@ -587,7 +587,7 @@ async function del() {
 .tag { width: 88px; flex: none; min-height: 44px; padding: 0 6px 0 22px; font-size: var(--text-sm); font-weight: 600; border-color: transparent; background: radial-gradient(circle at 11px 50%, var(--c, var(--color-muted-foreground)) 4px, transparent 4.5px) var(--color-muted); }
 .rate { width: 44px; text-align: right; flex: none; }
 .attach { justify-self: start; min-height: 44px; max-width: 100%; margin-left: 88px; font-size: var(--text-sm); color: var(--color-foreground); }
-.attach.none { color: var(--color-primary-text); }
+.attach.none { color: var(--color-foreground); }
 .fname { overflow: hidden; text-overflow: ellipsis; }
 .pick-row { display: grid; gap: var(--space-2); padding: var(--space-3); background: var(--color-muted); }
 .rate-in { width: 104px; }

@@ -85,7 +85,7 @@ function switchProject(e: Event) {
 .pj { margin-bottom: var(--space-3); }
 .si { display: flex; align-items: center; gap: var(--space-2); min-height: 40px; padding: 0 var(--space-2); border-radius: var(--radius-md); color: var(--color-muted-foreground); font-weight: 600; text-decoration: none; }
 .si:hover { background: var(--color-muted); }
-.si[aria-current="page"] { background: var(--color-muted); color: var(--color-foreground); }
+.si[aria-current="page"] { background: var(--color-muted); color: var(--color-primary-text); box-shadow: inset 3px 0 0 var(--color-primary); }
 .grow { flex: 1; }
 .tabbar.four { grid-template-columns: repeat(4, 1fr); }
 .tabbar button { display: grid; justify-items: center; align-content: center; gap: 2px; min-height: 60px; border: 0; background: none; color: var(--color-muted-foreground); font: inherit; font-size: var(--text-xs); font-weight: 600; }
@@ -94,5 +94,5 @@ function switchProject(e: Event) {
 .sheet[open] { display: grid; gap: var(--space-3); }
 .sheet::backdrop { background: rgb(0 0 0 / 0.4); }
 .sheet-head { display: flex; align-items: center; justify-content: space-between; }
-.item[aria-current="page"] { font-weight: 700; }
+.item[aria-current="page"] { font-weight: 700; color: var(--color-primary-text); }
 </style>
