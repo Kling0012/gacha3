@@ -17,6 +17,7 @@ export const router = createRouter({
     { path: '/reset', component: () => import('./views/auth/Reset.vue'), meta: { title: 'パスワードの再設定' } },
     { path: '/invite', component: () => import('./views/auth/Invite.vue'), meta: { title: '招待' } },
     { path: '/terms', component: () => import('./views/Terms.vue'), meta: { title: '利用規約' } },
+    { path: '/guide', component: () => import('./views/Guide.vue'), meta: { title: '使い方ガイド' } },
     { path: '/privacy', component: () => import('./views/Privacy.vue'), meta: { title: 'プライバシーポリシー' } },
     // ローカルモード（登録なし）
     { path: '/local', component: () => import('./views/LocalList.vue'), meta: { title: 'ガチャ' } },
