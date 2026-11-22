@@ -9,7 +9,8 @@ import TargetsTab from '../../components/account/TargetsTab.vue'
 import FilesTab from '../../components/account/FilesTab.vue'
 import HistoryTab from '../../components/account/HistoryTab.vue'
 import RarityManager from '../../components/account/RarityManager.vue'
-import { api, type GachaSet, type Project } from '../../api/index.ts'
+import { api, type DiscordState, type GachaSet, type Project } from '../../api/index.ts'
+import { discordRow } from '../../domain/discordRow.ts'
 import { toast } from '../../toast.ts'
 import { errText, num } from '../../components/account/util.ts'
 
@@ -21,6 +22,15 @@ const title = computed(() => TITLES[props.section])
 
 const project = ref<Project | null>(null)
 const loadErr = ref<unknown>(null)
+// Discord は Bot のあるサイトだけ（enabled=false・読めないときは出さない）
+const dstate = ref<DiscordState | null>(null)
+const dRow = computed(() => discordRow(dstate.value))
+watch(() => [props.pid, props.section], () => {
+  if (props.section !== 'settings') return
+  dstate.value = null
+  api.discordState(props.pid).then((d) => (dstate.value = d)).catch(() => (dstate.value = null))
+}, { immediate: true })
+
 watch(() => props.pid, async () => {
   project.value = null; loadErr.value = null
   try { project.value = await api.getProject(props.pid); newName.value = project.value.name } catch (e) { loadErr.value = e }
@@ -113,7 +123,13 @@ async function del() {
             <label class="field">説明<textarea :value="project.description ?? ''" rows="3" maxlength="1000" @change="setDesc(($event.target as HTMLTextAreaElement).value)" /></label>
           </div>
         </details>
-        <RouterLink class="btn quiet start" :to="`/p/${pid}/discord`"><Icon name="link" size="sm" />Discord Bot</RouterLink>
+        <details v-if="dRow" class="fold">
+          <summary>Discord<span class="val">{{ dRow.val }}</span></summary>
+          <div class="body stack">
+            <a v-if="!dRow.linked && dstate?.invite_url" class="btn quiet start" :href="dstate.invite_url"><Icon name="link" size="sm" />Bot をサーバーに招待する</a>
+            <RouterLink class="btn quiet start" :to="`/p/${pid}/discord`"><Icon name="settings" size="sm" />{{ dRow.linked ? 'Discord の設定を開く' : 'Discord の設定' }}</RouterLink>
+          </div>
+        </details>
         <p id="pj-err" class="err" role="alert"><template v-if="error"><Icon name="alert" size="sm" />{{ error }}</template></p>
         <button class="btn quiet start" type="button" :disabled="busy" @click="finishAll">企画を終える</button>
         <button class="btn quiet danger start" type="button" @click="del"><Icon name="trash" size="sm" />このプロジェクトを消す</button>
