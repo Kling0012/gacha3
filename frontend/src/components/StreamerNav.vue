@@ -65,6 +65,7 @@ function switchProject(e: Event) {
       </template>
     </template>
     <div class="grow" />
+    <RouterLink class="si" to="/guide"><Icon name="book" size="sm" />使い方ガイド</RouterLink>
     <AccountMenu wide />
   </nav>
 
@@ -85,6 +86,7 @@ function switchProject(e: Event) {
     </div>
     <div class="list">
       <RouterLink class="item" to="/p"><Icon name="back" /><span class="grow">プロジェクト一覧</span></RouterLink>
+      <RouterLink class="item" to="/guide"><Icon name="book" /><span class="grow">使い方ガイド</span></RouterLink>
     </div>
     <AccountMenu wide />
   </dialog>

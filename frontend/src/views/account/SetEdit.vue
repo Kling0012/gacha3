@@ -588,7 +588,7 @@ async function del() {
 
 <style scoped>
 .phead { align-items: center; gap: var(--space-3); }
-.phead .check { gap: var(--space-2); }
+.phead .check { display: inline-flex; align-items: center; gap: var(--space-2); min-height: 44px; }
 .attach .badge { margin-left: var(--space-2); }
 .q1 { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: var(--space-4); align-items: start; margin-bottom: var(--space-3); }
 .detail { position: sticky; top: 72px; display: grid; gap: var(--space-3); padding: var(--space-4); background: var(--color-card); border: 1px solid var(--color-border); border-radius: var(--radius-md); }
