@@ -8,6 +8,7 @@ import { fmtSize, groupItems, isUrl, kindIcon, saveBlob, type RecvRow } from '..
 import { user } from '../store/session.ts'
 import { copyText, toast } from '../toast.ts'
 import { middleName } from '../domain/middle.ts'
+import { histView, slotKey, type HistKind, type HistSlot } from '../domain/histPage.ts'
 import { useActState } from '../composables/actState.ts'
 
 const props = defineProps<{ token: string }>()
@@ -87,8 +88,32 @@ async function openHist(e: Event) {
     hist.value = []
   }
 }
-const histRolls = (s: DLHistorySet) => s.rolls.filter((r) =>
-  histTab.value === 'all' || (histTab.value === 'win' ? !r.is_lose : histTab.value === 'lose' ? r.is_lose : r.is_pity))
+// 続きのあるガチャ（1 ガチャ 200 行を超える人、#167）だけ、タブの行・もっと見るをサーバーから取る
+const slots = ref<Record<string, HistSlot>>({})
+const histBusy = ref<Record<string, boolean>>({})
+const view = (s: DLHistorySet) => histView(s, histTab.value as HistKind, slots.value[slotKey(s.gacha_set_id, histTab.value as HistKind)])
+const histRolls = (s: DLHistorySet) => view(s).rows
+async function loadRolls(s: DLHistorySet, more: boolean) {
+  const k = histTab.value as HistKind
+  const key = slotKey(s.gacha_set_id, k)
+  if (histBusy.value[key]) return
+  const v = view(s)
+  const offset = more ? v.next ?? 0 : 0
+  histBusy.value = { ...histBusy.value, [key]: true }
+  try {
+    const r = await api.dlHistoryRolls(props.token, s.gacha_set_id, k, offset)
+    const base = more ? v.rows : []
+    slots.value = { ...slots.value, [key]: { rows: [...base, ...r.rolls], next: r.next_offset } }
+  } catch {
+    toast('記録を読み込めませんでした')
+  } finally {
+    histBusy.value = { ...histBusy.value, [key]: false }
+  }
+}
+watch([hist, histTab], () => {
+  if (!hist.value) { slots.value = {}; return } // 別のリンクを開き直した
+  for (const s of hist.value) if (view(s).need) void loadRolls(s, false)
+})
 const histTotal = computed(() => hist.value?.reduce((a, s) => a + s.total_rolls, 0) ?? null)
 </script>
 
@@ -194,7 +219,9 @@ const histTotal = computed(() => hist.value?.reduce((a, s) => a + s.total_rolls,
                   <span v-if="r.is_pity" class="badge accent">天井</span>
                 </li>
               </ul>
+              <div v-else-if="view(s).need || histBusy[slotKey(s.gacha_set_id, histTab as HistKind)] && !histRolls(s).length" class="sk sk-row" aria-busy="true"><span class="sr-only">読み込み中</span></div>
               <p v-else class="muted small">ありません</p>
+              <button v-if="view(s).next != null" class="btn quiet more" type="button" :disabled="histBusy[slotKey(s.gacha_set_id, histTab as HistKind)]" @click="loadRolls(s, true)">もっと見る</button>
             </section>
           </template>
         </div>
@@ -233,6 +260,7 @@ const histTotal = computed(() => hist.value?.reduce((a, s) => a + s.total_rolls,
 .kind { color: var(--color-muted-foreground); }
 .txt { overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .hist { border-radius: var(--radius-lg); }
+.hset .more { width: 100%; margin-top: var(--space-2); }
 .hset { display: grid; gap: var(--space-2); }
 .hname { font-size: var(--text-md); }
 .roll { min-height: 48px; }

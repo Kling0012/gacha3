@@ -636,7 +636,7 @@ export const api: Api = {
         s.rolls.push({ roll_number: r.roll_number, prize_name: r.prize_name ?? '', is_lose: r.is_lose, is_pity: r.is_pity, rolled_at: r.rolled_at })
         m.set(r.gacha_set_id, s)
       }
-      return { target_name: t.name, is_archived: false, sets: [...m.values()] }
+      return { target_name: t.name, is_archived: false, sets: [...m.values()].map((s) => ({ ...s, next_offset: null })) }
     }
     const l = db.local[tok]
     if (!l) noLink()
@@ -647,7 +647,12 @@ export const api: Api = {
       s.rolls.push({ roll_number: i + 1, prize_name: x.name, is_lose: x.lose, is_pity: x.pity, rolled_at: x.at })
       m.set(x.set_id, s)
     })
-    return { target_name: l.target_name, is_archived: false, sets: [...m.values()] }
+    return { target_name: l.target_name, is_archived: false, sets: [...m.values()].map((s) => ({ ...s, next_offset: null })) }
+  },
+  async dlHistoryRolls(tok, sid, kind, offset) {
+    const s = (await api.dlHistory(tok)).sets.find((x) => x.gacha_set_id === sid)
+    const rows = (s?.rolls ?? []).filter((r) => kind === 'all' || (kind === 'win' ? !r.is_lose : kind === 'lose' ? r.is_lose : r.is_pity))
+    return { rolls: rows.slice(offset, offset + 200), next_offset: offset + 200 < rows.length ? offset + 200 : null }
   },
   async downloadZip(tok, gacha_set_id) {
     const page = await api.dlPage(tok)

@@ -18,7 +18,7 @@ from app.services.download import (
     mark_target_info_opened,
     prepare_target_download,
 )
-from app.services.gacha_engine import get_all_gacha_history_for_target
+from app.services.gacha_engine import get_all_gacha_history_for_target, history_rolls_page
 
 
 router = APIRouter()
@@ -131,6 +131,28 @@ async def get_gacha_history(
         "is_archived": False,
         "sets": history
     }
+
+
+@router.get("/{dl_token}/gacha-history/rolls")
+async def get_gacha_history_rolls(
+    dl_token: str,
+    request: Request,
+    gacha_set_id: int = Query(...),
+    kind: str = Query("all", pattern="^(all|win|lose|pity)$"),
+    offset: int = Query(0, ge=0),
+    limit: int = Query(200, ge=1, le=500),
+    db: AsyncSession = Depends(get_db),
+):
+    """引いた履歴の続き（#167）。gacha-history は 1 ガチャ 200 行まで返し、残りはここから offset で取る。
+    kind で当たり・ハズレ・天井だけにも絞れる（受け取りページのタブ）。"""
+    await check_rate_limit(request, settings.DOWNLOAD_RATE_LIMIT_PER_MINUTE, "gacha-history-rolls")
+    target = await get_target_by_dl_token(db, dl_token)
+    if not target:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="無効なダウンロードリンクです")
+    if target.is_archived:
+        return {"rolls": [], "next_offset": None}
+    rolls, nxt = await history_rolls_page(db, target.id, gacha_set_id, kind, offset, limit)
+    return {"rolls": rolls, "next_offset": nxt}
 
 
 @router.get("/{dl_token}/file/{file_id}")

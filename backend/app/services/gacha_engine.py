@@ -654,6 +654,7 @@ async def get_target_won_prize_ids(
             GachaRoll.gacha_set_id == gacha_set_id,
             GachaRoll.target_id == target_id
         )
+        .distinct()  # 使う側は「入っているか」だけ（#167: 1 万行を全部持ってこない）
     )
     return [row[0] for row in result.fetchall()]
 
@@ -666,6 +667,7 @@ async def get_set_drawn_prize_ids(
     result = await db.execute(
         select(GachaRoll.gacha_prize_id)
         .where(GachaRoll.gacha_set_id == gacha_set_id)
+        .distinct()
     )
     return [row[0] for row in result.fetchall()]
 
@@ -2025,109 +2027,112 @@ async def roll_gacha(
     }
 
 
+# 履歴は 1 回に返す行の数に上限を付け、続きは offset で取る（#167）。数（合計・当たり・ハズレ・天井）は SQL で数える。
+HISTORY_PAGE = 200
+
+
+def _history_kind(kind: str):
+    if kind == "win":
+        return GachaPrize.is_lose == False  # noqa: E712
+    if kind == "lose":
+        return GachaPrize.is_lose == True  # noqa: E712
+    if kind == "pity":
+        return GachaRoll.is_pity == True  # noqa: E712
+    return None
+
+
+async def history_rolls_page(
+    db: AsyncSession, target_id: int, gacha_set_id: int, kind: str = "all",
+    offset: int = 0, limit: int = HISTORY_PAGE, with_file: bool = False,
+) -> tuple:
+    """その人のそのガチャの引いた行を何連目かの順に limit 行。続きがあれば次の offset、無ければ None。"""
+    cols = [GachaRoll.roll_number, GachaPrize.name, GachaPrize.is_lose, GachaRoll.is_pity, GachaRoll.rolled_at, GachaPrize.file_id]
+    q = (
+        select(*cols)
+        .join(GachaPrize, GachaRoll.gacha_prize_id == GachaPrize.id)
+        .where(GachaRoll.target_id == target_id, GachaRoll.gacha_set_id == gacha_set_id)
+    )
+    cond = _history_kind(kind)
+    if cond is not None:
+        q = q.where(cond)
+    rows = (await db.execute(q.order_by(GachaRoll.roll_number, GachaRoll.id).offset(offset).limit(limit + 1))).all()
+    more = len(rows) > limit
+    out = []
+    for roll_number, name, is_lose, is_pity, rolled_at, file_id in rows[:limit]:
+        r = {"roll_number": roll_number, "prize_name": name, "is_lose": is_lose}
+        if with_file:
+            r["file_id"] = file_id if not is_lose else None
+        else:
+            r["is_pity"] = is_pity
+            r["rolled_at"] = rolled_at.isoformat() if rolled_at else None
+        out.append(r)
+    return out, (offset + limit if more else None)
+
+
 async def get_target_gacha_summary(
     db: AsyncSession,
     gacha_set_id: int,
-    target_id: int
+    target_id: int,
+    offset: int = 0,
+    limit: int = HISTORY_PAGE,
 ) -> dict:
-    """Get a target's gacha summary for a set."""
-    result = await db.execute(
-        select(GachaRoll)
-        .options(selectinload(GachaRoll.prize))
-        .where(
-            GachaRoll.gacha_set_id == gacha_set_id,
-            GachaRoll.target_id == target_id
-        )
-        .order_by(GachaRoll.roll_number)
-    )
-    rolls = list(result.scalars().all())
-
-    if not rolls:
-        return {
-            "total_rolls": 0,
-            "wins": 0,
-            "loses": 0,
-            "file_ids": [],
-            "rolls": []
-        }
-
-    file_ids = []
-    for roll in rolls:
-        if not roll.prize.is_lose and roll.prize.file_id:
-            file_ids.append(roll.prize.file_id)
-
-    return {
-        "total_rolls": len(rolls),
-        "wins": len(rolls) - len([r for r in rolls if r.prize.is_lose]),
-        "loses": len([r for r in rolls if r.prize.is_lose]),
-        "file_ids": list(set(file_ids)),
-        "rolls": [
-            {
-                "roll_number": r.roll_number,
-                "prize_name": r.prize.name,
-                "is_lose": r.prize.is_lose,
-                "file_id": r.prize.file_id if not r.prize.is_lose else None
-            }
-            for r in rolls
-        ]
-    }
+    """Get a target's gacha summary for a set. 数は SQL で数え、rolls は limit 行ずつ（next_offset で続き）。"""
+    from sqlalchemy import case
+    total, loses = (await db.execute(
+        select(func.count(GachaRoll.id), func.coalesce(func.sum(case((GachaPrize.is_lose == True, 1), else_=0)), 0))  # noqa: E712
+        .join(GachaPrize, GachaRoll.gacha_prize_id == GachaPrize.id)
+        .where(GachaRoll.gacha_set_id == gacha_set_id, GachaRoll.target_id == target_id)
+    )).one()
+    if not total:
+        return {"total_rolls": 0, "wins": 0, "loses": 0, "file_ids": [], "rolls": [], "next_offset": None}
+    file_ids = [r[0] for r in (await db.execute(
+        select(GachaPrize.file_id).join(GachaRoll, GachaRoll.gacha_prize_id == GachaPrize.id)
+        .where(GachaRoll.gacha_set_id == gacha_set_id, GachaRoll.target_id == target_id,
+               GachaPrize.is_lose == False, GachaPrize.file_id.isnot(None))  # noqa: E712
+        .distinct()
+    )).all()]
+    rolls, nxt = await history_rolls_page(db, target_id, gacha_set_id, "all", offset, limit, with_file=True)
+    return {"total_rolls": int(total), "wins": int(total) - int(loses), "loses": int(loses),
+            "file_ids": file_ids, "rolls": rolls, "next_offset": nxt}
 
 
 async def get_all_gacha_history_for_target(
     db: AsyncSession,
-    target_id: int
+    target_id: int,
+    limit: int = HISTORY_PAGE,
 ) -> List[dict]:
     """Get all gacha history for a target across all gacha sets.
-    
-    Returns a list of gacha sets with their roll history.
+
+    ガチャごとの数は SQL の集計、rolls は最初の limit 行（何連目かの順）。続きは next_offset で
+    history_rolls_page から取る（#167）。
     """
-    # Get all rolls for this target, grouped by gacha set
-    result = await db.execute(
-        select(GachaRoll)
-        .options(
-            selectinload(GachaRoll.prize),
-            selectinload(GachaRoll.gacha_set)
+    from sqlalchemy import case
+    groups = (await db.execute(
+        select(
+            GachaRoll.gacha_set_id, GachaSet.name, func.count(GachaRoll.id),
+            func.coalesce(func.sum(case((GachaPrize.is_lose == True, 1), else_=0)), 0),  # noqa: E712
+            func.coalesce(func.sum(case((GachaRoll.is_pity == True, 1), else_=0)), 0),  # noqa: E712
         )
+        .join(GachaPrize, GachaRoll.gacha_prize_id == GachaPrize.id)
+        .outerjoin(GachaSet, GachaRoll.gacha_set_id == GachaSet.id)
         .where(GachaRoll.target_id == target_id)
-        .order_by(GachaRoll.gacha_set_id, GachaRoll.roll_number)
-    )
-    rolls = list(result.scalars().all())
-
-    if not rolls:
-        return []
-
-    # Group by gacha set
-    sets_map: Dict[int, dict] = {}
-    for roll in rolls:
-        gs_id = roll.gacha_set_id
-        if gs_id not in sets_map:
-            sets_map[gs_id] = {
-                "gacha_set_id": gs_id,
-                "gacha_set_name": roll.gacha_set.name if roll.gacha_set else "Unknown",
-                "total_rolls": 0,
-                "wins": 0,
-                "loses": 0,
-                "pity_count": 0,
-                "rolls": []
-            }
-        
-        sets_map[gs_id]["total_rolls"] += 1
-        if roll.prize.is_lose:
-            sets_map[gs_id]["loses"] += 1
-        else:
-            sets_map[gs_id]["wins"] += 1
-        if roll.is_pity:
-            sets_map[gs_id]["pity_count"] += 1
-        
-        sets_map[gs_id]["rolls"].append({
-            "roll_number": roll.roll_number,
-            "prize_name": roll.prize.name,
-            "is_lose": roll.prize.is_lose,
-            "is_pity": roll.is_pity,
-            "rolled_at": roll.rolled_at.isoformat() if roll.rolled_at else None
+        .group_by(GachaRoll.gacha_set_id, GachaSet.name)
+        .order_by(GachaRoll.gacha_set_id)
+    )).all()
+    out = []
+    for gs_id, name, total, loses, pity in groups:
+        rolls, nxt = await history_rolls_page(db, target_id, gs_id, "all", 0, limit)
+        out.append({
+            "gacha_set_id": gs_id,
+            "gacha_set_name": name if name is not None else "Unknown",
+            "total_rolls": int(total),
+            "wins": int(total) - int(loses),
+            "loses": int(loses),
+            "pity_count": int(pity),
+            "rolls": rolls,
+            "next_offset": nxt,
         })
-
-    return list(sets_map.values())
+    return out
 
 
 async def sync_target_distribution(
