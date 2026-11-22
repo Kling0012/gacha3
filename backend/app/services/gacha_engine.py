@@ -1286,6 +1286,21 @@ async def roll_gacha(
             detail="アーカイブされた対象者にはガチャを実行できません"
         )
 
+    # 配ポスの無料分は 1 人 1 回（#120）。本番の引きと同じトランザクションで記録する（試しは記録しない）
+    if haipos and not is_test and target.id is not None:
+        used = await db.scalar(select(DistributionBonusUse.id).where(
+            DistributionBonusUse.gacha_set_id == gacha_set_id,
+            DistributionBonusUse.target_id == target.id,
+        ))
+        if used:
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="この人は配ポス特典をもう使っています")
+        db.add(DistributionBonusUse(gacha_set_id=gacha_set_id, target_id=target.id))
+        try:
+            await db.flush()
+        except IntegrityError:
+            await db.rollback()
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="この人は配ポス特典をもう使っています")
+
     # Load tags for probability calculation
     tags_dict = await _load_tags_for_set(db, gacha_set)
 

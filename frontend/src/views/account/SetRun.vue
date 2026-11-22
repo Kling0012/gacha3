@@ -2,6 +2,8 @@
 import { nameKey, sameName } from '../../domain/names.ts'
 import { drawLabel as labelFor } from '../../domain/runLabel.ts'
 import { revealVars, topSort } from '../../domain/reveal.ts'
+import { afterRollError } from '../../domain/rollError.ts'
+import { ApiError } from '../../api/index.ts'
 import { computed, nextTick, ref, watch } from 'vue'
 import BackLink from '../../components/BackLink.vue'
 import Icon from '../../components/Icon.vue'
@@ -61,7 +63,7 @@ async function loadProgress() {
   try { const p = await api.progress(props.pid, props.sid, tid); if ((typeof targetId.value === 'number' ? targetId.value : null) === tid) prog.value = p } catch { prog.value = null }
 }
 watch([targetId, g], loadProgress)
-// shortcut: 配ポスの使用済みはここに無いので、サーバーの 409 で知らせる（GachaRun のように前もって消さない）。
+// 配ポスの使用済みはここに無いので、サーバーの 409（#120）で知らせて配ポスを外す（GachaRun のように前もって消さない）。
 const pities = computed(() => (g.value && target.value && prog.value?.target_id === target.value.id ? nextPitiesServer(g.value, prog.value.rolls, prog.value.pt_spent).slice(0, 2) : []))
 const last = ref<RollResponse | null>(null)
 const remaining = computed(() => (!g.value || g.value.draw_mode === 'repeatable' ? null : prog.value?.remaining ?? null))
@@ -157,7 +159,9 @@ async function draw() {
     if (!trial.value) { void loadRecent(); void loadProgress() }
     void nextTick(() => resultEl.value?.focus())
   } catch (e) {
-    error.value = errText(e, '引けませんでした')
+    const r = afterRollError(e instanceof ApiError ? e.status : 0, haipos.value, errText(e, '引けませんでした'))
+    if (r.dropHaipos) haipos.value = false
+    error.value = r.text
   } finally { busy.value = false }
 }
 
