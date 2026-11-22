@@ -354,7 +354,6 @@ export const http: Api = {
   discordChannels: () => get('/api/discord/channels'),
   async saveDiscordSettings(body) { await req('PUT', '/api/discord/settings', body) },
   linkTargetChannel: (pid, tid, discord) => req('PUT', `/api/projects/${pid}/targets/${tid}/discord-channel`, { discord }),
-  linkListenerChannel: (lid, discord) => req('PUT', `/api/listeners/${lid}/discord-channel`, { discord }),
   async renameTarget(pid, tid, name) { return targetFromServer(await patch(`/api/projects/${pid}/targets/${tid}`, { name })) },
   archiveTarget: (pid, tid) => del(`/api/projects/${pid}/targets/${tid}`),
   async rotateToken(pid, tid) { return targetFromServer(await post(`/api/projects/${pid}/targets/${tid}/rotate-token`)) },

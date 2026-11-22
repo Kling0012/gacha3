@@ -53,7 +53,7 @@ const projectNames = ref(new Map<number, string>())
 onMounted(async () => {
   api.listPeople().then((ps) => (people.value = ps)).catch(() => (people.value = []))
   api.myProjects().then((ps) => (projectNames.value = new Map(ps.map((p) => [p.id, p.name])))).catch(() => {})
-  api.discordState(props.pid).then((d) => (dstate.value = d)).catch(() => (dstate.value = null))
+  api.discordState().then((d) => (dstate.value = d)).catch(() => (dstate.value = null))
   try {
     const [ts, h] = await Promise.all([api.listTargets(props.pid, true), api.history(props.pid, { page_size: 200 })])
     all.value = ts
@@ -144,7 +144,7 @@ async function copy(t: Target) {
               </td>
             </tr>
             <tr v-if="bot && openId === t.id" :id="`dp-${t.id}`"><td colspan="6"><div class="stack">
-              <DiscordPick v-model="rowPick" :pid="pid" :can-create="!!dstate?.can_create" :name="t.name" :current="t.discord_channel_id ?? null" />
+              <DiscordPick v-model="rowPick" :can-create="!!dstate?.can_create" :name="t.name" :current="t.discord_channel_id ?? null" />
               <p v-if="rowErr" class="err" role="alert"><Icon name="alert" size="sm" />{{ rowErr }}</p>
               <div class="row">
                 <button class="btn primary" type="button" :disabled="rowBusy || rowSame(t)" @click="saveRow(t)">保存</button>
@@ -167,7 +167,7 @@ async function copy(t: Target) {
         <button v-if="bot" class="btn icon quiet" type="button" :aria-label="`${t.name} の Discord の送り先`" :aria-expanded="openId === t.id" :aria-controls="`dp-${t.id}`" @click="toggleRow(t)"><Icon name="mail" /></button>
         <button class="btn icon quiet" type="button" :aria-label="`${t.name} の受け取りリンクをコピー`" @click="copy(t)"><Icon name="link" /></button>
         <div v-if="bot && openId === t.id" :id="`dp-${t.id}`" class="rowpick stack">
-          <DiscordPick v-model="rowPick" :pid="pid" :can-create="!!dstate?.can_create" :name="t.name" :current="t.discord_channel_id ?? null" />
+          <DiscordPick v-model="rowPick" :can-create="!!dstate?.can_create" :name="t.name" :current="t.discord_channel_id ?? null" />
           <p v-if="rowErr" class="err" role="alert"><Icon name="alert" size="sm" />{{ rowErr }}</p>
           <div class="row">
             <button class="btn primary" type="button" :disabled="rowBusy || rowSame(t)" @click="saveRow(t)">保存</button>
@@ -193,7 +193,7 @@ async function copy(t: Target) {
         </button>
       </li>
     </ul>
-    <DiscordPick v-if="bot" v-model="dpick" class="dp" :pid="pid" :can-create="!!dstate?.can_create" :name="name" />
+    <DiscordPick v-if="bot" v-model="dpick" class="dp" :can-create="!!dstate?.can_create" :name="name" />
     <p id="tg-err" class="err" role="alert"><template v-if="error"><Icon name="alert" size="sm" />{{ error }}</template></p>
 
     <footer v-if="wide && active.length" class="statusbar num" aria-label="参加者の状態"><span>{{ num(active.length) }} 人</span><span :class="{ warn: unopenedCount }">未開封 {{ num(unopenedCount) }}</span><span>{{ num(ptTotal) }}pt</span><span>アーカイブ {{ num(archived.length) }}</span></footer>

@@ -584,14 +584,6 @@ export const api: Api = {
     d.category_ids = [...new Set(body.category_ids)]; save()
   },
   async linkTargetChannel(pid, tid, discord) { await wait(); const t = targetOf(pid, tid); return dSet(t.id, discord, t.name) },
-  async linkListenerChannel(lid, discord) {
-    await wait()
-    const t = db.targets.find((x) => x.id === lid)
-    if (!t) throw new ApiError(404, 'リスナーが見つかりません')
-    owned(t.project_id)
-    if (t.is_archived) throw new ApiError(409, 'アーカイブ済みのリスナーです')
-    return dSet(t.id, discord, t.name)
-  },
   async dashboard(pid) {
     await wait(); owned(pid)
     const ts = db.targets.filter((t) => t.project_id === pid && !t.is_archived)

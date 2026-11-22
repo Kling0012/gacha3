@@ -137,7 +137,7 @@ async def channel_for(u: User, name: str, opt: DiscordForTarget) -> str:
 
 
 class TargetDiscordBody(BaseModel):
-    """既存の人の送り先。null = 外す（チャンネル自体は消さない）。"""
+    """既存のリスナーの送り先（参加者の行、#114）。null = 外す（チャンネル自体は消さない）。"""
     discord: Optional[DiscordForTarget] = None
 
 
@@ -170,18 +170,6 @@ async def channels_mine(user: User = Depends(get_current_user)):
 @router.put("/discord/settings")
 async def save_settings_mine(data: SettingsBody, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
     return await _save_settings(db, user, data)
-
-
-@router.put("/listeners/{lid}/discord-channel")
-async def set_listener_discord(lid: int, data: TargetDiscordBody, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
-    """人の詳細から送り先を付け替える・外す。作るときと同じ 3 択（付けない／既存から選ぶ／新しく作る）。"""
-    lis = await db.get(Listener, lid)
-    if lis is None or lis.owner_id != user.id:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="リスナーが見つかりません")
-    if lis.is_archived:
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="アーカイブ済みのリスナーです")
-    await _set_listener_channel(db, user, lis, data)
-    return {"id": lis.id, "discord_channel_id": lis.discord_channel_id}
 
 
 class LinkBody(BaseModel):

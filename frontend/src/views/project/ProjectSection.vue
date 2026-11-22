@@ -8,8 +8,7 @@ import SetsTab from '../../components/account/SetsTab.vue'
 import TargetsTab from '../../components/account/TargetsTab.vue'
 import HistoryTab from '../../components/account/HistoryTab.vue'
 import RarityManager from '../../components/account/RarityManager.vue'
-import { api, type DiscordState, type GachaSet, type Project } from '../../api/index.ts'
-import { discordRow } from '../../domain/discordRow.ts'
+import { api, type GachaSet, type Project } from '../../api/index.ts'
 import { toast } from '../../toast.ts'
 import { errText, num } from '../../components/account/util.ts'
 
@@ -21,15 +20,6 @@ const title = computed(() => TITLES[props.section])
 
 const project = ref<Project | null>(null)
 const loadErr = ref<unknown>(null)
-// Discord は Bot のあるサイトだけ（enabled=false・読めないときは出さない）
-const dstate = ref<DiscordState | null>(null)
-const dRow = computed(() => discordRow(dstate.value))
-watch(() => [props.pid, props.section], () => {
-  if (props.section !== 'settings') return
-  dstate.value = null
-  api.discordState().then((d) => (dstate.value = d)).catch(() => (dstate.value = null))
-}, { immediate: true })
-
 watch(() => props.pid, async () => {
   project.value = null; loadErr.value = null
   try { project.value = await api.getProject(props.pid); newName.value = project.value.name } catch (e) { loadErr.value = e }
@@ -133,21 +123,6 @@ async function del() {
             <a v-if="project.is_public" class="small" :href="`/pp/${pid}`" target="_blank" rel="noopener">公開ページを開く</a>
             <label class="check"><input type="checkbox" :checked="project.allow_search === true" :disabled="busy" @change="setPublic(($event.target as HTMLInputElement).checked)" />公開一覧に出す</label>
             <label class="field">説明<textarea :value="project.description ?? ''" rows="3" maxlength="1000" @change="setDesc(($event.target as HTMLTextAreaElement).value)" /></label>
-          </div>
-        </details>
-        <details v-if="dRow" class="fold">
-          <summary>Discord<span class="val">{{ dRow.val }}</span></summary>
-          <div class="body stack">
-            <a v-if="!dRow.linked && dstate?.invite_url" class="btn quiet start" :href="dstate.invite_url"><Icon name="link" size="sm" />Bot をサーバーに招待する</a>
-            <RouterLink class="btn quiet start" to="/discord"><Icon name="settings" size="sm" />{{ dRow.linked ? 'Discord の設定を開く' : 'Discord の設定' }}</RouterLink>
-          </div>
-        </details>
-        <details class="fold">
-          <summary>書き出す<span class="val">{{ exRecords ? '記録まで' : exPeople ? '参加者まで' : 'ひな形' }}</span></summary>
-          <div class="body stack">
-            <label class="check"><input v-model="exPeople" type="checkbox" />参加者を入れる</label>
-            <label class="check"><input v-model="exRecords" type="checkbox" />回した記録を入れる</label>
-            <button class="btn quiet start" type="button" :disabled="busy" @click="exportFile"><Icon name="download" size="sm" />ファイルに書き出す</button>
           </div>
         </details>
         <p id="pj-err" class="err" role="alert"><template v-if="error"><Icon name="alert" size="sm" />{{ error }}</template></p>
