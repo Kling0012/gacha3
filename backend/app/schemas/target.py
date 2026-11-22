@@ -41,6 +41,7 @@ class TargetResponse(BaseModel):
     name: str
     dl_token: str
     dl_url: Optional[str] = None  # Full download URL (None if archived)
+    share_url: Optional[str] = None  # 人に渡す短いリンク /s/{code}（アーカイブ済みは None）
     is_archived: bool
     archived_at: Optional[datetime] = None
     archived_name: Optional[str] = None

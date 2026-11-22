@@ -136,8 +136,8 @@ async function copyShare() {
 async function copyLink() {
   if (!shown.value || !g.value) return
   try {
-    if (!link.value) link.value = (await api.publishDraw(snapshot(), g.value.local_id, shown.value.listenerId)).dl_url
-    toast((await copyText(link.value)) ? '受け取りリンクをコピーしました' : 'コピーできませんでした')
+    if (!link.value) { const r = await api.publishDraw(snapshot(), g.value.local_id, shown.value.listenerId); link.value = r.share_url || r.dl_url }
+    toast((await copyText(link.value!)) ? '受け取りリンクをコピーしました' : 'コピーできませんでした')
   } catch (e) {
     toast(e instanceof ApiError ? e.message : 'リンクを作れませんでした')
   }

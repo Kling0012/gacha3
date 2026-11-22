@@ -111,7 +111,8 @@ async function add() {
   } catch (e) { error.value = errText(e, '足せませんでした') } finally { busy.value = false }
 }
 async function copy(t: Target) {
-  toast(t.dl_url && (await copyText(t.dl_url)) ? '受け取りリンクをコピーしました' : 'コピーできませんでした')
+  const url = t.share_url ?? t.dl_url
+  toast(url && (await copyText(url)) ? '受け取りリンクをコピーしました' : 'コピーできませんでした')
 }
 </script>
 

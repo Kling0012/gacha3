@@ -624,6 +624,7 @@ export const api: Api = {
   async mergePeople() { throw new ApiError(503, 'デモではまとめられません') },
   async archivePerson() { throw new ApiError(503, 'デモではアーカイブできません') },
   async restorePerson() { await wait() },
+  async resolveShort(code) { return `/dl/${code}` }, // 見本に短いリンクは無い
   async personLinks() { throw new ApiError(404, '無効なダウンロードリンクです') },
   async createTarget(pid, name, discord) {
     await wait(); owned(pid)

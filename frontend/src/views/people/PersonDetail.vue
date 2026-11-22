@@ -96,15 +96,15 @@ async function restore() {
         <ul v-if="active.length" class="list">
           <li v-for="x in active" :key="x.target_id" class="item">
             <span class="grow"><RouterLink class="title" :to="`/p/${x.project_id}/t/${x.target_id}`">{{ x.project_name }}</RouterLink><span class="sub num">景品 {{ num(x.prize_count) }} · {{ num(x.total_pt_spent) }}pt</span></span>
-            <button class="btn quiet" type="button" :aria-label="`${x.project_name} の受け取りリンクをコピー`" @click="copy(x.dl_url, '受け取りリンク')"><Icon name="link" size="sm" />コピー</button>
+            <button class="btn quiet" type="button" :aria-label="`${x.project_name} の受け取りリンクをコピー`" @click="copy(x.share_url ?? x.dl_url, '受け取りリンク')"><Icon name="link" size="sm" />コピー</button>
           </li>
         </ul>
         <p v-else class="small muted">参加しているプロジェクトはありません</p>
         <details v-if="active.length > 1" class="fold">
           <summary>全部のプロジェクトを 1 本のリンクで</summary>
           <div class="body">
-            <p class="small muted url">{{ p.dl_url }}</p>
-            <button class="btn start" type="button" @click="copy(p.dl_url, '全部のリンク')"><Icon name="copy" size="sm" />全部のリンクをコピー</button>
+            <p class="small muted url">{{ p.share_url ?? p.dl_url }}</p>
+            <button class="btn start" type="button" @click="copy(p.share_url ?? p.dl_url, '全部のリンク')"><Icon name="copy" size="sm" />全部のリンクをコピー</button>
           </div>
         </details>
         <details v-if="stopped.length" class="fold">

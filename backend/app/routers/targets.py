@@ -36,6 +36,7 @@ from app.services.target import (
     remove_common_file_from_target,
 )
 from app.services.project import is_project_owner
+from app.utils.short_code import share_path
 
 router = APIRouter()
 
@@ -87,6 +88,7 @@ async def create_new_target(
         project_id=target.project_id,
         name=target.name,
         dl_token=target.dl_token,
+        share_url=None if target.is_archived else share_path(target.short_code),
         dl_url=dl_url,
         is_archived=target.is_archived,
         archived_at=target.archived_at,
@@ -131,6 +133,7 @@ async def list_targets(
             project_id=t.project_id,
             name=t.name,
             dl_token=t.dl_token,
+            share_url=None if t.is_archived else share_path(t.short_code),
             dl_url=dl_url,
             is_archived=t.is_archived,
             archived_at=t.archived_at,
@@ -176,6 +179,7 @@ async def update_target(
         project_id=target.project_id,
         name=target.name,
         dl_token=target.dl_token,
+        share_url=None if target.is_archived else share_path(target.short_code),
         dl_url=dl_url,
         is_archived=target.is_archived,
         archived_at=target.archived_at,
@@ -239,6 +243,7 @@ async def rotate_token(
         project_id=target.project_id,
         name=target.name,
         dl_token=target.dl_token,
+        share_url=None if target.is_archived else share_path(target.short_code),
         dl_url=f"/dl/{target.dl_token}",
         is_archived=target.is_archived,
         archived_at=target.archived_at,
@@ -410,6 +415,7 @@ async def add_common_file(
         project_id=target.project_id,
         name=target.name,
         dl_token=target.dl_token,
+        share_url=None if target.is_archived else share_path(target.short_code),
         dl_url=f"/dl/{target.dl_token}" if not target.is_archived else None,
         is_archived=target.is_archived,
         archived_at=target.archived_at,
@@ -446,6 +452,7 @@ async def remove_common_file(
         project_id=target.project_id,
         name=target.name,
         dl_token=target.dl_token,
+        share_url=None if target.is_archived else share_path(target.short_code),
         dl_url=f"/dl/{target.dl_token}" if not target.is_archived else None,
         is_archived=target.is_archived,
         archived_at=target.archived_at,

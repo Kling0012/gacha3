@@ -217,7 +217,7 @@ async def test_roll_sends_to_linked_only(client, test_user_token, test_project, 
     await client.post(f"{base}/roll", json={"target_id": linked["id"], "count": 2}, headers=h)
     (m, path, body, _), = posts()
     assert path == "/channels/51/messages" and body["allowed_mentions"] == {"parse": []}
-    assert "壁紙 ×2" in body["embeds"][0]["description"] and "/dl/" in str(body)
+    assert "壁紙 ×2" in body["embeds"][0]["description"] and "/s/" in str(body)  # 渡すのは短いリンク
     t = await db_session.get(Listener, linked["listener_id"])  # 送った記録は人に残る（D3）
     await db_session.refresh(t)
     assert t.discord_last_sent_at is not None and t.discord_last_error is None

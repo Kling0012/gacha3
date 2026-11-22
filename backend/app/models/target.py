@@ -7,6 +7,8 @@ from sqlalchemy.sql import func
 from app.database import Base
 import secrets
 
+from app.utils.short_code import new_short_code
+
 
 class Target(Base):
     """Target (viewer) model for gacha recipients managed by User (streamer)."""
@@ -17,6 +19,8 @@ class Target(Base):
     project_id = Column(Integer, ForeignKey("projects.id"), nullable=False, index=True)
     name = Column(String(255), nullable=False)
     dl_token = Column(String(64), unique=True, index=True, nullable=False)  # Permanent download token
+    # 人に渡すときの短い別名（/s/{code}）。dl_token と一緒に変わる
+    short_code = Column(String(16), unique=True, index=True, nullable=False, default=new_short_code)
     is_archived = Column(Boolean, default=False, nullable=False)
     archived_at = Column(DateTime(timezone=True), nullable=True)
     archived_name = Column(String(255), nullable=True)  # Original name when archived (with date suffix)
@@ -41,6 +45,7 @@ class Target(Base):
     def rotate_dl_token(self) -> str:
         """Rotate the download token."""
         self.dl_token = self.generate_dl_token()
+        self.short_code = new_short_code()
         return self.dl_token
 
     def __repr__(self):

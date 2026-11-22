@@ -37,7 +37,8 @@ watch(() => props.tid, async () => {
   } catch (e) { loadErr.value = e }
 }, { immediate: true })
 
-async function copy() { toast(t.value?.dl_url && (await copyText(t.value.dl_url)) ? '受け取りリンクをコピーしました' : 'コピーできませんでした') }
+const shareUrl = computed(() => t.value?.share_url ?? t.value?.dl_url ?? null)
+async function copy() { toast(shareUrl.value && (await copyText(shareUrl.value)) ? '受け取りリンクをコピーしました' : 'コピーできませんでした') }
 async function rename() {
   error.value = ''
   try { t.value = await api.renameTarget(props.pid, props.tid, newName.value); toast('名前を変えました') } catch (e) { error.value = errText(e, '変えられませんでした') }
@@ -97,10 +98,10 @@ const won = computed(() => {
 
     <div v-else class="stack">
       <div class="linkrow">
-        <p class="small muted url">{{ t.dl_url }}</p>
+        <p class="small muted url">{{ shareUrl }}</p>
         <div class="grid2">
           <button class="btn primary" type="button" @click="copy"><Icon name="copy" size="sm" />リンクをコピー</button>
-          <a class="btn" :href="t.dl_url ?? undefined" target="_blank" rel="noopener"><Icon name="external" size="sm" />開く</a>
+          <a class="btn" :href="shareUrl ?? undefined" target="_blank" rel="noopener"><Icon name="external" size="sm" />開く</a>
         </div>
       </div>
       <dl class="stats">
