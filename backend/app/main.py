@@ -9,6 +9,7 @@ from fastapi.exceptions import RequestValidationError
 from starlette.middleware.base import BaseHTTPMiddleware
 from contextlib import asynccontextmanager
 from sqlalchemy import text
+from sqlalchemy.exc import TimeoutError as SATimeoutError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
@@ -145,6 +146,17 @@ async def validation_exception_handler(request: Request, exc: RequestValidationE
             "detail": "バリデーションエラーが発生しました",
             "errors": errors,
         },
+    )
+
+
+@app.exception_handler(SATimeoutError)
+async def pool_timeout_handler(request: Request, exc: SATimeoutError):
+    """DB の接続の枠が尽きた（#169）。接続を取る前なので、この要求では何も書いていない。少し待ってもう一度、と返す。"""
+    logger.warning("DB pool exhausted: %s %s", request.method, request.url.path)
+    return JSONResponse(
+        status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+        content={"detail": "混み合っています。少し待ってからもう一度お試しください"},
+        headers={"Retry-After": "5"},
     )
 
 
