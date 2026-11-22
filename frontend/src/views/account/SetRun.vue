@@ -385,6 +385,7 @@ const lineHint = computed(() => [remaining.value != null ? `残り ${num(remaini
 </template>
 
 <style scoped>
+.pending-note { margin: 0 0 var(--space-3); }
 .lbl { display: inline-flex; min-width: 0; white-space: nowrap; }
 .lbl .q { display: inline-block; max-width: 9.5em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; }
 .sk.a { display: block; height: 72px; }
