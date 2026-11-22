@@ -222,6 +222,8 @@ async def copy_gacha_set(
         bundle_price=source_set.bundle_price,
         bundles=copy.deepcopy(source_set.bundles),
         show_rates=bool(source_set.show_rates),
+        completion_pt=source_set.completion_pt,
+        free_roll_count=source_set.free_roll_count or 0,
         status=GachaSetStatus.DRAFT.value
     )
 
@@ -247,6 +249,97 @@ async def copy_gacha_set(
     new_set = await get_gacha_set_by_id(db, new_set.id)
 
     return new_set
+
+
+async def copy_gacha_set_across(
+    db: AsyncSession,
+    source_set_id: int,
+    target_project_id: int,
+    user_id: int,
+    new_name: Optional[str] = None,
+    draw_mode: Optional[str] = None,
+) -> GachaSet:
+    """別のプロジェクト（同じ配信者）のガチャを、このプロジェクトへコピーする（作るシート）。
+
+    - ファイルはこのプロジェクトの File として写す（実体は共有、在庫は元の値から始める）。同じ元は 1 回だけ写す。
+    - レアリティは名前で合わせ、無ければ元の色・並び・確率で作る。
+    - 固定確率は元のプロジェクトのレアリティの確率で決まるので、元と同じ確率の重みに写して重み方式にする（D10 と同じ）。
+    """
+    from app.models.file import File
+    from app.models.prize_tag import PrizeTag
+    from app.models.project import Project
+    from app.services.probability_service import calculate_prize_probabilities
+
+    src = await get_gacha_set_by_id(db, source_set_id)
+    src_project = await db.get(Project, src.project_id) if src else None
+    if not src or not src_project or src_project.created_by != user_id:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="コピー元のガチャセットが見つかりません")
+
+    prizes = list(src.prizes)
+    src_tag_ids = {p.tag_id for p in prizes if p.tag_id is not None}
+    src_tags = {t.id: t for t in (await db.execute(select(PrizeTag).where(PrizeTag.id.in_(src_tag_ids)))).scalars().all()} if src_tag_ids else {}
+    fixed = bool(src.is_fixed_probability)
+    weights = {p.id: p.weight for p in prizes}
+    if fixed:
+        probs = calculate_prize_probabilities(src, prizes, src_tags)
+        if probs and sum(probs.values()) > 0:
+            weights = {p.id: int(round(float(probs.get(p.id, 0)) * 10000)) for p in prizes}
+
+    # レアリティ: 名前で合わせる
+    mine = {t.name: t for t in (await db.execute(select(PrizeTag).where(PrizeTag.project_id == target_project_id))).scalars().all()}
+    tag_map = {}
+    for tid, t in src_tags.items():
+        if t.name not in mine:
+            nt = PrizeTag(project_id=target_project_id, name=t.name, color=t.color, probability=t.probability, sort_order=t.sort_order)
+            db.add(nt)
+            await db.flush()
+            mine[t.name] = nt
+        tag_map[tid] = mine[t.name].id
+
+    # ファイル: 実体を共有する File をこのプロジェクトに作る（既に同じ実体があればそれを使う）
+    src_file_ids = {p.file_id for p in prizes if p.file_id is not None}
+    file_map = {}
+    if src_file_ids:
+        for f in (await db.execute(select(File).where(File.id.in_(src_file_ids)))).scalars().all():
+            same = None
+            if f.file_type == 'file' and f.file_path:
+                same = await db.scalar(select(File).where(File.project_id == target_project_id, File.file_path == f.file_path))
+            if same is None:
+                same = File(project_id=target_project_id, filename=f.filename, original_name=f.original_name, file_path=f.file_path,
+                            file_size=f.file_size, mime_type=f.mime_type, uploaded_by=user_id, file_type=f.file_type,
+                            text_content=f.text_content, stock_quantity=f.stock_quantity)
+                db.add(same)
+                await db.flush()
+            file_map[f.id] = same.id
+
+    new_set = GachaSet(
+        project_id=target_project_id,
+        name=new_name or src.name,
+        description=src.description,
+        draw_mode=draw_mode or src.draw_mode,
+        probability_mode="weight" if fixed else src.probability_mode,
+        pity_enabled=src.pity_enabled,
+        pity_count=src.pity_count,
+        pity_rules=copy.deepcopy(src.pity_rules),
+        point_ceiling_enabled=src.point_ceiling_enabled,
+        point_ceiling_count=src.point_ceiling_count,
+        pt_per_roll=src.pt_per_roll,
+        bundle_count=src.bundle_count,
+        bundle_price=src.bundle_price,
+        bundles=copy.deepcopy(src.bundles),
+        show_rates=bool(src.show_rates),
+        completion_pt=src.completion_pt,
+        free_roll_count=src.free_roll_count or 0,
+        status=GachaSetStatus.DRAFT.value,
+    )
+    db.add(new_set)
+    await db.flush()
+    for p in prizes:
+        db.add(GachaPrize(gacha_set_id=new_set.id, file_id=file_map.get(p.file_id), tag_id=tag_map.get(p.tag_id),
+                          name=p.name, description=p.description, weight=weights.get(p.id, p.weight), is_lose=p.is_lose,
+                          lose_message=p.lose_message, point_value=p.point_value))
+    await db.commit()
+    return await get_gacha_set_by_id(db, new_set.id)
 
 
 async def update_gacha_set(

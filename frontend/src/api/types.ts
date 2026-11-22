@@ -157,7 +157,7 @@ export interface Api {
   /** GET /api/projects/{pid}/gacha-sets/{sid} */ getSet(pid: number, sid: number): Promise<GachaSet>
   /** POST /api/projects/{pid}/gacha-sets */ createSet(pid: number, body: { name: string; draw_mode?: DrawMode } & GachaSetPatch): Promise<GachaSet>
   /** PATCH /api/projects/{pid}/gacha-sets/{sid} */ updateSet(pid: number, sid: number, body: GachaSetPatch): Promise<GachaSet>
-  /** POST /api/projects/{pid}/gacha-sets/{sid}/copy */ copySet(pid: number, sid: number): Promise<GachaSet>
+  /** POST /api/projects/{pid}/gacha-sets/{sid}/copy */ copySet(pid: number, sid: number, body?: { name?: string; draw_mode?: DrawMode }): Promise<GachaSet>
   /** DELETE /api/projects/{pid}/gacha-sets/{sid} */ deleteSet(pid: number, sid: number): Promise<void>
   /** POST /api/projects/{pid}/gacha-sets/{sid}/archive — 終える（回せなくなるだけ、D9） */ finishSet(pid: number, sid: number): Promise<void>
   /** POST /api/projects/{pid}/gacha-sets/{sid}/activate — 終えたのを戻す */ reopenSet(pid: number, sid: number): Promise<void>
