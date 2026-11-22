@@ -123,12 +123,23 @@ export type DiscordForTarget = { channel_id: string; guild_id?: string } | { cre
 // ---- 履歴（GET /api/projects/{pid}/gacha-history の 1 行。is_pity は仕様 3.1）
 export interface HistoryItem {
   /** 古い記録は数、1 回の引きを 1 行で持つ新しい記録は "d<引きの id>-<順番>"（2026-11-22） */
-  id: number | string; draw_id?: number | null; target_id: number; target_name: string | null; gacha_set_id: number; gacha_set_name: string | null
+  id: number | string; draw_id?: number | null; target_id: number
+  /** 履歴から直す（A-1）の単位: d<引き> か r<古い 1 行>。voided は取り消した回（include_voided の時だけ出る） */
+  draw_ref?: string; voided?: boolean; target_name: string | null; gacha_set_id: number; gacha_set_name: string | null
   prize_id: number | null; prize_name: string | null; is_lose: boolean; is_pity: boolean; file_id: number | null; roll_number: number; rolled_at: Iso
   target_archived?: boolean // アーカイブした人（名前は元の名前、#131）
 }
 export interface HistoryPage { items: HistoryItem[]; total: number; page: number; page_size: number; pages: number }
-export interface HistoryQuery { target_id?: number; gacha_set_id?: number; target_name?: string; gacha_set_ids?: string; tag_ids?: string; q?: string; draw_mode?: string; date_from?: string; date_to?: string; exclude_lose?: boolean; page?: number; page_size?: number }
+/** 履歴から直す（A-1）: 1 回の引きの中身と操作の記録 */
+export interface DrawDetail {
+  ref: string; gacha_set_id: number; gacha_set_name: string; draw_mode: string; target_id: number; target_name: string | null
+  at: Iso | null; kind: string | null; voided: boolean; rolls: number; pt_spent: number
+  items: { prize_id: number; prize_name: string | null; is_lose: boolean; tag: { name: string; color: string | null; sort_order: number } | null; count: number; pity_count: number }[]
+  prizes: { id: number; name: string; is_lose: boolean }[]
+  logs: { action: 'void' | 'restore' | 'adjust' | 'transfer' | 'convert' | 'resend'; detail: Record<string, unknown> | null; by: string | null; at: Iso | null }[]
+  can_resend: boolean
+}
+export interface HistoryQuery { include_voided?: boolean; target_id?: number; gacha_set_id?: number; target_name?: string; gacha_set_ids?: string; tag_ids?: string; q?: string; draw_mode?: string; date_from?: string; date_to?: string; exclude_lose?: boolean; page?: number; page_size?: number }
 
 // ---- 受け取り（GET /api/dl/{token} の TargetDLPageResponse、GET /api/download/{token}/info・gacha-history）
 export interface DLFile { id: number; original_name: string; file_size: number; mime_type: string | null; won_at: Iso | null; gacha_set_name: string | null; gacha_set_id: number | null; tag_id: number | null; tag_name: string | null; is_common: boolean; added_at: Iso | null }
@@ -247,6 +258,10 @@ export interface Api {
 
   // 履歴
   /** GET /api/projects/{pid}/gacha-history */ history(pid: number, q?: HistoryQuery): Promise<HistoryPage>
+  /** GET /api/projects/{pid}/draws/{ref}（A-1） */ getDraw(pid: number, ref: string): Promise<DrawDetail>
+  /** POST /api/projects/{pid}/draws/{ref}/{void|restore|adjust|transfer|convert}（A-1）。直した後の中身を返す */
+  editDraw(pid: number, ref: string, action: 'void' | 'restore' | 'adjust' | 'transfer' | 'convert', body?: Record<string, unknown>): Promise<DrawDetail>
+  /** POST /api/projects/{pid}/draws/{ref}/resend（A-1） */ resendDraw(pid: number, ref: string): Promise<{ ok: boolean }>
   /** GET /api/projects/{pid}/gacha-sets/{sid}/progress */ progress(pid: number, sid: number, tid: number | null): Promise<GachaProgress>
 
   // 受け取り（ログイン不要）

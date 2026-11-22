@@ -50,11 +50,13 @@ def lines(name: str = "roll_lines", cols: Optional[Sequence[str]] = None):
         "rolled_at": GachaDrawItem.created_at, "n": GachaDrawItem.count,
         "in_cum": case((GachaDraw.kind != "comp", True), else_=False),
     }
-    legacy = select(*[old[c].label(c) for c in want]).select_from(GachaRoll)
-    compact = select(*[new[c].label(c) for c in want]).select_from(GachaDrawItem)
-    if "in_cum" in want:
-        legacy = legacy.outerjoin(GachaDraw, GachaRoll.draw_id == GachaDraw.id)
-        compact = compact.join(GachaDraw, GachaDrawItem.draw_id == GachaDraw.id)
+    # 取り消した物（A-1 の印）は数えない。印の無い記録は今までどおり
+    legacy = (select(*[old[c].label(c) for c in want]).select_from(GachaRoll)
+              .outerjoin(GachaDraw, GachaRoll.draw_id == GachaDraw.id)
+              .where(GachaRoll.voided_at.is_(None), or_(GachaDraw.id.is_(None), GachaDraw.voided_at.is_(None))))
+    compact = (select(*[new[c].label(c) for c in want]).select_from(GachaDrawItem)
+               .join(GachaDraw, GachaDrawItem.draw_id == GachaDraw.id)
+               .where(GachaDraw.voided_at.is_(None)))
     return union_all(legacy, compact).subquery(name)
 
 
@@ -200,6 +202,7 @@ class RollView:
     draw_id: Optional[int]
     rolled_at: Optional[datetime]
     draw_index: Optional[int] = None
+    voided: bool = False
     prize: Any = None
     target: Any = None
     gacha_set: Any = None
@@ -218,6 +221,7 @@ def expand(draw: GachaDraw) -> List[RollView]:
             id=f"d{draw.id}-{k}", gacha_set_id=draw.gacha_set_id, target_id=draw.target_id, gacha_prize_id=int(pal[j]),
             roll_number=int(nums[k]) if nums else first + k, is_pity=bool(f & PITY), is_free_draw=bool(f & FREE),
             is_comp=bool(f & COMP), pt_spent=int(pts.get(str(k), 0)), draw_id=draw.id, rolled_at=draw.created_at, draw_index=k,
+            voided=draw.voided_at is not None,
         ))
     return out
 
@@ -226,15 +230,18 @@ def from_legacy(r: GachaRoll) -> RollView:
     return RollView(
         id=r.id, gacha_set_id=r.gacha_set_id, target_id=r.target_id, gacha_prize_id=r.gacha_prize_id,
         roll_number=r.roll_number, is_pity=bool(r.is_pity), is_free_draw=bool(r.is_free_draw), is_comp=bool(r.is_comp),
-        pt_spent=int(r.pt_spent or 0), draw_id=r.draw_id, rolled_at=r.rolled_at,
+        pt_spent=int(r.pt_spent or 0), draw_id=r.draw_id, rolled_at=r.rolled_at, voided=r.voided_at is not None,
     )
 
 
 async def rolls_for(db: AsyncSession, *, gacha_set_ids: Optional[Iterable[int]] = None, target_id: Optional[int] = None,
-                    order: str = "roll") -> List[RollView]:
+                    order: str = "roll", include_voided: bool = False) -> List[RollView]:
     """条件に合う全部の 1 連（古い形＋新しい形）。order="roll" はガチャ・人・番号順、"new" は新しい順。"""
     lq = select(GachaRoll)
     dq = select(GachaDraw).where(GachaDraw.seq.isnot(None))
+    if not include_voided:
+        lq = lq.where(GachaRoll.voided_at.is_(None))
+        dq = dq.where(GachaDraw.voided_at.is_(None))
     if gacha_set_ids is not None:
         ids = list(gacha_set_ids)
         if not ids:

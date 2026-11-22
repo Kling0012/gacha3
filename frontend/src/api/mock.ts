@@ -713,6 +713,9 @@ export const api: Api = {
   async removeCommonFile(pid, tid, file_id) { await wait(); const t = targetOf(pid, tid); t.common = t.common.filter((c) => c.file_id !== file_id); save(); return targetOut(t) },
 
   // ---- 履歴
+  async getDraw() { await wait(); throw new ApiError(503, 'デモでは履歴から直せません') },
+  async editDraw() { await wait(); throw new ApiError(503, 'デモでは履歴から直せません') },
+  async resendDraw() { await wait(); throw new ApiError(503, 'デモでは送れません') },
   async history(pid, q = {}) {
     await wait(); owned(pid)
     let rows = historyRows(pid)

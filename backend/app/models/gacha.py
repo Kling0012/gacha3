@@ -153,6 +153,9 @@ class GachaDraw(Base):
     # 1 回の引きを 1 行で持つ形（2026-11-22、利用者 14:37・20:15）。seq が空なら古い形（gacha_rolls に 1 連 1 行）。
     # seq = {"v":1, "p":[景品 ID の表], "i":[引いた順の表の番号], "f":{"順番": 印}, "pt":{"順番": pt}}
     #   印は 1=天井 2=無料 4=コンプ。f・pt は 0 でない所だけ。roll_number は first_roll + 順番。
+    # 取り消し（A-1、2026-11-22）: 消さずに印を付ける。印のある引きは集計・受け取り・天井・引切・pt に入らない
+    voided_at = Column(DateTime(timezone=True), nullable=True)
+    voided_by = Column(Integer, ForeignKey("users.id"), nullable=True)
     seq = Column(JSON(none_as_null=True), nullable=True)  # None は SQL の NULL（JSON の null にしない）
     first_roll = Column(Integer, nullable=True)
     roll_count = Column(Integer, nullable=True)
@@ -211,6 +214,8 @@ class GachaRoll(Base):
     pt_spent = Column(Integer, default=0, nullable=False, server_default="0")
     draw_id = Column(Integer, ForeignKey("gacha_draws.id"), nullable=True, index=True)
     rolled_at = Column(DateTime(timezone=True), server_default=func.now())
+    # 履歴から直したとき、古い 1 連 1 行には消さずに印を付け、直した後の中身は新しい形で持つ（A-1）
+    voided_at = Column(DateTime(timezone=True), nullable=True)
 
     # Relationships
     gacha_set = relationship("GachaSet", back_populates="rolls", lazy="raise")
@@ -220,6 +225,22 @@ class GachaRoll(Base):
 
     def __repr__(self):
         return f"<GachaRoll(id={self.id}, target_id={self.target_id}, prize_id={self.gacha_prize_id})>"
+
+
+class GachaDrawLog(Base):
+    """履歴から直した操作の記録（A-1: 取り消し・戻す・個数・譲渡・変換・再送信）。誰がいつ何をしたか。"""
+
+    __tablename__ = "gacha_draw_logs"
+
+    id = Column(Integer, primary_key=True)
+    project_id = Column(Integer, ForeignKey("projects.id"), nullable=False, index=True)
+    draw_id = Column(Integer, ForeignKey("gacha_draws.id"), nullable=True, index=True)
+    roll_id = Column(Integer, ForeignKey("gacha_rolls.id"), nullable=True)
+    target_id = Column(Integer, ForeignKey("targets.id"), nullable=True)
+    action = Column(String(20), nullable=False)
+    detail = Column(JSON, nullable=True)
+    user_id = Column(Integer, ForeignKey("users.id"), nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
 
 
 class DeferredPityGrant(Base):

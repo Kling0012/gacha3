@@ -58,11 +58,15 @@ async def public_history(
             conds.append(R.gacha_set_id == gacha_set_id)
         return conds
     I = GachaDrawItem
-    total = int(await db.scalar(select(func.count(GachaRoll.id)).join(GachaSet, GachaRoll.gacha_set_id == GachaSet.id).where(*_conds(GachaRoll))) or 0)
-    total += int(await db.scalar(select(func.coalesce(func.sum(I.count), 0)).join(GachaSet, I.gacha_set_id == GachaSet.id).where(*_conds(I))) or 0)
-    legacy_q = select(GachaRoll.id, GachaRoll.rolled_at).join(GachaSet, GachaRoll.gacha_set_id == GachaSet.id).where(*_conds(GachaRoll))
+    total = await roll_store.count_rolls(db, lambda L: L.c.gacha_set_id.in_(
+        select(GachaSet.id).where(GachaSet.project_id == project_id, GachaSet.status.in_(SHOWN), *( [GachaSet.id == gacha_set_id] if gacha_set_id else []))))
+    from app.models.gacha import GachaDraw
+    legacy_q = (select(GachaRoll.id, GachaRoll.rolled_at).join(GachaSet, GachaRoll.gacha_set_id == GachaSet.id)
+                .outerjoin(GachaDraw, GachaDraw.id == GachaRoll.draw_id)
+                .where(*_conds(GachaRoll), GachaRoll.voided_at.is_(None), GachaDraw.voided_at.is_(None)))
     items_q = (select(I.draw_id, I.gacha_prize_id, I.is_pity, I.is_free_draw, I.is_comp, I.count, I.created_at)
-               .join(GachaSet, I.gacha_set_id == GachaSet.id).where(*_conds(I)))
+               .join(GachaSet, I.gacha_set_id == GachaSet.id).join(GachaDraw, GachaDraw.id == I.draw_id)
+               .where(*_conds(I), GachaDraw.voided_at.is_(None)))
     rows = await roll_store.page_new_first(db, legacy_q, items_q, (page - 1) * page_size, page_size)
     await roll_store.hydrate(db, rows, target=True, gacha_set=True)
     items = []

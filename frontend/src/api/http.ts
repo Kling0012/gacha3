@@ -380,6 +380,9 @@ export const http: Api = {
 
   // 履歴
   history: (pid, q = {}) => get(`/api/projects/${pid}/gacha-history${qs(q)}`),
+  getDraw: (pid, ref) => get(`/api/projects/${pid}/draws/${encodeURIComponent(ref)}`),
+  editDraw: (pid, ref, action, body) => post(`/api/projects/${pid}/draws/${encodeURIComponent(ref)}/${action}`, body),
+  resendDraw: (pid, ref) => post(`/api/projects/${pid}/draws/${encodeURIComponent(ref)}/resend`),
 
   // 受け取り（ログイン不要）
   async dlPage(token) { const p = await get<DLPage>(`/api/dl/${encodeURIComponent(token)}`); rememberColors(token, p); return p },
