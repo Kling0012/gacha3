@@ -7,6 +7,7 @@ import time
 import logging
 from collections import defaultdict
 from fastapi import Request, HTTPException, status
+from fastapi.responses import JSONResponse
 from starlette.middleware.base import BaseHTTPMiddleware
 from typing import Dict, Optional
 
@@ -130,17 +131,26 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
         path = request.url.path
         method = request.method
 
-        if path == "/api/auth/login" and method == "POST":
-            await check_rate_limit(request, settings.LOGIN_RATE_LIMIT_PER_MINUTE, "login")
+        try:
+            if path == "/api/auth/login" and method == "POST":
+                await check_rate_limit(
+                    request, settings.LOGIN_RATE_LIMIT_PER_MINUTE, "login"
+                )
 
-        # Password reset rate limits
-        if path == "/api/auth/forgot-password" and method == "POST":
-            # 3 requests per minute - strict to prevent email spam
-            await check_rate_limit(request, 3, "forgot_password")
+            # Password reset rate limits
+            if path == "/api/auth/forgot-password" and method == "POST":
+                # 3 requests per minute - strict to prevent email spam
+                await check_rate_limit(request, 3, "forgot_password")
 
-        if path == "/api/auth/reset-password" and method == "POST":
-            # 5 requests per minute - prevent brute force on 6-digit code
-            await check_rate_limit(request, 5, "reset_password")
+            if path == "/api/auth/reset-password" and method == "POST":
+                # 5 requests per minute - prevent brute force on 6-digit code
+                await check_rate_limit(request, 5, "reset_password")
+        except HTTPException as exc:
+            return JSONResponse(
+                status_code=exc.status_code,
+                content={"detail": exc.detail},
+                headers=exc.headers,
+            )
 
         return await call_next(request)
 
