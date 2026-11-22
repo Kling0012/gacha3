@@ -9,6 +9,7 @@ import { api, type AdminStats, type AdminUser } from '../../api/index.ts'
 import { user } from '../../store/session.ts'
 import { toast } from '../../toast.ts'
 import { errText, fmtBytes, num } from '../../components/account/util.ts'
+import { usagePct } from '../../domain/listing.ts'
 
 const stats = ref<AdminStats | null>(null)
 const users = ref<AdminUser[] | null>(null)
@@ -98,7 +99,8 @@ function del(u: AdminUser) {
           <li v-for="u in shown" :key="u.id">
             <button class="item" type="button" :aria-expanded="openId === u.id" :aria-controls="`u-${u.id}`" @click="toggle(u)">
               <span class="grow"><span class="title">{{ u.username ?? u.email }}</span>
-                <span class="sub num">{{ u.email }}<template v-if="u.total_upload_bytes"> · {{ fmtBytes(u.total_upload_bytes) }}</template></span></span>
+                <span class="sub num">{{ u.email }}<template v-if="u.total_upload_bytes || u.storage_quota_bytes"> · {{ fmtBytes(u.total_upload_bytes ?? 0) }}<template v-if="u.storage_quota_bytes"> / {{ fmtBytes(u.storage_quota_bytes) }}</template></template></span>
+                <meter v-if="usagePct(u.total_upload_bytes, u.storage_quota_bytes) != null" class="use" min="0" max="100" low="80" high="95" optimum="0" :value="usagePct(u.total_upload_bytes, u.storage_quota_bytes)!" :aria-label="`${u.username ?? u.email} の容量 ${usagePct(u.total_upload_bytes, u.storage_quota_bytes)}%`" /></span>
               <span v-if="u.site_role === 'super_admin'" class="badge">管理者</span>
               <span v-if="!u.is_active" class="badge">停止中</span>
               <Icon name="chevron" class="chev" :class="{ open: openId === u.id }" />
@@ -145,6 +147,7 @@ function del(u: AdminUser) {
 </template>
 
 <style scoped>
+.use { display: block; width: 100%; height: 6px; margin-top: 4px; }
 .stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: var(--space-2); margin: 0 0 var(--space-4); }
 .stats div { padding: var(--space-3); background: var(--color-card); border: 1px solid var(--color-border); border-radius: var(--radius-lg); }
 .stats dt { font-size: 12px; color: var(--color-muted-foreground); }
