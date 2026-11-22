@@ -31,6 +31,7 @@ class File(Base):
     stock_quantity = Column(Integer, nullable=True)  # NULL means unlimited stock
     # 景品の種類（アイコンリング・壁紙・ヘッダーなど）。上げた時に画面が縦横比から推定し、配信者が直せる。NULL = 未設定
     item_kind = Column(String(20), nullable=True)
+    cost_yen = Column(Integer, nullable=True)  # 1 個あたりの発注原価（円）。NULL = 入れていない（B-6）
     created_at = Column(DateTime(timezone=True), server_default=func.now())
 
     # Relationships

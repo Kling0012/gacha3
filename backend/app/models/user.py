@@ -1,7 +1,7 @@
 """
 User model.
 """
-from sqlalchemy import Column, Integer, String, DateTime, Boolean, BigInteger, JSON
+from sqlalchemy import Column, Integer, String, DateTime, Boolean, BigInteger, JSON, Numeric
 from sqlalchemy.orm import relationship
 from sqlalchemy.sql import func
 from app.database import Base
@@ -31,6 +31,8 @@ class User(Base):
     discord_category_ids = Column(JSON, nullable=True)
     # Discord に送る結果に受け取りリンクを付けるか（既定は付ける＝今まで通り）
     discord_send_link = Column(Boolean, nullable=False, default=True, server_default="1")
+    # 1pt を何円とみなすか（ダッシュボードの売上・利益率、B-6）。NULL = 利益率を出さない
+    pt_yen_rate = Column(Numeric(10, 4), nullable=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     updated_at = Column(DateTime(timezone=True), onupdate=func.now())
 
