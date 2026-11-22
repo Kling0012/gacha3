@@ -2,12 +2,14 @@
 // ウォッチパーティー（2026-11-22 C-9）: 回した結果を共有 URL の見る人へ流す。既定はオフ。
 // 始めるのは 1 押しで URL もコピーする。前に作った URL はサーバーが覚えていて使い回す
 import { computed, ref, watch } from 'vue'
+import { useRouter } from 'vue-router'
 import Icon from '../Icon.vue'
 import { api, type WatchState } from '../../api/index.ts'
 import { copyText, toast } from '../../toast.ts'
 import { errText } from './util.ts'
 
 const props = defineProps<{ pid: number }>()
+const router = useRouter()
 const w = ref<WatchState | null>(null)
 const busy = ref(false)
 const error = ref('')
@@ -17,7 +19,8 @@ watch(() => props.pid, async () => {
   try { w.value = await api.watchState(props.pid) } catch { w.value = null }
 }, { immediate: true })
 
-const url = computed(() => (w.value?.code ? `${location.origin}/w/${w.value.code}` : ''))
+// 見本（hash の経路）でも開けるよう router に組み立てさせる
+const url = computed(() => (w.value?.code ? new URL(router.resolve(`/w/${w.value.code}`).href, location.href).href : ''))
 
 async function save(on: boolean, renew = false) {
   error.value = ''; busy.value = true
