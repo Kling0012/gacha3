@@ -73,7 +73,7 @@ async def test_zero_weight_never_in_normal_draw(client, test_user_token, test_pr
     r = await client.post(f"{base}/prizes", json={"name": "幻", "weight": 0, "is_lose": True}, headers=h)
     assert r.status_code in (200, 201), r.text
     assert (await client.post(f"{base}/activate", headers=h)).status_code == 200
-    res = (await client.post(f"{base}/roll", json={"target_id": test_target.id, "count": 200}, headers=h)).json()
+    res = (await client.post(f"{base}/roll?detail=rolls", json={"target_id": test_target.id, "count": 200}, headers=h)).json()
     assert {x["prize_name"] for x in res["results"]} == {"ふつう"}
 
 

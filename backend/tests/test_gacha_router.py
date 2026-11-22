@@ -256,7 +256,7 @@ async def test_roll_gacha_api(
 ):
     """Test rolling gacha via API."""
     response = await client.post(
-        f"/api/projects/{test_project.id}/gacha-sets/{test_gacha_set_with_prizes.id}/roll",
+        f"/api/projects/{test_project.id}/gacha-sets/{test_gacha_set_with_prizes.id}/roll?detail=rolls",
         json={
             "target_id": test_target.id,
             "count": 3
@@ -280,7 +280,7 @@ async def test_roll_gacha_unauthorized(
 ):
     """Test that non-owner cannot roll gacha."""
     response = await client.post(
-        f"/api/projects/{test_project.id}/gacha-sets/{test_gacha_set_with_prizes.id}/roll",
+        f"/api/projects/{test_project.id}/gacha-sets/{test_gacha_set_with_prizes.id}/roll?detail=rolls",
         json={
             "target_id": test_target.id,
             "count": 1
@@ -544,7 +544,7 @@ async def test_list_gacha_sets_shows_roll_count(
     """Test that listing gacha sets includes roll count."""
     # Roll some gacha
     roll_response = await client.post(
-        f"/api/projects/{test_project.id}/gacha-sets/{test_gacha_set_with_prizes.id}/roll",
+        f"/api/projects/{test_project.id}/gacha-sets/{test_gacha_set_with_prizes.id}/roll?detail=rolls",
         json={"target_id": test_target.id, "count": 3},
         headers={"Authorization": f"Bearer {test_user_token}"},
     )
@@ -640,7 +640,7 @@ async def test_roll_gacha_single_count(
 ):
     """Test rolling gacha with count=1 (boundary)."""
     response = await client.post(
-        f"/api/projects/{test_project.id}/gacha-sets/{test_gacha_set_with_prizes.id}/roll",
+        f"/api/projects/{test_project.id}/gacha-sets/{test_gacha_set_with_prizes.id}/roll?detail=rolls",
         json={"target_id": test_target.id, "count": 1},
         headers={"Authorization": f"Bearer {test_user_token}"},
     )
@@ -724,7 +724,7 @@ async def test_roll_gacha_with_file_sync(
 ):
     """Test that rolling gacha syncs file distribution when files are won."""
     response = await client.post(
-        f"/api/projects/{test_project.id}/gacha-sets/{test_gacha_set_with_prizes.id}/roll",
+        f"/api/projects/{test_project.id}/gacha-sets/{test_gacha_set_with_prizes.id}/roll?detail=rolls",
         json={"target_id": test_target.id, "count": 10},
         headers={"Authorization": f"Bearer {test_user_token}"},
     )
@@ -776,7 +776,7 @@ async def test_roll_gacha_api_decrements_file_stock(
     await update_gacha_set_status(db_session, gacha_set.id, GachaSetStatus.ACTIVE.value)
 
     response = await client.post(
-        f"/api/projects/{test_project.id}/gacha-sets/{gacha_set.id}/roll",
+        f"/api/projects/{test_project.id}/gacha-sets/{gacha_set.id}/roll?detail=rolls",
         json={"target_id": test_target.id, "count": 1},
         headers={"Authorization": f"Bearer {test_user_token}"},
     )
@@ -829,7 +829,7 @@ async def test_test_roll_gacha_api_does_not_decrement_file_stock(
     await update_gacha_set_status(db_session, gacha_set.id, GachaSetStatus.ACTIVE.value)
 
     response = await client.post(
-        f"/api/projects/{test_project.id}/gacha-sets/{gacha_set.id}/test-roll",
+        f"/api/projects/{test_project.id}/gacha-sets/{gacha_set.id}/test-roll?detail=rolls",
         json={"target_id": test_target.id, "count": 1},
         headers={"Authorization": f"Bearer {test_user_token}"},
     )
@@ -875,7 +875,7 @@ async def test_roll_syncs_distribution(
     """Test that rolling gacha creates/updates distribution record."""
     # Roll gacha
     response = await client.post(
-        f"/api/projects/{test_project.id}/gacha-sets/{test_gacha_set_with_prizes.id}/roll",
+        f"/api/projects/{test_project.id}/gacha-sets/{test_gacha_set_with_prizes.id}/roll?detail=rolls",
         json={"target_id": test_target.id, "count": 5},
         headers={"Authorization": f"Bearer {test_user_token}"},
     )
@@ -973,7 +973,7 @@ async def test_roll_gacha_with_archived_target(
 ):
     """Test rolling gacha for archived target."""
     response = await client.post(
-        f"/api/projects/{test_project.id}/gacha-sets/{test_gacha_set_with_prizes.id}/roll",
+        f"/api/projects/{test_project.id}/gacha-sets/{test_gacha_set_with_prizes.id}/roll?detail=rolls",
         json={"target_id": test_archived_target.id, "count": 1},
         headers={"Authorization": f"Bearer {test_user_token}"},
     )
@@ -992,7 +992,7 @@ async def test_roll_gacha_with_invalid_target(
 ):
     """Test rolling gacha with non-existent target ID."""
     response = await client.post(
-        f"/api/projects/{test_project.id}/gacha-sets/{test_gacha_set_with_prizes.id}/roll",
+        f"/api/projects/{test_project.id}/gacha-sets/{test_gacha_set_with_prizes.id}/roll?detail=rolls",
         json={"target_id": 99999, "count": 1},
         headers={"Authorization": f"Bearer {test_user_token}"},
     )
@@ -1017,7 +1017,7 @@ async def test_roll_gacha_cross_project_target(
 
     # Try to roll with target from different project
     response = await client.post(
-        f"/api/projects/{test_project.id}/gacha-sets/{test_gacha_set_with_prizes.id}/roll",
+        f"/api/projects/{test_project.id}/gacha-sets/{test_gacha_set_with_prizes.id}/roll?detail=rolls",
         json={"target_id": other_target.id, "count": 1},
         headers={"Authorization": f"Bearer {test_user_token}"},
     )
@@ -1099,7 +1099,7 @@ async def test_roll_gacha_negative_count(
 ):
     """Test rolling gacha with negative count."""
     response = await client.post(
-        f"/api/projects/{test_project.id}/gacha-sets/{test_gacha_set_with_prizes.id}/roll",
+        f"/api/projects/{test_project.id}/gacha-sets/{test_gacha_set_with_prizes.id}/roll?detail=rolls",
         json={"target_id": test_target.id, "count": -1},
         headers={"Authorization": f"Bearer {test_user_token}"},
     )
@@ -1117,7 +1117,7 @@ async def test_roll_gacha_large_count(
 ):
     """Test rolling gacha with very large count."""
     response = await client.post(
-        f"/api/projects/{test_project.id}/gacha-sets/{test_gacha_set_with_prizes.id}/roll",
+        f"/api/projects/{test_project.id}/gacha-sets/{test_gacha_set_with_prizes.id}/roll?detail=rolls",
         json={"target_id": test_target.id, "count": 10000},
         headers={"Authorization": f"Bearer {test_user_token}"},
     )

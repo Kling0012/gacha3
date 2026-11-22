@@ -25,7 +25,7 @@ def test_pt_has_no_cap_and_matches_plain_table():
 async def test_roll_10000_in_one_request(client, test_user_token, test_project, test_target, db_session):
     base, h, _ = await _setup(client, test_user_token, test_project.id, pt_per_roll=300, bundle=(11, 3000))
     t0 = time.perf_counter()
-    r = await client.post(f"{base}/roll", json={"target_id": test_target.id, "count": 10_000}, headers=h)
+    r = await client.post(f"{base}/roll?detail=rolls", json={"target_id": test_target.id, "count": 10_000}, headers=h)
     took = time.perf_counter() - t0
     assert r.status_code == 200, r.text[:300]
     d = r.json()
@@ -35,8 +35,8 @@ async def test_roll_10000_in_one_request(client, test_user_token, test_project, 
     assert n == 10_000
     print(f"10000 rolls took {took:.2f}s")
     # pt で回しても 1000 を超えられる
-    r = await client.post(f"{base}/roll", json={"target_id": test_target.id, "pt": 330_000}, headers=h)
+    r = await client.post(f"{base}/roll?detail=rolls", json={"target_id": test_target.id, "pt": 330_000}, headers=h)
     assert r.status_code == 200 and r.json()["total_rolls"] == 1210
     # 試しも上限なし
-    r = await client.post(f"{base}/test-roll", json={"target_id": test_target.id, "count": 2000}, headers=h)
+    r = await client.post(f"{base}/test-roll?detail=rolls", json={"target_id": test_target.id, "count": 2000}, headers=h)
     assert r.status_code == 200 and r.json()["total_rolls"] == 2000

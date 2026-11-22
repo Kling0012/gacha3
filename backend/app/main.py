@@ -89,8 +89,30 @@ app = FastAPI(
     openapi_url="/api/openapi.json",
 )
 
+class JsonGZipMiddleware:
+    """API の JSON だけ gzip する（2026-11-22 軽量化）。景品ファイルの配信（/api/download/ の下、info と履歴以外）は
+    大きい zip・画像を縮めようとせず、続きからの取得も壊さないよう、そのまま流す。"""
+
+    def __init__(self, app):
+        from starlette.middleware.gzip import GZipMiddleware
+        self.app = app
+        self.gzip = GZipMiddleware(app, minimum_size=1024, compresslevel=5)
+
+    async def __call__(self, scope, receive, send):
+        path = scope.get("path", "") if scope.get("type") == "http" else ""
+        if path.startswith("/api/") and not (
+            path.startswith("/api/download/") and not path.endswith(("/info", "/gacha-history"))
+        ):
+            await self.gzip(scope, receive, send)
+        else:
+            await self.app(scope, receive, send)
+
+
 # Security headers middleware
 app.add_middleware(SecurityHeadersMiddleware)
+
+# JSON の gzip（いちばん外側に近い所で縮める）
+app.add_middleware(JsonGZipMiddleware)
 
 # Rate limiting middleware for auth endpoints
 app.add_middleware(RateLimitMiddleware)

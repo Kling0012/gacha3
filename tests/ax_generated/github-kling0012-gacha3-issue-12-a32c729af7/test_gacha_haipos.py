@@ -9,7 +9,7 @@ def _headers(token: str) -> dict:
 
 
 def _roll_url(project_id: int, gacha_set_id: int) -> str:
-    return f"/api/projects/{project_id}/gacha-sets/{gacha_set_id}/roll"
+    return f"/api/projects/{project_id}/gacha-sets/{gacha_set_id}/roll?detail=rolls"
 
 
 async def _create_active_gacha(

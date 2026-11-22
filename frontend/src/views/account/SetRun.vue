@@ -12,6 +12,7 @@ import LoadError from '../../components/account/LoadError.vue'
 import { api, type GachaProgress, type GachaSet, type HistoryItem, type RollBody, type RollResponse, type Target, type Person } from '../../api/index.ts'
 import { costForRolls } from '../../domain/pt.ts'
 import { ptToRolls } from '../../domain/ptCalc.ts'
+import { resultRows, rollCount } from '../../domain/rollItems.ts'
 import ListenerPicker from '../../components/ListenerPicker.vue'
 import { shareText } from '../../domain/draw.ts'
 import { copyText, toast } from '../../toast.ts'
@@ -169,24 +170,13 @@ async function draw() {
   } finally { busy.value = false }
 }
 
-const grouped = computed(() => {
-  if (!shown.value) return []
-  const m = new Map<string, { key: string; name: string; tag: { name: string; color: string | null } | null; n: number; pity: boolean; isNew: boolean; sort: number; lose: boolean; msg: string | null }>()
-  for (const r of shown.value.res.results) {
-    const key = r.prize_id != null ? String(r.prize_id) : 'choice'
-    const cur = m.get(key) ?? { key, name: r.prize_name, tag: r.tag, n: 0, pity: false, isNew: r.prize_id != null && !r.is_lose && !shown.value.owned.has(r.prize_id), sort: r.is_lose ? 999 : r.prize_id == null ? -999 : -(r.tag ? tagOrder.value.get(r.tag.id) ?? 0 : -1), lose: r.is_lose, msg: r.lose_message }
-    cur.n++
-    cur.pity ||= r.is_pity
-    m.set(key, cur)
-  }
-  return [...m.values()].sort((a, b) => a.sort - b.sort)
-})
+const grouped = computed(() => (shown.value ? resultRows(shown.value.res.items, shown.value.owned, tagOrder.value) : []))
 // 一番上のレアリティ（光らせる行）。キーボードで回したときは結果を動かさない（still）
 const top = computed(() => (g.value ? topSort(g.value.prizes.filter((p) => !p.is_lose && p.tag_id != null).map((p) => -(tagOrder.value.get(p.tag_id!) ?? 0))) : null))
 const viaKey = ref(false)
 const still = ref(false)
 function keyed(e: KeyboardEvent) { if (e.key === 'Enter' || e.key === ' ') viaKey.value = true }
-const rollsOf = (s: Shown) => (s.comp ? s.res.results.length : s.res.paid_rolls + s.res.haipos_rolls)
+const rollsOf = (s: Shown) => (s.comp ? rollCount(s.res.items) : s.res.paid_rolls + s.res.haipos_rolls)
 const winNames = computed(() => grouped.value.filter((x) => !x.lose).flatMap((x) => Array(x.n).fill(x.name) as string[]))
 
 async function copyLink() {

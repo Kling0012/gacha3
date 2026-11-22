@@ -306,6 +306,12 @@ async def test_count_roll_response_keeps_existing_fields(
         "gacha_set_name",
         "draw_mode",
         "total_rolls",
-        "results",
+        "items",  # 2026-11-22 軽量化: 既定は景品ごとのまとめ。1 連 1 個の results は ?detail=rolls の時だけ
         "summary",
     } <= data.keys()
+    detail = await client.post(
+        ROLL_PATH.format(project_id=test_project.id, gacha_set_id=test_gacha_set_with_prizes.id) + "?detail=rolls",
+        json={"target_id": test_target.id, "count": 1},
+        headers={"Authorization": f"Bearer {test_user_token}"},
+    )
+    assert detail.status_code == 200 and len(detail.json()["results"]) == 1

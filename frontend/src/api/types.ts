@@ -62,10 +62,11 @@ export type PrizePatch = Partial<PrizeCreate>
 // target_id が null は試しでまだいない人（name で引く、D16）。本当に引くときは必ず ID
 export type RollBody = { target_id: number | null; name?: string } & ({ count: number; haipos?: boolean } | { pt: number; haipos?: boolean } | { haipos: true } | { comp: true })
 export interface RollResult { roll_number: number; prize_id: number | null; prize_name: string; is_lose: boolean; file_id: number | null; lose_message: string | null; is_pity: boolean; pity_rule_index: number | null; tag: { id: number; name: string; color: string | null } | null }
+export interface RollItem { prize_id: number | null; prize_name: string; is_lose: boolean; file_id: number | null; lose_message: string | null; tag: RollResult['tag']; count: number; pity_count: number }
 export interface PityGrant { id: number; gacha_set_id: number; target_id: number; status: string; created_at: Iso | null }
 export interface RollResponse {
   target_id: number; target_name: string; gacha_set_id: number; gacha_set_name: string; draw_mode: DrawMode
-  total_rolls: number; remaining_rolls: number | null; exhausted: boolean; results: RollResult[]; stock_out_prize_names: string[]
+  total_rolls: number; remaining_rolls: number | null; exhausted: boolean; items: RollItem[]; stock_out_prize_names: string[]
   draw_id: number | null; pt_spent: number; pt_leftover: number | null; paid_rolls: number; haipos_rolls: number; dl_url: string | null
 }
 

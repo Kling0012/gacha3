@@ -35,12 +35,12 @@ async def test_same_name_blocked_create_and_rename(client, test_user_token, test
 
 async def test_count_records_pt_and_progress(client, test_user_token, test_project, test_target):
     base, h, ids = await _setup(client, test_user_token, test_project.id, pt_per_roll=100, bundle=(11, 1000))
-    r = (await client.post(f"{base}/roll", json={"target_id": test_target.id, "count": 12}, headers=h)).json()
+    r = (await client.post(f"{base}/roll?detail=rolls", json={"target_id": test_target.id, "count": 12}, headers=h)).json()
     assert r["pt_spent"] == 1100
     t = (await client.get(f"/api/projects/{test_project.id}/targets", headers=h)).json()["items"][0]
     assert t["total_pt_spent"] == 1100
     # 試し引きは記録しない
-    await client.post(f"{base}/test-roll", json={"target_id": test_target.id, "count": 5}, headers=h)
+    await client.post(f"{base}/test-roll?detail=rolls", json={"target_id": test_target.id, "count": 5}, headers=h)
     pg = (await client.get(f"{base}/progress?target_id={test_target.id}", headers=h)).json()
     assert pg["rolls"] == 12 and pg["pt_spent"] == 1100 and pg["owned_prize_ids"]
 
@@ -48,7 +48,7 @@ async def test_count_records_pt_and_progress(client, test_user_token, test_proje
 async def test_progress_counts_all_history_not_200(client, test_user_token, test_project, test_target):
     base, h, ids = await _setup(client, test_user_token, test_project.id, pt_per_roll=None, bundle=None)
     for _ in range(3):
-        await client.post(f"{base}/roll", json={"target_id": test_target.id, "count": 100}, headers=h)
+        await client.post(f"{base}/roll?detail=rolls", json={"target_id": test_target.id, "count": 100}, headers=h)
     pg = (await client.get(f"{base}/progress?target_id={test_target.id}", headers=h)).json()
     assert pg["rolls"] == 300 and pg["pt_spent"] == 0
 
@@ -70,7 +70,7 @@ async def test_per_draw_include_haipos(client, test_user_token):
         s = (await client.get(base, headers=h)).json()
         assert bool(s["pity_rules"][0].get("include_haipos")) is inc
         assert (await client.patch(base, json={"free_roll_count": 1}, headers=h)).status_code == 200
-        res = await client.post(f"{base}/roll", json={"target_id": tid, "count": 2, "haipos": True}, headers=h)
+        res = await client.post(f"{base}/roll?detail=rolls", json={"target_id": tid, "count": 2, "haipos": True}, headers=h)
         assert res.status_code == 200, res.text
         got = [x for x in res.json()["results"] if x["prize_name"] == "レア"]
         assert (len(got) == 1) is inc, (inc, res.json()["results"])

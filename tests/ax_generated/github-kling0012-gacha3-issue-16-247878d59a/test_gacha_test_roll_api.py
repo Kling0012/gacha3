@@ -9,8 +9,8 @@ from app.models.gacha import GachaPrize, GachaRoll, GachaSet, GachaSetStatus
 from app.models.target import Target
 
 
-TEST_ROLL_PATH = "/api/projects/{project_id}/gacha-sets/{gacha_set_id}/test-roll"
-ROLL_PATH = "/api/projects/{project_id}/gacha-sets/{gacha_set_id}/roll"
+TEST_ROLL_PATH = "/api/projects/{project_id}/gacha-sets/{gacha_set_id}/test-roll?detail=rolls"
+ROLL_PATH = "/api/projects/{project_id}/gacha-sets/{gacha_set_id}/roll?detail=rolls"
 
 
 async def _create_active_set(
