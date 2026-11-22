@@ -351,6 +351,19 @@ async def get_file_by_id(
     return result.scalar_one_or_none()
 
 
+async def unlink_if_unshared(db: AsyncSession, path: str, exclude_ids: set) -> None:
+    """同じ実体（file_path）を指す File が他に無いときだけ消す。ガチャを別プロジェクトへコピーすると実体を共有する。"""
+    if not path:
+        return
+    others = await db.scalar(select(func.count(File.id)).where(File.file_path == path, File.id.notin_(exclude_ids or {0})))
+    if others:
+        return
+    try:
+        Path(path).unlink(missing_ok=True)
+    except Exception:
+        pass  # Ignore file system errors
+
+
 async def delete_file(
     db: AsyncSession,
     file_id: int,
@@ -366,11 +379,8 @@ async def delete_file(
     if not file:
         return False
 
-    # Delete physical file
-    try:
-        Path(file.file_path).unlink(missing_ok=True)
-    except Exception:
-        pass  # Ignore file system errors
+    # Delete physical file（別プロジェクトへのコピーで同じ実体を使っていれば残す）
+    await unlink_if_unshared(db, file.file_path, exclude_ids={file.id})
 
     # このファイルを共通ファイルとして参照するターゲットから外す。
     # 参照を残すと common_files 内のIDが孤児になり、DLページの共通ファイル欄から
