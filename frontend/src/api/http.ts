@@ -295,7 +295,7 @@ export const http: Api = {
     await patch(`/api/projects/${pid}/gacha-sets/${sid}`, await setToServer(pid, body, cur))
     return http.getSet(pid, sid)
   },
-  async copySet(pid, sid) { const s = await post<Json>(`/api/projects/${pid}/gacha-sets/${sid}/copy`); return http.getSet(pid, s.id as number) },
+  async copySet(pid, sid, body = {}) { const s = await post<Json>(`/api/projects/${pid}/gacha-sets/${sid}/copy`, body); return http.getSet(pid, s.id as number) },
   deleteSet: (pid, sid) => del(`/api/projects/${pid}/gacha-sets/${sid}`),
   async finishSet(pid, sid) { await post(`/api/projects/${pid}/gacha-sets/${sid}/archive`) },
   async reopenSet(pid, sid) { await post(`/api/projects/${pid}/gacha-sets/${sid}/activate`) },

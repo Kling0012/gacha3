@@ -660,12 +660,11 @@ async def delete_project(
     files = await db.execute(
         select(File).where(File.project_id == project_id)
     )
-    for file in files.scalars().all():
-        if file.file_path:
-            try:
-                Path(file.file_path).unlink(missing_ok=True)
-            except Exception:
-                pass
+    from app.services.file_upload import unlink_if_unshared
+    project_files = files.scalars().all()
+    ids = {f.id for f in project_files}
+    for file in project_files:
+        await unlink_if_unshared(db, file.file_path, exclude_ids=ids)
         await db.delete(file)
 
     # 10. Delete the Project

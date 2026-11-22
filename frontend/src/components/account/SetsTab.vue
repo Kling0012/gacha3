@@ -5,6 +5,7 @@ import { computed, onMounted, ref } from 'vue'
 import { useWide } from '../../composables/wide.ts'
 import { useRouter } from 'vue-router'
 import Icon from '../Icon.vue'
+import CreateSheet from './CreateSheet.vue'
 import { api, type GachaSet } from '../../api/index.ts'
 import { toast } from '../../toast.ts'
 import { errText, modeLabel, num, price, statusLabel } from './util.ts'
@@ -29,10 +30,9 @@ const rolls = computed(() => (sets.value ?? []).reduce((a, s) => a + s.roll_coun
 onMounted(async () => {
   try { sets.value = await api.listSets(props.pid) } catch (e) { sets.value = []; toast(errText(e, 'ガチャを読めませんでした')) }
 })
-async function create() {
-  busy.value = true
-  try { const s = await api.createSet(props.pid, { name: '新しいガチャ' }); router.push(`/p/${props.pid}/g/${s.id}`) } catch (e) { toast(errText(e, '作れませんでした')) } finally { busy.value = false }
-}
+// 作るシート（新しく作る／コピーする）
+const sheet = ref<InstanceType<typeof CreateSheet>>()
+function create() { sheet.value?.open() }
 </script>
 
 <template>
@@ -77,6 +77,7 @@ async function create() {
     </ul>
     <div v-else class="empty"><Icon name="box" /><p>{{ sets.length ? '回せるガチャがありません' : 'ガチャがありません' }}</p></div>
     <button v-if="sets" class="btn block" :class="{ primary: !sets.length }" type="button" :disabled="busy" @click="create"><Icon name="plus" size="sm" />新しく作る</button>
+    <CreateSheet ref="sheet" :pid="pid" />
     <details v-if="ended.length && st !== 'distributed'" class="fold ended">
       <summary>終えたガチャ<span class="val num">{{ ended.length }}</span></summary>
       <ul class="list body-list">
