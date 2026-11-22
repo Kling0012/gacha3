@@ -4,6 +4,7 @@ Uses streaming ZIP generation to avoid loading entire ZIP into memory.
 """
 import zipfile
 import io
+import re
 from pathlib import Path
 from typing import Dict, List, Iterator
 
@@ -11,6 +12,14 @@ from app.models.file import File
 
 # Chunk size for reading files (4MB)
 _CHUNK_SIZE = 4 * 1024 * 1024
+
+
+def _sanitize_zip_entry_name(original_name: str) -> str:
+    """Return the final path component, treating / and \\ as separators."""
+    base_name = re.split(r"[\\/]+", original_name)[-1]
+    if base_name in ("", ".", ".."):
+        return "file"
+    return base_name
 
 
 def generate_unique_filename(filenames: List[str]) -> Dict[str, str]:
@@ -73,8 +82,7 @@ def generate_zip_stream(files: List[File]) -> Iterator[bytes]:
         for file in files:
             original_name = file.original_name
 
-            # SECURITY: Strip any directory components to prevent ZIP Slip
-            safe_base = Path(original_name).name
+            safe_base = _sanitize_zip_entry_name(original_name)
             unique_name = _make_unique_name(safe_base, used_names)
             used_names.add(unique_name)
 
@@ -112,8 +120,7 @@ async def create_zip_from_files(files: List[File]) -> io.BytesIO:
         for file in files:
             original_name = file.original_name
 
-            # SECURITY: Strip directory components (ZIP Slip prevention)
-            safe_base = Path(original_name).name
+            safe_base = _sanitize_zip_entry_name(original_name)
             unique_name = _make_unique_name(safe_base, used_names)
             used_names.add(unique_name)
 
