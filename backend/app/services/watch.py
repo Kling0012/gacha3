@@ -123,9 +123,8 @@ async def events(code: str, after: int = 0) -> AsyncIterator[Optional[dict]]:
             b["subs"].discard(q)
         return
     chan, log, _ = _keys(code)
-    # shortcut: 見る人 1 人に Redis の接続 1 本。数千人が同時に開くようになったら process ごとに 1 本で受けて配る
-    ps = r.pubsub()
-    await ps.subscribe(chan)
+    # 見る人が何人でも、process ごと・共有 URL ごとに Redis の接続は 1 本（_Fan が受けて配る）
+    q = await _Fan.join(r, chan)
     try:
         for s in await r.lrange(log, 0, -1):
             ev = json.loads(s)
@@ -133,13 +132,62 @@ async def events(code: str, after: int = 0) -> AsyncIterator[Optional[dict]]:
                 after = ev["id"]
                 yield ev
         while True:
-            m = await ps.get_message(ignore_subscribe_messages=True, timeout=HEARTBEAT)
-            if m is None:
+            try:
+                ev = await asyncio.wait_for(q.get(), HEARTBEAT)
+            except asyncio.TimeoutError:
                 yield None
                 continue
-            ev = json.loads(m["data"])
             if _newer(ev, after):
                 after = ev.get("id") or after
                 yield ev
     finally:
-        await ps.reset()
+        await _Fan.leave(chan, q)
+
+
+class _Fan:
+    """1 つのチャンネルを process の中で 1 本の pubsub で聞き、見る人ごとの Queue に配る。最後の人が抜けたら閉じる。"""
+    _subs: dict = {}
+    _tasks: dict = {}
+    _lock = asyncio.Lock()
+
+    @classmethod
+    async def join(cls, r, chan: str) -> asyncio.Queue:
+        q: asyncio.Queue = asyncio.Queue(maxsize=200)
+        async with cls._lock:
+            cls._subs.setdefault(chan, set()).add(q)
+            if chan not in cls._tasks:
+                ps = r.pubsub()
+                await ps.subscribe(chan)  # 聞き始めてから覚えている分を読むので、間に届いた分も落とさない
+                cls._tasks[chan] = (ps, asyncio.create_task(cls._pump(chan, ps)))
+        return q
+
+    @classmethod
+    async def leave(cls, chan: str, q: asyncio.Queue) -> None:
+        async with cls._lock:
+            subs = cls._subs.get(chan)
+            if subs is not None:
+                subs.discard(q)
+                if subs:
+                    return
+                cls._subs.pop(chan, None)
+            ps, task = cls._tasks.pop(chan, (None, None))
+        if task is not None:
+            task.cancel()
+        if ps is not None:
+            try:
+                await ps.reset()
+            except Exception:
+                pass
+
+    @classmethod
+    async def _pump(cls, chan: str, ps) -> None:
+        while True:
+            m = await ps.get_message(ignore_subscribe_messages=True, timeout=HEARTBEAT)
+            if m is None:
+                continue
+            ev = json.loads(m["data"])
+            for q in list(cls._subs.get(chan, ())):
+                try:
+                    q.put_nowait(ev)
+                except asyncio.QueueFull:
+                    pass  # 読むのが止まっている見る人には捨てる（繋ぎ直せば覚えている分が出る）

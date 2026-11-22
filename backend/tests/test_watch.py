@@ -122,3 +122,60 @@ async def test_events_stream_resumes_and_ends(client, test_user_token, test_proj
     assert blocks[0] == "retry: 3000"
     assert blocks[1].startswith("id: 2\ndata: ") and json.loads(blocks[1].split("data: ", 1)[1])["rolls"] == 2
     assert blocks[2] == 'data: {"type": "end"}' and len(blocks) == 3
+
+
+class _FakePS:
+    def __init__(self, hub):
+        self.hub, self.q, self.chans = hub, asyncio.Queue(), set()
+
+    async def subscribe(self, chan):
+        self.chans.add(chan)
+        self.hub.subs.append(self)
+
+    async def get_message(self, ignore_subscribe_messages=True, timeout=None):
+        try:
+            return await asyncio.wait_for(self.q.get(), timeout)
+        except asyncio.TimeoutError:
+            return None
+
+    async def reset(self):
+        self.hub.subs.remove(self)
+        self.hub.closed += 1
+
+
+class _FakeRedis:
+    """pubsub の本数を数えるための小さい偽物（lrange・publish・pubsub だけ）。"""
+    def __init__(self):
+        self.subs, self.opened, self.closed = [], 0, 0
+
+    def pubsub(self):
+        self.opened += 1
+        return _FakePS(self)
+
+    async def lrange(self, key, a, b):
+        return []
+
+    async def publish(self, chan, data):
+        for ps in self.subs:
+            if chan in ps.chans:
+                ps.q.put_nowait({"type": "message", "data": data})
+
+
+async def test_many_viewers_share_one_redis_connection(monkeypatch):
+    """見る人が何人でも process ごと・共有 URL ごとに pubsub は 1 本。全員に届き、最後の人が抜けたら閉じる。"""
+    r = _FakeRedis()
+
+    async def get():
+        return r
+    monkeypatch.setattr(watch, "_get_redis", get)
+    gens = [watch.events("abc") for _ in range(5)]
+    first = [asyncio.ensure_future(g.__anext__()) for g in gens]
+    await asyncio.sleep(0.05)
+    assert r.opened == 1
+    await r.publish("watch:abc", json.dumps({"id": 1, "type": "roll"}))
+    got = await asyncio.gather(*first)
+    assert [x["id"] for x in got] == [1] * 5
+    for g in gens:
+        await g.aclose()
+    await asyncio.sleep(0.05)
+    assert r.closed == 1 and not r.subs
