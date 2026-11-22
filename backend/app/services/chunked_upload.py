@@ -118,6 +118,7 @@ async def create_upload_session(
     size: int,
     content_type: Optional[str],
     stock_quantity: Optional[int],
+    item_kind: Optional[str] = None,
 ) -> Dict:
     """
     チャンクアップロードのセッションを作成し、初期状態を返す。
@@ -154,6 +155,7 @@ async def create_upload_session(
         "size": size,
         "content_type": content_type,
         "stock_quantity": stock_quantity,
+        "item_kind": item_kind,
         "chunk_size": chunk_size,
         "total_chunks": total_chunks,
         "created_at": datetime.now(timezone.utc).isoformat(),
@@ -350,6 +352,7 @@ async def complete_upload(db: AsyncSession, meta: Dict) -> File:
             mime_type=meta["content_type"],
             user_id=meta["user_id"],
             stock_quantity=meta["stock_quantity"],
+            item_kind=meta.get("item_kind"),  # 配備の前に始まったセッションには無い
             owner_id=meta["user_id"] if meta["project_id"] is None else None,
         )
     except Exception:

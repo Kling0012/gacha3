@@ -3,8 +3,12 @@ File-related Pydantic schemas.
 """
 import unicodedata
 from datetime import datetime
-from typing import Optional, List
+from typing import Literal, Optional, List
 from pydantic import BaseModel, Field, field_validator
+
+
+# 景品の種類。推定の表は frontend/src/domain/prizeKind.ts（値はここと揃える）
+ItemKind = Literal['icon_ring', 'wallpaper', 'header', 'print', 'other']
 
 
 class FileResponse(BaseModel):
@@ -20,6 +24,7 @@ class FileResponse(BaseModel):
     file_type: str = 'file'  # 'file' or 'text'
     text_content: Optional[str] = None
     stock_quantity: Optional[int] = None
+    item_kind: Optional[str] = None
     created_at: datetime
 
     class Config:
@@ -58,6 +63,11 @@ class FileStockUpdate(BaseModel):
     stock_quantity: Optional[int] = Field(None, ge=0)
 
 
+class FileKindUpdate(BaseModel):
+    """景品の種類を変える。NULL で未設定に戻す。"""
+    item_kind: Optional[ItemKind] = None
+
+
 class FileRename(BaseModel):
     """Schema for updating a file's display name."""
     original_name: str = Field(..., min_length=1, max_length=255)
@@ -87,6 +97,7 @@ class ChunkedUploadCreate(BaseModel):
     size: int
     content_type: Optional[str] = None
     stock_quantity: Optional[int] = Field(None, ge=0)
+    item_kind: Optional[ItemKind] = None
 
 
 class ChunkedUploadSessionResponse(BaseModel):

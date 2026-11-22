@@ -8,7 +8,7 @@ from app.database import get_db
 from app.models.user import User
 from app.routers.auth import get_current_user
 from app.schemas.file import (
-    FileResponse, FileListResponse, FileListSummary, TextEntryCreate, FileStockUpdate, FileRename,
+    FileResponse, FileListResponse, FileListSummary, TextEntryCreate, FileStockUpdate, FileRename, FileKindUpdate,
     UploadEndpointResponse, ChunkedUploadCreate, ChunkedUploadSessionResponse,
 )
 from app.services.file_upload import (
@@ -17,6 +17,7 @@ from app.services.file_upload import (
     get_project_files,
     delete_file,
     update_file_stock,
+    update_file_kind,
     rename_file,
 )
 from app.services.chunked_upload import (
@@ -119,6 +120,7 @@ async def create_chunked_upload(
         size=data.size,
         content_type=data.content_type,
         stock_quantity=data.stock_quantity,
+        item_kind=data.item_kind,
     )
     return ChunkedUploadSessionResponse(**session)
 
@@ -333,6 +335,26 @@ async def update_project_file_stock(
     return FileResponse.model_validate(file_record)
 
 
+@router.patch("/projects/{project_id}/files/{file_id}/kind", response_model=FileResponse)
+async def update_project_file_kind(
+    project_id: int,
+    file_id: int,
+    data: FileKindUpdate,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db)
+):
+    """景品の種類を変える（Project Admin only）。"""
+    if not await is_project_owner(db, current_user.id, project_id):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="この操作にはプロジェクト管理者権限が必要です"
+        )
+    file_record = await update_file_kind(db=db, file_id=file_id, project_id=project_id, item_kind=data.item_kind)
+    if not file_record:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="ファイルが見つかりません")
+    return FileResponse.model_validate(file_record)
+
+
 @router.delete("/projects/{project_id}/files/{file_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_project_file(
     project_id: int,
@@ -395,6 +417,7 @@ async def create_library_chunked_upload(
     session = await create_upload_session(
         db=db, project_id=None, user_id=current_user.id, filename=data.filename,
         size=data.size, content_type=data.content_type, stock_quantity=data.stock_quantity,
+        item_kind=data.item_kind,
     )
     return ChunkedUploadSessionResponse(**session)
 
@@ -435,6 +458,20 @@ async def update_library_file_stock(
 ):
     file_record = await update_file_stock(db=db, file_id=file_id, project_id=None,
                                           stock_quantity=data.stock_quantity, owner_id=current_user.id)
+    if not file_record:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="ファイルが見つかりません")
+    return FileResponse.model_validate(file_record)
+
+
+@router.patch("/files/{file_id}/kind", response_model=FileResponse)
+async def update_library_file_kind(
+    file_id: int,
+    data: FileKindUpdate,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db)
+):
+    file_record = await update_file_kind(db=db, file_id=file_id, project_id=None,
+                                         item_kind=data.item_kind, owner_id=current_user.id)
     if not file_record:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="ファイルが見つかりません")
     return FileResponse.model_validate(file_record)

@@ -7,6 +7,7 @@ import { api, type FileItem, type FileListSummary, type FileQuery } from '../../
 import { toast } from '../../toast.ts'
 import { errText, fileIcon, fmtBytes, isUrl, num, optInt } from './util.ts'
 import { middleName } from '../../domain/middle.ts'
+import { KIND_LABEL, KINDS as ITEM_KINDS, kindOfFile, type ItemKind } from '../../domain/prizeKind.ts'
 
 // 景品ファイルは配信者全体の景品ライブラリ（2026-11-22）。pid が無ければ全体の口から
 const props = defineProps<{ pid?: number | null }>()
@@ -69,6 +70,13 @@ async function stock(f: FileItem) {
   const v = editStock.value.trim() === '0' ? 0 : optInt(editStock.value)
   try { replace(await api.updateFileStock(props.pid ?? null, f.id, v)); toast(v == null ? '在庫を無制限にしました' : `在庫を ${v} 個にしました`) } catch (e) { rowErr.value = errText(e, '変えられませんでした') }
 }
+// 選んだらすぐ保存する（押す手数を増やさない）
+async function setKind(f: FileItem, v: string) {
+  rowErr.value = ''
+  const k = (v || null) as ItemKind | null
+  try { replace(await api.updateFileKind(props.pid ?? null, f.id, k)); toast(k ? `種類を${KIND_LABEL[k]}にしました` : '種類を未設定にしました') } catch (e) { rowErr.value = errText(e, '変えられませんでした') }
+}
+const typeText = (f: FileItem) => (f.item_kind ? KIND_LABEL[f.item_kind] : f.mime_type?.split('/')[0] ?? 'ファイル')
 async function del(f: FileItem) {
   if (!confirm(`「${f.original_name}」を消します`)) return
   rowErr.value = ''
@@ -83,7 +91,7 @@ async function upload(e: Event) {
   uploading.value = { done: 0, total: list.length }
   const failed: string[] = []
   for (const f of list) {
-    try { await api.uploadFile(props.pid ?? null, f) } catch (err) { failed.push(`${f.name}: ${errText(err, '上げられませんでした')}`) }
+    try { await api.uploadFile(props.pid ?? null, f, null, await kindOfFile(f)) } catch (err) { failed.push(`${f.name}: ${errText(err, '上げられませんでした')}`) }
     uploading.value.done++
   }
   uploading.value = null
@@ -131,7 +139,7 @@ async function createText() {
           <template v-for="f in shown" :key="f.id">
             <tr :class="{ on: open === f.id }">
               <td class="nm" :title="f.original_name"><Icon :name="fileIcon(f)" size="sm" class="muted" /><span>{{ f.file_type === 'file' ? middleName(f.original_name, 40) : f.original_name }}</span></td>
-              <td><template v-if="f.file_type === 'text'"><a v-if="isUrl(f.text_content)" :href="f.text_content!" target="_blank" rel="noopener">リンク</a><template v-else>テキスト</template></template><template v-else>{{ f.mime_type?.split('/')[0] ?? 'ファイル' }}</template></td>
+              <td><template v-if="f.file_type === 'text'"><a v-if="isUrl(f.text_content)" :href="f.text_content!" target="_blank" rel="noopener">リンク</a><template v-else>テキスト</template></template><template v-else>{{ typeText(f) }}</template></td>
               <td class="r num">{{ f.file_type === 'text' ? '—' : fmtBytes(f.file_size) }}</td>
               <td class="r num" :class="{ warn: f.stock_quantity === 0 }">{{ stockText(f) }}</td>
               <td class="num">{{ new Date(f.created_at).toLocaleDateString('ja-JP', { month: '2-digit', day: '2-digit' }) }}</td>
@@ -140,6 +148,7 @@ async function createText() {
             <tr v-if="open === f.id" :id="`fl-${f.id}`"><td colspan="6"><div class="ops row">
               <form class="row end" novalidate @submit.prevent="rename(f)"><label class="field">名前<input v-model="editName" maxlength="120" autocomplete="off" /></label><button class="btn" type="submit" :disabled="!editName.trim() || editName.trim() === f.original_name">変える</button></form>
               <form class="row end" novalidate @submit.prevent="stock(f)"><label class="field">在庫<span class="unit"><input v-model="editStock" class="pt" inputmode="numeric" placeholder="無制限" /><span>個</span></span></label><button class="btn" type="submit">決める</button></form>
+              <label v-if="f.file_type === 'file'" class="field">種類<select :value="f.item_kind ?? ''" @change="setKind(f, ($event.target as HTMLSelectElement).value)"><option value="">未設定</option><option v-for="k in ITEM_KINDS" :key="k" :value="k">{{ KIND_LABEL[k] }}</option></select></label>
               <button class="btn quiet danger" type="button" @click="del(f)"><Icon name="trash" size="sm" />消す</button>
               <p class="err" role="alert"><template v-if="rowErr"><Icon name="alert" size="sm" />{{ rowErr }}</template></p>
             </div></td></tr>
@@ -154,7 +163,7 @@ async function createText() {
           <span class="grow"><span class="title">{{ f.original_name }}</span>
             <span class="sub num">
               <template v-if="f.file_type === 'text'"><a v-if="isUrl(f.text_content)" class="btn quiet" :href="f.text_content!" target="_blank" rel="noopener">リンク<Icon name="external" size="sm" /></a><template v-else>テキスト</template></template>
-              <template v-else>{{ fmtBytes(f.file_size) }}</template>
+              <template v-else><template v-if="f.item_kind">{{ KIND_LABEL[f.item_kind] }} · </template>{{ fmtBytes(f.file_size) }}</template>
               · {{ stockText(f) }}</span></span>
           <button class="btn icon quiet" type="button" :aria-label="`${f.original_name} の操作`" :aria-expanded="open === f.id" :aria-controls="`fl-${f.id}`" @click="toggle(f)"><Icon name="more" /></button>
         </div>
@@ -167,6 +176,7 @@ async function createText() {
             <label class="field grow">在庫<span class="unit"><input v-model="editStock" class="pt" inputmode="numeric" placeholder="無制限" /><span>個</span></span></label>
             <button class="btn" type="submit">決める</button>
           </form>
+          <label v-if="f.file_type === 'file'" class="field grow">種類<select :value="f.item_kind ?? ''" @change="setKind(f, ($event.target as HTMLSelectElement).value)"><option value="">未設定</option><option v-for="k in ITEM_KINDS" :key="k" :value="k">{{ KIND_LABEL[k] }}</option></select></label>
           <p class="err" role="alert"><template v-if="rowErr"><Icon name="alert" size="sm" />{{ rowErr }}</template></p>
           <button class="btn quiet danger del" type="button" @click="del(f)"><Icon name="trash" size="sm" />消す</button>
         </div>

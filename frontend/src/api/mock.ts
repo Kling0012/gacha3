@@ -419,10 +419,10 @@ export const api: Api = {
       total_bytes: all.reduce((a, f) => a + f.file_size, 0), unlimited_stock_count: all.filter((f) => f.stock_quantity == null).length, out_of_stock_count: all.filter((f) => f.stock_quantity === 0).length }
     return { items: items.slice((page - 1) * size, page * size), total: items.length, page, page_size: size, pages: Math.ceil(items.length / size), summary }
   },
-  async uploadFile(pid, file, stock_quantity = null) {
+  async uploadFile(pid, file, stock_quantity = null, item_kind = null) {
     await wait(400); const u = me(); if (pid != null) owned(pid)
     if (file.size > 500 * 1024 * 1024) throw new ApiError(413, 'ファイルが大きすぎます。500MB までです')
-    const f: FileItem = { id: nid(), project_id: pid, owner_id: u.id, filename: `f${db.seq}`, original_name: file.name, file_size: file.size, mime_type: file.type || null, uploaded_by: u.id, file_type: 'file', text_content: null, stock_quantity, created_at: now() }
+    const f: FileItem = { id: nid(), project_id: pid, owner_id: u.id, filename: `f${db.seq}`, original_name: file.name, file_size: file.size, mime_type: file.type || null, uploaded_by: u.id, file_type: 'file', text_content: null, stock_quantity, item_kind, created_at: now() }
     db.files.push(f); save(); return f
   },
   async createTextFile(pid, { label, content, stock_quantity = null }) {
@@ -443,6 +443,12 @@ export const api: Api = {
     const f = db.files.find((x) => x.id === fid && mineFile(x))
     if (!f) throw new ApiError(404, 'ファイルが見つかりません')
     f.stock_quantity = stock; save(); return f
+  },
+  async updateFileKind(pid, fid, kind) {
+    await wait(); if (pid != null) owned(pid)
+    const f = db.files.find((x) => x.id === fid && mineFile(x))
+    if (!f) throw new ApiError(404, 'ファイルが見つかりません')
+    f.item_kind = kind; save(); return f
   },
   async deleteFile(pid, fid) {
     await wait(); if (pid != null) owned(pid)

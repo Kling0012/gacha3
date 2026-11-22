@@ -2,6 +2,7 @@
 // docs/spec-p0.md の「新規・変更」に合わせてある。各メソッドの上の行が本物のパス。
 // デモは mock.ts（ブラウザの中の偽サーバー）が実装する。本物は同じ Api を fetch で書いて index.ts の 1 行を差し替える。
 import type { Bundle, DrawMode, ProbabilityMode, Workspace } from '../domain/types.ts'
+import type { ItemKind } from '../domain/prizeKind.ts'
 
 export type Iso = string
 
@@ -35,7 +36,8 @@ export interface Project {
 export interface ProjectDoc { format: 'gacha3-project'; version: number; project: { name: string }; gachas: unknown[]; participants?: unknown[]; records?: { rolls: unknown[] } }
 export interface FileItem {
   id: number; project_id: number | null; owner_id?: number | null; filename: string; original_name: string; file_size: number; mime_type: string | null
-  uploaded_by: number; file_type: 'file' | 'text'; text_content: string | null; stock_quantity: number | null; created_at: Iso
+  uploaded_by: number; file_type: 'file' | 'text'; text_content: string | null; stock_quantity: number | null
+  /** 景品の種類。上げた時に縦横比から推定、null は未設定 */ item_kind?: ItemKind | null; created_at: Iso
 }
 export interface FileListSummary { total_files: number; uploaded_file_count: number; text_entry_count: number; total_bytes: number; unlimited_stock_count: number; out_of_stock_count: number }
 export interface FileList { items: FileItem[]; total: number; page: number; page_size: number; pages: number; summary: FileListSummary }
@@ -166,10 +168,11 @@ export interface Api {
   // 景品のファイル
   // 景品ファイルは配信者の景品ライブラリ（2026-11-22）。pid が null なら /api/files、あればそのプロジェクトから（上げた所の記録が残る）。どちらも同じライブラリを見る
   /** GET /api/files・/api/projects/{pid}/files */ listFiles(pid: number | null, q?: FileQuery): Promise<FileList>
-  /** POST …/files/uploads（分割） */ uploadFile(pid: number | null, file: File, stock_quantity?: number | null): Promise<FileItem>
+  /** POST …/files/uploads（分割） */ uploadFile(pid: number | null, file: File, stock_quantity?: number | null, item_kind?: ItemKind | null): Promise<FileItem>
   /** POST …/files/text */ createTextFile(pid: number | null, body: { label: string; content: string; stock_quantity?: number | null }): Promise<FileItem>
   /** PATCH …/files/{fid} */ renameFile(pid: number | null, fid: number, original_name: string): Promise<FileItem>
   /** PATCH …/files/{fid}/stock */ updateFileStock(pid: number | null, fid: number, stock_quantity: number | null): Promise<FileItem>
+  /** PATCH …/files/{fid}/kind */ updateFileKind(pid: number | null, fid: number, item_kind: ItemKind | null): Promise<FileItem>
   /** DELETE …/files/{fid} */ deleteFile(pid: number | null, fid: number): Promise<void>
 
   // レアリティ

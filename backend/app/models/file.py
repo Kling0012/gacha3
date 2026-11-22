@@ -29,6 +29,8 @@ class File(Base):
     file_type = Column(String(10), nullable=False, default='file')  # 'file' or 'text'
     text_content = Column(Text, nullable=True)  # Content for text entries (e.g. external DL link)
     stock_quantity = Column(Integer, nullable=True)  # NULL means unlimited stock
+    # 景品の種類（アイコンリング・壁紙・ヘッダーなど）。上げた時に画面が縦横比から推定し、配信者が直せる。NULL = 未設定
+    item_kind = Column(String(20), nullable=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
 
     # Relationships
