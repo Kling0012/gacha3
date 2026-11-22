@@ -61,11 +61,12 @@ def read_state(state: str) -> Optional[dict]:
         return None
 
 
-def invite_url(project_id: Optional[int], user_id: int, manage_channels: bool = False) -> str:
+def invite_url(project_id: Optional[int], user_id: int) -> str:
+    """チャンネルを作る権限（管理・権限の管理）も最初から求める（2026-11-22 利用者「最初からその権限を要求するように」）。"""
     q = {
         "client_id": site_secrets.get("discord_client_id"),
         "scope": "bot",
-        "permissions": str(PERMISSIONS | (CREATE_PERMISSIONS if manage_channels else 0)),
+        "permissions": str(PERMISSIONS | CREATE_PERMISSIONS),
         "response_type": "code",
         "redirect_uri": redirect_uri(),
         "state": make_state(project_id, user_id),
@@ -234,7 +235,7 @@ async def create_personal_channel(guild_id: str, category_ids: list, listener_na
     st, ch = await _request("POST", f"/guilds/{guild_id}/channels", json_body={
         "name": name, "type": TEXT_CHANNEL, "parent_id": parent, "permission_overwrites": overwrites})
     if st not in (200, 201) or not isinstance(ch, dict):
-        raise CreateError("Bot に「チャンネルの管理」「権限の管理」がありません。作成つきで招待し直してください" if st == 403 else reason(st))
+        raise CreateError("Bot に「チャンネルの管理」「権限の管理」がありません。Discord のページの「招待し直す」から権限を付け直してください" if st == 403 else reason(st))
     return {"id": str(ch["id"]), "name": ch.get("name", name)}
 
 

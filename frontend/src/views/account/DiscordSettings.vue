@@ -111,7 +111,7 @@ async function setLink(e: Event) {
                 <p v-if="chErr" class="err" role="alert"><Icon name="alert" size="sm" />{{ chErr }}</p>
                 <p v-else-if="!chData" class="small muted" aria-live="polite">読み込み中…</p>
                 <template v-else>
-                  <p v-if="chData.missing_permissions?.length" class="err" role="alert"><Icon name="alert" size="sm" />Bot に足りない権限: {{ chData.missing_permissions.join('・') }}。招待し直すと直ります</p>
+                  <p v-if="chData.missing_permissions?.length" class="err" role="alert"><Icon name="alert" size="sm" />Bot に次の権限がありません: {{ chData.missing_permissions.join('・') }}。「招待し直す」から権限を付け直せます</p>
                   <p class="small muted">メンバーを作るときに「新しく作る」を選ぶと、ここで選んだカテゴリにプライベートチャンネルを作ります。上から順に使い、{{ chData.per_category }} 個で満杯になったら次へ。カテゴリは Discord で作ってください。</p>
                   <p v-if="chData.categories_full" class="err" role="alert"><Icon name="alert" size="sm" />カテゴリがいっぱいです。Discord で新しいカテゴリを作って選んでください</p>
                   <fieldset v-if="chData.categories.length" class="cats">
@@ -122,7 +122,6 @@ async function setLink(e: Event) {
                     </label>
                   </fieldset>
                   <p v-else class="muted">サーバーにカテゴリがありません。Discord で作ってから開き直してください</p>
-                  <p v-if="ordered.length && !chData.category_ids.length" class="small muted">保存したら「招待し直す」で、チャンネルを作る権限を Bot に足してください</p>
                   <div class="row">
                     <button class="btn" type="button" :disabled="!dirty || busy" @click="saveCats">保存</button>
                     <a class="btn quiet" :href="st.invite_url!">招待し直す</a>
