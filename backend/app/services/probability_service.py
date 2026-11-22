@@ -259,3 +259,28 @@ def weighted_random_select(
     
     # Fallback to last prize (shouldn't happen with valid probabilities)
     return prizes[-1]
+
+
+def weighted_random_select_many(
+    prizes: List[GachaPrize],
+    probabilities: Dict[int, Decimal],
+    k: int,
+) -> List[GachaPrize]:
+    """weighted_random_select を k 回したのと同じ分布で、まとめて k 個選ぶ（2026-11-22 軽量化）。
+    累積の確率は weighted_random_select と同じく prizes の並び順で足す。確率の合計が 1 に満たない分は、
+    weighted_random_select と同じく最後の景品に落ちる。"""
+    import random
+    from bisect import bisect_right
+
+    if not prizes:
+        raise ValueError("No prizes to select from")
+    if k <= 0:
+        return []
+    cum = []
+    c = Decimal("0")
+    for prize in prizes:
+        c += probabilities.get(prize.id, Decimal("0"))
+        cum.append(float(c))
+    last = len(prizes) - 1
+    rnd = random.random
+    return [prizes[min(bisect_right(cum, rnd()), last)] for _ in range(k)]

@@ -169,6 +169,11 @@ async def test_choice_total_count_pity_is_chosen_into_listener_distribution(
         "app.services.gacha_engine.weighted_random_select",
         select_lose_prize,
     )
+    # 2026-11-22 軽量化で抽選はまとめて引く関数を通るので、そちらも同じく「必ずハズレ」にする
+    monkeypatch.setattr(
+        "app.services.gacha_engine.weighted_random_select_many",
+        lambda available_prizes, _probabilities, k: [select_lose_prize(available_prizes, _probabilities)] * k,
+    )
     roll_response = await client.post(
         f"{BASE_PATH.format(project_id=test_project.id, gacha_set_id=gacha_set.id)}/roll",
         json={"target_id": test_target.id, "count": 10},
