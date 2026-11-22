@@ -83,7 +83,7 @@ async function importLocal() {
 </script>
 
 <template>
-  <main id="main" class="page" tabindex="-1">
+  <main id="main" class="page has-nav" tabindex="-1">
     <header class="bar">
       <BackLink to="/" label="トップへ" />
       <h1>プロジェクト</h1>
@@ -139,11 +139,6 @@ async function importLocal() {
         </details>
       </div>
 
-      <nav class="section more" aria-label="ほかの設定">
-        <RouterLink class="btn quiet" to="/listeners"><Icon name="users" size="sm" />リスナー</RouterLink>
-        <RouterLink class="btn quiet" to="/files"><Icon name="folder" size="sm" />景品ファイル</RouterLink>
-        <RouterLink v-if="user?.site_role === 'super_admin'" class="btn quiet" to="/admin"><Icon name="settings" size="sm" />サイト管理</RouterLink>
-      </nav>
     </template>
   </main>
 </template>
@@ -155,5 +150,4 @@ async function importLocal() {
 .check { display: flex; gap: var(--space-2); align-items: center; min-height: 44px; }
 .start { justify-self: start; }
 .fold { border-radius: var(--radius-lg); }
-.more { display: flex; gap: var(--space-2); flex-wrap: wrap; }
 </style>

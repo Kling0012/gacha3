@@ -1,7 +1,6 @@
 <script setup lang="ts">
 // 配信者全体のリスナー（人、D1）。同じ名前の人は並ぶだけで、まとめるのは人の画面から配信者が選ぶ。
 import { computed, onMounted, ref } from 'vue'
-import BackLink from '../../components/BackLink.vue'
 import Icon from '../../components/Icon.vue'
 import LoadError from '../../components/account/LoadError.vue'
 import DiscordPick from '../../components/account/DiscordPick.vue'
@@ -64,9 +63,8 @@ async function restore(p: Person) {
 </script>
 
 <template>
-  <main id="main" class="page" tabindex="-1">
+  <main id="main" class="page has-nav" tabindex="-1">
     <header class="bar">
-      <BackLink to="/p" label="プロジェクトへ" />
       <h1>リスナー</h1>
     </header>
     <LoadError v-if="loadErr" :error="loadErr" />

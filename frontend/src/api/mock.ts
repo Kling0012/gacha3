@@ -797,6 +797,8 @@ export const api: Api = {
   async adminInvitations() { throw new ApiError(403, '') },
   async adminCreateInvitation() { throw new ApiError(403, '') },
   async adminDeleteInvitation() { throw new ApiError(403, '') },
+  async adminDiscord() { throw new ApiError(403, '') },
+  async adminSaveDiscord() { throw new ApiError(403, '') },
 
   // ---- ローカルモードの受け取りリンク
   async publishDraw(ws, gachaId, listenerId) {

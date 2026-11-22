@@ -9,6 +9,9 @@ export type Iso = string
 export interface AuthUser { id: number; email: string; username: string | null; site_role?: string }
 // ---- サイト管理（super_admin）・招待・公開一覧
 export interface AdminUser { id: number; email: string; username: string | null; site_role: string; is_active: boolean; storage_quota_bytes: number | null; file_expiry_days: number | null; total_upload_bytes: number | null; created_at: Iso }
+/** サイト管理の Discord の値: 値は返らず、入っているか（configured）と画面から入れた値か（saved）だけ */
+export type DiscordSecretKey = 'discord_bot_token' | 'discord_client_id' | 'discord_client_secret'
+export type DiscordSecrets = Record<DiscordSecretKey, { configured: boolean; saved: boolean }>
 export interface AdminStats { users: { total: number; active: number; super_admins: number }; projects: { total: number } }
 export interface Invitation { id: number; token: string; site_role: string; invite_email: string | null; created_by_email: string; expires_at: Iso; used_at: Iso | null; used_by_email: string | null; created_at: Iso; is_used: boolean; is_expired: boolean }
 export interface PublicProject { id: number; name: string; description: string | null; target_count: number; gacha_set_count: number; created_at: Iso; is_public?: boolean }
@@ -238,6 +241,8 @@ export interface Api {
   /** GET /api/auth/admin/invitations */ adminInvitations(): Promise<Invitation[]>
   /** POST /api/auth/admin/invitations */ adminCreateInvitation(body: { site_role: 'normal' | 'super_admin'; invite_email?: string | null; expires_in_days: number }): Promise<{ invite_url: string }>
   /** DELETE /api/auth/admin/invitations/{id} */ adminDeleteInvitation(id: number): Promise<void>
+  /** GET /api/auth/admin/discord */ adminDiscord(): Promise<DiscordSecrets>
+  /** PUT /api/auth/admin/discord: 空でない値は入れ替え、clear の鍵は消す */ adminSaveDiscord(body: Partial<Record<DiscordSecretKey, string>> & { clear?: DiscordSecretKey[] }): Promise<DiscordSecrets>
 
   // 自分の景品（#28〜#30）
   /** POST /api/me/receive-links */ addMyLink(link: string): Promise<MyLink>

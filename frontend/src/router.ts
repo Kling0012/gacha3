@@ -24,7 +24,7 @@ export const router = createRouter({
     { path: '/local/g/:id', component: () => import('./views/GachaEdit.vue'), props: true, meta: { title: 'ガチャの中身' } },
     { path: '/local/g/:id/run', component: () => import('./views/GachaRun.vue'), props: true, meta: { title: '回す' } },
     // ログインした配信者（サーバー）
-    { path: '/p', component: () => import('./views/account/ProjectList.vue'), meta: { title: 'プロジェクト' } },
+    { path: '/p', component: () => import('./views/account/ProjectList.vue'), meta: { title: 'プロジェクト', global: true } },
     // プロジェクトの 8 ページ（設計案 6 章）。旧い ?tab= は新しいページへ
     { path: '/p/:pid(\\d+)', component: () => import('./views/project/Dashboard.vue'), props: num('pid'), meta: { title: 'ダッシュボード', project: true },
       beforeEnter: (to) => { const m: Record<string, string> = { sets: 'sets', targets: 'targets', history: 'history' }; if (to.query.tab === 'files') return '/files'; const t = m[String(to.query.tab ?? '')]; return t ? `/p/${to.params.pid}/${t}` : true } },
@@ -37,7 +37,7 @@ export const router = createRouter({
     // Discord は配信者全体の 1 ページ（2026-11-22）。古いプロジェクトの下の URL はそこへ
     { path: '/discord', component: () => import('./views/account/DiscordSettings.vue'), meta: { title: 'Discord', global: true } },
     { path: '/p/:pid/discord', redirect: '/discord' },
-    { path: '/discord/callback', component: () => import('./views/account/DiscordCallback.vue'), meta: { title: 'Discord' } },
+    { path: '/discord/callback', component: () => import('./views/account/DiscordCallback.vue'), meta: { title: 'Discord', global: true } },
     { path: '/p/:pid/t/:tid', component: () => import('./views/account/TargetDetail.vue'), props: nums('pid', 'tid'), meta: { title: '参加者' } },
     { path: '/listeners', component: () => import('./views/people/People.vue'), meta: { title: 'リスナー', global: true } },
     { path: '/listeners/:lid', component: () => import('./views/people/PersonDetail.vue'), props: num('lid'), meta: { title: 'リスナー', global: true } },
