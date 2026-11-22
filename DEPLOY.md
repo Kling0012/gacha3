@@ -114,6 +114,8 @@ nano backend/.env
 | `SMTP_*` | メールサーバー情報 | 招待メール送信に使用 |
 | `TRUSTED_PROXY_IPS` | `172.16.0.0/12,127.0.0.1,::1` | Docker 内部ネットワーク + localhost |
 
+> メール（2026-11-22）: さくらのメールは `SMTP_HOST=klinglab.sakura.ne.jp`・`SMTP_PORT=465`・`SMTP_SKIP_SSL_VERIFY=false` にする（`mail.klinglab.site` は証明書が *.sakura.ne.jp で名前が合わず、今の本番は検証を切っている）。`SMTP_ALLOW_TO` は本番では空のまま（Dev だけ、許可した宛先以外を `SMTP_FALLBACK_HOST`＝mailpit へ回す）。
+
 ```bash
 # 設定確認（パスワードが入っているか）
 grep -E "SECRET_KEY|POSTGRES_PASSWORD" backend/.env

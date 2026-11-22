@@ -114,6 +114,11 @@ class Settings(BaseSettings):
     DISCORD_API_BASE: str = "https://discord.com/api/v10"  # Dev は入れ物の中の偽の API
     DISCORD_AUTHORIZE_URL: str = "https://discord.com/oauth2/authorize"
     SMTP_SKIP_SSL_VERIFY: bool = False  # 開発環境用：SSL証明書検証をスキップ
+    # 宛先の許可リスト（2026-11-22）。カンマ区切りでアドレスか @ドメイン。空なら今まで通り全部 SMTP_HOST へ。
+    # 設定があれば、合わない宛先は SMTP_FALLBACK_HOST:SMTP_FALLBACK_PORT（TLS なし・認証なし、Dev の mailpit）へ。
+    SMTP_ALLOW_TO: str = ""
+    SMTP_FALLBACK_HOST: str = ""
+    SMTP_FALLBACK_PORT: int = 1025
 
     @field_validator("SECRET_KEY")
     @classmethod

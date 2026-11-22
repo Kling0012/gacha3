@@ -13,6 +13,22 @@ from app.config import settings
 logger = logging.getLogger(__name__)
 
 
+def _allowed(to: str) -> bool:
+    """SMTP_ALLOW_TO が空なら全部許す。アドレス（大文字小文字は見ない）か @ドメインで照らす。"""
+    rules = [r.strip().lower() for r in (getattr(settings, "SMTP_ALLOW_TO", "") or "").split(",") if r.strip()]
+    if not rules:
+        return True
+    addr = to.strip().lower()
+    return any(addr == r or (r.startswith("@") and addr.endswith(r)) for r in rules)
+
+
+def smtp_route(to: str) -> str:
+    """'main'（SMTP_HOST）か 'fallback'（SMTP_FALLBACK_HOST）か 'drop'（許可外で逃がし先も無い）。"""
+    if _allowed(to):
+        return "main"
+    return "fallback" if getattr(settings, "SMTP_FALLBACK_HOST", "") else "drop"
+
+
 def send_email(to: str, subject: str, html_body: str, text_body: str | None = None) -> bool:
     """
     Send an email via SMTP.
@@ -32,6 +48,16 @@ def send_email(to: str, subject: str, html_body: str, text_body: str | None = No
         if text_body:
             msg.attach(MIMEText(text_body, "plain", "utf-8"))
         msg.attach(MIMEText(html_body, "html", "utf-8"))
+
+        route = smtp_route(to)
+        if route == "drop":
+            logger.warning(f"Email not sent (SMTP_ALLOW_TO に無い宛先・逃がし先なし) to {to}: {subject}")
+            return False
+        if route == "fallback":
+            with smtplib.SMTP(settings.SMTP_FALLBACK_HOST, getattr(settings, "SMTP_FALLBACK_PORT", 1025), timeout=10) as server:
+                server.sendmail(settings.SMTP_FROM, to, msg.as_bytes())
+            logger.info(f"Email sent via fallback {settings.SMTP_FALLBACK_HOST}:{settings.SMTP_FALLBACK_PORT} to {to}: {subject}")
+            return True
 
         context = ssl.create_default_context()
         
@@ -58,7 +84,7 @@ def send_email(to: str, subject: str, html_body: str, text_body: str | None = No
                     server.login(settings.SMTP_USERNAME, settings.SMTP_PASSWORD)
                 server.sendmail(settings.SMTP_FROM, to, msg.as_bytes())
 
-        logger.info(f"Email sent to {to}: {subject}")
+        logger.info(f"Email sent via {settings.SMTP_HOST}:{settings.SMTP_PORT} to {to}: {subject}")
         return True
 
     except Exception as e:
