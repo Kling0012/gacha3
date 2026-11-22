@@ -341,6 +341,40 @@ async def save_settings(pid: int, data: SettingsBody, user: User = Depends(get_c
     return await _save_settings(db, await _owner(db, await _project(db, user, pid)), data)
 
 
+class FeedBody(BaseModel):
+    """結果を流すチャンネル。channel_id が null = 流さない。"""
+    channel_id: Optional[str] = Field(None, max_length=32, pattern=r"^\d+$")
+    guild_id: Optional[str] = Field(None, max_length=32, pattern=r"^\d+$")
+
+
+def _feed_out(p: Project) -> dict:
+    return {"channel_id": p.discord_feed_channel_id, "guild_id": p.discord_feed_guild_id, "last_error": p.discord_feed_last_error}
+
+
+@router.get("/projects/{pid}/discord/feed")
+async def get_feed(pid: int, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    return _feed_out(await _project(db, user, pid))
+
+
+@router.put("/projects/{pid}/discord/feed")
+async def save_feed(pid: int, data: FeedBody, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    """プロジェクトの結果を流すチャンネル（A-2）。選んだサーバーのテキストチャンネルか確かめる。"""
+    p = await _project(db, user, pid)
+    if data.channel_id is None:
+        p.discord_feed_channel_id = p.discord_feed_guild_id = None
+    else:
+        g = await _need_guild(db, await _owner(db, p), data.guild_id)
+        st, chans, _ = await bot.list_channels(g.guild_id)
+        if st != 200:
+            raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=bot.reason(st))
+        if data.channel_id not in {c["id"] for c in chans}:
+            raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="このサーバーのテキストチャンネルを選んでください")
+        p.discord_feed_channel_id, p.discord_feed_guild_id = data.channel_id, g.guild_id
+    p.discord_feed_last_error = None
+    await db.commit()
+    return _feed_out(p)
+
+
 async def channel_for_new_target(db: AsyncSession, pid: int, name: str, opt: DiscordForTarget) -> tuple[str, str]:
     """メンバーを作る前に送り先を決める（targets の作成から）。"""
     p = await db.get(Project, pid)

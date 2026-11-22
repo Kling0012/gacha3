@@ -292,3 +292,29 @@ async def send_if_set(project_id: int, target_id: int, payload: dict, payload_no
         lid, cid = lis.id, lis.discord_channel_id
         body = payload_no_link if (u.discord_send_link is False and payload_no_link is not None) else payload
     await send_and_record(lid, cid, body)
+
+
+async def send_feed(project_id: int, payload: dict) -> None:
+    """回した後（応答の後）: プロジェクトに結果を流すチャンネルがあれば送る。失敗はプロジェクトに記録（抽選は取り消さない）。
+    受け取りリンクは付けない（誰でも見るチャンネルに個人の受け取りページを出さない）。そのサーバーを外していたら送らない。"""
+    from app.database import async_session_maker
+    from app.models.project import Project
+    from app.models.user import User
+    from app.services.discord_guilds import guilds_of
+
+    async with async_session_maker() as db:
+        p = await db.get(Project, project_id)
+        if p is None or not p.discord_feed_channel_id:
+            return
+        u = await db.get(User, p.created_by)
+        if u is None or p.discord_feed_guild_id not in {g.guild_id for g in await guilds_of(db, u)}:
+            return
+        await db.commit()
+        cid = p.discord_feed_channel_id
+    status = await post_message(cid, payload)
+    async with async_session_maker() as db:
+        p = await db.get(Project, project_id)
+        if p is None:
+            return
+        p.discord_feed_last_error = None if 200 <= status < 300 else reason(status)
+        await db.commit()
