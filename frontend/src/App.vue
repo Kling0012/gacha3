@@ -3,7 +3,7 @@ import { computed, nextTick, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import TabBar from './components/TabBar.vue'
 import StreamerNav from './components/StreamerNav.vue'
-import { runToastAction, toastAction, toastText } from './toast.ts'
+import Toaster from './components/Toaster.vue'
 
 const route = useRoute()
 // 下のタブは上の階層の画面だけ（深い画面は戻るで上がる。回す画面は「引く」の帯を優先）
@@ -31,11 +31,5 @@ watch(() => route.fullPath, async () => {
     <StreamerNav v-if="pid != null" :pid="pid" :tabs="projectTabs" />
   </div>
   <TabBar v-if="showTabs" />
-  <div class="sr-only" role="status" aria-live="polite">{{ toastText }}</div>
-  <Transition name="fade">
-    <div v-if="toastText" class="toast" :style="showTabs || projectTabs ? { bottom: 'calc(84px + env(safe-area-inset-bottom))' } : undefined">
-      <span aria-hidden="true">{{ toastText }}</span>
-      <button v-if="toastAction" class="toast-btn" type="button" @click="runToastAction">{{ toastAction.label }}</button>
-    </div>
-  </Transition>
+  <Toaster :lift="showTabs || projectTabs" />
 </template>

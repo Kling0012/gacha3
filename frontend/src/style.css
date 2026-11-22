@@ -239,16 +239,22 @@ details.fold > .body .row { flex-wrap: wrap; }
 .tabbar a[aria-current="page"] { color: var(--color-primary-text); }
 .tabbar a[aria-current="page"] svg { stroke-width: 2.5; }
 
+.toaster { position: fixed; left: 16px; right: 16px; bottom: calc(148px + env(safe-area-inset-bottom)); height: 0; z-index: var(--z-toast); pointer-events: none; }
+.toaster.lift { bottom: calc(84px + env(safe-area-inset-bottom)); }
+/* #135: 左右 16px の間で中身の幅、最大 356px（left:50% の shrink-to-fit で半分に折れていた） */
 .toast {
-  position: fixed; left: 50%; bottom: calc(148px + env(safe-area-inset-bottom)); transform: translateX(-50%);
-  z-index: var(--z-toast); display: flex; align-items: center; gap: var(--space-3); padding: var(--space-3) var(--space-4); max-width: calc(100vw - 32px); border-radius: var(--radius-lg);
-  background: var(--color-foreground); color: var(--color-card); font-size: var(--text-sm); font-weight: 600;
+  position: absolute; left: 0; right: 0; bottom: 0; margin: 0 auto; width: fit-content; max-width: 356px; pointer-events: auto;
+  display: flex; align-items: center; gap: var(--space-3); padding: var(--space-3) var(--space-3) var(--space-3) var(--space-4); border-radius: 10px;
+  background: var(--color-card); color: var(--color-foreground); font-size: var(--text-sm); font-weight: 600;
+  box-shadow: 0 0 0 1px rgb(0 0 0 / .07), 0 4px 12px rgb(0 0 0 / .08); transform-origin: bottom center;
+  touch-action: none; user-select: none; -webkit-user-select: none;
+  transition: transform 400ms ease, opacity 400ms ease;
 }
-.toast-btn { min-height: 36px; padding: 0 var(--space-3); border: 0; border-radius: var(--radius-sm); background: color-mix(in srgb, var(--color-card) 20%, transparent); color: inherit; font: inherit; font-weight: 700; }
-.toast-btn:focus-visible { outline: 2px solid var(--color-card); }
-.fade-enter-active { transition: opacity var(--dur-enter) var(--ease-out), transform var(--dur-enter) var(--ease-out); }
-.fade-leave-active { transition: opacity var(--dur-exit) var(--ease-out), transform var(--dur-exit) var(--ease-out); }
-.fade-enter-from, .fade-leave-to { opacity: 0; transform: translate(-50%, 8px); }
+.toast .tx { min-width: 0; overflow-wrap: anywhere; }
+.toast-btn { flex: none; min-height: 32px; padding: 0 var(--space-3); border: 0; border-radius: var(--radius-sm); background: var(--color-foreground); color: var(--color-card); font: inherit; font-weight: 700; }
+.toast-enter-from { opacity: 0 !important; transform: translateY(100%) !important; }
+.toast-leave-active { transition: transform 250ms var(--ease-out), opacity 250ms var(--ease-out) !important; }
+.toast-leave-to { opacity: 0 !important; transform: translateY(100%) !important; }
 
 /* 結果の出方（skill 版）: レアが先・間を縮める（domain/reveal.ts が --d・--y を渡す）。ハズレは薄く出るだけ。
    キーボードで回したとき（.still）は動かさない。一番上のレアリティの行だけ 1 回光が横切る */
@@ -288,7 +294,8 @@ details.fold > .body .row { flex-wrap: wrap; }
   .btn:active { transform: none; }
   .reveal, .reveal.lose { animation: appear 150ms ease both; animation-delay: 0ms; }
   .shine::after { display: none; }
-  .fade-enter-from, .fade-leave-to { transform: translateX(-50%); }
+  .toast { transition: opacity 150ms ease; }
+  .toast-enter-from, .toast-leave-to { transform: none !important; }
 }
 
 /* 配信者の左のメニュー（PC、設計案 6 章） */
