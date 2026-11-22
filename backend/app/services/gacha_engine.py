@@ -3,6 +3,7 @@ Gacha engine service for gacha set management and rolling.
 Supports both repeatable and exhaustible modes.
 Supports weight and fixed probability modes.
 """
+import asyncio
 import random
 import secrets
 import copy
@@ -1091,6 +1092,14 @@ def apply_total_count_pity(
     return results
 
 
+_YIELD_EVERY = 2000
+
+
+async def _yield_loop() -> None:
+    """ほかの要求に順番を譲る（抽選のループは CPU だけで await が無いので、1 万連だと他の人が待たされた）。"""
+    await asyncio.sleep(0)
+
+
 def _pick(candidates: List[GachaPrize]) -> Optional[GachaPrize]:
     if not candidates:
         return None
@@ -1672,7 +1681,9 @@ async def roll_gacha(
                 n = min(n, min(finite))
         picks = weighted_random_select_many(current_available, probabilities, n)
 
-        for selected_prize in picks:
+        for k_, selected_prize in enumerate(picks):
+            if k_ and k_ % _YIELD_EVERY == 0:
+                await _yield_loop()  # 大きな連数でもイベントループを止めない（#165）
             roll_number = current_count + i + 1
             current_roll_is_free = is_free_draw or i >= count
             sid_ = selected_prize.id

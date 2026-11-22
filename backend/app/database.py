@@ -13,12 +13,15 @@ from app.config import settings
 # The production database (Neon) is ~80 ms away, so every round trip counts.
 # Instead of pinging on every checkout (pool_pre_ping), only ping connections
 # that sat idle long enough to have been dropped by the server/pooler.
-engine = create_async_engine(
-    settings.DATABASE_URL,
-    echo=settings.DEBUG,
-    future=True,
-    pool_recycle=1800,
-)
+def engine_kwargs(url: str) -> dict:
+    """接続の枠は設定（環境変数）から。SQLite（試験）は枠の考えが無いので付けない。"""
+    kw = {"echo": settings.DEBUG, "future": True, "pool_recycle": 1800}
+    if not url.startswith("sqlite"):
+        kw.update(pool_size=settings.DB_POOL_SIZE, max_overflow=settings.DB_MAX_OVERFLOW, pool_timeout=settings.DB_POOL_TIMEOUT)
+    return kw
+
+
+engine = create_async_engine(settings.DATABASE_URL, **engine_kwargs(settings.DATABASE_URL))
 
 _IDLE_PING_SECONDS = 60
 
