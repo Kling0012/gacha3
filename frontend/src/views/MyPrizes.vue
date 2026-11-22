@@ -69,7 +69,7 @@ async function logout() {
       <form class="stack add" novalidate @submit.prevent="add">
         <label class="field" for="dl-link">受け取りリンク</label>
         <div class="row">
-          <input id="dl-link" v-model="input" class="grow" type="url" inputmode="url" placeholder="https://…/dl/…" autocomplete="off" spellcheck="false" :aria-invalid="!!error" aria-describedby="add-err" />
+          <input id="dl-link" v-model="input" class="grow" type="url" inputmode="url" placeholder="https://…/s/…" autocomplete="off" spellcheck="false" :aria-invalid="!!error" aria-describedby="add-err" />
           <button class="btn primary" type="submit" :disabled="busy || !input.trim()"><Icon name="plus" size="sm" />追加</button>
         </div>
         <p id="add-err" class="err" role="alert"><template v-if="error"><Icon name="alert" size="sm" />{{ error }}</template></p>

@@ -144,3 +144,51 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
 
         return await call_next(request)
 
+
+
+# --- /s/{code}（短い受け取りリンク）: 存在しない code（失敗）だけを数える ---
+# 正しい code は数えない・止めない（同じ人が何度開いても、同じ回線から大勢が開いても止まらない）。
+# 失敗が続いた IP だけ、一定時間「失敗の応答」を 429 にする。正しい code の判定はこれより先。
+_short_fail_memory: Dict[str, list] = defaultdict(list)
+_short_block_memory: Dict[str, float] = {}
+
+
+async def short_link_blocked(request: Request) -> bool:
+    ip = _get_client_ip(request)
+    redis = await _get_redis()
+    if redis:
+        try:
+            return bool(await redis.exists(f"shortblock:{ip}"))
+        except Exception as e:  # Redis が落ちていても受け取りは止めない
+            logger.warning(f"Redis short-link block check failed: {e}")
+            return False
+    until = _short_block_memory.get(ip)
+    if until and until > time.time():
+        return True
+    _short_block_memory.pop(ip, None)
+    return False
+
+
+async def record_short_link_failure(request: Request) -> None:
+    ip = _get_client_ip(request)
+    limit, window, block = settings.SHORT_LINK_FAIL_LIMIT, settings.SHORT_LINK_FAIL_WINDOW_SECONDS, settings.SHORT_LINK_BLOCK_SECONDS
+    redis = await _get_redis()
+    if redis:
+        try:
+            key = f"shortfail:{ip}"
+            count = await redis.incr(key)
+            if count == 1:
+                await redis.expire(key, window)
+            if count >= limit:
+                await redis.set(f"shortblock:{ip}", "1", ex=block)
+                await redis.delete(key)
+            return
+        except Exception as e:
+            logger.warning(f"Redis short-link failure count failed: {e}")
+            return
+    now = time.time()
+    fails = [t for t in _short_fail_memory[ip] if t > now - window] + [now]
+    if len(fails) >= limit:
+        _short_block_memory[ip] = now + block
+        fails = []
+    _short_fail_memory[ip] = fails

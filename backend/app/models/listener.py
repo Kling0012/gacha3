@@ -10,6 +10,7 @@ from sqlalchemy.orm import relationship
 from sqlalchemy.sql import func
 
 from app.database import Base
+from app.utils.short_code import new_short_code
 
 
 class Listener(Base):
@@ -21,6 +22,8 @@ class Listener(Base):
     name_key = Column(String(255), nullable=False, index=True)  # 比べ方（services/names.name_key）
     # 全プロジェクト分を 1 本で見る受け取りリンク（D2）
     dl_token = Column(String(64), unique=True, index=True, nullable=False)
+    # 人に渡すときの短い別名（/s/{code}）
+    short_code = Column(String(16), unique=True, index=True, nullable=False, default=new_short_code)
     # Discord の送り先（人に付く、D3。サーバーは users の側）
     discord_channel_id = Column(String(32), nullable=True)
     discord_last_sent_at = Column(DateTime(timezone=True), nullable=True)

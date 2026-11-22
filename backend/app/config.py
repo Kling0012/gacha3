@@ -39,6 +39,10 @@ class Settings(BaseSettings):
     MAX_LOGIN_ATTEMPTS: int = 5  # Max failed attempts before lockout
     LOCKOUT_DURATION_MINUTES: int = 30  # Lockout duration in minutes
     LOGIN_RATE_LIMIT_PER_MINUTE: int = 10  # Max login attempts per IP per minute
+    # /s/{code}: 存在しない code が WINDOW 秒に LIMIT 回続いた IP は、BLOCK 秒のあいだ失敗を 429 にする
+    SHORT_LINK_FAIL_LIMIT: int = 10
+    SHORT_LINK_FAIL_WINDOW_SECONDS: int = 600
+    SHORT_LINK_BLOCK_SECONDS: int = 900
     DOWNLOAD_RATE_LIMIT_PER_MINUTE: int = 20  # Max download attempts per IP per minute
     REGISTER_RATE_LIMIT_PER_MINUTE: int = 5  # Max invitation registrations per IP per minute
     OPEN_REGISTRATION: bool = False

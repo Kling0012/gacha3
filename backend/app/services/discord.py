@@ -41,4 +41,9 @@ def roll_message(result: dict, dl_url: Optional[str]) -> dict:
 
 
 def full_dl_url(dl_token: str) -> str:
-    return f"{settings.FRONTEND_URL.rstrip('/')}/dl/{dl_token}"
+    return full_url(f"/dl/{dl_token}")
+
+
+def full_url(path: Optional[str]) -> Optional[str]:
+    """サイトの中の道（/s/{code} など）を、Discord に貼れる完全な URL に。"""
+    return f"{settings.FRONTEND_URL.rstrip('/')}{path}" if path else None

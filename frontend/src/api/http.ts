@@ -143,7 +143,7 @@ async function setToServer(pid: number, b: GachaSetPatch, current?: GachaSet): P
 }
 
 function targetFromServer(t: Json): Target {
-  return { ...(t as unknown as Target), dl_url: abs(t.dl_url as string), total_pt_spent: (t.total_pt_spent as number) ?? 0, receive_last_opened_at: (t.receive_last_opened_at as string) ?? null,
+  return { ...(t as unknown as Target), dl_url: abs(t.dl_url as string), share_url: abs(t.share_url as string), total_pt_spent: (t.total_pt_spent as number) ?? 0, receive_last_opened_at: (t.receive_last_opened_at as string) ?? null,
     prize_count: (t.prize_count as number) ?? 0, file_count: (t.file_count as number) ?? 0, discord_channel_id: (t.discord_channel_id as string) ?? null, listener_id: (t.listener_id as number) ?? null }
 }
 
@@ -182,7 +182,7 @@ function rollOut(r: Json): RollResponse {
     draw_mode: r.draw_mode as RollResponse['draw_mode'], total_rolls: r.total_rolls as number, remaining_rolls: (r.remaining_rolls as number) ?? null,
     exhausted: !!r.exhausted, items, stock_out_prize_names: (r.stock_out_prize_names as string[]) ?? [], draw_id: (r.draw_id as number) ?? null,
     pt_spent: (r.pt_spent as number) ?? 0, pt_leftover: (r.pt_leftover as number) ?? null, paid_rolls: (r.paid_rolls as number) ?? 0,
-    haipos_rolls: (r.haipos_rolls as number) ?? 0, dl_url: abs(r.dl_url as string),
+    haipos_rolls: (r.haipos_rolls as number) ?? 0, dl_url: abs(r.dl_url as string), share_url: abs(r.share_url as string),
   }
 }
 function rollBody(b: RollBody): Json {
@@ -341,11 +341,12 @@ export const http: Api = {
   async dashboard(pid) { return get<Dashboard>(`/api/projects/${pid}/dashboard${qs({ tz_offset_min: -new Date().getTimezoneOffset() })}`) },
   createPerson: (name, discord) => post('/api/listeners', { name, ...(discord ? { discord } : {}) }),
   async listPeople(includeArchived = false) { return (await get<{ items: Person[] }>(`/api/listeners${qs({ include_archived: includeArchived || undefined })}`)).items },
-  async getPerson(id) { const d = await get<PersonDetail>(`/api/listeners/${id}`); return { ...d, dl_url: abs(d.dl_url) ?? d.dl_url, participations: d.participations.map((x) => ({ ...x, dl_url: abs(x.dl_url) })) } },
+  async getPerson(id) { const d = await get<PersonDetail>(`/api/listeners/${id}`); return { ...d, dl_url: abs(d.dl_url) ?? d.dl_url, share_url: abs(d.share_url), participations: d.participations.map((x) => ({ ...x, dl_url: abs(x.dl_url), share_url: abs(x.share_url) })) } },
   async renamePerson(id, name) { await patch(`/api/listeners/${id}`, { name }) },
   async mergePeople(keep, other) { await post(`/api/listeners/${keep}/merge`, { other_id: other }) },
   async archivePerson(id) { await post(`/api/listeners/${id}/archive`) },
   async restorePerson(id) { await post(`/api/listeners/${id}/restore`) },
+  async resolveShort(code) { return (await get<{ to: string }>(`/api/s/${encodeURIComponent(code)}`)).to },
   async personLinks(token) { const r = await get<{ name: string; streamer_name: string | null; links: MyLink[] }>(`/api/dl-all/${encodeURIComponent(token)}`); return { ...r, links: r.links.map((l) => ({ ...l, dl_url: abs(l.dl_url) })) } },
   // Discord の Bot
   discordState: () => get('/api/discord'),
@@ -426,9 +427,9 @@ export const http: Api = {
         return [{ name: p.name, is_lose: p.is_lose, is_pity: r.is_pity, tag: t ? { name: t.name, color: t.color, sort_order: t.sort_order } : null }]
       }),
     }))
-    const r = await post<{ dl_url: string }>('/api/local-links', { device_key: deviceKey(), gacha_name: g.name || 'ガチャ', listener_name: l.name, draws })
+    const r = await post<{ dl_url: string; share_url?: string | null }>('/api/local-links', { device_key: deviceKey(), gacha_name: g.name || 'ガチャ', listener_name: l.name, draws })
     const url = abs(r.dl_url)!
-    return { dl_url: url, token: url.split('/dl/')[1] ?? '' }
+    return { dl_url: url, share_url: abs(r.share_url), token: url.split('/dl/')[1] ?? '' }
   },
   openedAt: () => null,
 }

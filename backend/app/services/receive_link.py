@@ -18,9 +18,14 @@ async def claim_receive_link(
     link: str,
 ) -> tuple[ReceiveLinkResponse, bool]:
     """Register a receive link idempotently for the given user."""
-    token = urlsplit(link.strip()).path.rsplit("/", maxsplit=1)[-1]
+    path = urlsplit(link.strip()).path.rstrip("/")
+    token = path.rsplit("/", maxsplit=1)[-1]
     if not token:
         return None, False
+    if path.endswith(f"/s/{token}"):  # 短いリンク（/s/{code}）も貼れる
+        token = await db.scalar(select(Target.dl_token).where(Target.short_code == token))
+        if not token:
+            return None, False
 
     target_info = await db.execute(
         select(

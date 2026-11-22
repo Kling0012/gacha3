@@ -20,6 +20,7 @@ from app.models.project import Project
 from app.models.target import Target
 from app.models.user import User
 from app.routers.auth import get_current_user
+from app.utils.short_code import share_path
 
 router = APIRouter()
 
@@ -145,4 +146,5 @@ async def publish_local_draws(data: LocalLinkRequest, current_user: User = Depen
         "target_id": target.id,
         "added": added,
         "dl_url": f"/dl/{target.dl_token}",
+        "share_url": share_path(target.short_code),
     }

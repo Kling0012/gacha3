@@ -61,6 +61,7 @@ from app.services.project import is_project_owner
 from app.models.gacha import DeferredPityGrant, GachaPityGrant, GachaSet, GachaSetStatus
 from app.models.target import Target
 from app.models.prize_tag import PrizeTag
+from app.utils.short_code import share_path
 
 router = APIRouter()
 
@@ -918,11 +919,12 @@ async def roll_gacha_for_target(
         )
 
     result["dl_url"] = f"/dl/{target.dl_token}" if not target.is_archived else None
+    result["share_url"] = share_path(target.short_code) if not target.is_archived else None
 
     # リスナーの Discord に結果を送る（応答を返した後。失敗しても抽選は取り消さない）
     # Bot: リスナーを作るときに付けた個人チャンネルへ（#115）。試し引きは別の口なので送らない
     if target.listener_id and not target.is_archived and discord_bot.enabled():
-        background.add_task(discord_bot.send_if_set, project_id, target.id, discord.roll_message(result, discord.full_dl_url(target.dl_token)))
+        background.add_task(discord_bot.send_if_set, project_id, target.id, discord.roll_message(result, discord.full_url(result["share_url"])))
 
     return _roll_out(result, detail)
 
@@ -969,6 +971,7 @@ async def test_roll_gacha(
     )
 
     result["dl_url"] = None
+    result["share_url"] = None
 
     return _roll_out(result, detail)
 

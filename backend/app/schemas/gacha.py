@@ -339,6 +339,7 @@ class GachaRollResponse(BaseModel):
     target_id: Optional[int] = None  # 試しでまだいない人（D16）は None
     target_name: str
     dl_url: Optional[str] = None  # 受け取りリンク（試し回し・アーカイブ済みは None）
+    share_url: Optional[str] = None  # 人に渡す短いリンク /s/{code}（dl_url と同じとき出る）
     gacha_set_id: int
     gacha_set_name: str
     draw_mode: str

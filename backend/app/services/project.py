@@ -315,8 +315,8 @@ async def import_local_project(
         old = device_targets.pop(listener_data.name, None)
         if old is not None:
             # 前のリンクの持ち主はアーカイブして別のトークンにし、そのトークンを新しいリスナーに渡す
-            token, listener_ref = old.dl_token, old.listener_id
-            old.dl_token = Target.generate_dl_token()
+            token, listener_ref, code = old.dl_token, old.listener_id, old.short_code
+            old.rotate_dl_token()  # 短い別名も一緒に新しいリスナーへ移す
             old.is_archived = True
             old.archived_at = datetime.now(timezone.utc)
             old.archived_name = old.name
@@ -330,6 +330,7 @@ async def import_local_project(
             project_id=project.id,
             name=listener_data.name,
             dl_token=token,
+            short_code=code,
             listener_id=listener_ref,
         )
         db.add(listener)

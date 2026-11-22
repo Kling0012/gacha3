@@ -22,6 +22,7 @@ from app.routers.auth import get_current_user
 from app.schemas.target import DiscordForTarget
 from app.services.listeners import add_listener, ensure_listener_name_free, merge_listeners, rename_listener
 from app.services.target import get_target_prize_stats
+from app.utils.short_code import share_path
 
 router = APIRouter()
 
@@ -97,10 +98,11 @@ async def get_listener(lid: int, user: User = Depends(get_current_user), db: Asy
     for t, pname in rows:
         st = await get_target_prize_stats(db, t.id)
         parts.append({"target_id": t.id, "project_id": t.project_id, "project_name": pname, "is_archived": t.is_archived,
-                      "dl_url": None if t.is_archived else f"/dl/{t.dl_token}", "prize_count": st["prize_count"],
+                      "dl_url": None if t.is_archived else f"/dl/{t.dl_token}",
+                      "share_url": None if t.is_archived else share_path(t.short_code), "prize_count": st["prize_count"],
                       "total_pt_spent": pt.get(t.id, 0), "created_at": t.created_at})
     return {"id": lis.id, "name": lis.name, "is_archived": lis.is_archived, "discord_channel_id": lis.discord_channel_id,
-            "dl_url": _person_url(lis), "total_pt_spent": sum(x["total_pt_spent"] for x in parts), "participations": parts}
+            "dl_url": _person_url(lis), "share_url": share_path(lis.short_code), "total_pt_spent": sum(x["total_pt_spent"] for x in parts), "participations": parts}
 
 
 class RenameBody(BaseModel):

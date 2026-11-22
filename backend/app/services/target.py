@@ -154,7 +154,7 @@ async def archive_target(
 
     # Invalidate DL token by replacing with a new random token
     # (old DL URL stops working; "invalidated_" prefix was causing VARCHAR(64) overflow)
-    target.dl_token = Target.generate_dl_token()
+    target.rotate_dl_token()  # 短い別名も一緒に変わる
 
     # 人（D1）: 他のプロジェクトに有効な参加が残っていなければ、人もアーカイブ（名前が空き、検索に出なくなる）
     if target.listener_id:

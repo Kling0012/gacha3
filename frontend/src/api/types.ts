@@ -70,11 +70,12 @@ export interface RollResponse {
   target_id: number; target_name: string; gacha_set_id: number; gacha_set_name: string; draw_mode: DrawMode
   total_rolls: number; remaining_rolls: number | null; exhausted: boolean; items: RollItem[]; stock_out_prize_names: string[]
   draw_id: number | null; pt_spent: number; pt_leftover: number | null; paid_rolls: number; haipos_rolls: number; dl_url: string | null
+  share_url?: string | null // 人に渡す短いリンク /s/…
 }
 
 // ---- リスナー（TargetResponse ＋ 仕様 #17・#27）
 export interface Target {
-  id: number; project_id: number; name: string; dl_token: string; dl_url: string | null; is_archived: boolean
+  id: number; project_id: number; name: string; dl_token: string; dl_url: string | null; share_url?: string | null; is_archived: boolean
   archived_at: Iso | null; archived_name: string | null; created_at: Iso; updated_at: Iso | null
   prize_count: number; file_count: number; total_pt_spent: number; receive_last_opened_at: Iso | null
   discord_channel_id?: string | null // Bot の送り先（人に付く、D3）
@@ -84,9 +85,9 @@ export interface Target {
 /** ダッシュボードの数（設計案 6 章） */
 export interface Dashboard { sets: Record<string, number>; listeners: number; unopened: number; files: number; file_bytes: number; out_of_stock: number; rolls_total: number; rolls_today: number; pt_total: number }
 export interface Person { id: number; name: string; is_archived: boolean; discord_channel_id: string | null; project_ids: number[]; total_pt_spent: number }
-export interface Participation { target_id: number; project_id: number; project_name: string; is_archived: boolean; dl_url: string | null; prize_count: number; total_pt_spent: number; created_at: Iso }
+export interface Participation { target_id: number; project_id: number; project_name: string; is_archived: boolean; dl_url: string | null; share_url?: string | null; prize_count: number; total_pt_spent: number; created_at: Iso }
 /** 人の詳細（D1）。dl_url は人ごとの受け取りリンク（D2、全部のプロジェクト分） */
-export interface PersonDetail { id: number; name: string; is_archived: boolean; discord_channel_id: string | null; dl_url: string; total_pt_spent: number; participations: Participation[] }
+export interface PersonDetail { id: number; name: string; is_archived: boolean; discord_channel_id: string | null; dl_url: string; share_url?: string | null; total_pt_spent: number; participations: Participation[] }
 // ---- Discord の Bot（#113〜#116）
 export interface DiscordState { enabled: boolean; guild: { id: string; name: string | null } | null; invite_url: string | null; can_create: boolean }
 export interface DiscordChannel { id: string; name: string; parent_id: string | null; category: string | null }
@@ -186,6 +187,7 @@ export interface Api {
   /** other を keep にまとめる（配信者が選んだときだけ） */ mergePeople(keep: number, other: number): Promise<void>
   archivePerson(id: number): Promise<void>
   restorePerson(id: number): Promise<void>
+  /** GET /api/s/{code}（ログイン不要）: 短いリンクの行き先（/dl/… か /dl/all/…） */ resolveShort(code: string): Promise<string>
   /** GET /api/dl-all/{token}（ログイン不要） */ personLinks(token: string): Promise<{ name: string; streamer_name: string | null; links: MyLink[] }>
   // Discord の Bot（#113〜#116）。配信者に 1 つ（/api/discord…、2026-11-22）
   discordState(): Promise<DiscordState>
@@ -243,7 +245,7 @@ export interface Api {
   /** DELETE /api/me/receive-links/{id} */ removeMyLink(id: number): Promise<void>
 
   // ローカルモードの受け取りリンク（取り込み前の端末のガチャ）。本物はアカウントの roll の dl_url を使う。
-  publishDraw(ws: Workspace, gachaId: string, listenerId: string): Promise<{ dl_url: string; token: string }>
+  publishDraw(ws: Workspace, gachaId: string, listenerId: string): Promise<{ dl_url: string; share_url?: string | null; token: string }>
   openedAt(listenerId: string): string | null
 }
 

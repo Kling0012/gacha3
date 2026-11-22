@@ -176,11 +176,12 @@ const top = computed(() => (g.value ? topSort(g.value.prizes.filter((p) => !p.is
 const viaKey = ref(false)
 const still = ref(false)
 function keyed(e: KeyboardEvent) { if (e.key === 'Enter' || e.key === ' ') viaKey.value = true }
+const shareOf = (s: Shown) => s.res.share_url ?? s.res.dl_url
 const rollsOf = (s: Shown) => (s.comp ? rollCount(s.res.items) : s.res.paid_rolls + s.res.haipos_rolls)
 const winNames = computed(() => grouped.value.filter((x) => !x.lose).flatMap((x) => Array(x.n).fill(x.name) as string[]))
 
 async function copyLink() {
-  const url = shown.value?.res.dl_url
+  const url = shown.value && shareOf(shown.value)
   toast(url && (await copyText(url)) ? '受け取りリンクをコピーしました' : 'コピーできませんでした')
 }
 const carding = ref(false)
@@ -197,7 +198,7 @@ async function saveCard() {
 }
 async function copyShare() {
   if (!shown.value) return
-  const t = shareText(shown.value.res.target_name, shown.value.res.gacha_set_name, rollsOf(shown.value), winNames.value, shown.value.res.dl_url)
+  const t = shareText(shown.value.res.target_name, shown.value.res.gacha_set_name, rollsOf(shown.value), winNames.value, shareOf(shown.value))
   toast((await copyText(t)) ? '結果をコピーしました' : 'コピーできませんでした')
 }
 
@@ -294,7 +295,7 @@ const lineHint = computed(() => [remaining.value != null ? `残り ${num(remaini
         <button class="btn" type="button" @click="copyShare"><Icon name="copy" size="sm" />X 用にコピー</button>
         <button class="btn" type="button" :disabled="carding" @click="saveCard"><Icon name="image" size="sm" />画像で共有</button>
       </div>
-      <p v-if="!shown.trial && shown.res.dl_url" class="small muted link"><a :href="shown.res.dl_url" target="_blank" rel="noopener">{{ shown.res.dl_url }}</a></p>
+      <p v-if="!shown.trial && shareOf(shown)" class="small muted link"><a :href="shareOf(shown)!" target="_blank" rel="noopener">{{ shareOf(shown) }}</a></p>
     </section>
 
     <PityChoices v-if="g && g.pity_rules.some((r) => r.reward.kind === 'choice')" :pid="pid" :sid="sid" :prizes="g.prizes" :targets="targets" :stamp="last" @chosen="loadRecent" />
