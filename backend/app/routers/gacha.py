@@ -59,7 +59,7 @@ from app.services.probability_service import calculate_prize_probabilities, vali
 from app.services.pt import convert_pt_to_rolls, cost_for_rolls
 from app.services.gacha_engine import effective_bundles
 from app.services.project import is_project_owner
-from app.models.gacha import DeferredPityGrant, GachaPityGrant, GachaSet, GachaSetStatus
+from app.models.gacha import DeferredPityGrant, GachaDraw, GachaPityGrant, GachaSet, GachaSetStatus
 from app.models.target import Target
 from app.models.project import Project
 from app.models.prize_tag import PrizeTag
@@ -927,6 +927,15 @@ async def roll_gacha_for_target(
 
     result["dl_url"] = f"/dl/{target.dl_token}" if not target.is_archived else None
     result["share_url"] = share_path(target.short_code) if not target.is_archived else None
+    # 残高から消費（A-3）: 値段で出た pt だけ。値段の無いガチャ（legacy）・引きの無い物は消費しない
+    if roll_data.use_balance and target.listener_id and result.get("draw_id") and int(result.get("pt_spent") or 0) > 0 and not q.get("legacy"):
+        from app.services import pt_balance
+        draw = await db.get(GachaDraw, result["draw_id"])
+        memo = f"{result['gacha_set_name']} {result['total_rolls']}連"[:200]
+        e, short = await pt_balance.consume(db, target.listener_id, current_user.id, int(result["pt_spent"]),
+                                            at=draw.created_at, memo=memo, draw_id=draw.id)
+        result["balance_used"], result["balance_short"] = (-e.pt if e else 0), short
+        await db.commit()
 
     # リスナーの Discord に結果を送る（応答を返した後。失敗しても抽選は取り消さない）
     # Bot: リスナーを作るときに付けた個人チャンネルへ（#115）。試し引きは別の口なので送らない

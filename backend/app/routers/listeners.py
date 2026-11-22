@@ -8,18 +8,21 @@ from datetime import datetime, timezone
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import get_db
-from app.services import roll_store
+from app.models.gacha import GachaDraw
+from app.services import pt_balance, roll_store
 from app.models.listener import Listener, ListenerPtEntry
 from app.models.project import Project
 from app.models.target import Target
 from app.models.user import User
 from app.routers.auth import get_current_user
 from app.schemas.target import DiscordForTarget
+from app.services.names import name_key
 from app.services.listeners import add_listener, ensure_listener_name_free, merge_listeners, rename_listener
 from app.services.target import get_target_prize_stats
 from app.utils.short_code import share_path
@@ -63,9 +66,11 @@ async def list_listeners(include_archived: bool = False, user: User = Depends(ge
             if not arch:
                 joined.setdefault(lid, []).append(pid)
     pt = await _pt_by_target(db, [t for v in tids_by.values() for t in v])
+    bal = await pt_balance.balances(db, [p.id for p in people])
     return {"items": [{
         "id": p.id, "name": p.name, "is_archived": p.is_archived, "discord_channel_id": p.discord_channel_id,
         "project_ids": sorted(joined.get(p.id, [])), "total_pt_spent": sum(pt.get(t, 0) for t in tids_by.get(p.id, [])),
+        "pt_balance": bal.get(p.id, 0),
     } for p in people]}
 
 
@@ -87,7 +92,7 @@ async def create_listener(data: ListenerCreate, user: User = Depends(get_current
     lis.discord_guild_id = guild_id
     await db.commit()
     return {"id": lis.id, "name": lis.name, "is_archived": False, "discord_channel_id": lis.discord_channel_id,
-            "project_ids": [], "total_pt_spent": 0}
+            "project_ids": [], "total_pt_spent": 0, "pt_balance": 0}
 
 
 @router.get("/listeners/{lid}")
@@ -103,10 +108,9 @@ async def get_listener(lid: int, user: User = Depends(get_current_user), db: Asy
                       "dl_url": None if t.is_archived else f"/dl/{t.dl_token}",
                       "share_url": None if t.is_archived else share_path(t.short_code), "prize_count": st["prize_count"],
                       "total_pt_spent": pt.get(t.id, 0), "created_at": t.created_at})
-    registered = await db.scalar(select(func.coalesce(func.sum(ListenerPtEntry.pt), 0)).where(ListenerPtEntry.listener_id == lis.id))
     return {"id": lis.id, "name": lis.name, "is_archived": lis.is_archived, "discord_channel_id": lis.discord_channel_id,
             "dl_url": _person_url(lis), "share_url": share_path(lis.short_code), "total_pt_spent": sum(x["total_pt_spent"] for x in parts),
-            "total_pt_registered": int(registered), "participations": parts}
+            "pt_balance": await pt_balance.balance(db, lis.id), "participations": parts}
 
 
 class RenameBody(BaseModel):
@@ -158,7 +162,7 @@ async def restore(lid: int, user: User = Depends(get_current_user), db: AsyncSes
 
 class PtEntryBody(BaseModel):
     occurred_at: Optional[datetime] = None  # 無ければ今
-    pt: int = Field(..., ge=-10_000_000, le=10_000_000)  # 負は取り消し・調整
+    pt: int = Field(..., ge=-10_000_000, le=10_000_000)  # 負は消費（残高を 0 にする所まで）
     memo: Optional[str] = Field(None, max_length=200)
 
     @field_validator("pt")
@@ -169,15 +173,26 @@ class PtEntryBody(BaseModel):
         return v
 
 
-def _entry(e: ListenerPtEntry) -> dict:
-    return {"id": e.id, "occurred_at": e.occurred_at, "pt": e.pt, "memo": e.memo}
+def _entry(e: ListenerPtEntry, voided: bool = False) -> dict:
+    return {"id": e.id, "occurred_at": e.occurred_at, "pt": e.pt, "memo": e.memo, "draw_id": e.draw_id, "voided": voided}
 
 
-def _apply(e: ListenerPtEntry, data: PtEntryBody) -> None:
-    at = data.occurred_at or datetime.now(timezone.utc)
-    e.occurred_at = at if at.tzinfo else at.replace(tzinfo=timezone.utc)
-    e.pt = data.pt
+def _at(v: Optional[datetime]) -> datetime:
+    at = v or datetime.now(timezone.utc)
+    return at if at.tzinfo else at.replace(tzinfo=timezone.utc)
+
+
+async def _apply(db: AsyncSession, e: ListenerPtEntry, data: PtEntryBody) -> int:
+    """記録に入れる。消費（負）は残高を 0 にする所までに抑え、足りない分を返す（止めない、利用者 21:39）。"""
+    short = 0
+    pt = data.pt
+    if pt < 0:
+        cap = max(await pt_balance.balance(db, e.listener_id, exclude_entry=e.id), 0)
+        short, pt = max(-pt - cap, 0), -min(-pt, cap)
+    e.occurred_at = _at(data.occurred_at)
+    e.pt = pt
     e.memo = (data.memo or "").strip() or None
+    return short
 
 
 async def _my_entry(db: AsyncSession, lis: Listener, eid: int) -> ListenerPtEntry:
@@ -191,33 +206,78 @@ async def _my_entry(db: AsyncSession, lis: Listener, eid: int) -> ListenerPtEntr
 async def list_pt_entries(lid: int, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
     """メンバーに登録した pt（新しい順）。引いた分は含めない。"""
     lis = await _mine(db, user, lid)
-    rows = (await db.scalars(select(ListenerPtEntry).where(ListenerPtEntry.listener_id == lis.id)
+    rows = (await db.execute(select(ListenerPtEntry, GachaDraw.voided_at.isnot(None))
+                             .outerjoin(GachaDraw, GachaDraw.id == ListenerPtEntry.draw_id)
+                             .where(ListenerPtEntry.listener_id == lis.id)
                              .order_by(ListenerPtEntry.occurred_at.desc(), ListenerPtEntry.id.desc()))).all()
-    return {"items": [_entry(e) for e in rows]}
+    return {"items": [_entry(e, bool(v)) for e, v in rows], "balance": await pt_balance.balance(db, lis.id)}
 
 
 @router.post("/listeners/{lid}/pt-entries", status_code=status.HTTP_201_CREATED)
 async def add_pt_entry(lid: int, data: PtEntryBody, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
     lis = await _mine(db, user, lid)
     e = ListenerPtEntry(listener_id=lis.id, owner_id=user.id)
-    _apply(e, data)
+    short = await _apply(db, e, data)
+    if e.pt == 0:  # 残高が 0 で消費できる分が無い
+        return JSONResponse(status_code=status.HTTP_200_OK, content={"id": None, "pt": 0, "short": short})
     db.add(e)
     await db.commit()
-    return _entry(e)
+    return {**_entry(e), "short": short}
 
 
 @router.put("/listeners/{lid}/pt-entries/{eid}")
 async def edit_pt_entry(lid: int, eid: int, data: PtEntryBody, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
     e = await _my_entry(db, await _mine(db, user, lid), eid)
-    _apply(e, data)
+    short = await _apply(db, e, data)
+    if e.pt == 0:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="残高が 0 pt なので消費できません")
     await db.commit()
-    return _entry(e)
+    return {**_entry(e), "short": short}
 
 
 @router.delete("/listeners/{lid}/pt-entries/{eid}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_pt_entry(lid: int, eid: int, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
     await db.delete(await _my_entry(db, await _mine(db, user, lid), eid))
     await db.commit()
+
+
+class PtBulkBody(BaseModel):
+    text: str = Field(..., max_length=50_000)
+    occurred_at: Optional[datetime] = None  # 無ければ今
+    memo: Optional[str] = Field(None, max_length=200)  # 全部の行に同じ物
+
+
+@router.post("/listeners/pt-bulk")
+async def add_pt_bulk(data: PtBulkBody, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    """まとめて登録（A-3 (2)）: 1 行「名前 pt」。名前は検索と同じ比べ方で今のメンバーに当てる（作らない）。
+    「名前 -pt」は消費（残高を 0 にする所まで）。当たらない行は登録せず、行ごとに返す。"""
+    people = (await db.scalars(select(Listener).where(Listener.owner_id == user.id, Listener.is_archived == False))).all()  # noqa: E712
+    by_key: dict = {}
+    for p in people:
+        by_key.setdefault(p.name_key, []).append(p)
+    at, memo = _at(data.occurred_at), (data.memo or "").strip() or None
+    added, short, errors = [], [], []
+    for no, raw in enumerate(data.text.splitlines(), 1):
+        if not raw.strip():
+            continue
+        got = pt_balance.parse_line(raw)
+        hit = by_key.get(name_key(got[0]), []) if got else []
+        if not got:
+            errors.append({"line": no, "text": raw.strip(), "reason": "名前と pt が読めません"})
+        elif len(hit) != 1:
+            errors.append({"line": no, "text": raw.strip(), "reason": "メンバーが見つかりません" if not hit else "同じ名前のメンバーが複数います"})
+        elif got[1] > 0:
+            db.add(ListenerPtEntry(listener_id=hit[0].id, owner_id=user.id, occurred_at=at, pt=got[1], memo=memo))
+            await db.flush()
+            added.append({"listener_id": hit[0].id, "name": hit[0].name, "pt": got[1]})
+        else:
+            e, s = await pt_balance.consume(db, hit[0].id, user.id, -got[1], at=at, memo=memo)
+            if e is not None:
+                added.append({"listener_id": hit[0].id, "name": hit[0].name, "pt": e.pt})
+            if s:
+                short.append({"listener_id": hit[0].id, "name": hit[0].name, "short": s})
+    await db.commit()
+    return {"added": added, "short": short, "errors": errors}
 
 
 @router.get("/dl-all/{token}")

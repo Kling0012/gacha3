@@ -249,6 +249,7 @@ class GachaRollRequest(BaseModel):
     is_free_draw: bool = False
     haipos: bool = False
     comp: bool = False
+    use_balance: bool = False  # メンバーの pt の残高から消費する（A-3、残高までだけ）
 
     @model_validator(mode="after")
     def validate_roll_quantity(self) -> "GachaRollRequest":
@@ -359,6 +360,8 @@ class GachaRollResponse(BaseModel):
     results: Optional[List[GachaRollResult]] = None  # 1 連 1 個の一覧。?detail=rolls の時だけ
     summary: dict
     draw_id: Optional[int] = None
+    balance_used: int = 0  # 残高から消費した pt（A-3）
+    balance_short: int = 0  # 残高が足りなかった分
 
 
 # ============== Distribution Schemas ==============

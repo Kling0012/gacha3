@@ -88,6 +88,10 @@ async def _snapshot(client, h, pid, tids, sids):
         out[f"hist{page}"] = (await client.get(f"/api/projects/{pid}/gacha-history?page={page}&page_size=9", headers=h)).json()
     out["hist-nolose"] = (await client.get(f"/api/projects/{pid}/gacha-history?exclude_lose=true&page_size=200", headers=h)).json()
     out["hist-set"] = (await client.get(f"/api/projects/{pid}/gacha-history?gacha_set_ids={sids[0]}&page_size=200", headers=h)).json()
+    for k in [k for k in out if k.startswith("hist")]:  # その回の pt と内訳（A-3）は新しい形の時だけ出る
+        for it in out[k]["items"]:
+            for x in ("draw_pt", "draw_rolls", "balance_used"):
+                it.pop(x, None)
     out["sets"] = (await client.get(f"/api/projects/{pid}/gacha-history/gacha-sets", headers=h)).json()
     out["targets"] = (await client.get(f"/api/projects/{pid}/gacha-history/targets", headers=h)).json()
     d = (await client.get(f"/api/projects/{pid}/dashboard", headers=h)).json()
