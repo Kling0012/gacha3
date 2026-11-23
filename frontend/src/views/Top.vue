@@ -22,12 +22,12 @@ const SEC = 'var(--hm-sec-h)'
 // 最初の画面で横に 2 つ並べる所と、節の画面の幅の上限（本文の最大幅 1280 から余白と文の欄を引く）
 const WIDE = 'var(--hm-wide-w)'
 const alt = {
-  in: '回す画面の入力。メンバーにみるく姫、連数に 10000 と入れたところ',
-  out: '10000 連の結果。景品ごとの個数にまとまり、受け取りリンクが出ている',
-  pity: '天井の設定。1 回 11 連以上で SR 以上を確定、累計 50 連で残り全部を確定',
-  people: 'メンバーの名簿。11 月の配信と誕生日配信の参加者が 1 つに並ぶ',
-  receive: '受け取りページ。当たった景品の一覧と保存',
-  discord: 'Discord の送り先。メンバーごとに個人チャンネルが紐づいている',
+  in: '回す画面の入力 メンバーにみるく姫、連数に 10000 と入れたところ',
+  out: '10000 連の結果 景品ごとの個数にまとまり、受け取りリンクが出ている',
+  pity: '天井の設定 1 回 11 連以上で SR 以上を確定、累計 50 連で残り全部を確定',
+  people: 'メンバーの名簿 11 月の配信と誕生日配信の参加者が 1 つに並ぶ',
+  receive: '受け取りページ 当たった景品の一覧と保存',
+  discord: 'Discord の送り先 メンバーごとに個人チャンネルが紐づいている',
 }
 // 回す画面の注釈。位置は切り出した画像に対する %
 const notesIn = [{ n: 1, t: '名前を入れる', s: { top: '25%', right: '4%' } }, { n: 2, t: '1 万連も 1 回で', s: { top: '73%', left: '5%' } }]
@@ -59,7 +59,7 @@ const img = (id: string) => ({
       </header>
 
       <div class="intro">
-        <p class="lead">配信者のためのガチャツール。ガチャを作って抽選し、当たった景品は受け取りリンクで渡せる。</p>
+        <p class="lead"><strong class="tag">配信者のためのガチャツール</strong>ガチャを作って抽選し、当たった景品は受け取りリンクで渡せる。</p>
         <RouterLink class="btn primary try" :class="{ wait: !sessionReady }" :to="start.to">{{ start.label }}<Icon name="chevron" /></RouterLink>
       </div>
 
@@ -147,6 +147,7 @@ const img = (id: string) => ({
 .intro { display: flex; align-items: center; justify-content: space-between; gap: var(--g3); }
 .lead { font-size: var(--text-lg); line-height: 1.6; max-width: 40em; text-wrap: pretty; word-break: auto-phrase; }
 .txt p, .end p { word-break: auto-phrase; }
+.lead .tag { display: block; font-size: var(--text-xl); font-weight: 800; margin-bottom: var(--g1); }
 .try { flex: none; gap: var(--g1); padding: 0 var(--g3); }
 
 .hero { display: flex; justify-content: center; align-items: flex-start; gap: clamp(16px, 3vw, 40px); padding: var(--g1) var(--g2); }
