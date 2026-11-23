@@ -60,7 +60,7 @@ const img = (id: string) => ({
       </header>
 
       <div class="intro">
-        <p class="lead">配信者のためのガチャツールだ。ガチャを作って抽選し、当たった景品は受け取りリンクで渡せる。</p>
+        <p class="lead">配信者のためのガチャツール。ガチャを作って抽選し、当たった景品は受け取りリンクで渡せる。</p>
         <RouterLink class="btn primary try" :class="{ wait: !sessionReady }" :to="start.to">{{ start.label }}<Icon name="chevron" /></RouterLink>
       </div>
 
