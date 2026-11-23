@@ -9,6 +9,7 @@ from app.services import watch
 from sqlalchemy import select
 from datetime import datetime, timezone
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.exc import TimeoutError as SATimeoutError
 from typing import List, Optional
 from sqlalchemy.orm import selectinload
 
@@ -922,20 +923,24 @@ async def roll_gacha_for_target(
     target = await _get_roll_target(db, project_id, gacha_set_id, roll_data.target_id)
 
     q = await _resolve_roll_quantity(db, gacha_set_id, roll_data)
-    result = await roll_gacha(
-        db=db,
-        gacha_set_id=gacha_set_id,
-        target_id=roll_data.target_id,
-        count=q["count"],
-        is_free_draw=roll_data.is_free_draw,
-        haipos=roll_data.haipos,
-        pt_spent=q["pt_spent"],
-        create_draw=not q.get("legacy"),
-        comp=roll_data.comp,
-        pt_on_first_roll=q["pt_on_first_roll"],
-        draw_kind=q["draw_kind"],
-        pt_leftover=q["pt_leftover"],
-    )
+    try:
+        result = await roll_gacha(
+            db=db,
+            gacha_set_id=gacha_set_id,
+            target_id=roll_data.target_id,
+            count=q["count"],
+            is_free_draw=roll_data.is_free_draw,
+            haipos=roll_data.haipos,
+            pt_spent=q["pt_spent"],
+            create_draw=not q.get("legacy"),
+            comp=roll_data.comp,
+            pt_on_first_roll=q["pt_on_first_roll"],
+            draw_kind=q["draw_kind"],
+            pt_leftover=q["pt_leftover"],
+        )
+    except SATimeoutError:
+        await db.close()
+        raise
 
     # Sync distribution if there are won files
     if result["summary"]["file_ids"]:

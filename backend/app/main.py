@@ -3,6 +3,7 @@ FastAPI application entry point.
 """
 import asyncio
 import logging
+import os
 from fastapi import Depends, FastAPI, Request, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
@@ -76,6 +77,13 @@ async def lifespan(app: FastAPI):
     """Application lifespan events."""
     # Startup
     logger.info("Starting up...")
+    worker_count = int(os.getenv("WEB_CONCURRENCY", "1"))
+    connection_capacity = worker_count * (settings.DB_POOL_SIZE + settings.DB_MAX_OVERFLOW)
+    if connection_capacity > 90:
+        logger.warning(
+            "DB pool capacity %s exceeds postgres max_connections allowance (max_connections=100, reserved=10)",
+            connection_capacity,
+        )
     # Database tables will be created by Alembic migrations
     # サイト管理で入れた秘密の設定（Discord のトークンなど）を読み、数秒おきに読み直す
     from app.services import site_secrets
