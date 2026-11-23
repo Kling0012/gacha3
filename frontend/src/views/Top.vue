@@ -15,7 +15,7 @@ import { isSite } from '../site/flag.ts'
 const lastProject = localStorage.getItem('gacha3-last-project')
 const router = useRouter()
 watch(sessionReady, (r) => { if (r && user.value && lastProject) router.replace(`/p/${lastProject}`) }, { immediate: true })
-const start = computed(() => isSite ? { to: '/guide', label: '使い方ガイド' } : user.value ? { to: lastProject ? `/p/${lastProject}` : '/p', label: `${user.value.username ?? user.value.email} のガチャ` } : { to: '/local', label: '登録なしで試す' })
+const start = computed(() => user.value ? { to: lastProject ? `/p/${lastProject}` : '/p', label: `${user.value.username ?? user.value.email} のガチャ` } : { to: '/local', label: '登録なしで試す' })
 // 1 画面の高さから、上の帯・文・余白を引いた残り
 const HERO = 'var(--hm-hero-h)'
 const SEC = 'var(--hm-sec-h)'
@@ -51,7 +51,7 @@ const img = (id: string) => ({
         <h1 class="brand"><svg class="mark" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="var(--color-primary)" /><path d="M8 13h16v11H8zM6 9h20v4H6zM16 9v15" fill="none" stroke="var(--color-on-primary)" stroke-width="2.5" stroke-linejoin="round" /></svg><span translate="no">ガチャボックス</span></h1>
         <nav class="links" aria-label="ホーム">
           <RouterLink class="wide-only" to="/guide">使い方ガイド</RouterLink>
-          <template v-if="!isSite && !user">
+          <template v-if="!user">
             <RouterLink v-if="registrationOpen" class="wide-only" to="/signup">アカウントを作る</RouterLink>
             <RouterLink to="/login">ログイン</RouterLink>
           </template>
@@ -95,7 +95,7 @@ const img = (id: string) => ({
       </div>
       <div class="stage">
         <div class="hm-screen pic">
-          <Shot class="wide-only" :name="img(x.id).wide.name" :w="img(x.id).wide.w" :h="img(x.id).wide.h" :alt="alt[x.id]" :max-h="SEC" :max-w="WIDE" :up="1.45" sizes="(min-width: 1100px) 848px, 80vw" />
+          <Shot class="wide-only" :name="img(x.id).wide.name" :w="img(x.id).wide.w" :h="img(x.id).wide.h" :alt="alt[x.id]" :max-h="SEC" :max-w="WIDE" :up="1.45" sizes="(min-width: 1200px) 1120px, 80vw" />
           <Shot class="narrow-only" :name="img(x.id).narrow.name" :w="img(x.id).narrow.w" :h="img(x.id).narrow.h" :alt="alt[x.id]" max-h="9999px" max-w="calc(100vw - 56px)" sizes="92vw" />
         </div>
       </div>
@@ -103,11 +103,10 @@ const img = (id: string) => ({
 
     <section class="end band b" aria-labelledby="h-end">
       <h2 id="h-end">はじめる</h2>
-      <p v-if="isSite">使い方ガイドに、ガチャを作ってから景品を渡すまでの流れを順にまとめている。</p>
-      <p v-else>アカウントなしで、すぐにガチャを作って抽選できる。作ったガチャとメンバーはこのブラウザに保存され、あとでアカウントへ引き継げる。</p>
+      <p>アカウントなしで、すぐにガチャを作って抽選できる。作ったガチャとメンバーはこのブラウザに保存され、あとでアカウントへ引き継げる。</p>
       <div class="end-btns" :class="{ wait: !sessionReady }">
         <RouterLink class="btn primary big" :to="start.to">{{ start.label }}<Icon name="chevron" /></RouterLink>
-        <template v-if="!isSite && !user">
+        <template v-if="!user">
           <RouterLink v-if="registrationOpen" class="btn" to="/signup">アカウントを作る</RouterLink>
           <RouterLink class="btn" to="/login">ログイン</RouterLink>
         </template>
@@ -126,92 +125,94 @@ const img = (id: string) => ({
 </template>
 
 <style scoped>
-/* 1 画面の高さの割り振り: 上の帯・文・余白を引いた残りを絵に使う */
-.home { --hm-go-h: 72px; --hm-hero-h: calc(100svh - 196px); --hm-sec-h: calc(100svh - 232px);
-  --hm-wide-w: min(calc(100vw - 80px), 848px);
+/* 間隔は 5 段だけ: 8（部品の中）・16（見出し→文→見本）・24（欄と欄）・40（節の上下）・64（締めの節の上下）。節の中は詰め、節どうしは帯で分ける */
+.home { --g1: 8px; --g2: 16px; --g3: 24px; --g4: 40px; --g5: 64px;
+  --hm-go-h: 72px; --hm-hero-h: calc(100svh - 196px); --hm-sec-h: calc(100svh - 232px);
+  --hm-wide-w: min(calc(100vw - 80px), 1120px);
   --hm-fit: min(calc(var(--hm-hero-h) - var(--hm-go-h)), calc((min(100vw, 1280px) - 160px) / 2.29), 520px);
-  width: 100%; max-width: 1280px; margin: 0 auto; padding: max(var(--space-4), env(safe-area-inset-top)) var(--space-6) var(--space-8); display: grid; gap: clamp(48px, 8vw, 120px); }
-.first { display: grid; gap: var(--space-3); }
-.top { display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); min-height: 48px; }
-.brand { display: flex; align-items: center; gap: var(--space-3); font-weight: 800; font-size: var(--text-lg); white-space: nowrap; }
+  width: 100%; max-width: 1280px; margin: 0 auto; padding: 0 var(--g3); display: grid; gap: 0; }
+
+/* 節ごとの背景の帯。背景と薄い灰を交互に、画面の端まで広げる。一番上の節もこの仕組み */
+.band { background: var(--hm-bg); box-shadow: 0 0 0 100vmax var(--hm-bg); clip-path: inset(0 -100vmax); }
+.band.a { --hm-bg: var(--color-background); }
+.band.b { --hm-bg: var(--hm-band); }
+
+.first { display: grid; gap: var(--g2); align-content: start; padding-top: max(var(--g1), env(safe-area-inset-top)); padding-bottom: var(--g3); }
+.top { display: flex; align-items: center; justify-content: space-between; gap: var(--g3); min-height: 48px; }
+.brand { display: flex; align-items: center; gap: var(--g2); font-weight: 800; font-size: var(--text-lg); white-space: nowrap; }
 .mark { width: 32px; height: 32px; flex: none; }
-.links { display: flex; gap: 0 var(--space-4); }
+.links { display: flex; gap: 0 var(--g3); }
 .links a { display: inline-flex; align-items: center; min-height: 44px; font-weight: 700; font-size: var(--text-sm); color: var(--color-foreground); }
 
-.intro { display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); }
+.intro { display: flex; align-items: center; justify-content: space-between; gap: var(--g3); }
 .lead { font-size: var(--text-lg); line-height: 1.6; max-width: 40em; text-wrap: pretty; word-break: auto-phrase; }
 .txt p, .end p { word-break: auto-phrase; }
-.try { flex: none; gap: var(--space-2); padding: 0 var(--space-6); }
+.try { flex: none; gap: var(--g1); padding: 0 var(--g3); }
 
-.hero { display: flex; justify-content: center; align-items: flex-start; gap: clamp(16px, 3vw, 40px); padding: var(--space-4); }
+.hero { display: flex; justify-content: center; align-items: flex-start; gap: clamp(16px, 3vw, 40px); padding: var(--g1) var(--g2); }
 .col { flex: 0 1 auto; min-width: 0; display: grid; }
-.go { padding: var(--space-2) var(--space-4) var(--space-3); }
+.go { padding: var(--g1) var(--g2) var(--g2); }
 .go-btn { width: 100%; min-height: 48px; font-size: var(--text-lg); }
 
 .hm-screen { max-width: 100%; width: fit-content; }
-.sec { display: grid; justify-items: center; align-content: center; gap: var(--space-4); text-align: center; }
-.txt { display: grid; gap: var(--space-2); max-width: 52em; }
-.stage { display: grid; place-items: center; width: min(100%, 880px); }
+.sec { display: grid; justify-items: center; align-content: center; gap: var(--g2); text-align: center; padding-block: var(--g4); }
+.txt { display: grid; gap: var(--g1); max-width: 52em; }
 .txt h2 { font-size: var(--text-xl); }
-.txt p { color: var(--color-muted-foreground); line-height: 1.7; }
+.txt p { color: var(--color-muted-foreground); line-height: 1.6; }
+.stage { display: grid; place-items: center; width: min(100%, 1120px); }
 
-.end { display: grid; gap: var(--space-3); justify-items: center; align-content: center; text-align: center; padding: var(--space-8) var(--space-4); }
+.end { display: grid; gap: var(--g2); justify-items: center; text-align: center; padding-block: var(--g5); }
 .end h2 { font-size: var(--text-xl); }
-.end p { color: var(--color-muted-foreground); max-width: 32em; }
+.end p { color: var(--color-muted-foreground); max-width: 32em; line-height: 1.6; }
 /* 3 つのボタンの左右の端をそろえる: 上は 2 列ぶち抜き、下の 2 つは半分ずつ。下が 1 つだけの時もぶち抜き */
-.end-btns { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-2); width: min(100%, 28rem); }
+.end-btns { display: grid; grid-template-columns: 1fr 1fr; gap: var(--g1); width: min(100%, 28rem); margin-top: var(--g1); }
 .end-btns .btn { width: 100%; }
-.end-btns .big { grid-column: 1 / -1; gap: var(--space-4); padding: 0 var(--space-6); }
+.end-btns .big { grid-column: 1 / -1; gap: var(--g3); padding: 0 var(--g3); }
 .end-btns > .btn:nth-child(2):last-child { grid-column: 1 / -1; }
-/* 2 つが 1 行に入らない幅では縦に積む（3 つとも同じ幅） */
 @media (max-width: 419px) { .end-btns { grid-template-columns: 1fr; } }
 
-.foot { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-4); border-top: 1px solid var(--color-border); padding-top: var(--space-4); }
+.foot { display: flex; flex-wrap: wrap; gap: 0 var(--g3); padding-block: var(--g1); }
 .foot a { display: inline-flex; align-items: center; min-height: 44px; color: var(--color-muted-foreground); }
 .wait { visibility: hidden; }
 .narrow-only { display: none; }
 
-/* 横長の画面: 最初の画面と各節をちょうど 1 画面の高さにして、節の区切りを画面の区切りに合わせる */
+/* 横長の画面とタブレット縦: 最初の画面と各節をちょうど 1 画面の高さにして、節の区切りを画面の区切りに合わせる。締めの節だけ中身の高さ */
 @media (min-width: 600px) and (min-height: 501px) {
-  .home { padding-top: 0; padding-bottom: 0; gap: 0; }
-  .first { min-height: 100svh; align-content: center; padding-top: var(--space-4); box-sizing: border-box; }
-  .sec, .end { min-height: 100svh; box-sizing: border-box; }
+  .first, .sec { min-height: 100svh; box-sizing: border-box; }
 }
-/* 低い横長の画面（スマホの横向きなど）: 1 節 1 画面のまま、文を左・見本を右に並べて見本だけ縮める */
+/* 低い横長の画面（スマホの横向き）: 1 節 1 画面のまま、文を左・見本を右に並べて見本だけ縮める */
 @media (min-width: 600px) and (max-height: 500px) {
-  .first, .sec, .end { min-height: 100svh; box-sizing: border-box; }
-  .home { gap: 0; padding-top: 0; padding-bottom: 0; }
-  .first { padding-top: var(--space-2); }
+  .first, .sec { min-height: 100svh; box-sizing: border-box; }
+  .first { padding-top: var(--g1); padding-bottom: var(--g1); }
   .home { --hm-wide-w: calc(100vw - 96px - 15em); }
-  .sec { grid-template-columns: minmax(0, 1fr) auto; text-align: left; justify-items: stretch; align-items: center; gap: var(--space-6); }
+  .sec { grid-template-columns: minmax(0, 1fr) auto; text-align: left; justify-items: stretch; align-items: center; gap: var(--g3); padding-block: var(--g1); }
   .sec .stage { width: auto; justify-self: end; }
   .txt { max-width: 24em; }
+  .end { padding-block: var(--g4); }
 }
 @media (max-height: 500px) {
   .home { --hm-go-h: 52px; --hm-hero-h: calc(100svh - 178px); --hm-sec-h: calc(100svh - 76px); }
-  .first { gap: var(--space-2); }
+  .first { gap: var(--g1); }
   .top { min-height: 40px; }
   .lead { font-size: var(--text-sm); line-height: 1.5; }
   .try { min-height: 40px; }
-  .hero { padding: var(--space-2); border-radius: 20px; }
-  .go { padding: var(--space-1) var(--space-3) var(--space-2); }
+  .hero { padding: var(--g1); }
+  .go { padding: var(--g1) var(--g2); }
   .go-btn { min-height: 40px; font-size: var(--text-md); }
   .txt h2 { font-size: var(--text-lg); }
-  .txt p { font-size: var(--text-sm); line-height: 1.6; }
+  .txt p { font-size: var(--text-sm); line-height: 1.5; }
 }
-/* 狭い画面（スマホの縦向き）: スマホの幅で撮った絵に替え、縦に並べる。文は絵の上 */
+/* 狭い画面（スマホの縦向き）: スマホの幅で撮った絵に替え、縦に並べる。文は絵の上、見本は画面の幅いっぱい */
 @media (max-width: 599px) {
-  .home { padding-inline: var(--space-4); --hm-sec-h: calc(100svh - 300px); }
+  .home { padding-inline: var(--g2); --hm-sec-h: calc(100svh - 300px); }
   .links .wide-only, .first .wide-only, .sec .wide-only { display: none; }
   .first .narrow-only, .sec .narrow-only { display: block; }
   .intro { flex-direction: column; align-items: stretch; }
   .lead { font-size: var(--text-md); }
-  .hero { flex-direction: column; align-items: stretch; padding: var(--space-3); }
+  .hero { flex-direction: column; align-items: stretch; padding: var(--g1) 0; }
   .hm-screen { width: auto; }
   .stage { width: auto; }
-  .home { gap: 0; padding-bottom: 0; }
-  .sec, .end { padding-block: var(--space-8); }
-  .first { padding-bottom: var(--space-6); }
+  .end { padding-block: var(--g4); }
 }
 @media (min-width: 600px) and (max-width: 899px) { .links .wide-only { display: none; } }
 </style>
