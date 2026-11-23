@@ -3,6 +3,7 @@ FastAPI application entry point.
 """
 import asyncio
 import logging
+import os
 from fastapi import Depends, FastAPI, Request, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
@@ -14,7 +15,7 @@ from sqlalchemy.exc import TimeoutError as SATimeoutError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
-from app.database import get_db, init_db
+from app.database import get_db, init_db, pool_capacity_warning
 from app.middleware.rate_limit import RateLimitMiddleware  # Login rate limiting
 
 # Configure logging
@@ -76,6 +77,15 @@ async def lifespan(app: FastAPI):
     """Application lifespan events."""
     # Startup
     logger.info("Starting up...")
+    workers = int(getattr(settings, "WEB_CONCURRENCY", os.getenv("WEB_CONCURRENCY", "1")))
+    warning = pool_capacity_warning(
+        pool_size=settings.DB_POOL_SIZE,
+        max_overflow=settings.DB_MAX_OVERFLOW,
+        workers=workers,
+        max_connections=settings.DB_MAX_CONNECTIONS,
+    )
+    if warning:
+        logger.warning(warning)
     # Database tables will be created by Alembic migrations
     # サイト管理で入れた秘密の設定（Discord のトークンなど）を読み、数秒おきに読み直す
     from app.services import site_secrets
@@ -156,7 +166,7 @@ async def validation_exception_handler(request: Request, exc: RequestValidationE
 
 @app.exception_handler(SATimeoutError)
 async def pool_timeout_handler(request: Request, exc: SATimeoutError):
-    """DB の接続の枠が尽きた（#169）。接続を取る前なので、この要求では何も書いていない。少し待ってもう一度、と返す。"""
+    """依存関係の接続取得で DB の接続の枠が尽きた場合（#169）に、503 と再試行案内を返す。"""
     logger.warning("DB pool exhausted: %s %s", request.method, request.url.path)
     return JSONResponse(
         status_code=status.HTTP_503_SERVICE_UNAVAILABLE,

@@ -26,6 +26,25 @@ engine = create_async_engine(settings.DATABASE_URL, **engine_kwargs(settings.DAT
 _IDLE_PING_SECONDS = 60
 
 
+def pool_capacity_warning(
+    *,
+    pool_size: int,
+    max_overflow: int,
+    workers: int,
+    max_connections: int,
+) -> str | None:
+    """worker 数と pool の合計が、PostgreSQL の接続余裕を超えるなら警告文を返す。"""
+    capacity = (pool_size + max_overflow) * workers
+    headroom = max_connections - 10
+    if capacity <= headroom:
+        return None
+    return (
+        f"DB pool capacity is {capacity}, exceeding max_connections headroom {headroom} "
+        f"(max_connections={max_connections}). Reduce WEB_CONCURRENCY, "
+        "DB_POOL_SIZE, or DB_MAX_OVERFLOW."
+    )
+
+
 @event.listens_for(engine.sync_engine, "checkin")
 def _remember_checkin(dbapi_connection, connection_record):
     connection_record.info["last_checkin"] = time.monotonic()
