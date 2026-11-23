@@ -2,9 +2,10 @@
 .hm {
   --hm-sh: 0 1px 2px rgb(15 15 20 / .05), 0 30px 60px -24px rgb(15 15 20 / .28);
   --hm-face: color-mix(in oklab, var(--color-primary) 5%, var(--color-background));
+  --hm-band: color-mix(in oklab, var(--color-foreground) 4%, var(--color-background));
 }
 @media (prefers-color-scheme: dark) {
-  .hm { --hm-sh: 0 1px 2px rgb(0 0 0 / .5), 0 30px 60px -24px rgb(0 0 0 / .85); --hm-face: color-mix(in oklab, var(--color-primary) 6%, var(--color-background)); }
+  .hm { --hm-sh: 0 1px 2px rgb(0 0 0 / .5), 0 30px 60px -24px rgb(0 0 0 / .85); --hm-face: color-mix(in oklab, var(--color-primary) 6%, var(--color-background)); --hm-band: color-mix(in oklab, var(--color-foreground) 6%, var(--color-background)); }
 }
 .hm-screen { background: var(--color-card); border: 1px solid var(--color-border); border-radius: 20px; overflow: hidden; box-shadow: var(--hm-sh); }
 /* 画面の上に置く番号つきの注釈。位置は画像に対する % */
