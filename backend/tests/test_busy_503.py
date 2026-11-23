@@ -16,8 +16,25 @@ def test_pool_settings_come_from_config(monkeypatch):
     kw = engine_kwargs("postgresql+asyncpg://u:p@db/x")
     assert (kw["pool_size"], kw["max_overflow"], kw["pool_timeout"]) == (7, 3, 2.5)
     assert "pool_size" not in engine_kwargs("sqlite+aiosqlite:///:memory:")
-    # 既定: 4 worker ×（10＋10）= 80 本で postgres の既定 100 を超えない
-    assert 4 * (settings.__class__.model_fields["DB_POOL_SIZE"].default + settings.__class__.model_fields["DB_MAX_OVERFLOW"].default) <= 100
+
+
+def test_pool_defaults_fit_50_concurrent_and_short_wait():
+    f = settings.__class__.model_fields
+    assert f["DB_POOL_SIZE"].default + f["DB_MAX_OVERFLOW"].default >= 50
+    assert f["DB_POOL_TIMEOUT"].default < 10
+
+
+def test_pool_budget_warning(monkeypatch):
+    from app.database import pool_budget_warning
+    monkeypatch.setattr(settings, "DB_POOL_SIZE", 10)
+    monkeypatch.setattr(settings, "DB_MAX_OVERFLOW", 10)
+    monkeypatch.setattr(settings, "POSTGRES_MAX_CONNECTIONS", 100)
+    assert pool_budget_warning(4) is None          # 80 <= 90
+    assert "exceeds 90" in pool_budget_warning(5)  # 100 > 90
+    monkeypatch.setenv("WEB_CONCURRENCY", "5")
+    assert pool_budget_warning() is not None
+    monkeypatch.setenv("WEB_CONCURRENCY", "1")
+    assert pool_budget_warning() is None
 
 
 async def test_pool_exhausted_is_503_and_writes_nothing(client, test_user_token, test_project, test_target, db_session):
