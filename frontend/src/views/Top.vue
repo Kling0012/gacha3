@@ -32,13 +32,20 @@ const alt = {
 }
 // 回す画面の注釈。位置は切り出した画像に対する %
 const notesIn = [{ n: 1, t: '名前を入れる', s: { top: '25%', right: '4%' } }, { n: 2, t: '1 万連も 1 回で', s: { top: '73%', left: '5%' } }]
-const notesOut = [{ n: 3, t: '景品ごとにまとまる', s: { top: '33%', left: '36%' } }, { n: 4, t: 'リンクを送るだけ', s: { top: '96%', right: '4%' } }]
+const notesOut = [{ n: 3, t: '景品ごとにまとまる', s: { top: '26.5%', left: '36%' } }, { n: 4, t: 'リンクを送るだけ', s: { top: '96%', right: '4%' } }]
 const secs = [
   { id: 'pity', h: '天井', p: ['確定枠・n 連ごと・累計回数・累計 pt の 4 種類から選べます。', '景品を指定する型と、好きな景品を選べる交換型があります。'] },
   { id: 'people', h: 'メンバーの名簿', p: ['いくつものプロジェクトの参加者を、1 つの名簿で管理できます。', '空白や全角半角の違う名前も、検索で見つかります。'] },
   { id: 'receive', h: '受け取りページ', p: ['参加者は短いリンクを開くだけで、当たった景品を保存できます。', 'ログインは任意です。複数のリンクを 1 つのページにまとめられます。'] },
   { id: 'discord', h: 'Discord の送り先', p: ['メンバーと個人チャンネルを紐づけると、抽選結果が自動で届きます。', '1 人ずつ送る手間がいりません。複数のサーバーに対応しています。'] },
 ] as const
+// 初めて読んだ人が止まった言葉。ガイドの文と同じ意味で、短い普通の文にする
+const words = [
+  { w: 'pt', t: 'ガチャごとに決めた 1 回の値段を連数に掛けて、メンバーが使った分を自動で記録します。' },
+  { w: 'コンプ', t: '当たりの景品を 1 個ずつ、全部まとめて引く方法です。' },
+  { w: '個別にもらった物', t: '受け取りページで、抽選で当たった景品と並びます。配信者がメンバーに直接渡した景品です。' },
+  ...(isSite ? [] : [{ w: 'お試しのデータ', t: '登録なしで作ったガチャとメンバーは、このブラウザの中だけに保存されます。アカウントを作ると引き継げます。' }]),
+]
 const img = (id: string) => ({
   wide: { name: id, ...(S as Record<string, { w: number; h: number }>)[id] },
   narrow: { name: `${id}-sp`, ...(S as Record<string, { w: number; h: number }>)[`${id}Sp`] },
@@ -100,9 +107,14 @@ const img = (id: string) => ({
       </div>
     </section>
 
+    <dl class="words" aria-label="言葉の意味">
+      <div v-for="x in words" :key="x.w"><dt>{{ x.w }}</dt><dd>{{ x.t }}</dd></div>
+    </dl>
+
     <section class="end" aria-labelledby="h-end">
       <h2 id="h-end">はじめる</h2>
-      <p>アカウントなしで、すぐにガチャを作って抽選できます。作ったガチャとメンバーは、あとでアカウントへ引き継げます。</p>
+      <p v-if="isSite">使い方ガイドに、ガチャを作ってから景品を渡すまでの流れを順にまとめています。</p>
+      <p v-else>アカウントなしで、すぐにガチャを作って抽選できます。作ったガチャとメンバーは、あとでアカウントへ引き継げます。</p>
       <div class="end-btns" :class="{ wait: !sessionReady }">
         <RouterLink class="btn primary big" :to="start.to">{{ start.label }}<Icon name="chevron" /></RouterLink>
         <template v-if="!isSite && !user">
@@ -152,6 +164,9 @@ const img = (id: string) => ({
 .txt h2 { font-size: var(--text-xl); }
 .txt p { color: var(--color-muted-foreground); line-height: 1.7; }
 
+.words { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr)); gap: var(--space-4) var(--space-6); margin: 0; }
+.words dt { font-weight: 700; font-size: var(--text-sm); }
+.words dd { margin: var(--space-1) 0 0; font-size: var(--text-sm); line-height: 1.7; color: var(--color-muted-foreground); word-break: auto-phrase; }
 .end { display: grid; gap: var(--space-3); justify-items: center; text-align: center; padding: var(--space-8) var(--space-4); border-radius: 32px; background: var(--hm-face); }
 .end h2 { font-size: var(--text-xl); }
 .end p { color: var(--color-muted-foreground); max-width: 32em; }
