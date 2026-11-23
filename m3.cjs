@@ -1,0 +1,5 @@
+const { chromium } = require('playwright')
+;(async () => { const b = await chromium.launch(); const p = await (await b.newContext({ viewport:{width:844,height:390}, isMobile:true, hasTouch:true })).newPage()
+ await p.goto('http://127.0.0.1:4456/#/'); await p.waitForSelector('main.home'); await p.waitForTimeout(1000)
+ console.log(JSON.stringify(await p.evaluate(()=>{const e=document.querySelector('section.sec');const out=[];for(const k of [e,...e.querySelectorAll('*')]){if(!k.offsetParent)continue;const r=k.getBoundingClientRect();out.push([k.tagName+'.'+String(k.className.baseVal??k.className).slice(0,14),Math.round(r.top),Math.round(r.bottom),Math.round(r.width)])}return out})))
+ await b.close() })()

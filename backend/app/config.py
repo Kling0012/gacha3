@@ -24,10 +24,12 @@ class Settings(BaseSettings):
     # Database
     DATABASE_URL: str = "postgresql+asyncpg://postgres:postgres@localhost:5432/gacha3"
     # 接続の枠（1 プロセスあたり。worker 数は uvicorn の WEB_CONCURRENCY）。
-    # 既定 worker 4 ×（10＋10）= 80 本で postgres の既定 max_connections 100 を超えない。50 人同時でも 1 人 1 本。
-    DB_POOL_SIZE: int = 10
-    DB_MAX_OVERFLOW: int = 10
-    DB_POOL_TIMEOUT: float = 10.0  # 枠が空くのを待つ秒数。過ぎたら 503＋Retry-After
+    # 既定は worker 1 本で 50 人同時（1 人 1 本）に足りる 30＋20 = 50 本。worker を増やすなら .env で枠を減らす
+    # （worker 数 × 枠が POSTGRES_MAX_CONNECTIONS − 10 を超えると起動時に警告を出す）。
+    DB_POOL_SIZE: int = 30
+    DB_MAX_OVERFLOW: int = 20
+    DB_POOL_TIMEOUT: float = 5.0  # 枠が空くのを待つ秒数。過ぎたら 503＋Retry-After
+    POSTGRES_MAX_CONNECTIONS: int = 100  # 警告の計算にだけ使う。postgres の設定値に合わせる
 
     # JWT
     SECRET_KEY: str = "your-secret-key-change-in-production"

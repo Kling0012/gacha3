@@ -76,6 +76,10 @@ async def lifespan(app: FastAPI):
     """Application lifespan events."""
     # Startup
     logger.info("Starting up...")
+    from app.database import pool_budget_warning
+    _warn = pool_budget_warning()
+    if _warn:
+        logger.warning(_warn)
     # Database tables will be created by Alembic migrations
     # サイト管理で入れた秘密の設定（Discord のトークンなど）を読み、数秒おきに読み直す
     from app.services import site_secrets
