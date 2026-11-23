@@ -45,5 +45,5 @@ EXPOSE 8000
 # Run the application via entrypoint (fixes volume ownership, then drops to appuser)
 ENTRYPOINT ["/app/entrypoint.sh"]
 # worker 数は WEB_CONCURRENCY（uvicorn が読む）。接続の枠は DB_POOL_SIZE・DB_MAX_OVERFLOW・DB_POOL_TIMEOUT
-ENV WEB_CONCURRENCY=4
+ENV WEB_CONCURRENCY=1
 CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
