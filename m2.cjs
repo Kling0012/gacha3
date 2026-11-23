@@ -1,0 +1,8 @@
+const { chromium } = require('playwright')
+;(async () => { const b = await chromium.launch()
+ for (const [w,h] of [[1280,720],[1440,900],[844,390]]) { const p = await (await b.newContext({ viewport:{width:w,height:h}, isMobile:h<500, hasTouch:h<500 })).newPage()
+  await p.goto('http://127.0.0.1:4456/#/'); await p.waitForSelector('main.home'); await p.waitForTimeout(1200)
+  const a = await p.evaluate(()=>[...document.querySelectorAll('.hero .hm-shot')].filter(e=>e.offsetParent).map(e=>{const r=e.getBoundingClientRect(),i=e.querySelector('img').getBoundingClientRect();return [Math.round(r.width),Math.round(r.height),Math.round(i.width),Math.round(i.height)]}))
+  const fb = await p.evaluate(()=>Math.round(Math.max(...[...document.querySelectorAll('.first *')].filter(e=>e.offsetParent).map(e=>e.getBoundingClientRect().bottom))))
+  console.log(w+'x'+h, JSON.stringify(a), 'firstBottom', fb)
+  await p.close() } await b.close() })()

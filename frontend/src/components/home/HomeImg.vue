@@ -16,5 +16,5 @@ const avif = (theme: string) => `${src(theme, props.w)} ${props.w}w, ${src(theme
 </template>
 
 <style scoped>
-picture, img { display: block; width: 100%; height: auto; }
+picture, img { display: block; width: 100%; height: 100%; object-fit: cover; }
 </style>
