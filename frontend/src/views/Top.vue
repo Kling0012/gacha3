@@ -20,8 +20,7 @@ const start = computed(() => isSite ? { to: '/guide', label: '使い方ガイド
 const HERO = 'var(--hm-hero-h)'
 const SEC = 'var(--hm-sec-h)'
 // 最初の画面で横に 2 つ並べる所と、節の画面の幅の上限（本文の最大幅 1280 から余白と文の欄を引く）
-const HALF = 'calc((min(100vw, 1280px) - 144px) / 2)'
-const WIDE = 'calc((min(100vw, 1280px) - 48px) * .62)'
+const WIDE = 'var(--hm-wide-w)'
 const alt = {
   in: '回す画面の入力。メンバーにみるく姫、連数に 10000 と入れたところ',
   out: '10000 連の結果。景品ごとの個数にまとまり、受け取りリンクが出ている',
@@ -47,7 +46,7 @@ const img = (id: string) => ({
 
 <template>
   <main id="main" class="hm home" tabindex="-1">
-    <div class="first">
+    <div class="first band a">
       <header class="top">
         <h1 class="brand"><svg class="mark" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="var(--color-primary)" /><path d="M8 13h16v11H8zM6 9h20v4H6zM16 9v15" fill="none" stroke="var(--color-on-primary)" stroke-width="2.5" stroke-linejoin="round" /></svg><span translate="no">ガチャボックス</span></h1>
         <nav class="links" aria-label="ホーム">
@@ -67,7 +66,7 @@ const img = (id: string) => ({
       <section class="hero" aria-label="回す">
         <div class="col">
           <div class="hm-screen">
-            <Shot class="wide-only" name="run-in" :max-w="HALF" :w="S.runIn.w" :h="S.runIn.h" :alt="alt.in" :max-h="`calc(${HERO} - var(--hm-go-h))`" sizes="(min-width: 600px) 46vw, 92vw" eager>
+            <Shot class="wide-only" name="run-in" max-w="100vw" fit-h="var(--hm-fit)" :w="S.runIn.w" :h="S.runIn.h" :alt="alt.in" :max-h="HERO" sizes="(min-width: 600px) 46vw, 92vw" eager>
               <ol class="hm-notes"><li v-for="x in notesIn" :key="x.n" class="hm-note" :style="x.s"><b>{{ x.n }}</b>{{ x.t }}</li></ol>
             </Shot>
             <Shot class="narrow-only" name="run-sp-in" :w="S.runSpIn.w" :h="S.runSpIn.h" :alt="alt.in" max-h="9999px" sizes="92vw" eager>
@@ -78,7 +77,7 @@ const img = (id: string) => ({
         </div>
         <div class="col">
           <div class="hm-screen">
-            <Shot class="wide-only" name="run-out" :max-w="HALF" :w="S.runOut.w" :h="S.runOut.h" :alt="alt.out" :max-h="HERO" sizes="(min-width: 600px) 46vw, 92vw" eager>
+            <Shot class="wide-only" name="run-out" max-w="100vw" fit-h="var(--hm-fit)" :w="S.runOut.w" :h="S.runOut.h" :alt="alt.out" :max-h="HERO" sizes="(min-width: 600px) 46vw, 92vw" eager>
               <ol class="hm-notes" start="3"><li v-for="x in notesOut" :key="x.n" class="hm-note" :style="x.s"><b>{{ x.n }}</b>{{ x.t }}</li></ol>
             </Shot>
             <Shot class="narrow-only" name="run-sp-out" :w="S.runSpOut.w" :h="S.runSpOut.h" :alt="alt.out" max-h="9999px" sizes="92vw">
@@ -89,18 +88,20 @@ const img = (id: string) => ({
       </section>
     </div>
 
-    <section v-for="(x, i) in secs" :key="x.id" class="sec" :class="{ flip: i % 2 }" :aria-labelledby="`h-${x.id}`">
+    <section v-for="(x, i) in secs" :key="x.id" class="sec band" :class="i % 2 ? 'a' : 'b'" :aria-labelledby="`h-${x.id}`">
       <div class="txt">
         <h2 :id="`h-${x.id}`">{{ x.h }}</h2>
         <p v-for="t in x.p" :key="t">{{ t }}</p>
       </div>
-      <div class="hm-screen pic">
-        <Shot class="wide-only" :name="img(x.id).wide.name" :w="img(x.id).wide.w" :h="img(x.id).wide.h" :alt="alt[x.id]" :max-h="SEC" :max-w="WIDE" sizes="(min-width: 1100px) 760px, 62vw" />
-        <Shot class="narrow-only" :name="img(x.id).narrow.name" :w="img(x.id).narrow.w" :h="img(x.id).narrow.h" :alt="alt[x.id]" :max-h="SEC" sizes="92vw" />
+      <div class="stage">
+        <div class="hm-screen pic">
+          <Shot class="wide-only" :name="img(x.id).wide.name" :w="img(x.id).wide.w" :h="img(x.id).wide.h" :alt="alt[x.id]" :max-h="SEC" :max-w="WIDE" :up="1.45" sizes="(min-width: 1100px) 848px, 80vw" />
+          <Shot class="narrow-only" :name="img(x.id).narrow.name" :w="img(x.id).narrow.w" :h="img(x.id).narrow.h" :alt="alt[x.id]" max-h="9999px" max-w="calc(100vw - 56px)" sizes="92vw" />
+        </div>
       </div>
     </section>
 
-    <section class="end" aria-labelledby="h-end">
+    <section class="end band b" aria-labelledby="h-end">
       <h2 id="h-end">はじめる</h2>
       <p v-if="isSite">使い方ガイドに、ガチャを作ってから景品を渡すまでの流れを順にまとめている。</p>
       <p v-else>アカウントなしで、すぐにガチャを作って抽選できる。作ったガチャとメンバーはこのブラウザに保存され、あとでアカウントへ引き継げる。</p>
@@ -126,7 +127,9 @@ const img = (id: string) => ({
 
 <style scoped>
 /* 1 画面の高さの割り振り: 上の帯・文・余白を引いた残りを絵に使う */
-.home { --hm-go-h: 72px; --hm-hero-h: calc(100svh - 196px); --hm-sec-h: calc(100svh - 96px);
+.home { --hm-go-h: 72px; --hm-hero-h: calc(100svh - 196px); --hm-sec-h: calc(100svh - 232px);
+  --hm-wide-w: min(calc(100vw - 80px), 848px);
+  --hm-fit: min(calc(var(--hm-hero-h) - var(--hm-go-h)), calc((min(100vw, 1280px) - 160px) / 2.29), 520px);
   width: 100%; max-width: 1280px; margin: 0 auto; padding: max(var(--space-4), env(safe-area-inset-top)) var(--space-6) var(--space-8); display: grid; gap: clamp(48px, 8vw, 120px); }
 .first { display: grid; gap: var(--space-3); }
 .top { display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); min-height: 48px; }
@@ -140,20 +143,19 @@ const img = (id: string) => ({
 .txt p, .end p { word-break: auto-phrase; }
 .try { flex: none; gap: var(--space-2); padding: 0 var(--space-6); }
 
-.hero { display: flex; justify-content: center; align-items: flex-start; gap: clamp(16px, 3vw, 40px); padding: var(--space-4); border-radius: 32px; background: var(--hm-face); }
+.hero { display: flex; justify-content: center; align-items: flex-start; gap: clamp(16px, 3vw, 40px); padding: var(--space-4); }
 .col { flex: 0 1 auto; min-width: 0; display: grid; }
 .go { padding: var(--space-2) var(--space-4) var(--space-3); }
 .go-btn { width: 100%; min-height: 48px; font-size: var(--text-lg); }
 
 .hm-screen { max-width: 100%; width: fit-content; }
-.sec { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: clamp(24px, 4vw, 56px); }
-.sec.flip { grid-template-columns: auto minmax(0, 1fr); }
-.sec.flip .txt { order: 2; }
-.txt { display: grid; gap: var(--space-2); max-width: 24em; }
+.sec { display: grid; justify-items: center; align-content: center; gap: var(--space-4); text-align: center; }
+.txt { display: grid; gap: var(--space-2); max-width: 52em; }
+.stage { display: grid; place-items: center; width: min(100%, 880px); }
 .txt h2 { font-size: var(--text-xl); }
 .txt p { color: var(--color-muted-foreground); line-height: 1.7; }
 
-.end { display: grid; gap: var(--space-3); justify-items: center; text-align: center; padding: var(--space-8) var(--space-4); border-radius: 32px; background: var(--hm-face); }
+.end { display: grid; gap: var(--space-3); justify-items: center; align-content: center; text-align: center; padding: var(--space-8) var(--space-4); }
 .end h2 { font-size: var(--text-xl); }
 .end p { color: var(--color-muted-foreground); max-width: 32em; }
 /* 3 つのボタンの左右の端をそろえる: 上は 2 列ぶち抜き、下の 2 つは半分ずつ。下が 1 つだけの時もぶち抜き */
@@ -169,9 +171,24 @@ const img = (id: string) => ({
 .wait { visibility: hidden; }
 .narrow-only { display: none; }
 
-/* 低い横長の画面（スマホの横向きなど）: 上の帯と余白を詰めて、絵に高さを回す */
+/* 横長の画面: 最初の画面と各節をちょうど 1 画面の高さにして、節の区切りを画面の区切りに合わせる */
+@media (min-width: 600px) and (min-height: 501px) {
+  .home { padding-top: 0; padding-bottom: 0; gap: 0; }
+  .first { min-height: 100svh; align-content: center; padding-top: var(--space-4); box-sizing: border-box; }
+  .sec, .end { min-height: 100svh; box-sizing: border-box; }
+}
+/* 低い横長の画面（スマホの横向きなど）: 1 節 1 画面のまま、文を左・見本を右に並べて見本だけ縮める */
+@media (min-width: 600px) and (max-height: 500px) {
+  .first, .sec, .end { min-height: 100svh; box-sizing: border-box; }
+  .home { gap: 0; padding-top: 0; padding-bottom: 0; }
+  .first { padding-top: var(--space-2); }
+  .home { --hm-wide-w: calc(100vw - 96px - 15em); }
+  .sec { grid-template-columns: minmax(0, 1fr) auto; text-align: left; justify-items: stretch; align-items: center; gap: var(--space-6); }
+  .sec .stage { width: auto; justify-self: end; }
+  .txt { max-width: 24em; }
+}
 @media (max-height: 500px) {
-  .home { --hm-go-h: 52px; --hm-hero-h: calc(100svh - 150px); --hm-sec-h: calc(100svh - 48px); padding-top: var(--space-2); }
+  .home { --hm-go-h: 52px; --hm-hero-h: calc(100svh - 178px); --hm-sec-h: calc(100svh - 76px); }
   .first { gap: var(--space-2); }
   .top { min-height: 40px; }
   .lead { font-size: var(--text-sm); line-height: 1.5; }
@@ -184,15 +201,17 @@ const img = (id: string) => ({
 }
 /* 狭い画面（スマホの縦向き）: スマホの幅で撮った絵に替え、縦に並べる。文は絵の上 */
 @media (max-width: 599px) {
-  .home { padding-inline: var(--space-4); --hm-sec-h: calc(100svh - 230px); }
+  .home { padding-inline: var(--space-4); --hm-sec-h: calc(100svh - 300px); }
   .links .wide-only, .first .wide-only, .sec .wide-only { display: none; }
   .first .narrow-only, .sec .narrow-only { display: block; }
   .intro { flex-direction: column; align-items: stretch; }
   .lead { font-size: var(--text-md); }
   .hero { flex-direction: column; align-items: stretch; padding: var(--space-3); }
   .hm-screen { width: auto; }
-  .sec, .sec.flip { grid-template-columns: 1fr; }
-  .sec.flip .txt { order: 0; }
+  .stage { width: auto; }
+  .home { gap: 0; padding-bottom: 0; }
+  .sec, .end { padding-block: var(--space-8); }
+  .first { padding-bottom: var(--space-6); }
 }
 @media (min-width: 600px) and (max-width: 899px) { .links .wide-only { display: none; } }
 </style>
