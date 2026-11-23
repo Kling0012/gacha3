@@ -1,6 +1,7 @@
 """
 Database connection and session management.
 """
+import os
 import time
 
 from sqlalchemy import event, exc
@@ -19,6 +20,20 @@ def engine_kwargs(url: str) -> dict:
     if not url.startswith("sqlite"):
         kw.update(pool_size=settings.DB_POOL_SIZE, max_overflow=settings.DB_MAX_OVERFLOW, pool_timeout=settings.DB_POOL_TIMEOUT)
     return kw
+
+
+def pool_budget_warning(workers: int | None = None) -> str | None:
+    """worker 数 × 枠が postgres の max_connections から 10 本を引いた数を超えるなら警告の文を返す。"""
+    if workers is None:
+        try:
+            workers = max(1, int(os.environ.get("WEB_CONCURRENCY", "1")))
+        except ValueError:
+            workers = 1
+    per = settings.DB_POOL_SIZE + settings.DB_MAX_OVERFLOW
+    limit = settings.POSTGRES_MAX_CONNECTIONS - 10
+    if workers * per > limit:
+        return f"DB pool budget: {workers} workers x {per} connections = {workers * per} exceeds {limit} (POSTGRES_MAX_CONNECTIONS - 10); lower DB_POOL_SIZE/DB_MAX_OVERFLOW or WEB_CONCURRENCY"
+    return None
 
 
 engine = create_async_engine(settings.DATABASE_URL, **engine_kwargs(settings.DATABASE_URL))
