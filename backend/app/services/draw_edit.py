@@ -367,9 +367,13 @@ async def detail(db: AsyncSession, pid: int, ref: str) -> dict:
     from app.services import discord_bot
     can_resend = False
     if discord_bot.enabled() and t is not None and t.listener_id:
-        from app.models.listener import Listener
-        lis = await db.get(Listener, t.listener_id)
-        can_resend = bool(lis and lis.discord_channel_id)
+        from app.models.project import Project
+        from app.models.user import User
+        from app.services import discord_guilds
+        p = await db.get(Project, t.project_id)
+        u = await db.get(User, p.created_by) if p is not None else None
+        gid = await discord_guilds.send_guild(db, p, u) if u is not None else None
+        can_resend = await discord_guilds.channel_of(db, t.listener_id, gid) is not None
     at = draw.created_at if draw is not None else roll.rolled_at
     return {
         "ref": f"d{draw.id}" if draw is not None else f"r{roll.id}",

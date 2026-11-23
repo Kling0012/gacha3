@@ -21,3 +21,19 @@ class DiscordGuild(Base):
     # チャンネルを選ぶときに表示するカテゴリ。null = 全部（今まで通り）、"none" = カテゴリなしのチャンネル
     visible_category_ids = Column(JSON, nullable=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+
+class ListenerDiscordChannel(Base):
+    """メンバーの送り先をサーバーごとに 1 つ（2026-11-23 利用者 案 A）。メンバー × サーバーで 1 行。
+    どのサーバーに送るかはプロジェクトが選ぶ（projects.discord_send_guild_id）。
+    listeners.discord_channel_id・discord_guild_id は前の形（1 つだけ）。消さずに残し、down で書き戻す。"""
+    __tablename__ = "listener_discord_channels"
+    __table_args__ = (UniqueConstraint("listener_id", "guild_id", name="uq_listener_discord_channels_listener_guild"),)
+
+    id = Column(Integer, primary_key=True)
+    listener_id = Column(Integer, ForeignKey("listeners.id", ondelete="CASCADE"), nullable=False, index=True)
+    guild_id = Column(String(32), nullable=False)
+    channel_id = Column(String(32), nullable=False)
+    last_sent_at = Column(DateTime(timezone=True), nullable=True)
+    last_error = Column(String(200), nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)

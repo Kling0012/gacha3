@@ -154,7 +154,14 @@ async def test_other_project_and_resend(client, db_session, test_user_token, tes
     from app.models.target import Target
     t = await db_session.get(Target, tid)
     lis = await db_session.get(Listener, t.listener_id)
-    lis.discord_channel_id = "123"
+    # 送り先はメンバー × サーバー、送るサーバーはプロジェクトが選ぶ（2026-11-23 案 A）
+    from app.models.discord_guild import DiscordGuild, ListenerDiscordChannel
+    from app.models.project import Project
+    db_session.add(DiscordGuild(owner_id=lis.owner_id, guild_id="9"))
+    db_session.add(ListenerDiscordChannel(listener_id=lis.id, guild_id="9", channel_id="123"))
+    await db_session.commit()
+    assert (await client.post(f"/api/projects/{pid}/draws/{ref}/resend", headers=h)).status_code == 409  # サーバーを選んでいない
+    (await db_session.get(Project, pid)).discord_send_guild_id = "9"
     await db_session.commit()
     sent = []
 

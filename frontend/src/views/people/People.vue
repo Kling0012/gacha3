@@ -3,8 +3,7 @@
 import { computed, onMounted, ref } from 'vue'
 import Icon from '../../components/Icon.vue'
 import LoadError from '../../components/account/LoadError.vue'
-import DiscordPick from '../../components/account/DiscordPick.vue'
-import { api, type DiscordForTarget, type DiscordState, type Person } from '../../api/index.ts'
+import { api, type Person } from '../../api/index.ts'
 import { nameKey, sameName, searchNames } from '../../domain/names.ts'
 import { errText, num } from '../../components/account/util.ts'
 import { fromLocalInput, localInput, shortText } from '../../domain/ptEntries.ts'
@@ -31,21 +30,15 @@ onMounted(load)
 const newName = ref('')
 const addErr = ref('')
 const adding = ref(false)
-const dstate = ref<DiscordState | null>(null)
-const dpick = ref<DiscordForTarget | null>(null)
-const bot = computed(() => !!dstate.value?.enabled && !!dstate.value.guild)
-api.discordState().then((d) => (dstate.value = d)).catch(() => (dstate.value = null))
 const samePerson = computed(() => (nameKey(newName.value) ? sameName(people.value ?? [], newName.value) : null))
 async function add() {
   addErr.value = ''
   if (!nameKey(newName.value)) { addErr.value = '名前を入れてください'; return }
   if (samePerson.value) { addErr.value = `「${samePerson.value.name}」と同じ名前のメンバーがいます`; return }
-  const d = bot.value ? dpick.value : null
-  if (d && 'channel_id' in d && !d.channel_id) { addErr.value = '送り先のチャンネルを選んでください'; return }
   adding.value = true
   try {
-    const p = await api.createPerson(newName.value, d)
-    people.value = [p, ...(people.value ?? [])]; newName.value = ''; dpick.value = null
+    const p = await api.createPerson(newName.value)
+    people.value = [p, ...(people.value ?? [])]; newName.value = ''
     toast(`${p.name} を追加しました`)
   } catch (e) { addErr.value = errText(e, '追加できませんでした') } finally { adding.value = false }
 }
@@ -107,7 +100,6 @@ async function restore(p: Person) {
         </label>
         <button class="btn" type="submit" :disabled="adding">追加</button>
       </form>
-      <DiscordPick v-if="bot" v-model="dpick" class="dp" :can-create="!!dstate?.can_create" :name="newName" />
       <p id="add-err" class="err" role="alert"><template v-if="addErr"><Icon name="alert" size="sm" />{{ addErr }}<RouterLink v-if="samePerson" class="open" :to="`/listeners/${samePerson.id}`">{{ samePerson.name }} を開く</RouterLink></template></p>
       <details class="fold bulk">
         <summary>pt をまとめて登録</summary>
@@ -153,7 +145,6 @@ async function restore(p: Person) {
 .tools { display: flex; gap: var(--space-3); align-items: end; }
 .sort { flex: none; width: 128px; }
 .add { display: flex; gap: var(--space-2); align-items: flex-end; margin-top: var(--space-3); }
-.dp { margin-top: var(--space-2); }
 .bulk { margin-bottom: var(--space-3); border-radius: var(--radius-lg); }
 .bulk .at { flex: none; }
 .bulk-out { display: grid; gap: var(--space-1); margin: 0; padding: 0; list-style: none; overflow-wrap: anywhere; }

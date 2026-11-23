@@ -2,6 +2,7 @@
 // サーバーとデモの形の違い（天井の決まり・コンプ/配ポスの名前・状態・名前だけの景品）はここで吸収する。
 import type { Bundle, Workspace } from '../domain/types.ts'
 import { chunkPlan, retryable, type Session } from '../domain/chunks.ts'
+import { retryAfterOf } from '../domain/rollRetry.ts'
 import { tagsForServer } from '../domain/tags.ts'
 import {
   ApiError, type Api, type AuthUser, type DLPage, type DLTagColor, type FileItem, type GachaPrize, type GachaSet, type GachaSetPatch,
@@ -43,7 +44,7 @@ async function req<T>(method: string, path: string, body?: unknown, opts: { raw?
   if (!r.ok) {
     let b: unknown = null
     try { b = await r.json() } catch { /* 本文なし */ }
-    throw new ApiError(r.status, message(r.status, b))
+    throw new ApiError(r.status, message(r.status, b), retryAfterOf(r.headers.get('Retry-After')))
   }
   if (opts.raw) return r as unknown as T
   if (r.status === 204) return undefined as T
@@ -366,9 +367,12 @@ export const http: Api = {
   async saveDiscordSettings(body) { await req('PUT', '/api/discord/settings', body) },
   async discordUnlinkGuild(gid) { await del(`/api/discord/guilds/${encodeURIComponent(gid)}`) },
   async saveDiscordPrefs(body) { await req('PUT', '/api/discord/preferences', body) },
-  async discordMembers() { return (await get<{ items: import('./types.ts').DiscordMember[] }>('/api/discord/members')).items },
-  async setMemberChannel(lid, discord) { await req('PUT', `/api/discord/members/${lid}`, { discord }) },
-  testMember: (lid) => post(`/api/discord/members/${lid}/test`),
+  async discordMembers(gid) { return (await get<{ items: import('./types.ts').DiscordMember[] }>(`/api/discord/members${gid ? `?guild_id=${encodeURIComponent(gid)}` : ''}`)).items },
+  async setMemberChannel(lid, discord, gid) { await req('PUT', `/api/discord/members/${lid}${gid ? `?guild_id=${encodeURIComponent(gid)}` : ''}`, { discord }) },
+  testMember: (lid, gid) => post(`/api/discord/members/${lid}/test${gid ? `?guild_id=${encodeURIComponent(gid)}` : ''}`),
+  async discordProjects() { return (await get<{ items: import('./types.ts').DiscordProjectGuild[] }>('/api/discord/projects')).items },
+  async projectDiscordGuild(pid) { return (await get<{ guild_id: string | null }>(`/api/projects/${pid}/discord/guild`)).guild_id },
+  async saveProjectDiscordGuild(pid, gid) { await req('PUT', `/api/projects/${pid}/discord/guild`, { guild_id: gid }) },
   discordGuildMembers: () => get('/api/discord/guild-members'),
   discordFeed: (pid) => get(`/api/projects/${pid}/discord/feed`),
   saveDiscordFeed: (pid, body) => req('PUT', `/api/projects/${pid}/discord/feed`, body),

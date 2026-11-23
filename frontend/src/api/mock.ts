@@ -26,7 +26,7 @@ interface DB {
   local: Record<string, LocalReceive>
   watch?: Record<number, { on: boolean; code: string }>
   // デモの Discord（偽のサーバー。本物の Discord には何も送らない）。ch はリスナー（デモでは target）→ チャンネル
-  discord?: { guild: { id: string; name: string } | null; category_ids: string[]; chans: DiscordChannel[]; ch: Record<number, string>; send_link?: boolean; sent?: Record<number, string>; visible?: string[] | null; feed?: Record<number, string> }
+  discord?: { pg?: Record<number, string | null>; guild: { id: string; name: string } | null; category_ids: string[]; chans: DiscordChannel[]; ch: Record<number, string>; send_link?: boolean; sent?: Record<number, string>; visible?: string[] | null; feed?: Record<number, string> }
 }
 
 const KEY = 'gachabox-demo:server:v2'
@@ -167,13 +167,18 @@ function doRoll(pid: number, sid: number, body: RollBody, write: boolean): RollR
   } else req = { mode: 'haipos' }
   const left = exhaustibleLeft(ws, g, ll(t.id))
   let o
+  const scope = s.draw_mode === 'exhaustible_set' ? '全体で引切' : '1 人ごとに引切'
   try { o = rollLocal(ws, g, ll(t.id), req) } catch (e) {
-    if (e instanceof RollError) throw new ApiError(e.message.includes('使用済み') ? 409 : 422, e.message)
+    if (e instanceof RollError) {
+      // サーバーは残り 0 回で断る（端末は引ける分だけ引く、#124-3）
+      if (left === 0 && req.mode !== 'comp') throw new ApiError(400, `${scope}の残り抽選可能回数は 0 回です`)
+      throw new ApiError(e.message.includes('使用済み') ? 409 : 422, e.message)
+    }
     throw e
   }
-  const paid = o.paid_rolls + o.haipos_rolls
-  if (left != null && req.mode !== 'comp' && paid > left && !o.results.some((r) => r.is_pity)) {
-    throw new ApiError(400, `${s.draw_mode === 'exhaustible_set' ? '全体で引切' : '1 人ごとに引切'}の残り抽選可能回数は ${left} 回です`)
+  // 端末は引ける分だけ引くが、サーバーは残りより多く頼んだら 400 で断る。ここはサーバーの真似なので断る
+  if (left != null && req.mode !== 'comp' && o.undrawn.paid + o.undrawn.haipos > 0 && !o.results.some((r) => r.is_pity)) {
+    throw new ApiError(400, `${scope}の残り抽選可能回数は ${left} 回です`)
   }
   const before = db.draws.filter((d) => d.gacha_set_id === s.id && d.target_id === t.id).reduce((a, d) => a + d.results.length, 0)
   const results = o.results.map((r, i) => {
@@ -626,6 +631,9 @@ export const api: Api = {
   },
   async setMemberChannel(lid, discord) { await wait(); const t = db.targets.find((x) => x.id === lid); if (!t) throw new ApiError(404, 'メンバーが見つかりません'); dSet(t.id, discord, t.name) },
   async testMember(lid) { await wait(); const d = dsc(); if (!d.ch[lid]) throw new ApiError(409, '送り先がありません'); (d.sent ??= {})[lid] = new Date().toISOString(); save(); return { ok: true, error: null } },
+  async discordProjects() { await wait(); const u = me(); const d = dsc(); return db.projects.filter((p) => p.owner === u.id).map((p) => ({ id: p.id, name: p.name, guild_id: d.guild ? d.pg?.[p.id] ?? null : null })) },
+  async projectDiscordGuild(pid) { await wait(); owned(pid); const d = dsc(); return d.guild ? d.pg?.[pid] ?? null : null },
+  async saveProjectDiscordGuild(pid, gid) { await wait(); owned(pid); const d = dsc(); (d.pg ??= {})[pid] = gid; save() },
   async discordGuildMembers() { await wait(); me(); return { names: dsc().guild ? ['あおい', 'みるく姫', 'ひなた'] : [], error: null } },
   async discordFeed(pid) { await wait(); owned(pid); return { channel_id: dsc().feed?.[pid] ?? null, guild_id: dsc().feed?.[pid] ? dsc().guild?.id ?? null : null, last_error: null } },
   async saveDiscordFeed(pid, body) {

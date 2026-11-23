@@ -1,8 +1,10 @@
 import type { Draw, DrawKind, DrawResult, Gacha, PityReward, Prize, Tag, Workspace } from './types.ts'
 import { convertPtToRolls, PtError, costForRolls } from './pt.ts'
+import { countOf, tallyOf } from './tally.ts'
 import { rank } from './tags.ts'
 
 export type Rng = () => number
+type Rec = Record<string, unknown>
 
 export type RollRequest =
   | { mode: 'count'; count: number; haipos?: boolean }
@@ -18,34 +20,46 @@ export interface RollOutcome {
   haipos_rolls: number
   results: DrawResult[]
   stock_out_prize_names: string[]
+  undrawn: { paid: number; haipos: number } // 引切などで引けなかった連数（有料分・配ポス分）。#124-3
 }
 
 export class RollError extends Error {}
 
-/** 引いた記録から、そのリスナーのそのガチャの状態を出す。 */
+/**
+ * 引いた記録から、そのリスナーのそのガチャの状態を出す。
+ * 記録から消えた古い分の累計も入れる（#124-4。tally.ts）。
+ */
 export function listenerState(ws: Workspace, gachaId: string, listenerId: string) {
-  let rolls = 0
-  let pt = 0
-  let haiposUsed = false
+  const t = tallyOf(ws, gachaId, listenerId)
   const owned = new Set<string>()
-  for (const d of ws.draws) {
-    if (d.gacha_local_id !== gachaId || d.listener_local_id !== listenerId) continue
-    if (d.kind !== 'comp') { rolls += d.paid_rolls + d.haipos_rolls; pt += d.pt_spent }
-    if (d.haipos_rolls > 0) haiposUsed = true
-    for (const r of d.results) if (r.prize_local_id) owned.add(r.prize_local_id)
-  }
-  return { rolls, pt, haiposUsed, owned }
+  for (const k of Object.keys(t.prizes)) if (countOf(t.prizes, k) > 0) owned.add(k)
+  return { rolls: t.rolls, pt: t.pt, haiposUsed: t.haipos > 0, owned }
 }
 
-/** 景品ごとに出た数（在庫・引切型の判定用）。 */
+/**
+ * 景品ごとに出た数（在庫・引切型の判定用）。listenerId を渡せばそのリスナーだけ、null なら全員。
+ */
 function drawnCounts(ws: Workspace, gachaId: string, listenerId: string | null) {
-  const m = new Map<string, number>()
-  for (const d of ws.draws) {
-    if (d.gacha_local_id !== gachaId) continue
-    if (listenerId && d.listener_local_id !== listenerId) continue
-    for (const r of d.results) if (r.prize_local_id) m.set(r.prize_local_id, (m.get(r.prize_local_id) ?? 0) + 1)
-  }
-  return m
+  return tallyOf(ws, gachaId, listenerId).prizes
+}
+
+/**
+ * p が引けるか。引切型は「その人が引いたか」で 1 個まで（セットの引切と重複ありは全員の数で見る）。
+ * 在庫は全員の合計で効く（#124-2: 1 人ごとの引き方でも、在庫は自分の分だけでは数えない）。
+ * mine = その人（または全員）の出た数、everyone = 全員の出た数、pending = 今回の引きで出た数
+ */
+function canServe(g: Gacha, p: Prize, mine: Rec, everyone: Rec, pending: Rec): boolean {
+  const id = p.local_id
+  const now = countOf(pending, id)
+  if (g.draw_mode !== 'repeatable' && countOf(mine, id) + now >= 1) return false
+  if (p.stock_quantity != null && countOf(everyone, id) + now >= p.stock_quantity) return false
+  return true
+}
+
+/** 数える相手: 1 人ごとは「その人の出た数」と「全員の出た数」の 2 つ、ほかはどちらも全員 */
+function usage(ws: Workspace, g: Gacha, listenerId: string | null) {
+  const everyone = drawnCounts(ws, g.local_id, null)
+  return { mine: g.draw_mode === 'exhaustible_target' ? drawnCounts(ws, g.local_id, listenerId) : everyone, everyone }
 }
 
 /** 次の天井までの残り（回す画面の 1 行）。累計で数える形だけ。 */
@@ -62,11 +76,11 @@ export function nextPities(ws: Workspace, g: Gacha, listenerId: string | null): 
   return out.sort((a, b) => a.left - b.left)
 }
 
-/** 引切型の残りの回数（重複ありは null）。 */
+/** 引切型の残りの回数（重複ありは null）。引ける物と同じ決まりで数える */
 export function exhaustibleLeft(ws: Workspace, g: Gacha, listenerId: string | null): number | null {
   if (g.draw_mode === 'repeatable') return null
-  const counts = drawnCounts(ws, g.local_id, g.draw_mode === 'exhaustible_target' ? listenerId : null)
-  return g.prizes.filter((p) => (counts.get(p.local_id) ?? 0) < 1 && (p.stock_quantity == null || p.stock_quantity > 0)).length
+  const { mine, everyone } = usage(ws, g, listenerId)
+  return g.prizes.filter((p) => canServe(g, p, mine, everyone, {})).length
 }
 
 /** 確率（%）。weight の相対比。 */
@@ -136,15 +150,10 @@ export function roll(ws: Workspace, g: Gacha, listenerId: string, req: RollReque
     kind = 'pt'
   }
 
-  const counts = drawnCounts(ws, g.local_id, g.draw_mode === 'exhaustible_target' ? listenerId : null)
-  const pending = new Map<string, number>()
-  const available = (p: Prize) => {
-    const used = (counts.get(p.local_id) ?? 0) + (pending.get(p.local_id) ?? 0)
-    if (g.draw_mode !== 'repeatable' && used >= 1) return false
-    if (p.stock_quantity != null && used >= p.stock_quantity) return false
-    return true
-  }
-  const take = (p: Prize) => pending.set(p.local_id, (pending.get(p.local_id) ?? 0) + 1)
+  const { mine, everyone } = usage(ws, g, listenerId)
+  const pending: Rec = {}
+  const available = (p: Prize) => canServe(g, p, mine, everyone, pending)
+  const take = (p: Prize) => { pending[p.local_id] = countOf(pending, p.local_id) + 1 }
 
   if (req.mode === 'comp') {
     if (ptSet.comp_pt == null) throw new RollError('コンプが設定されていません')
@@ -152,13 +161,12 @@ export function roll(ws: Workspace, g: Gacha, listenerId: string, req: RollReque
     const out: string[] = []
     for (const p of g.prizes) {
       if (p.is_lose) continue
-      const used = counts.get(p.local_id) ?? 0
-      if (g.draw_mode !== 'repeatable' && used >= 1) continue // 引切型は、まだ出ていない物だけ
-      if (p.stock_quantity != null && used >= p.stock_quantity) { out.push(p.name); continue }
+      if (g.draw_mode !== 'repeatable' && countOf(mine, p.local_id) + countOf(pending, p.local_id) >= 1) continue // 引切型は、まだ出ていない物だけ
+      if (p.stock_quantity != null && countOf(everyone, p.local_id) + countOf(pending, p.local_id) >= p.stock_quantity) { out.push(p.name); continue }
       take(p)
       results.push({ prize_local_id: p.local_id, is_pity: false })
     }
-    return { kind: 'comp', pt_spent: ptSet.comp_pt, pt_leftover: null, paid_rolls: 0, haipos_rolls: 0, results, stock_out_prize_names: out }
+    return { kind: 'comp', pt_spent: ptSet.comp_pt, pt_leftover: null, paid_rolls: 0, haipos_rolls: 0, results, stock_out_prize_names: out, undrawn: { paid: 0, haipos: 0 } }
   }
 
   const results: DrawResult[] = []
@@ -167,6 +175,19 @@ export function roll(ws: Workspace, g: Gacha, listenerId: string, req: RollReque
     if (!p) break
     take(p)
     results.push({ prize_local_id: p.local_id, is_pity: false })
+  }
+  if (results.length === 0) throw new RollError('引ける景品がもうありません')
+  // 引切などで頼んだ分を引けなかったときは、引けた分だけ引く（#124-3）。
+  // 有料分が前、配ポスは後ろに並ぶので、引けた数から有料分を先に切り詰める。pt と余りは引き直した分で計算し直す
+  const undrawn = { paid: 0, haipos: 0 }
+  if (results.length < paid + haipos) {
+    const drawnPaid = Math.min(paid, results.length)
+    undrawn.paid = paid - drawnPaid
+    undrawn.haipos = haipos - (results.length - drawnPaid)
+    paid = drawnPaid
+    haipos = results.length - drawnPaid
+    if (req.mode === 'pt') { spent = costForRolls(paid, ptSet.pt_per_roll, ptSet.bundles); leftover = req.pt - spent }
+    else if (req.mode === 'count') spent = costForRolls(paid, ptSet.pt_per_roll, ptSet.bundles)
   }
 
   const rollsNow = paid + haipos
@@ -195,7 +216,7 @@ export function roll(ws: Workspace, g: Gacha, listenerId: string, req: RollReque
         if (r.prize_local_id && ok.has(r.prize_local_id)) continue
         const p = pickWeighted(rewardCandidates(g, ws.tags, rule.reward, available), rng)
         if (!p) break
-        if (r.prize_local_id) pending.set(r.prize_local_id, (pending.get(r.prize_local_id) ?? 1) - 1)
+        if (r.prize_local_id) pending[r.prize_local_id] = Math.max(0, countOf(pending, r.prize_local_id) - 1)
         take(p)
         results[j] = { prize_local_id: p.local_id, is_pity: true, pity_rule_index: idx }
         have++
@@ -220,7 +241,16 @@ export function roll(ws: Workspace, g: Gacha, listenerId: string, req: RollReque
     }
   }
 
-  return { kind, pt_spent: spent, pt_leftover: leftover, paid_rolls: paid, haipos_rolls: haipos, results: [...results, ...added], stock_out_prize_names: [] }
+  return { kind, pt_spent: spent, pt_leftover: leftover, paid_rolls: paid, haipos_rolls: haipos, results: [...results, ...added], stock_out_prize_names: [], undrawn }
+}
+
+/** 引けなかった分があるときの 1 行（#124-3）。無ければ空文字 */
+export function shortLine(o: RollOutcome): string {
+  const left = o.undrawn.paid + o.undrawn.haipos
+  if (left <= 0) return ''
+  const drawn = o.paid_rolls + o.haipos_rolls
+  const haipos = o.undrawn.haipos > 0 ? (o.haipos_rolls > 0 ? `。配ポス特典は ${o.undrawn.haipos} 回残しました` : '。配ポス特典は使っていません') : ''
+  return `残りが ${drawn} 回までのため、${drawn} 連だけ引きました${haipos}`
 }
 
 export function toDraw(o: RollOutcome, gachaId: string, listenerId: string, id: string, at = new Date()): Draw {
