@@ -121,7 +121,8 @@ const plans = {
   },
   async receive(page) { // 受け取りページ: ログインなしで開いた形。上から 1 画面ぶん
     await page.goto(`${base}#/dl/demo`)
-    await page.waitForSelector('.list .item')
+    await page.waitForSelector('main ul.list li.item') // 読み込み中の骨組み（.list .item）ではなく、本物の一覧を待つ
+    await page.waitForFunction(() => !document.querySelector('main div.list[aria-hidden]'))
     await tidy(page)
     return { clip: await rectOf(page, () => document.querySelector('main'), page.viewportSize().width < 600 ? 760 : 560) }
   },
