@@ -252,11 +252,16 @@ async function setLink(e: Event) {
 .tools { display: grid; gap: var(--space-2); }
 @media (min-width: 720px) {
   .tools { grid-template-columns: auto minmax(200px, 320px); justify-content: space-between; align-items: end; }
+  .tools.many { grid-template-columns: minmax(160px, 1fr) minmax(200px, 1fr); }
+  .tools.many .seg { grid-column: 1 / -1; grid-row: 2; justify-self: start; }
+}
+@media (min-width: 1100px) {
   .tools.many { grid-template-columns: minmax(160px, 240px) auto minmax(200px, 320px); }
+  .tools.many .seg { grid-column: auto; grid-row: auto; justify-self: auto; }
 }
 .pj { cursor: default; }
 .pj select { width: auto; min-width: 160px; max-width: 50%; }
 .item .sub.err { color: var(--color-destructive); white-space: normal; }
-.badge.failed { background: var(--color-destructive); color: #fff; }
+.badge.failed { background: var(--color-destructive); color: var(--color-background); }
 .badge.none, .badge.unsent { color: var(--color-muted-foreground); }
 </style>
