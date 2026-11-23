@@ -76,6 +76,21 @@ async def lifespan(app: FastAPI):
     """Application lifespan events."""
     # Startup
     logger.info("Starting up...")
+    configured_capacity = settings.WEB_CONCURRENCY * (
+        settings.DB_POOL_SIZE + settings.DB_MAX_OVERFLOW
+    )
+    allowed_capacity = settings.DATABASE_MAX_CONNECTIONS - settings.DB_POOL_SAFETY_MARGIN
+    if configured_capacity > allowed_capacity:
+        logger.warning(
+            "DB connection capacity may exceed the database limit: "
+            "%d workers × %d connections = %d > %d (max_connections %d - safety margin %d)",
+            settings.WEB_CONCURRENCY,
+            settings.DB_POOL_SIZE + settings.DB_MAX_OVERFLOW,
+            configured_capacity,
+            allowed_capacity,
+            settings.DATABASE_MAX_CONNECTIONS,
+            settings.DB_POOL_SAFETY_MARGIN,
+        )
     # Database tables will be created by Alembic migrations
     # サイト管理で入れた秘密の設定（Discord のトークンなど）を読み、数秒おきに読み直す
     from app.services import site_secrets
