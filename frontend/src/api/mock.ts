@@ -167,13 +167,18 @@ function doRoll(pid: number, sid: number, body: RollBody, write: boolean): RollR
   } else req = { mode: 'haipos' }
   const left = exhaustibleLeft(ws, g, ll(t.id))
   let o
+  const scope = s.draw_mode === 'exhaustible_set' ? '全体で引切' : '1 人ごとに引切'
   try { o = rollLocal(ws, g, ll(t.id), req) } catch (e) {
-    if (e instanceof RollError) throw new ApiError(e.message.includes('使用済み') ? 409 : 422, e.message)
+    if (e instanceof RollError) {
+      // サーバーは残り 0 回で断る（端末は引ける分だけ引く、#124-3）
+      if (left === 0 && req.mode !== 'comp') throw new ApiError(400, `${scope}の残り抽選可能回数は 0 回です`)
+      throw new ApiError(e.message.includes('使用済み') ? 409 : 422, e.message)
+    }
     throw e
   }
-  const paid = o.paid_rolls + o.haipos_rolls
-  if (left != null && req.mode !== 'comp' && paid > left && !o.results.some((r) => r.is_pity)) {
-    throw new ApiError(400, `${s.draw_mode === 'exhaustible_set' ? '全体で引切' : '1 人ごとに引切'}の残り抽選可能回数は ${left} 回です`)
+  // 端末は引ける分だけ引くが、サーバーは残りより多く頼んだら 400 で断る。ここはサーバーの真似なので断る
+  if (left != null && req.mode !== 'comp' && o.undrawn.paid + o.undrawn.haipos > 0 && !o.results.some((r) => r.is_pity)) {
+    throw new ApiError(400, `${scope}の残り抽選可能回数は ${left} 回です`)
   }
   const before = db.draws.filter((d) => d.gacha_set_id === s.id && d.target_id === t.id).reduce((a, d) => a + d.results.length, 0)
   const results = o.results.map((r, i) => {

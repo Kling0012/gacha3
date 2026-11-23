@@ -24,6 +24,7 @@ export function emptyWorkspace(): Workspace {
     gachas: [],
     listeners: [],
     draws: [],
+    tallies: {},
   }
 }
 

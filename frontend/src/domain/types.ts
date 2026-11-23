@@ -82,6 +82,17 @@ export interface Draw {
   results: DrawResult[]
 }
 
+/**
+ * 引いた記録から消えた分の累計（#124-4）。記録は MAX_DRAWS 件で古い物から消えるが、
+ * 天井の累計・配ポス・在庫・引切の数えは消えた分も含めて続ける。コンプは天井の累計に数えない。
+ */
+export interface ListenerTally {
+  rolls: number // 有料と配ポスの連数
+  pt: number
+  haipos: number // 配ポスを使った回数
+  prizes: Record<string, number> // 景品ごとに出た数
+}
+
 export interface Workspace {
   format: 'gacha3-local'
   version: 1
@@ -91,6 +102,8 @@ export interface Workspace {
   gachas: Gacha[]
   listeners: Listener[]
   draws: Draw[]
+  /** ガチャごと → リスナーごとの、記録から消えた分の累計。この欄ができる前の保存には無い */
+  tallies?: Record<string, Record<string, ListenerTally>>
 }
 
 export const MAX_DRAWS = 1000
