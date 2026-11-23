@@ -137,6 +137,7 @@ async def test_create_target_with_discord(client, test_user_token, test_project,
     # 招待前は付けられない
     assert (await client.post(url, json={"name": "a", "discord": {"channel_id": "51"}}, headers=h)).status_code == 409
     (await _owner(db_session, test_project)).discord_guild_id = GUILD
+    test_project.discord_send_guild_id = GUILD  # 移行後と同じ: そのサーバーに送るプロジェクト（2026-11-23 案 A）
     await db_session.commit()
     # どちらか片方だけ
     assert (await client.post(url, json={"name": "a", "discord": {}}, headers=h)).status_code == 422
@@ -178,6 +179,7 @@ async def test_create_full_categories(client, test_user_token, test_project, db_
         return await orig(method, path, **kw)
     monkeypatch.setattr(bot, "_request", req)
     (await _owner(db_session, test_project)).discord_guild_id = GUILD
+    test_project.discord_send_guild_id = GUILD  # 移行後と同じ: そのサーバーに送るプロジェクト（2026-11-23 案 A）
     (await _owner(db_session, test_project)).discord_category_ids = ["50"]
     await db_session.commit()
     h = {"Authorization": f"Bearer {test_user_token}"}
@@ -202,6 +204,7 @@ async def test_roll_sends_to_linked_only(client, test_user_token, test_project, 
     h = {"Authorization": f"Bearer {test_user_token}"}
     pid = test_project.id
     (await _owner(db_session, test_project)).discord_guild_id = GUILD
+    test_project.discord_send_guild_id = GUILD  # 移行後と同じ: そのサーバーに送るプロジェクト（2026-11-23 案 A）
     await db_session.commit()
     url = f"/api/projects/{pid}/targets"
     linked = (await client.post(url, json={"name": "みるく", "discord": {"channel_id": "51"}}, headers=h)).json()
@@ -218,15 +221,22 @@ async def test_roll_sends_to_linked_only(client, test_user_token, test_project, 
     (m, path, body, _), = posts()
     assert path == "/channels/51/messages" and body["allowed_mentions"] == {"parse": []}
     assert "壁紙 ×2" in body["embeds"][0]["description"] and "/s/" in str(body)  # 渡すのは短いリンク
-    t = await db_session.get(Listener, linked["listener_id"])  # 送った記録は人に残る（D3）
+    from app.services.discord_guilds import channel_of
+    t = await channel_of(db_session, linked["listener_id"], GUILD)  # 送った記録はそのサーバーの送り先に残る（2026-11-23 案 A）
     await db_session.refresh(t)
-    assert t.discord_last_sent_at is not None and t.discord_last_error is None
+    assert t.last_sent_at is not None and t.last_error is None
     # 失敗は記録する（抽選は取り消さない）
     r = await client.post(f"{base}/roll", json={"target_id": broken["id"], "count": 1}, headers=h)
     assert r.status_code == 200
-    t = await db_session.get(Listener, broken["listener_id"])  # 送った記録は人に残る（D3）
+    t = await channel_of(db_session, broken["listener_id"], GUILD)
     await db_session.refresh(t)
-    assert t.discord_last_error and t.discord_last_sent_at is None
+    assert t.last_error and t.last_sent_at is None
+    # 送るサーバーを外したプロジェクトは送らない
+    test_project.discord_send_guild_id = None
+    await db_session.commit()
+    n = len(posts())
+    await client.post(f"{base}/roll", json={"target_id": linked["id"], "count": 1}, headers=h)
+    assert len(posts()) == n
 
 
 async def test_link_existing_target(client, test_user_token, test_other_user_token, test_project, db_session, fake):
@@ -238,6 +248,7 @@ async def test_link_existing_target(client, test_user_token, test_other_user_tok
     # 招待前は結べない（外すのはできる）
     assert (await client.put(url, json={"discord": {"channel_id": "51"}}, headers=h)).status_code == 409
     (await _owner(db_session, test_project)).discord_guild_id = GUILD
+    test_project.discord_send_guild_id = GUILD  # 移行後と同じ: そのサーバーに送るプロジェクト（2026-11-23 案 A）
     await db_session.commit()
     assert (await client.put(url, json={"discord": {"channel_id": "51"}}, headers={"Authorization": f"Bearer {test_other_user_token}"})).status_code == 403
     assert (await client.put(url, json={"discord": {"channel_id": "54"}}, headers=h)).status_code == 422  # ボイスは不可

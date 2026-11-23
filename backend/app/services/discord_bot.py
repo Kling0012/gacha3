@@ -171,21 +171,21 @@ async def post_message(channel_id: str, payload: dict) -> int:
     return status
 
 
-async def send_and_record(listener_id: int, channel_id: str, payload: dict) -> None:
-    """回した後（応答の後）に送って、結果を人（listeners）に記録する。失敗しても抽選は取り消さない。"""
+async def send_and_record(row_id: int, channel_id: str, payload: dict) -> None:
+    """回した後（応答の後）に送って、結果をその送り先（メンバー × サーバー）に記録する。失敗しても抽選は取り消さない。"""
     from app.database import async_session_maker
-    from app.models.listener import Listener
+    from app.models.discord_guild import ListenerDiscordChannel
 
     status = await post_message(channel_id, payload)
     async with async_session_maker() as db:
-        t = await db.get(Listener, listener_id)
-        if t is None:
+        c = await db.get(ListenerDiscordChannel, row_id)
+        if c is None:
             return
         if 200 <= status < 300:
-            t.discord_last_sent_at = datetime.now(timezone.utc)
-            t.discord_last_error = None
+            c.last_sent_at = datetime.now(timezone.utc)
+            c.last_error = None
         else:
-            t.discord_last_error = reason(status)
+            c.last_error = reason(status)
         await db.commit()
 
 
@@ -289,13 +289,14 @@ async def create_personal_channel(guild_id: str, category_ids: list, listener_na
 
 
 async def send_if_set(project_id: int, target_id: int, payload: dict, payload_no_link: Optional[dict] = None) -> None:
-    """回した後（応答の後）: 送り先があれば送る。結果はメンバーに記録。チャンネルは作らない。
-    配信者がリンクを付けない設定なら payload_no_link を送る。サーバーをつないでいなければ送らない。"""
+    """回した後（応答の後）: プロジェクトが選んだサーバーに、そのメンバーの送り先があれば送る。結果は送り先に記録。
+    チャンネルは作らない。サーバーを選んでいない・外したプロジェクトは送らない。
+    配信者がリンクを付けない設定なら payload_no_link を送る。"""
     from app.database import async_session_maker
-    from app.models.listener import Listener
     from app.models.project import Project
     from app.models.target import Target
     from app.models.user import User
+    from app.services import discord_guilds
 
     async with async_session_maker() as db:
         p = await db.get(Project, project_id)
@@ -303,16 +304,16 @@ async def send_if_set(project_id: int, target_id: int, payload: dict, payload_no
         if p is None or t is None or not t.listener_id:
             return
         u = await db.get(User, p.created_by)
-        lis = await db.get(Listener, t.listener_id)
-        if u is None or lis is None or not lis.discord_channel_id:
+        if u is None:
             return
-        from app.services.discord_guilds import guilds_of
-        if not await guilds_of(db, u):
-            return
+        gid = await discord_guilds.send_guild(db, p, u)
+        c = await discord_guilds.channel_of(db, t.listener_id, gid)
         await db.commit()
-        lid, cid = lis.id, lis.discord_channel_id
+        if c is None:
+            return
+        rid, cid = c.id, c.channel_id
         body = payload_no_link if (u.discord_send_link is False and payload_no_link is not None) else payload
-    await send_and_record(lid, cid, body)
+    await send_and_record(rid, cid, body)
 
 
 async def send_feed(project_id: int, payload: dict) -> None:

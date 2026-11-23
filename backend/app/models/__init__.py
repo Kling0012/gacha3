@@ -14,7 +14,7 @@ from app.models.receive_link import ViewerReceiveLink
 from app.models.invitation import InvitationToken
 from app.models.password_reset import PasswordResetToken
 from app.models.site_secret import SiteSecret
-from app.models.discord_guild import DiscordGuild
+from app.models.discord_guild import DiscordGuild, ListenerDiscordChannel
 
 __all__ = [
     "User",
@@ -41,4 +41,5 @@ __all__ = [
     "PasswordResetToken",
     "SiteSecret",
     "DiscordGuild",
+    "ListenerDiscordChannel",
 ]

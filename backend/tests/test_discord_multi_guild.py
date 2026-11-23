@@ -67,17 +67,20 @@ async def test_two_guilds_members_test_and_unlink_one(client, test_user_token, d
     m = (await client.post("/api/listeners", json={"name": "みるく", "discord": {"channel_id": "51", "guild_id": G1}}, headers=h)).json()
     assert (await client.post("/api/listeners", json={"name": "x", "discord": {"channel_id": "71", "guild_id": G1}}, headers=h)).status_code == 422
     await client.post("/api/listeners", json={"name": "そら"}, headers=h)
-    items = {i["name"]: i for i in (await client.get("/api/discord/members", headers=h)).json()["items"]}
-    assert items["あお"]["guild_id"] == G2 and items["あお"]["channel_id"] == "88"
+    items = {i["name"]: i for i in (await client.get("/api/discord/members", headers=h)).json()["items"]}  # 既定は最初のサーバー
+    assert items["あお"]["channel_id"] is None
+    g2 = {i["name"]: i for i in (await client.get(f"/api/discord/members?guild_id={G2}", headers=h)).json()["items"]}
+    assert g2["あお"]["guild_id"] == G2 and g2["あお"]["channel_id"] == "88" and g2["みるく"]["channel_id"] is None
     assert items["みるく"]["guild_name"] == f"サーバー{G1}" and items["みるく"]["channel_name"] == "みるく"
     assert items["そら"]["channel_id"] is None
     # テスト送信: 届いた・届かなかったが一覧に残る
     assert (await client.post(f"/api/discord/members/{m['id']}/test", headers=h)).json() == {"ok": True, "error": None}
     assert (await client.put(f"/api/discord/members/{a['id']}", json={"discord": {"channel_id": "71", "guild_id": G2}}, headers=h)).json()["channel_id"] == "71"
-    r = (await client.post(f"/api/discord/members/{a['id']}/test", headers=h)).json()
+    r = (await client.post(f"/api/discord/members/{a['id']}/test?guild_id={G2}", headers=h)).json()
     assert r["ok"] is False and r["error"]
     items = {i["name"]: i for i in (await client.get("/api/discord/members", headers=h)).json()["items"]}
-    assert items["みるく"]["last_sent_at"] and items["あお"]["last_error"]
+    g2 = {i["name"]: i for i in (await client.get(f"/api/discord/members?guild_id={G2}", headers=h)).json()["items"]}
+    assert items["みるく"]["last_sent_at"] and g2["あお"]["last_error"]
     # 2 つ目のサーバーを外すと、そのサーバーの送り先だけ外れる
     assert (await client.delete(f"/api/discord/guilds/{G2}", headers=h)).status_code == 204
     items = {i["name"]: i for i in (await client.get("/api/discord/members", headers=h)).json()["items"]}
@@ -107,6 +110,7 @@ async def test_legacy_single_guild_is_adopted(client, test_user_token, test_user
 async def test_send_link_preference(client, test_user_token, test_project, db_session, fake2, monkeypatch):
     h = _h(test_user_token)
     await _link(client, h, "a")
+    assert (await client.put(f"/api/projects/{test_project.id}/discord/guild", json={"guild_id": G1}, headers=h)).json() == {"guild_id": G1}
     t = (await client.post(f"/api/projects/{test_project.id}/targets", json={"name": "みるく", "discord": {"channel_id": "51"}}, headers=h)).json()
     import app.database as database
     from contextlib import asynccontextmanager

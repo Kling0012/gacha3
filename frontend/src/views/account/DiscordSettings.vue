@@ -1,12 +1,13 @@
 <script setup lang="ts">
 // Discord のページ（配信者全体、/discord）。2026-11-22 利用者「Discord 用のダッシュボード、設定画面ないよね」→「複数」「OK」。
-// サーバー（複数をつなぐ・外す・カテゴリ）／送り先（メンバーごとの送り先と届いたか、付け替え・テスト）／送る内容。
+// サーバー（複数をつなぐ・外す・カテゴリ）／プロジェクト（引いた結果を送るサーバー、2026-11-23 案 A）／
+// 送り先（サーバーごとの、メンバーの送り先と届いたか、付け替え・テスト）／送る内容。
 // Bot の無いサイトでは準備中とだけ出す。チャンネルを作る・消すのはここでは持たない（作るのはメンバーを作る場面）。
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import Icon from '../../components/Icon.vue'
 import LoadError from '../../components/account/LoadError.vue'
 import DiscordPick from '../../components/account/DiscordPick.vue'
-import { api, type DiscordChannels, type DiscordForTarget, type DiscordMember, type DiscordState } from '../../api/index.ts'
+import { api, type DiscordChannels, type DiscordForTarget, type DiscordMember, type DiscordProjectGuild, type DiscordState } from '../../api/index.ts'
 import { toast } from '../../toast.ts'
 import { errText, timeText } from '../../components/account/util.ts'
 import { counts, filterMembers, memberState, type MemberFilter } from '../../domain/discordMembers.ts'
@@ -17,17 +18,34 @@ const loadErr = ref<unknown>(null)
 const members = ref<DiscordMember[] | null>(null)
 const memErr = ref('')
 
+const projects = ref<DiscordProjectGuild[] | null>(null)
+// 送り先の一覧で見ているサーバー
+const mg = ref('')
 async function load() {
   loadErr.value = null
   try {
     st.value = await api.discordState()
-    if (st.value.enabled && st.value.guilds?.length) await loadMembers()
-    else members.value = null
+    const gs = st.value.guilds ?? []
+    if (st.value.enabled && gs.length) {
+      if (!gs.some((g) => g.id === mg.value)) mg.value = gs[0].id
+      await Promise.all([loadMembers(), loadProjects()])
+    } else { members.value = null; projects.value = null }
   } catch (e) { loadErr.value = e }
 }
 async function loadMembers() {
   memErr.value = ''
-  try { members.value = await api.discordMembers() } catch (e) { memErr.value = errText(e, '一覧を読めませんでした') }
+  try { members.value = await api.discordMembers(mg.value || undefined) } catch (e) { memErr.value = errText(e, '一覧を読めませんでした') }
+}
+async function loadProjects() {
+  try { projects.value = await api.discordProjects() } catch { projects.value = [] }
+}
+watch(mg, (v, old) => { if (old && v !== old) { editId.value = null; members.value = null; loadMembers() } })
+
+// ---- プロジェクトごとの、引いた結果を送るサーバー。選んでいなければ送らない
+async function setProjectGuild(p: DiscordProjectGuild, gid: string) {
+  const v = gid || null
+  try { await api.saveProjectDiscordGuild(p.id, v); p.guild_id = v; toast(v ? `${p.name} の結果を送るサーバーを設定しました` : `${p.name} の結果を送らないようにしました`) }
+  catch (e) { toast(errText(e, '保存できませんでした')) }
 }
 onMounted(load)
 const guilds = computed(() => st.value?.guilds ?? [])
@@ -70,12 +88,12 @@ function edit(m: DiscordMember) { editId.value = editId.value === m.id ? null : 
 async function saveEdit(m: DiscordMember) {
   if (pick.value && 'channel_id' in pick.value && !pick.value.channel_id) { toast('チャンネルを選んでください'); return }
   busy.value = true
-  try { await api.setMemberChannel(m.id, pick.value); editId.value = null; toast(pick.value ? '送り先を変更しました' : '送り先を外しました'); await loadMembers() }
+  try { await api.setMemberChannel(m.id, pick.value, mg.value || undefined); editId.value = null; toast(pick.value ? '送り先を変更しました' : '送り先を外しました'); await loadMembers() }
   catch (e) { toast(errText(e, '変更できませんでした')) } finally { busy.value = false }
 }
 async function test(m: DiscordMember) {
   busy.value = true
-  try { const r = await api.testMember(m.id); toast(r.ok ? `${m.name} さんのチャンネルに送りました` : `送れませんでした: ${r.error}`); await loadMembers() }
+  try { const r = await api.testMember(m.id, mg.value || undefined); toast(r.ok ? `${m.name} さんのチャンネルに送りました` : `送れませんでした: ${r.error}`); await loadMembers() }
   catch (e) { toast(errText(e, '送れませんでした')) } finally { busy.value = false }
 }
 const stateText: Record<string, string> = { ok: '届いています', failed: '届いていません', none: '送り先なし', unsent: 'まだ送っていません' }
@@ -146,11 +164,31 @@ async function setLink(e: Event) {
           <a class="btn start" :class="{ primary: !guilds.length }" :href="st.invite_url!"><Icon name="plus" size="sm" />{{ guilds.length ? 'サーバーを追加' : 'Bot をサーバーに招待' }}</a>
         </section>
 
+        <section v-if="guilds.length" class="section stack" aria-labelledby="pj-h">
+          <h2 id="pj-h">プロジェクト</h2>
+          <ul v-if="projects?.length" class="list">
+            <li v-for="p in projects" :key="p.id">
+              <label class="item pj">
+                <span class="grow title">{{ p.name }}</span>
+                <select :value="p.guild_id ?? ''" :aria-label="`${p.name} の結果を送るサーバー`" @change="setProjectGuild(p, ($event.target as HTMLSelectElement).value)">
+                  <option value="">送らない</option>
+                  <option v-for="g in guilds" :key="g.id" :value="g.id">{{ g.name || g.id }}</option>
+                </select>
+              </label>
+            </li>
+          </ul>
+          <p v-else-if="projects" class="muted">プロジェクトがありません</p>
+          <p v-else class="small muted" aria-live="polite">読み込み中…</p>
+        </section>
+
         <section v-if="guilds.length" class="section stack" aria-labelledby="to-h">
           <h2 id="to-h">送り先</h2>
           <p v-if="memErr" class="err" role="alert"><Icon name="alert" size="sm" />{{ memErr }}</p>
           <template v-else-if="members">
-            <div class="tools">
+            <div class="tools" :class="{ many: guilds.length > 1 }">
+              <label v-if="guilds.length > 1" class="field">サーバー
+                <select v-model="mg"><option v-for="g in guilds" :key="g.id" :value="g.id">{{ g.name || g.id }}</option></select>
+              </label>
               <fieldset class="seg">
                 <legend class="sr-only">絞り込み</legend>
                 <label><input v-model="filter" type="radio" name="mf" value="all" />すべて {{ n.all }}</label>
@@ -171,7 +209,7 @@ async function setLink(e: Event) {
                   <button class="btn quiet" type="button" :aria-expanded="editId === m.id" :aria-controls="`m-${m.id}`" @click="edit(m)">{{ m.channel_id ? '変更' : '設定' }}</button>
                 </div>
                 <div v-if="editId === m.id" :id="`m-${m.id}`" class="panel stack">
-                  <DiscordPick v-model="pick" :can-create="!!st.can_create" :name="m.name" :current="m.channel_id" :current-guild="m.guild_id" />
+                  <DiscordPick v-model="pick" :can-create="!!st.can_create" :name="m.name" :current="m.channel_id" :current-guild="mg" lock-guild />
                   <div class="row">
                     <button class="btn primary" type="button" :disabled="busy" @click="saveEdit(m)">保存</button>
                     <button class="btn quiet" type="button" @click="editId = null">やめる</button>
@@ -212,7 +250,12 @@ async function setLink(e: Event) {
 .full { color: var(--color-destructive); }
 .start { justify-self: start; }
 .tools { display: grid; gap: var(--space-2); }
-@media (min-width: 720px) { .tools { grid-template-columns: auto minmax(200px, 320px); justify-content: space-between; align-items: center; } }
+@media (min-width: 720px) {
+  .tools { grid-template-columns: auto minmax(200px, 320px); justify-content: space-between; align-items: end; }
+  .tools.many { grid-template-columns: minmax(160px, 240px) auto minmax(200px, 320px); }
+}
+.pj { cursor: default; }
+.pj select { width: auto; min-width: 160px; max-width: 50%; }
 .item .sub.err { color: var(--color-destructive); white-space: normal; }
 .badge.failed { background: var(--color-destructive); color: #fff; }
 .badge.none, .badge.unsent { color: var(--color-muted-foreground); }

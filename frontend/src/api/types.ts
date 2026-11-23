@@ -116,6 +116,8 @@ export interface DiscordState { enabled: boolean; guild: { id: string; name: str
 /** Discord のページの送り先の一覧の 1 行 */
 export interface DiscordMember { id: number; name: string; channel_id: string | null; channel_name: string | null; guild_id: string | null; guild_name: string | null
   last_sent_at: string | null; last_error: string | null }
+/** Discord のページのプロジェクトの 1 行: 引いた結果を送るサーバー（null = 送らない、2026-11-23 案 A） */
+export interface DiscordProjectGuild { id: number; name: string; guild_id: string | null }
 export interface DiscordChannel { id: string; name: string; parent_id: string | null; category: string | null }
 export interface DiscordChannels { guild: { id: string; name: string | null }; missing_permissions: string[] | null; channels: DiscordChannel[]; categories: { id: string; name: string; count: number }[]
   total: number; limit: number; per_category: number; category_ids: string[]; categories_full: boolean
@@ -255,9 +257,12 @@ export interface Api {
   saveDiscordSettings(body: { category_ids: string[]; guild_id?: string; visible_category_ids?: string[] | null }): Promise<void>
   /** DELETE /api/discord/guilds/{gid}: そのサーバーだけ外す */ discordUnlinkGuild(guildId: string): Promise<void>
   /** PUT /api/discord/preferences */ saveDiscordPrefs(body: { send_link: boolean }): Promise<void>
-  /** GET /api/discord/members */ discordMembers(): Promise<DiscordMember[]>
-  /** PUT /api/discord/members/{lid} */ setMemberChannel(lid: number, discord: DiscordForTarget | null): Promise<void>
-  /** POST /api/discord/members/{lid}/test */ testMember(lid: number): Promise<{ ok: boolean; error: string | null }>
+  /** GET /api/discord/members: そのサーバー（無ければ最初）での送り先 */ discordMembers(guildId?: string): Promise<DiscordMember[]>
+  /** PUT /api/discord/members/{lid} */ setMemberChannel(lid: number, discord: DiscordForTarget | null, guildId?: string): Promise<void>
+  /** POST /api/discord/members/{lid}/test */ testMember(lid: number, guildId?: string): Promise<{ ok: boolean; error: string | null }>
+  /** GET /api/discord/projects */ discordProjects(): Promise<DiscordProjectGuild[]>
+  /** GET /api/projects/{pid}/discord/guild */ projectDiscordGuild(pid: number): Promise<string | null>
+  /** PUT /api/projects/{pid}/discord/guild: null = 送らない */ saveProjectDiscordGuild(pid: number, guildId: string | null): Promise<void>
   /** GET /api/discord/guild-members: つないだサーバーのメンバーの名前（回す画面の候補）。読めなければ error に理由 */ discordGuildMembers(): Promise<{ names: string[]; error: string | null }>
   /** GET /api/projects/{pid}/discord/feed */ discordFeed(pid: number): Promise<DiscordFeed>
   /** PUT /api/projects/{pid}/discord/feed: channel_id が null = 流さない */ saveDiscordFeed(pid: number, body: { channel_id: string | null; guild_id?: string }): Promise<DiscordFeed>
