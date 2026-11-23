@@ -2,6 +2,7 @@
 // サーバーとデモの形の違い（天井の決まり・コンプ/配ポスの名前・状態・名前だけの景品）はここで吸収する。
 import type { Bundle, Workspace } from '../domain/types.ts'
 import { chunkPlan, retryable, type Session } from '../domain/chunks.ts'
+import { retryAfterOf } from '../domain/rollRetry.ts'
 import { tagsForServer } from '../domain/tags.ts'
 import {
   ApiError, type Api, type AuthUser, type DLPage, type DLTagColor, type FileItem, type GachaPrize, type GachaSet, type GachaSetPatch,
@@ -43,7 +44,7 @@ async function req<T>(method: string, path: string, body?: unknown, opts: { raw?
   if (!r.ok) {
     let b: unknown = null
     try { b = await r.json() } catch { /* 本文なし */ }
-    throw new ApiError(r.status, message(r.status, b))
+    throw new ApiError(r.status, message(r.status, b), retryAfterOf(r.headers.get('Retry-After')))
   }
   if (opts.raw) return r as unknown as T
   if (r.status === 204) return undefined as T

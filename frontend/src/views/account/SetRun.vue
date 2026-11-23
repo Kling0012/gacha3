@@ -4,6 +4,7 @@ import { drawLabel as labelFor } from '../../domain/runLabel.ts'
 import { useReveal } from '../../composables/reveal.ts'
 import { revealTier, revealVars, topSort } from '../../domain/reveal.ts'
 import { afterRollError } from '../../domain/rollError.ts'
+import { BUSY_TEXT, withBusyRetry } from '../../domain/rollRetry.ts'
 import { ApiError } from '../../api/index.ts'
 import { computed, nextTick, ref, watch } from 'vue'
 import BackLink from '../../components/BackLink.vue'
@@ -51,6 +52,11 @@ const error = ref('')
 const nameError = ref('')
 const busy = ref(false)
 const resultEl = ref<HTMLElement>()
+
+// 引く要求が 503（混んでいる）なら、Retry-After だけ待って 1 回だけ押し直す（#222）。
+// 押し直しも 503 なら下の catch で今のエラーを出す。503 以外と 200 の後は送り直さない
+const retrying = ref(false)
+const sendRoll = <T,>(send: () => Promise<T>) => withBusyRetry(send, { wait: (sec) => new Promise((r) => setTimeout(r, sec * 1000)), waiting: (on) => { retrying.value = on } })
 
 // 選んだリスナー（名前ではなく ID で持つ）。作るのは「新しく作る」を押したときだけ
 const target = computed(() => targets.value.find((t) => t.id === targetId.value))
@@ -155,7 +161,7 @@ async function testNew() {
   busy.value = true
   try {
     const body: RollBody = mode.value === 'comp' ? { target_id: null, name: newName.value, comp: true } : count.value ? { target_id: null, name: newName.value, count: count.value, haipos: haipos.value } : { target_id: null, name: newName.value, haipos: true }
-    const res = await api.testRoll(props.pid, props.sid, body)
+    const res = await sendRoll(() => api.testRoll(props.pid, props.sid, body))
     still.value = viaKey.value
     shown.value = { res, trial: true, owned: new Set(), at: new Date().toISOString(), comp: mode.value === 'comp' }
     void nextTick(() => resultEl.value?.focus())
@@ -192,7 +198,7 @@ async function draw() {
     else body = count.value ? { target_id: t.id, count: count.value, haipos: haipos.value } : { target_id: t.id, haipos: true }
     if (!trial.value && useBal.value && balance.value >= 1 && g.value?.pt_per_roll) body.use_balance = true
     const owned = new Set(prog.value?.target_id === t.id ? prog.value.owned_prize_ids : [])
-    const res = await (trial.value ? api.testRoll(props.pid, props.sid, body) : api.roll(props.pid, props.sid, body))
+    const res = await sendRoll(() => (trial.value ? api.testRoll(props.pid, props.sid, body) : api.roll(props.pid, props.sid, body)))
     still.value = viaKey.value
     shown.value = { res, trial: trial.value, owned, at: new Date().toISOString(), comp: mode.value === 'comp' }
     last.value = res
@@ -378,7 +384,8 @@ const lineHint = computed(() => [remaining.value != null ? `残り ${num(remaini
           <template v-if="haipos && mode !== 'comp'"><span class="muted"> + 配ポス {{ g.haipos_free_rolls }}回</span></template>
         </p>
         <p class="err" role="alert"><template v-if="error"><Icon name="alert" size="sm" />{{ error }}</template></p>
-        <button class="btn primary big" type="submit" form="draw-form" :disabled="busy || creating || !(target || person || newName)" :aria-busy="busy"><span :key="busy || creating ? 'busy' : drawLabel" class="morph lbl"><template v-if="busy || creating">引いています…</template><template v-else-if="newName && !trial">「<span class="q">{{ newName }}</span>」を作って引く</template><template v-else>{{ drawLabel }}</template></span></button>
+        <p class="sr-only" role="status">{{ retrying ? BUSY_TEXT : '' }}</p>
+        <button class="btn primary big" type="submit" form="draw-form" :disabled="busy || creating || !(target || person || newName)" :aria-busy="busy"><span :key="retrying ? 'retry' : busy || creating ? 'busy' : drawLabel" class="morph lbl"><template v-if="retrying">{{ BUSY_TEXT }}…</template><template v-else-if="busy || creating">引いています…</template><template v-else-if="newName && !trial">「<span class="q">{{ newName }}</span>」を作って引く</template><template v-else>{{ drawLabel }}</template></span></button>
       </div>
     </div>
   </main>

@@ -2,8 +2,8 @@ import { sameName } from '../domain/names.ts'
 import { normalizeTagOrder } from '../domain/tags.ts'
 import { reactive, ref, watch } from 'vue'
 import type { Draw, Gacha, Listener, Workspace } from '../domain/types.ts'
-import { MAX_DRAWS } from '../domain/types.ts'
 import { emptyWorkspace, fromTemplate, uid, type TemplateId } from '../domain/templates.ts'
+import { talliesOf, trimDraws } from '../domain/tally.ts'
 import { openStorage, type Backend } from './persist.ts'
 
 export const ws = reactive<Workspace>(emptyWorkspace())
@@ -19,7 +19,7 @@ export async function initWorkspace() {
   saveFn = s.save
   try {
     const saved = await s.load()
-    if (saved && saved.format === 'gacha3-local' && saved.version === 1) { normalizeTagOrder(saved); Object.assign(ws, saved) }
+    if (saved && saved.format === 'gacha3-local' && saved.version === 1) { normalizeTagOrder(saved); saved.tallies = talliesOf(saved.tallies); Object.assign(ws, saved) }
   } catch {
     /* 壊れた保存は無視して空から */
   }
@@ -56,6 +56,7 @@ export function removeGacha(id: string) {
   const i = ws.gachas.findIndex((g) => g.local_id === id)
   if (i >= 0) ws.gachas.splice(i, 1)
   ws.draws = ws.draws.filter((d) => d.gacha_local_id !== id)
+  if (ws.tallies) delete ws.tallies[id] // 消えた記録の累計も一緒に消す
 }
 
 /** リスナーを作る（打った名前のまま）。比べて同じ名前の人がいれば作らずにその人を返す（2026-11-21）。 */
@@ -79,7 +80,7 @@ export function listenerByName(name: string): Listener {
 
 export function addDraw(d: Draw) {
   ws.draws.unshift(d)
-  if (ws.draws.length > MAX_DRAWS) ws.draws.length = MAX_DRAWS
+  trimDraws(ws) // 上限を超えた古い記録は消えて、数えるための累計に入る
   setTimeout(() => void flush(), 0) // 引いた記録は待たずに保存（結果の描画は先に。直後の再読み込みでも消えない）
 }
 
@@ -97,6 +98,7 @@ export function importJson(text: string): string | null {
   if (data?.format !== 'gacha3-local' || data.version !== 1) return 'ガチャボックスの書き出しファイルではありません'
   if (!Array.isArray(data.gachas) || !Array.isArray(data.tags)) return 'ファイルの中身が足りません'
   normalizeTagOrder(data)
+  data.tallies = talliesOf(data.tallies) // 累計の無い前の形のファイル。前の中身の累計は引き継がない
   Object.assign(ws, data)
   return null
 }

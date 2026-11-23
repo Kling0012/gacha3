@@ -6,7 +6,8 @@ import Rarity from '../components/Rarity.vue'
 import { api, ApiError } from '../api/index.ts'
 import { costForRolls } from '../domain/pt.ts'
 import ListenerPicker from '../components/ListenerPicker.vue'
-import { exhaustibleLeft, listenerState, nextPities, roll, RollError, shareText, toDraw, type RollOutcome, type RollRequest } from '../domain/draw.ts'
+import { exhaustibleLeft, listenerState, nextPities, roll, RollError, shareText, shortLine, toDraw, type RollOutcome, type RollRequest } from '../domain/draw.ts'
+import { tallyOf } from '../domain/tally.ts'
 import { uid } from '../domain/templates.ts'
 import { rank } from '../domain/tags.ts'
 import { useReveal } from '../composables/reveal.ts'
@@ -91,7 +92,8 @@ function draw() {
 
 const grouped = computed(() => {
   if (!shown.value || !g.value) return []
-  const owned = new Set<string>()
+  // 記録から消えた古い分も「持っていた」に入れる（#124-4）
+  const owned = new Set(Object.keys(tallyOf(ws, g.value.local_id, shown.value.listenerId).prizes))
   for (const d of ws.draws) {
     if (d.gacha_local_id !== g.value.local_id || d.listener_local_id !== shown.value.listenerId) continue
     if (!shown.value.trial && d.at >= shown.value.at) continue
@@ -110,6 +112,8 @@ const grouped = computed(() => {
   return [...m.values()].sort((a, b) => a.sort - b.sort)
 })
 
+// 引切などで頼んだ分を引けなかったときの 1 行（#124-3）
+const shortNote = computed(() => (shown.value ? shortLine(shown.value.outcome) : ''))
 const winSorts = computed(() => (g.value ? g.value.prizes.filter((p) => !p.is_lose && p.tag_local_id).map((p) => -rank(tagMap.value.get(p.tag_local_id!))) : []))
 const top = computed(() => topSort(winSorts.value))
 const viaKey = ref(false)
@@ -202,6 +206,7 @@ const time = (iso: string) => new Date(iso).toLocaleTimeString('ja-JP', { hour: 
           <span v-if="x.n > 1" class="num cnt">×{{ x.n }}</span>
         </li>
       </ul>
+      <p v-if="shortNote" class="small muted">{{ shortNote }}</p>
       <p v-if="shown.outcome.stock_out_prize_names.length" class="small muted">在庫切れ: {{ shown.outcome.stock_out_prize_names.join('、') }}</p>
 
       <div v-if="!shown.trial" class="share grid2">

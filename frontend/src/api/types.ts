@@ -326,5 +326,11 @@ export interface Api {
 
 export class ApiError extends Error {
   status: number
-  constructor(status: number, message: string) { super(message); this.status = status }
+  /** サーバーが待つように言った秒数（503 の Retry-After）。無ければ undefined */
+  retryAfter?: number
+  constructor(status: number, message: string, retryAfter?: number | null) {
+    super(message)
+    this.status = status
+    if (retryAfter != null) this.retryAfter = retryAfter
+  }
 }

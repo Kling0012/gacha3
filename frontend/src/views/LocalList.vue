@@ -4,6 +4,7 @@ import { useRouter } from 'vue-router'
 import BackLink from '../components/BackLink.vue'
 import Icon from '../components/Icon.vue'
 import { TEMPLATES, type TemplateId } from '../domain/templates.ts'
+import { gachaRolls } from '../domain/tally.ts'
 import { addGacha, exportJson, importJson, ready, storage, ws } from '../store/workspace.ts'
 import { registrationOpen, user } from '../store/session.ts'
 import { toast } from '../toast.ts'
@@ -11,11 +12,8 @@ import { toast } from '../toast.ts'
 const router = useRouter()
 const fileInput = ref<HTMLInputElement>()
 
-const drawCount = computed(() => {
-  const m = new Map<string, number>()
-  for (const d of ws.draws) m.set(d.gacha_local_id, (m.get(d.gacha_local_id) ?? 0) + d.paid_rolls + d.haipos_rolls)
-  return m
-})
+// 引いた回数。記録から消えた古い分も含む（#124-4）
+const drawCount = computed(() => new Map(ws.gachas.map((g) => [g.local_id, gachaRolls(ws, g.local_id)])))
 
 function create(t: TemplateId) {
   const g = addGacha(t)
