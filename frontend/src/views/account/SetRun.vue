@@ -67,6 +67,7 @@ const dpick = ref<DiscordForTarget | null>(null)
 const dnames = ref<string[]>([])
 const dnote = ref('')
 const bot = computed(() => !!dstate.value?.enabled && !!dstate.value.guild)
+const pguild = ref<string | null>(null) // このプロジェクトが結果を送るサーバー（2026-11-23 案 A）
 // そのリスナーのこのガチャの全履歴から（サーバーが数える、#122）: 天井の累計・持っている景品・引切の残り
 const prog = ref<GachaProgress | null>(null)
 async function loadProgress() {
@@ -134,6 +135,7 @@ watch(() => props.sid, async () => {
       dstate.value = d
       // 名前の候補に Discord のメンバー（A-2）。Bot をつないだ人だけ。一覧はサーバーが 10 秒覚える
       if (d.enabled && d.guild) api.discordGuildMembers().then((m) => { dnames.value = m.names; dnote.value = m.error ?? '' }).catch(() => {})
+      if (d.enabled && d.guild) api.projectDiscordGuild(props.pid).then((x) => (pguild.value = x)).catch(() => {})
     }).catch(() => (dstate.value = null))
     await loadRecent()
   } catch (e) { loadErr.value = e }
@@ -289,7 +291,7 @@ const lineHint = computed(() => [remaining.value != null ? `残り ${num(remaini
 
     <form v-if="g && g.prizes.length && g.status !== 'distributed'" id="draw-form" class="stack" novalidate @keydown.capture="keyed" @pointerdown.capture="viaKey = false" @submit.prevent="draw">
       <ListenerPicker v-model:query="name" v-model:selected="targetId" :items="pickItems" :busy="creating" :error="nameError" :hint="lineHint" :names="dnames" :names-note="dnote" inline @create="createListener">
-        <template #create><DiscordPick v-if="bot && !trial" v-model="dpick" :can-create="!!dstate?.can_create" :name="name" compact /></template>
+        <template #create><DiscordPick v-if="bot && !trial" v-model="dpick" :can-create="!!dstate?.can_create" :name="name" :current-guild="pguild" compact /></template>
       </ListenerPicker>
       <div v-if="lid != null" class="ptq">
         <button class="btn quiet ptq-open" type="button" :aria-expanded="ptOpen" aria-controls="ptq-in" @click="ptOpen = !ptOpen"><Icon name="plus" size="sm" />pt を登録</button>

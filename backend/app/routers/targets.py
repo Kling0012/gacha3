@@ -77,10 +77,11 @@ async def create_new_target(
     )
     lis = await db.get(Listener, target.listener_id) if target.listener_id else None
     if channel_id and lis is not None:
-        lis.discord_channel_id = channel_id
-        lis.discord_guild_id = guild_id
+        from app.services.discord_guilds import set_channel
+        await set_channel(db, lis.id, guild_id, channel_id)
         await db.commit()
         await db.refresh(target)
+    out_channel = (await _channels_in_project(db, project_id, [lis.id])).get(lis.id) if lis is not None else None
 
     # Build DL URL
     dl_url = f"/dl/{target.dl_token}"
@@ -99,9 +100,22 @@ async def create_new_target(
         updated_at=target.updated_at,
         prize_count=0,
         file_count=0,
-        discord_channel_id=lis.discord_channel_id if lis is not None else None,
+        discord_channel_id=out_channel,
         listener_id=target.listener_id,
     )
+
+
+async def _channels_in_project(db: AsyncSession, project_id: int, lids: list) -> dict:
+    """メンバー → このプロジェクトが結果を送るサーバーでの送り先チャンネル（2026-11-23 案 A）。"""
+    from app.models.project import Project
+    from app.models.user import User
+    from app.services import discord_guilds
+    p = await db.get(Project, project_id)
+    u = await db.get(User, p.created_by) if p is not None else None
+    gid = await discord_guilds.send_guild(db, p, u) if u is not None and lids else None
+    if not gid:
+        return {}
+    return {lid: m[gid].channel_id for lid, m in (await discord_guilds.channels_of(db, lids)).items() if gid in m}
 
 
 @router.get("/projects/{project_id}/targets", response_model=TargetListResponse)
@@ -122,7 +136,7 @@ async def list_targets(
 
     targets = await get_project_targets(db, project_id, include_archived)
     lids = [t.listener_id for t in targets if t.listener_id]
-    channel_by_listener = dict((await db.execute(select(Listener.id, Listener.discord_channel_id).where(Listener.id.in_(lids)))).all()) if lids else {}
+    channel_by_listener = await _channels_in_project(db, project_id, lids)
     total_pt_spent_by_target = await get_project_target_pt_totals(db, project_id)
 
     items = []

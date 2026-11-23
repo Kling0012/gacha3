@@ -71,14 +71,13 @@ async def rename_listener(db: AsyncSession, lis: Listener, name: str) -> Listene
 
 async def merge_listeners(db: AsyncSession, keep: Listener, other: Listener) -> Listener:
     """配信者が選んだときだけ: other の参加の記録を keep に寄せ、other はアーカイブ（消さない）。
-    各プロジェクトの記録・受け取りリンクはそのまま。送り先は keep に無ければ other の物を引き継ぐ。"""
+    各プロジェクトの記録・受け取りリンクはそのまま。送り先はサーバーごとに、keep に無ければ other の物を引き継ぐ。"""
     if keep.id == other.id or keep.owner_id != other.owner_id:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="同じ配信者の別の人を選んでください")
     await db.execute(update(Target).where(Target.listener_id == other.id).values(listener_id=keep.id))
     await db.execute(update(ListenerPtEntry).where(ListenerPtEntry.listener_id == other.id).values(listener_id=keep.id))
-    if not keep.discord_channel_id and other.discord_channel_id:
-        keep.discord_channel_id = other.discord_channel_id
-    other.discord_channel_id = None
+    from app.services.discord_guilds import move_channels
+    await move_channels(db, keep.id, other.id)
     other.is_archived, other.archived_at = True, datetime.now(timezone.utc)
     return keep
 

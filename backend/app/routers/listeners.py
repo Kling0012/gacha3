@@ -67,11 +67,18 @@ async def list_listeners(include_archived: bool = False, user: User = Depends(ge
                 joined.setdefault(lid, []).append(pid)
     pt = await _pt_by_target(db, [t for v in tids_by.values() for t in v])
     bal = await pt_balance.balances(db, [p.id for p in people])
+    from app.services.discord_guilds import channels_of
+    chans = await channels_of(db, [p.id for p in people])
     return {"items": [{
-        "id": p.id, "name": p.name, "is_archived": p.is_archived, "discord_channel_id": p.discord_channel_id,
+        "id": p.id, "name": p.name, "is_archived": p.is_archived, "discord_channel_id": _first_channel(chans.get(p.id)),
         "project_ids": sorted(joined.get(p.id, [])), "total_pt_spent": sum(pt.get(t, 0) for t in tids_by.get(p.id, [])),
         "pt_balance": bal.get(p.id, 0),
     } for p in people]}
+
+
+def _first_channel(by_guild) -> Optional[str]:
+    """名簿の目印用: どれかのサーバーに送り先があればそのチャンネル。"""
+    return next(iter(by_guild.values())).channel_id if by_guild else None
 
 
 class ListenerCreate(BaseModel):
@@ -88,10 +95,11 @@ async def create_listener(data: ListenerCreate, user: User = Depends(get_current
         from app.routers.discord_bot import channel_for
         channel_id, guild_id = await channel_for(db, user, data.name, data.discord)
     lis = await add_listener(db, user.id, data.name)
-    lis.discord_channel_id = channel_id
-    lis.discord_guild_id = guild_id
+    if channel_id:
+        from app.services.discord_guilds import set_channel
+        await set_channel(db, lis.id, guild_id, channel_id)
     await db.commit()
-    return {"id": lis.id, "name": lis.name, "is_archived": False, "discord_channel_id": lis.discord_channel_id,
+    return {"id": lis.id, "name": lis.name, "is_archived": False, "discord_channel_id": channel_id,
             "project_ids": [], "total_pt_spent": 0, "pt_balance": 0}
 
 
@@ -108,7 +116,8 @@ async def get_listener(lid: int, user: User = Depends(get_current_user), db: Asy
                       "dl_url": None if t.is_archived else f"/dl/{t.dl_token}",
                       "share_url": None if t.is_archived else share_path(t.short_code), "prize_count": st["prize_count"],
                       "total_pt_spent": pt.get(t.id, 0), "created_at": t.created_at})
-    return {"id": lis.id, "name": lis.name, "is_archived": lis.is_archived, "discord_channel_id": lis.discord_channel_id,
+    from app.services.discord_guilds import channels_of
+    return {"id": lis.id, "name": lis.name, "is_archived": lis.is_archived, "discord_channel_id": _first_channel((await channels_of(db, [lis.id])).get(lis.id)),
             "dl_url": _person_url(lis), "share_url": share_path(lis.short_code), "total_pt_spent": sum(x["total_pt_spent"] for x in parts),
             "pt_balance": await pt_balance.balance(db, lis.id), "participations": parts}
 

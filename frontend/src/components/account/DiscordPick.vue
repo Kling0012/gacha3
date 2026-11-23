@@ -9,7 +9,8 @@ import { visibleChannels } from '../../domain/discordVisible.ts'
 
 // compact: 1 行に畳む（回す画面、D16）。開くと今と同じ 3 択
 // サーバーが 2 つ以上あれば、先にどのサーバーかを選ぶ（2026-11-22）。1 つなら今まで通り何も増えない
-const props = defineProps<{ canCreate: boolean; name: string; current?: string | null; currentGuild?: string | null; compact?: boolean }>()
+// currentGuild: 最初に選んでおくサーバー（プロジェクトが送るサーバー・一覧で選んだサーバー）。lockGuild: サーバーを選ばせない
+const props = defineProps<{ canCreate: boolean; name: string; current?: string | null; currentGuild?: string | null; lockGuild?: boolean; compact?: boolean }>()
 const model = defineModel<DiscordForTarget | null>({ default: null })
 const uid = `dp${Math.random().toString(36).slice(2, 8)}`
 const mode = ref<'none' | 'pick' | 'create'>(props.current ? 'pick' : 'none')
@@ -21,6 +22,7 @@ const visible = ref<string[] | null>(null)
 const guilds = ref<DiscordGuild[]>([])
 const gid = ref<string>(props.currentGuild ?? '')
 api.discordState().then((s) => { guilds.value = s.guilds ?? []; if (!gid.value || !guilds.value.some((g) => g.id === gid.value)) gid.value = guilds.value[0]?.id ?? '' }).catch(() => {})
+watch(() => props.currentGuild, (v) => { if (v) gid.value = v })
 const many = computed(() => guilds.value.length > 1)
 const createOk = computed(() => (many.value ? !!guilds.value.find((g) => g.id === gid.value)?.can_create : props.canCreate))
 const withGuild = (v: DiscordForTarget): DiscordForTarget => (gid.value ? { ...v, guild_id: gid.value } : v)
@@ -55,11 +57,11 @@ const groups = computed(() => {
 <template>
   <details v-if="compact" class="dfold">
     <summary><span>Discord</span><span class="val">{{ summary }}</span></summary>
-    <DiscordPick v-model="model" :can-create="canCreate" :name="name" :current="current" :current-guild="currentGuild" />
+    <DiscordPick v-model="model" :can-create="canCreate" :name="name" :current="current" :current-guild="currentGuild" :lock-guild="lockGuild" />
   </details>
   <fieldset v-else class="dpick">
     <legend class="small">Discord の送り先</legend>
-    <label v-if="many && mode !== 'none'" class="field">サーバー
+    <label v-if="many && !lockGuild && mode !== 'none'" class="field">サーバー
       <select v-model="gid"><option v-for="g in guilds" :key="g.id" :value="g.id">{{ g.name || g.id }}</option></select>
     </label>
     <div class="seg">

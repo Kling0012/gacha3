@@ -32,6 +32,8 @@ class Project(Base):
     discord_feed_channel_id = Column(String(32), nullable=True)
     discord_feed_guild_id = Column(String(32), nullable=True)
     discord_feed_last_error = Column(String(200), nullable=True)
+    # 引いた結果をメンバーの個人チャンネルへ送るサーバー（2026-11-23 案 A）。null = 送らない
+    discord_send_guild_id = Column(String(32), nullable=True)
     # ウォッチパーティー（2026-11-22 C-9）。watch_on が偽なら流さない。code は止めても残し、次に始めた時に使い回す
     watch_code = Column(String(32), unique=True, index=True, nullable=True)
     watch_on = Column(Boolean, default=False, nullable=False, server_default=false())
