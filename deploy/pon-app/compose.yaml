@@ -41,10 +41,10 @@ services:
       REDIS_URL: redis://redis:6379/0
       # 接続元の判定（rate_limit.py）は frontend の nginx の決まった IP だけを信じる
       TRUSTED_PROXY_IPS: ${PONAPP_PROXY_IP:-192.168.128.10}
-      WEB_CONCURRENCY: ${WEB_CONCURRENCY:-4}
-      DB_POOL_SIZE: ${DB_POOL_SIZE:-10}
-      DB_MAX_OVERFLOW: ${DB_MAX_OVERFLOW:-10}
-      DB_POOL_TIMEOUT: ${DB_POOL_TIMEOUT:-10}
+      WEB_CONCURRENCY: ${WEB_CONCURRENCY:-1}
+      DB_POOL_SIZE: ${DB_POOL_SIZE:-45}
+      DB_MAX_OVERFLOW: ${DB_MAX_OVERFLOW:-5}
+      DB_POOL_TIMEOUT: ${DB_POOL_TIMEOUT:-5}
     volumes:
       - backend_uploads:/app/uploads
     depends_on:

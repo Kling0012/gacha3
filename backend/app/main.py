@@ -16,10 +16,27 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.config import settings
 from app.database import get_db, init_db
 from app.middleware.rate_limit import RateLimitMiddleware  # Login rate limiting
+from app.services import site_secrets
 
 # Configure logging
 logging.basicConfig(level=logging.INFO if not settings.DEBUG else logging.DEBUG)
 logger = logging.getLogger(__name__)
+db_pool_logger = logging.getLogger("gacha3.db_pool")
+
+
+def warn_if_db_pool_exceeds_max_connections(logger, configuration) -> None:
+    """worker 数 × 常駐接続枠が postgres の予約後上限を超える構成を起動時に警告する。"""
+    reserved_limit = configuration.POSTGRES_MAX_CONNECTIONS - 10
+    configured_connections = configuration.WEB_CONCURRENCY * configuration.DB_POOL_SIZE
+    if configured_connections > reserved_limit:
+        logger.warning(
+            "DB pool capacity %d (WEB_CONCURRENCY %d x DB_POOL_SIZE %d) exceeds reserved limit %d (POSTGRES_MAX_CONNECTIONS %d - 10)",
+            configured_connections,
+            configuration.WEB_CONCURRENCY,
+            configuration.DB_POOL_SIZE,
+            reserved_limit,
+            configuration.POSTGRES_MAX_CONNECTIONS,
+        )
 
 
 class SecurityHeadersMiddleware(BaseHTTPMiddleware):
@@ -76,9 +93,9 @@ async def lifespan(app: FastAPI):
     """Application lifespan events."""
     # Startup
     logger.info("Starting up...")
+    warn_if_db_pool_exceeds_max_connections(db_pool_logger, settings)
     # Database tables will be created by Alembic migrations
     # サイト管理で入れた秘密の設定（Discord のトークンなど）を読み、数秒おきに読み直す
-    from app.services import site_secrets
     secrets_task = asyncio.create_task(site_secrets.refresh_loop())
     yield
     secrets_task.cancel()
