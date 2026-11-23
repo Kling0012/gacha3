@@ -127,7 +127,7 @@ const img = (id: string) => ({
 <style scoped>
 /* 間隔は 5 段だけ: 8（部品の中）・16（見出し→文→見本）・24（欄と欄）・40（節の上下）・64（締めの節の上下）。節の中は詰め、節どうしは帯で分ける */
 .home { --g1: 8px; --g2: 16px; --g3: 24px; --g4: 40px; --g5: 64px;
-  --hm-go-h: 72px; --hm-hero-h: calc(100svh - 196px); --hm-sec-h: calc(100svh - 232px);
+  --hm-go-h: 72px; --hm-hero-h: calc(100svh - 240px); --hm-sec-h: calc(100svh - 232px);
   --hm-wide-w: min(calc(100vw - 80px), 1120px);
   --hm-fit: min(calc(var(--hm-hero-h) - var(--hm-go-h)), calc((min(100vw, 1280px) - 160px) / 2.29), 520px);
   width: 100%; max-width: 1280px; margin: 0 auto; padding: 0 var(--g3); display: grid; gap: 0; }
