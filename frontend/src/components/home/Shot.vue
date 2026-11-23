@@ -15,5 +15,5 @@ const width = `min(${props.maxW ?? '100%'}, ${props.w}px, calc(${props.maxH} * $
 </template>
 
 <style scoped>
-.hm-shot { position: relative; overflow: hidden; }
+.hm-shot { position: relative; overflow: hidden; container-type: inline-size; }
 </style>

@@ -42,8 +42,8 @@ const secs = [
 // 初めて読んだ人が止まった言葉。ガイドの文と同じ意味で、短い普通の文にする
 const words = [
   { w: 'pt', t: 'ガチャごとに決めた 1 回の値段を連数に掛けて、メンバーが使った分を自動で記録します。' },
-  { w: 'コンプ', t: '当たりの景品を 1 個ずつ、全部まとめて引く方法です。' },
-  { w: '個別にもらった物', t: '受け取りページで、抽選で当たった景品と並びます。配信者がメンバーに直接渡した景品です。' },
+  { w: 'コンプ', t: '当たりの景品を全部 1 個ずつ、1 回で出す引き方です。値段は pt で決められます。' },
+  { w: '個別にもらった物', t: '配信者がメンバーに直接渡した景品です。受け取りページでは、抽選で当たった景品と並んで出ます。' },
   ...(isSite ? [] : [{ w: 'お試しのデータ', t: '登録なしで作ったガチャとメンバーは、このブラウザの中だけに保存されます。アカウントを作ると引き継げます。' }]),
 ]
 const img = (id: string) => ({
@@ -107,9 +107,12 @@ const img = (id: string) => ({
       </div>
     </section>
 
-    <dl class="words" aria-label="言葉の意味">
-      <div v-for="x in words" :key="x.w"><dt>{{ x.w }}</dt><dd>{{ x.t }}</dd></div>
-    </dl>
+    <section class="words" aria-labelledby="h-words">
+      <h2 id="h-words">言葉の意味</h2>
+      <dl>
+        <div v-for="x in words" :key="x.w"><dt>{{ x.w }}</dt><dd>{{ x.t }}</dd></div>
+      </dl>
+    </section>
 
     <section class="end" aria-labelledby="h-end">
       <h2 id="h-end">はじめる</h2>
@@ -164,7 +167,9 @@ const img = (id: string) => ({
 .txt h2 { font-size: var(--text-xl); }
 .txt p { color: var(--color-muted-foreground); line-height: 1.7; }
 
-.words { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr)); gap: var(--space-4) var(--space-6); margin: 0; }
+.words { display: grid; gap: var(--space-3); }
+.words h2 { font-size: var(--text-sm); color: var(--color-muted-foreground); }
+.words dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr)); gap: var(--space-4) var(--space-6); margin: 0; }
 .words dt { font-weight: 700; font-size: var(--text-sm); }
 .words dd { margin: var(--space-1) 0 0; font-size: var(--text-sm); line-height: 1.7; color: var(--color-muted-foreground); word-break: auto-phrase; }
 .end { display: grid; gap: var(--space-3); justify-items: center; text-align: center; padding: var(--space-8) var(--space-4); border-radius: 32px; background: var(--hm-face); }

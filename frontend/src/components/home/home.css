@@ -9,6 +9,5 @@
 .hm-screen { background: var(--color-card); border: 1px solid var(--color-border); border-radius: 20px; overflow: hidden; box-shadow: var(--hm-sh); }
 /* 画面の上に置く番号つきの注釈。位置は画像に対する % */
 .hm-notes { position: absolute; inset: 0; margin: 0; padding: 0; list-style: none; pointer-events: none; }
-.hm-note { position: absolute; display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px 4px 4px; border-radius: 999px; background: var(--color-foreground); color: var(--color-background); font-size: 13px; font-weight: 700; line-height: 1.3; white-space: nowrap; box-shadow: 0 6px 16px -6px rgb(0 0 0 / .5); transform: translateY(-50%); }
-.hm-note b { display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: var(--color-primary); color: var(--color-on-primary); font-size: 12px; }
-@media (max-height: 500px) { .hm-note { font-size: 11px; padding: 2px 8px 2px 2px; } .hm-note b { width: 18px; height: 18px; font-size: 11px; } }
+.hm-note { position: absolute; display: inline-flex; align-items: center; gap: .45em; padding: .3em .75em .3em .3em; border-radius: 999px; background: var(--color-foreground); color: var(--color-background); font-size: clamp(10px, 2.15cqw, 13px); font-weight: 700; line-height: 1.3; white-space: nowrap; box-shadow: 0 6px 16px -6px rgb(0 0 0 / .5); transform: translateY(-50%); }
+.hm-note b { display: grid; place-items: center; width: 1.7em; height: 1.7em; border-radius: 50%; background: var(--color-primary); color: var(--color-on-primary); font-size: .92em; }
