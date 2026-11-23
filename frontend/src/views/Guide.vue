@@ -25,7 +25,7 @@ function jump(id: string) { const el = document.getElementById(id); el?.scrollIn
     <article class="doc">
       <section id="give" aria-labelledby="h-give">
         <h2 tabindex="-1" id="h-give">景品の渡し方</h2>
-        <p>景品はファイルかテキストのどちらかで渡す。リアグもデジタルも手順は同じだ。</p>
+        <p>景品はファイルかテキストのどちらかで渡す。リアグもデジタルも手順は同じ。</p>
         <div class="two">
           <section class="way" aria-labelledby="h-file">
             <h3 id="h-file">ファイルで渡す</h3>
@@ -50,7 +50,7 @@ function jump(id: string) { const el = document.getElementById(id); el?.scrollIn
             <p class="small muted">URL なら受け取りページに「開く」ボタン、それ以外の文章なら「コピー」ボタンが出る。</p>
           </section>
         </div>
-        <p>ここから先の流れはどちらも同じだ。</p>
+        <p>ここから先の流れはどちらも同じ。</p>
       </section>
 
       <section id="start" aria-labelledby="h-start">
@@ -64,7 +64,7 @@ function jump(id: string) { const el = document.getElementById(id); el?.scrollIn
       <section id="make" aria-labelledby="h-make">
         <h2 tabindex="-1" id="h-make">ガチャを作る</h2>
         <ol>
-          <li>プロジェクト一覧の「新しいプロジェクト」でプロジェクトを作る。配信の企画ごとに 1 つが目安だ。</li>
+          <li>プロジェクト一覧の「新しいプロジェクト」でプロジェクトを作る。配信の企画ごとに 1 つが目安。</li>
           <li>ガチャ設定でガチャを作る。前に作ったガチャの「複製」からも作れる。</li>
           <li>ガチャの中身で景品を追加し、レアリティごとの確率を決める。確率は固定 % と重みから選べる。</li>
           <li>必要なら天井・在庫・配ポス特典・排出率の公開を設定する。細かい設定は畳んであり、触らなければそのまま回せる。</li>
@@ -87,7 +87,7 @@ function jump(id: string) { const el = document.getElementById(id); el?.scrollIn
       <section id="members" aria-labelledby="h-members">
         <h2 tabindex="-1" id="h-members">メンバーと pt</h2>
         <ul>
-          <li>メンバーは全部のプロジェクトで共通の名簿だ。名前の空白や全角半角が違っても検索で見つかる。</li>
+          <li>メンバーは全部のプロジェクトで共通の名簿。名前の空白や全角半角が違っても検索で見つかる。</li>
           <li>同じ名前のメンバーは作れない。</li>
           <li>ガチャの中身で 1 回の pt を設定すると、連数から使った pt を記録する。まとめ買いの値段も設定できる。</li>
           <li>値段をあとで変えても、前に引いた記録は変わらない。メンバーの詳細で引いた pt の合計を見られる。</li>
@@ -97,7 +97,7 @@ function jump(id: string) { const el = document.getElementById(id); el?.scrollIn
       <section id="receive" aria-labelledby="h-receive">
         <h2 tabindex="-1" id="h-receive">受け取りリンク</h2>
         <ul>
-          <li>受け取りリンクは参加者ごとに 1 本だ。プロジェクトの参加者の詳細にある「リンクをコピー」でも取れる。</li>
+          <li>受け取りリンクは参加者ごとに 1 本。プロジェクトの参加者の詳細にある「リンクをコピー」でも取れる。</li>
           <li>参加者はログインなしで受け取りページを開ける。</li>
           <li>参加者がアカウントを作ると、自分の景品の画面で複数の配信者の受け取りリンクを追加して 1 つのページで見られる。</li>
         </ul>
