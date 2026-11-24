@@ -13,6 +13,8 @@ import { features } from '../store/features.ts'
 import { paid } from '../api/paid.ts'
 import { INVITE_RESULT } from '../domain/plan.ts'
 import { cancelled, loginWithPasskey } from '../domain/passkey.ts'
+import OAuthButtons from '../components/OAuthButtons.vue'
+import { oauthMessage } from '../domain/oauth.ts'
 
 const props = defineProps<{ mode: 'signup' | 'login' }>()
 const route = useRoute()
@@ -22,7 +24,7 @@ const next = computed(() => (typeof route.query.next === 'string' && route.query
 const email = ref(typeof route.query.email === 'string' ? route.query.email : '')
 const password = ref('')
 const username = ref('')
-const error = ref('')
+const error = ref(oauthMessage(route.query.oauth))
 const busy = ref(false)
 const showPw = ref(false)
 const step = ref<'form' | 'import'>('form')
@@ -112,6 +114,7 @@ async function doImport() {
         <button class="btn primary big" type="submit" :disabled="busy">{{ mode === 'signup' ? '登録する' : 'ログイン' }}</button>
         <button v-if="mode === 'login' && features.passkey" class="btn big" type="button" :disabled="busy" @click="passkey"><Icon name="lock" size="sm" />パスキーでログイン</button>
       </div>
+      <OAuthButtons :invite="mode === 'signup' && features.billing ? inviteCode : undefined" :next="typeof route.query.next === 'string' ? route.query.next : undefined" />
       <p class="small muted center">
         <RouterLink v-if="mode === 'signup'" class="btn quiet" :to="{ path: '/login', query: route.query }">アカウントがある</RouterLink>
         <RouterLink v-else-if="registrationOpen" class="btn quiet" :to="{ path: '/signup', query: route.query }">アカウントを作る</RouterLink>

@@ -16,11 +16,8 @@ router = APIRouter()
 
 
 def oauth_providers() -> dict:
-    return {
-        "google": bool(settings.GOOGLE_CLIENT_ID and settings.GOOGLE_CLIENT_SECRET),
-        "discord": bool(settings.DISCORD_LOGIN_ENABLED and settings.DISCORD_CLIENT_ID and settings.DISCORD_CLIENT_SECRET),
-        "x": bool(settings.X_CLIENT_ID and settings.X_CLIENT_SECRET),
-    }
+    from app.services import oauth
+    return {p: oauth.enabled(p) for p in oauth.PROVIDERS}
 
 
 def features() -> dict:

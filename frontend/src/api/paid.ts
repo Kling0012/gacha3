@@ -29,7 +29,13 @@ export type Ticket = { id: number; granted_at: string | null; used_at: string | 
 export type Passkey = { id: number; name: string | null; created_at: string | null; last_used_at: string | null }
 export type Security = { has_password: boolean; password_disabled: boolean; passkeys: Passkey[] }
 
+export type Identity = { provider: 'google' | 'discord' | 'x'; email: string | null; removable: boolean }
+
 export const paid = {
+  oauthPendingEmail: (pending: string, email: string) => call<{ pending: string }>('POST', '/api/auth/oauth/pending/email', { pending, email }),
+  oauthPendingVerify: (pending: string, code: string) => call<{ user: import('./types.ts').AuthUser }>('POST', '/api/auth/oauth/pending/verify', { pending, code }),
+  identities: () => call<{ items: Identity[]; providers: Record<string, boolean> }>('GET', '/api/auth/identities'),
+  unlinkIdentity: (p: string) => call<{ items: Identity[]; providers: Record<string, boolean> }>('DELETE', `/api/auth/identities/${p}`),
   security: () => call<Security>('GET', '/api/auth/passkeys'),
   passkeyRegOptions: () => call<{ state: string; options: unknown }>('POST', '/api/auth/passkey/register/options'),
   passkeyRegVerify: (state: string, credential: unknown) => call<Security & { ask_disable_password: boolean }>('POST', '/api/auth/passkey/register/verify', { state, credential }),

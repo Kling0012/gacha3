@@ -1,0 +1,205 @@
+"""外部ログインの口（2026-11-24 設計案 v13、段 5）。鍵の無い provider は 404。
+
+GET  /api/auth/oauth/{p}/start?mode=login|link&invite=&next=   提供元へ（302）
+GET  /api/auth/oauth/{p}/callback                              提供元から戻る（302 で画面へ）
+POST /api/auth/oauth/pending/email {pending, email}             X でメールが返らない人: 確認コードを送る
+POST /api/auth/oauth/pending/verify {pending, code}             確かめたらアカウントを作ってログイン
+GET  /api/auth/identities ・ DELETE /api/auth/identities/{p}     セキュリティのページの連携
+画面への戻り先は /login?oauth=<理由>・/security?oauth=<理由>・/signup/email?pending=<鍵>・next。
+"""
+import hashlib
+import hmac
+import secrets
+from datetime import datetime, timezone
+from typing import Optional
+from urllib.parse import quote
+
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
+from fastapi.responses import RedirectResponse
+from pydantic import BaseModel, EmailStr, Field
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.config import settings
+from app.database import get_db
+from app.middleware.rate_limit import check_rate_limit
+from app.models.billing import AuthIdentity
+from app.models.user import User
+from app.routers.auth import get_current_user, get_current_user_optional, set_auth_cookie, set_refresh_cookie
+from app.schemas.user import AuthResponse, UserResponse
+from app.services import oauth, onetime
+from app.services.auth import generate_auth_token, get_user_by_email
+from app.utils.security import create_refresh_token
+
+router = APIRouter()
+
+
+def _need(p: str) -> None:
+    if not oauth.enabled(p):
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not Found")
+
+
+def _safe_next(n: Optional[str]) -> str:
+    return n if n and n.startswith("/") and not n.startswith("//") else "/p"
+
+
+def _go(path: str) -> RedirectResponse:
+    return RedirectResponse(oauth.base() + path, status_code=status.HTTP_302_FOUND)
+
+
+def _login(resp: Response, user: User) -> None:
+    set_auth_cookie(resp, generate_auth_token(user))
+    set_refresh_cookie(resp, create_refresh_token(user.id))
+
+
+def _no_password() -> str:
+    """外部ログインで始めた人のパスワード（照合に使えない値）。"""
+    return "!" + secrets.token_urlsafe(24)
+
+
+async def _create(db: AsyncSession, email: str, verified: bool, name: Optional[str], p: str, subject: str,
+                  invite: Optional[str]) -> User:
+    u = User(email=email, password_hash=_no_password(), username=(name or None) and name[:100], is_active=True,
+             storage_quota_bytes=settings.DEFAULT_STORAGE_QUOTA_BYTES,
+             email_verified_at=datetime.now(timezone.utc) if verified else None)
+    db.add(u)
+    await db.flush()
+    db.add(AuthIdentity(user_id=u.id, provider=p, subject=subject, email=email, email_verified=verified))
+    await db.commit()
+    await db.refresh(u)
+    if invite and settings.BILLING_ENABLED:
+        from app.services import referrals
+        try:
+            await referrals.register(db, u, invite)
+        except Exception:
+            pass  # 打ち間違いでも作成は止めない
+    return u
+
+
+@router.get("/oauth/{p}/start")
+async def start(p: str, request: Request, mode: str = "login", invite: Optional[str] = None, next: Optional[str] = None,
+                user: Optional[User] = Depends(get_current_user_optional)):
+    _need(p)
+    if p == "x" and settings.X_LOGIN_PAUSED:
+        return _go("/login?oauth=x_paused")
+    await check_rate_limit(request, settings.LOGIN_RATE_LIMIT_PER_MINUTE, "oauth_start")
+    if mode == "link" and user is None:
+        return _go("/login?oauth=need_login")
+    verifier, challenge = oauth.pkce()
+    state = await onetime.put("oauth", {"p": p, "v": verifier, "m": "link" if mode == "link" else "login",
+                                        "u": user.id if (mode == "link" and user) else None,
+                                        "i": (invite or "")[:20] or None, "n": _safe_next(next)}, ttl=600)
+    return RedirectResponse(oauth.authorize_url(p, state, challenge), status_code=status.HTTP_302_FOUND)
+
+
+@router.get("/oauth/{p}/callback")
+async def callback(p: str, request: Request, code: Optional[str] = None, state: Optional[str] = None,
+                   error: Optional[str] = None, db: AsyncSession = Depends(get_db)):
+    _need(p)
+    await check_rate_limit(request, settings.LOGIN_RATE_LIMIT_PER_MINUTE, "oauth_callback")
+    st = await onetime.take("oauth", state or "")
+    if not st or st.get("p") != p:
+        return _go("/login?oauth=expired")
+    back = "/security" if st["m"] == "link" else "/login"
+    if error or not code:
+        return _go(f"{back}?oauth=cancelled")
+    prof = await oauth.fetch_profile(p, code, st["v"])
+    if prof is None or not prof.subject:
+        return _go(f"{back}?oauth=failed")
+    ident = (await db.execute(select(AuthIdentity).where(AuthIdentity.provider == p, AuthIdentity.subject == prof.subject))).scalars().first()
+
+    if st["m"] == "link":
+        if ident is not None:
+            return _go("/security?oauth=" + ("linked" if ident.user_id == st["u"] else "taken"))
+        db.add(AuthIdentity(user_id=st["u"], provider=p, subject=prof.subject, email=prof.email, email_verified=prof.email_verified))
+        await db.commit()
+        return _go("/security?oauth=linked")
+
+    if ident is not None:
+        u = await db.get(User, ident.user_id)
+        if u is None or not u.is_active:
+            return _go("/login?oauth=failed")
+        resp = _go(st["n"])
+        _login(resp, u)
+        return resp
+    if not prof.email:
+        # X でメールが返らない人（q-x-noemail=A）: アカウントはまだ作らない
+        pend = await onetime.put("oauth-pending", {"p": p, "s": prof.subject, "name": prof.name, "i": st.get("i"), "n": st["n"]}, ttl=1800)
+        return _go(f"/signup/email?pending={quote(pend)}")
+    if await get_user_by_email(db, prof.email):
+        return _go("/login?oauth=exists")
+    u = await _create(db, prof.email, prof.email_verified, prof.name, p, prof.subject, st.get("i"))
+    resp = _go(st["n"])
+    _login(resp, u)
+    return resp
+
+
+class PendingEmail(BaseModel):
+    pending: str = Field(..., max_length=100)
+    email: EmailStr
+
+
+class PendingVerify(BaseModel):
+    pending: str = Field(..., max_length=100)
+    code: str = Field(..., max_length=10)
+
+
+def _code_hash(code: str) -> str:
+    return hmac.new(settings.SECRET_KEY.encode(), code.encode(), hashlib.sha256).hexdigest()
+
+
+@router.post("/oauth/pending/email")
+async def pending_email(request: Request, data: PendingEmail, db: AsyncSession = Depends(get_db)):
+    await check_rate_limit(request, 3, "verify_email_send")
+    pend = await onetime.take("oauth-pending", data.pending)
+    if not pend:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="確認の期限が切れました。もう一度ログインしてください")
+    if await get_user_by_email(db, str(data.email)):
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="このメールアドレスのアカウントがあります。ログインしてから連携してください")
+    code = f"{secrets.randbelow(1_000_000):06d}"
+    key = await onetime.put("oauth-pending", {**pend, "email": str(data.email), "h": _code_hash(code), "tries": 0}, ttl=1800)
+    from app.services.email import send_verify_email
+    send_verify_email(str(data.email), code, 30)
+    return {"pending": key}
+
+
+@router.post("/oauth/pending/verify", response_model=AuthResponse)
+async def pending_verify(request: Request, response: Response, data: PendingVerify, db: AsyncSession = Depends(get_db)):
+    await check_rate_limit(request, 5, "verify_email")
+    pend = await onetime.take("oauth-pending", data.pending)
+    if not pend or "email" not in pend:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="確認の期限が切れました。もう一度ログインしてください")
+    if not hmac.compare_digest(pend["h"], _code_hash(data.code.strip())):
+        tries = pend.get("tries", 0) + 1
+        if tries < settings.EMAIL_VERIFY_MAX_ATTEMPTS:
+            await onetime.put("oauth-pending", {**pend, "tries": tries}, ttl=1800, key=data.pending)
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="確認コードが正しくありません")
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="試行回数が上限に達しました。もう一度ログインしてください")
+    if await get_user_by_email(db, pend["email"]):
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="このメールアドレスのアカウントがあります。ログインしてから連携してください")
+    if (await db.execute(select(AuthIdentity.id).where(AuthIdentity.provider == pend["p"], AuthIdentity.subject == pend["s"]))).first():
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="このアカウントは連携済みです。ログインしてください")
+    u = await _create(db, pend["email"], True, pend.get("name"), pend["p"], pend["s"], pend.get("i"))
+    _login(response, u)
+    return AuthResponse(access_token=generate_auth_token(u), token_type="bearer", user=UserResponse.model_validate(u))
+
+
+@router.get("/identities")
+async def identities(user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    rows = (await db.execute(select(AuthIdentity).where(AuthIdentity.user_id == user.id).order_by(AuthIdentity.id))).scalars().all()
+    started_external = (user.password_hash or "").startswith("!")
+    return {"items": [{"provider": r.provider, "email": r.email, "removable": not started_external} for r in rows],
+            "providers": {p: oauth.enabled(p) for p in oauth.PROVIDERS}}
+
+
+@router.delete("/identities/{p}")
+async def unlink(p: str, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    """外部ログインで始めた人は外せない（q-pass-linked）。パスワードで始めた人は外せる。"""
+    if (user.password_hash or "").startswith("!"):
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="外部サービスで作成したアカウントは連携を解除できません")
+    row = (await db.execute(select(AuthIdentity).where(AuthIdentity.user_id == user.id, AuthIdentity.provider == p))).scalars().first()
+    if row is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="連携していません")
+    await db.delete(row)
+    await db.commit()
+    return await identities(user, db)

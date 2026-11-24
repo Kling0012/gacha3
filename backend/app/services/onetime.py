@@ -7,9 +7,10 @@ from typing import Optional
 _mem: dict[str, tuple[float, str]] = {}
 
 
-async def put(kind: str, value: dict, ttl: int = 300) -> str:
+async def put(kind: str, value: dict, ttl: int = 300, key: str | None = None) -> str:
+    """key を渡すと同じ鍵で置き直す（確認コードの打ち間違いで続けて使う時）。"""
     from app.middleware.rate_limit import _get_redis
-    key = secrets.token_urlsafe(24)
+    key = key or secrets.token_urlsafe(24)
     data = json.dumps(value)
     r = await _get_redis()
     if r:
