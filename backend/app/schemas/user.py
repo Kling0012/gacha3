@@ -32,6 +32,7 @@ class UserResponse(UserBase):
     storage_quota_bytes: Optional[int] = None
     file_expiry_days: Optional[int] = None
     total_upload_bytes: Optional[int] = None  # 集計値（モデルにはないが管理画面向けに付与）
+    email_verified_at: Optional[datetime] = None
     created_at: datetime
 
     class Config:

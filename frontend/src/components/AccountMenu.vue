@@ -5,6 +5,7 @@ import { useRouter } from 'vue-router'
 import Icon from './Icon.vue'
 import { api } from '../api/index.ts'
 import { user } from '../store/session.ts'
+import { features } from '../store/features.ts'
 
 defineProps<{ wide?: boolean }>()
 const open = ref(false)
@@ -29,6 +30,7 @@ async function logout() {
       <p class="small muted mail">{{ user.email }}</p>
       <RouterLink class="mi" to="/p" @click="open = false"><Icon name="box" size="sm" />プロジェクト</RouterLink>
       <RouterLink class="mi" to="/me" @click="open = false"><Icon name="gift" size="sm" />受け取った景品</RouterLink>
+      <RouterLink v-if="features.billing" class="mi" to="/plan" @click="open = false"><Icon name="star" size="sm" />プラン</RouterLink>
       <RouterLink v-if="user.site_role === 'super_admin'" class="mi" to="/admin" @click="open = false"><Icon name="settings" size="sm" />サイト管理</RouterLink>
       <RouterLink class="mi" to="/guide" @click="open = false"><Icon name="book" size="sm" />使い方ガイド</RouterLink>
       <button class="mi" type="button" @click="logout"><Icon name="logout" size="sm" />ログアウト</button>

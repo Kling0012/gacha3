@@ -143,8 +143,6 @@ class Settings(BaseSettings):
     SHARED_CARD_DAYS: int = 90
     # 招待コード
     INVITE_CODE_MAX_USES: int = 20
-    INVITE_TICKETS_PER_MONTH: int = 5
-    INVITE_TICKETS_MAX: int = 26
     INVITE_TICKET_DAYS: int = 14
     INVITE_CODE_FAIL_LIMIT_PER_HOUR: int = 10
     # メール確認

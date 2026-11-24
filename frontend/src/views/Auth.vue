@@ -9,6 +9,9 @@ import { registrationOpen, user } from '../store/session.ts'
 import { rememberImport } from '../domain/imported.ts'
 import { ws, ready, snapshot } from '../store/workspace.ts'
 import { toast } from '../toast.ts'
+import { features } from '../store/features.ts'
+import { paid } from '../api/paid.ts'
+import { INVITE_RESULT } from '../domain/plan.ts'
 
 const props = defineProps<{ mode: 'signup' | 'login' }>()
 const route = useRoute()
@@ -23,6 +26,8 @@ const busy = ref(false)
 const showPw = ref(false)
 const step = ref<'form' | 'import'>('form')
 const agreed = ref(false)
+// 招待コード（BILLING_ENABLED の設置だけ）。/signup?invite=コード で開いて入った状態。打ち間違いでも作成は止めない
+const inviteCode = ref(typeof route.query.invite === 'string' ? route.query.invite : '')
 
 async function submit() {
   error.value = ''
@@ -32,6 +37,10 @@ async function submit() {
     user.value = props.mode === 'signup'
       ? await api.register({ email: email.value, password: password.value, username: username.value || undefined })
       : await api.login({ email: email.value, password: password.value })
+    if (props.mode === 'signup' && features.value.billing && inviteCode.value.trim()) {
+      try { const r = await paid.applyCode(inviteCode.value); toast(INVITE_RESULT[r.status] ?? '招待コードを登録できませんでした') } catch { toast('招待コードはプランのページから登録できます') }
+    }
+    if (props.mode === 'signup' && features.value.billing) toast('メールアドレスを確認すると招待特典を受け取れます', { label: '確認する', run: () => router.push('/plan') })
     if (props.mode === 'signup' && ready.value && ws.gachas.length > 0 && !route.query.next) step.value = 'import'
     else router.replace(next.value)
   } catch (e) {
@@ -81,6 +90,14 @@ async function doImport() {
       </label>
       <RouterLink v-if="mode === 'login'" class="btn quiet forgot" :to="{ path: '/forgot', query: email ? { email } : {} }">パスワードを忘れた</RouterLink>
       <p v-if="error" class="err" role="alert"><Icon name="alert" size="sm" />{{ error }}</p>
+      <details v-if="mode === 'signup' && features.billing" class="fold invite" :open="!!inviteCode">
+        <summary>招待コード</summary>
+        <div class="body">
+          <label class="field">招待コード
+            <input v-model="inviteCode" name="invite" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="12" placeholder="K7PM-Q4XA" />
+          </label>
+        </div>
+      </details>
       <TermsBox v-if="mode === 'signup'" v-model="agreed" :invalid="!!error && !agreed" />
       <button class="btn primary big" type="submit" :disabled="busy">{{ mode === 'signup' ? '登録する' : 'ログイン' }}</button>
       <p class="small muted center">
@@ -109,5 +126,6 @@ async function doImport() {
 .pw input { padding-right: 52px; }
 .eye { position: absolute; right: 0; top: 0; color: var(--color-muted-foreground); }
 .import { padding-top: 8px; }
+.invite { border-radius: var(--radius-lg); }
 .forgot { justify-self: end; margin-top: calc(-1 * var(--space-2)); }
 </style>
