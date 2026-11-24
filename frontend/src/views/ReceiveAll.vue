@@ -4,10 +4,11 @@ import { ref, watch } from 'vue'
 import Icon from '../components/Icon.vue'
 import MergedPrizes from '../components/MergedPrizes.vue'
 import AdSlot from '../components/AdSlot.vue'
+import { themeStyle, type PageTheme } from '../domain/theme.ts'
 import { api, ApiError, type MyLink } from '../api/index.ts'
 
 const props = defineProps<{ token: string }>()
-const data = ref<{ name: string; streamer_name: string | null; links: MyLink[]; ads?: boolean } | null>(null)
+const data = ref<{ name: string; streamer_name: string | null; links: MyLink[]; ads?: boolean; theme?: PageTheme } | null>(null)
 const error = ref('')
 watch(() => props.token, async (t) => {
   data.value = null; error.value = ''
@@ -16,6 +17,7 @@ watch(() => props.token, async (t) => {
 </script>
 
 <template>
+  <div class="themed" :style="themeStyle(data?.theme)">
   <main id="main" class="page recv" tabindex="-1">
     <div v-if="error" class="empty"><Icon name="alert" /><h1>{{ error }}</h1><p class="muted small">配信者さんに新しいリンクをもらってください</p><AdSlot name="empty" /></div>
     <template v-else-if="data">
@@ -31,6 +33,7 @@ watch(() => props.token, async (t) => {
     <div v-else class="sk" style="height: 120px" aria-busy="true"><span class="sr-only">読み込み中</span></div>
     <footer class="foot small"><RouterLink to="/">ガチャボックスで作られています</RouterLink></footer>
   </main>
+  </div>
 </template>
 
 <style scoped>

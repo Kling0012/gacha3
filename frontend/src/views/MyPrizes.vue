@@ -2,6 +2,11 @@
 import { ref, watch } from 'vue'
 import BackLink from '../components/BackLink.vue'
 import Icon from '../components/Icon.vue'
+import AccountMenu from '../components/AccountMenu.vue'
+import { features } from '../store/features.ts'
+import AdSlot from '../components/AdSlot.vue'
+import { paid } from '../api/paid.ts'
+import { themeStyle, type PageTheme } from '../domain/theme.ts'
 import MergedPrizes from '../components/MergedPrizes.vue'
 import { api, ApiError, type MyLink } from '../api/index.ts'
 import { registrationOpen, sessionReady, user } from '../store/session.ts'
@@ -18,6 +23,17 @@ watch(user, async (u) => {
   loadErr.value = ''
   try { links.value = u ? await api.myLinks() : [] } catch (e) { links.value = []; loadErr.value = e instanceof ApiError ? e.message : '読み込めませんでした' }
 }, { immediate: true })
+
+// 索引のデザイン（有料化、BILLING_ENABLED の設置だけ）: 登録した受け取りページのどれかに合わせる。選ばなければ標準
+const indexLink = ref<number | null>(null)
+const indexTheme = ref<PageTheme>(null)
+watch(user, async (u) => {
+  if (!u || !features.value.billing) return
+  try { const r = await paid.indexDesign(); indexLink.value = r.link_id; indexTheme.value = r.theme } catch { /* 標準のまま */ }
+}, { immediate: true })
+async function pickIndex(v: string) {
+  try { const r = await paid.setIndexDesign(v ? Number(v) : null); indexLink.value = r.link_id; indexTheme.value = r.theme } catch { toast('変更できませんでした') }
+}
 
 async function add() {
   error.value = ''
@@ -48,11 +64,13 @@ async function logout() {
 </script>
 
 <template>
+  <div class="themed" :style="themeStyle(indexTheme)">
   <main id="main" class="page has-nav" tabindex="-1">
     <header class="bar">
       <BackLink to="/" label="トップへ" />
       <h1>自分の景品</h1>
-      <button v-if="user" class="btn quiet" type="button" @click="logout">ログアウト</button>
+      <AccountMenu v-if="user && features.billing" />
+      <button v-else-if="user" class="btn quiet" type="button" @click="logout">ログアウト</button>
     </header>
 
     <div v-if="!sessionReady" class="sk" style="height: 56px" aria-busy="true"><span class="sr-only">読み込み中</span></div>
@@ -94,8 +112,16 @@ async function logout() {
         </li>
       </ul>
       <div v-else class="empty"><Icon name="inbox" /><p class="muted">まだありません</p></div>
+      <label v-if="features.billing && links.length" class="field idx">デザイン
+        <select :value="indexLink ?? ''" @change="pickIndex(($event.target as HTMLSelectElement).value)">
+          <option value="">標準</option>
+          <option v-for="l in links" :key="l.id" :value="l.id">{{ l.streamer_name ?? '配信者' }} · {{ l.project_name }}</option>
+        </select>
+      </label>
+      <AdSlot v-if="features.billing" name="end" />
     </template>
   </main>
+  </div>
 </template>
 
 <style scoped>
@@ -105,4 +131,5 @@ async function logout() {
 .mine > .grow { flex: 1; min-width: 0; }
 .list { margin-top: var(--space-4); }
 .tabs { margin-top: var(--space-4); }
+.idx { margin-top: var(--space-6); max-width: 360px; }
 </style>

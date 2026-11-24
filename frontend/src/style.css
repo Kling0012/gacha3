@@ -381,3 +381,6 @@ details.fold > .body .row { flex-wrap: wrap; }
 }
 .fchip .num { margin-left: 4px; }
 @media (min-width: 1024px) { .tools.stacked { grid-template-columns: 1fr; } }
+
+/* 受け取りページのデザイン（2026-11-24）: 画面全体に背景を当てる外側。デザインが無ければ何も変わらない */
+.themed { min-height: 100dvh; }

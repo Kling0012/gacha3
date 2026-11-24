@@ -4,7 +4,8 @@ import { ApiError } from './types.ts'
 
 async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
   const init: RequestInit = { method, credentials: 'same-origin', headers: {} }
-  if (body !== undefined) { init.body = JSON.stringify(body); (init.headers as Record<string, string>)['Content-Type'] = 'application/json' }
+  if (body instanceof FormData) init.body = body
+  else if (body !== undefined) { init.body = JSON.stringify(body); (init.headers as Record<string, string>)['Content-Type'] = 'application/json' }
   let r: Response
   try { r = await fetch(path, init) } catch { throw new ApiError(0, '通信できませんでした') }
   if (!r.ok) {
@@ -31,7 +32,22 @@ export type Security = { has_password: boolean; password_disabled: boolean; pass
 
 export type Identity = { provider: 'google' | 'discord' | 'x'; email: string | null; removable: boolean }
 
+export type BillingSub = { tier: 0 | 300 | 500; status: string | null; current_period_end: string | null; cancel_at_period_end: boolean; pending_tier: number | null }
+
+export type DesignImage = { id: number; url: string; width: number | null; height: number | null }
+export type ThemeState = { default: import('../domain/theme.ts').ThemeTokens | null; projects: Record<string, import('../domain/theme.ts').ThemeTokens>; can_theme: boolean }
+
 export const paid = {
+  theme: () => call<ThemeState>('GET', '/api/theme'),
+  saveTheme: (tokens: import('../domain/theme.ts').ThemeTokens | null, project_id?: number) => call<ThemeState>('PUT', '/api/theme', { tokens, project_id: project_id ?? null }),
+  designImages: () => call<{ items: DesignImage[]; max: number }>('GET', '/api/design-images'),
+  uploadDesignImage: (f: File) => { const d = new FormData(); d.append('file', f); return call<DesignImage>('POST', '/api/design-images', d) },
+  deleteDesignImage: (id: number) => fetch(`/api/design-images/${id}`, { method: 'DELETE', credentials: 'same-origin' }),
+  indexDesign: () => call<{ link_id: number | null; theme: import('../domain/theme.ts').PageTheme }>('GET', '/api/me/index-design'),
+  setIndexDesign: (link_id: number | null) => call<{ link_id: number | null; theme: import('../domain/theme.ts').PageTheme }>('PUT', '/api/me/index-design', { link_id }),
+  subscription: () => call<BillingSub>('GET', '/api/billing/subscription'),
+  checkout: (tier: 300 | 500) => call<{ url?: string; changed?: boolean; subscription?: BillingSub }>('POST', '/api/billing/checkout', { tier }),
+  portal: () => call<{ url: string }>('POST', '/api/billing/portal'),
   setMode: (mode: 'streamer' | 'viewer') => call<{ mode: string }>('PUT', '/api/me/mode', { mode }),
   oauthPendingEmail: (pending: string, email: string) => call<{ pending: string }>('POST', '/api/auth/oauth/pending/email', { pending, email }),
   oauthPendingVerify: (pending: string, code: string) => call<{ user: import('./types.ts').AuthUser }>('POST', '/api/auth/oauth/pending/verify', { pending, code }),
