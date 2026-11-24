@@ -14,7 +14,7 @@ async def test_standard_registration_is_forbidden_when_registration_is_closed(
 
     response = await client.post(
         "/api/auth/register",
-        json={"email": "standard@example.com", "password": "example-password"},
+        json={"email": "standard@example.com", "password": "example-password", "agree_terms": True},
     )
 
     assert response.status_code == 403
@@ -42,7 +42,7 @@ async def test_invite_registration_succeeds_even_when_registration_is_closed(
         json={
             "token": "example-invite-token",
             "email": "invited@example.com",
-            "password": "example-password",
+            "password": "example-password", "agree_terms": True,
         },
     )
 
