@@ -2,6 +2,8 @@
 import { ref, watch } from 'vue'
 import BackLink from '../components/BackLink.vue'
 import Icon from '../components/Icon.vue'
+import AccountMenu from '../components/AccountMenu.vue'
+import { features } from '../store/features.ts'
 import MergedPrizes from '../components/MergedPrizes.vue'
 import { api, ApiError, type MyLink } from '../api/index.ts'
 import { registrationOpen, sessionReady, user } from '../store/session.ts'
@@ -52,7 +54,8 @@ async function logout() {
     <header class="bar">
       <BackLink to="/" label="トップへ" />
       <h1>自分の景品</h1>
-      <button v-if="user" class="btn quiet" type="button" @click="logout">ログアウト</button>
+      <AccountMenu v-if="user && features.billing" />
+      <button v-else-if="user" class="btn quiet" type="button" @click="logout">ログアウト</button>
     </header>
 
     <div v-if="!sessionReady" class="sk" style="height: 56px" aria-busy="true"><span class="sr-only">読み込み中</span></div>
