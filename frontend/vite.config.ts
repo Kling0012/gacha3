@@ -19,6 +19,8 @@ export default defineConfig(({ mode }) => {
       proxy: {
         '/api': { target: 'http://localhost:8000', changeOrigin: true },
         '/health': { target: 'http://localhost:8000', changeOrigin: true },
+        // 共有ページ /c/:id は backend の HTML（2026-11-24）
+        '^/c/': { target: 'http://localhost:8000', changeOrigin: true },
       },
     },
   }
