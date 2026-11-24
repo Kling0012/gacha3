@@ -7,6 +7,5 @@ DC=(docker compose -p gacha3-ponapp -f "$here/compose.yaml" --env-file "$here/en
 "${DC[@]}" build backend frontend
 "${DC[@]}" up -d --wait db redis
 "${DC[@]}" run --rm --no-deps backend alembic upgrade head
-"${DC[@]}" up -d backend frontend
-for _ in $(seq 60); do curl -fsS "http://127.0.0.1:${PONAPP_PORT:-18797}/api/health" >/dev/null 2>&1 && break; sleep 2; done
+"${DC[@]}" up -d --wait --remove-orphans backend frontend discord-bot
 curl -fsS "http://127.0.0.1:${PONAPP_PORT:-18797}/api/health"; echo

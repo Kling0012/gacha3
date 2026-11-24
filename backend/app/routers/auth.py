@@ -208,6 +208,7 @@ async def get_registration_status():
 
 @router.post("/register", response_model=AuthResponse, status_code=status.HTTP_201_CREATED)
 async def register(
+    request: Request,
     response: Response,
     data: RegisterRequest,
     db: AsyncSession = Depends(get_db)
@@ -218,6 +219,8 @@ async def register(
     OPEN_REGISTRATION が false の間は 403 で拒否する。
     招待経由の登録 (/invite/register) はこの設定の影響を受けない。
     """
+    # 同じ IP から 1 分に REGISTER_RATE_LIMIT_PER_MINUTE 回まで（招待の登録とは別に数える）
+    await check_rate_limit(request, settings.REGISTER_RATE_LIMIT_PER_MINUTE, "open_register")
     if not settings.OPEN_REGISTRATION:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,

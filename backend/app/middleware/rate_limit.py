@@ -4,6 +4,7 @@ Uses Redis for persistent, multi-worker-safe rate limiting.
 Falls back to in-memory if Redis is unavailable.
 """
 import time
+import uuid
 import logging
 from collections import defaultdict
 from fastapi import Request, HTTPException, status
@@ -72,11 +73,12 @@ async def _is_rate_limited_redis(redis, key: str, limit: int, window: int = 60) 
     """Check rate limit using Redis sliding window counter."""
     try:
         pipe = redis.pipeline()
-        now = int(time.time())
+        now = time.time()
         window_start = now - window
 
         pipe.zremrangebyscore(key, 0, window_start)
-        pipe.zadd(key, {str(now): now})
+        # メンバーは要求ごとに別の値（同じ秒の要求が 1 つに重なって 1 回と数えないように、#233）
+        pipe.zadd(key, {f"{now:.6f}-{uuid.uuid4().hex[:8]}": now})
         pipe.zcard(key)
         pipe.expire(key, window)
         results = await pipe.execute()
