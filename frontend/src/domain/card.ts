@@ -74,9 +74,9 @@ export function cardPages(rows: CardInput['rows'], ratio: CardRatio, dense: Card
       cur.n += r.n; cur.pity = cur.pity || !!r.pity
       by.set(k, cur)
     }
-    const agg = [...by.values()].map((r) => ({ name: `${(r as CardRow & { kinds: number }).kinds} 種`, tag: r.tag, color: r.color, n: r.n, pity: r.pity, muted: false }))
+    const agg = [...by.values()].map((r) => ({ name: `${r.tag ? '' : '景品 '}${(r as CardRow & { kinds: number }).kinds} 種`, tag: r.tag, color: r.color, n: r.n, pity: r.pity, muted: false }))
     const lose = rows.filter((r) => r.lose).reduce((a, r) => a + r.n, 0)
-    return [cardRows([...agg.map((r) => ({ ...r, tag: r.tag ?? 'その他' })), ...(lose ? [{ name: 'ハズレ', n: lose, lose: true }] : [])], cap)]
+    return [cardRows([...agg, ...(lose ? [{ name: 'ハズレ', n: lose, lose: true }] : [])], cap)]
   }
   if (dense === 'C') {
     const all = cardRows(rows, Number.MAX_SAFE_INTEGER)
@@ -145,27 +145,38 @@ function drawPage(c: CardInput, rows: CardRow[], o: CardOpts, page: number, page
   // 見出し（横は左の列、縦・正方形は上）
   const headW = wide ? pw * 0.36 : pw - pad * 2
   const hx = px + pad
-  let hy = py + pad + 52 * u
+  let hy = py + pad + (o.ratio === 'wide' ? 52 : 64) * u
   ctx.textBaseline = 'alphabetic'; ctx.textAlign = 'left'
-  ctx.fillStyle = title; ctx.font = `700 ${Math.round(52 * u)}px ${FONT}`
-  ctx.fillText(fit(ctx, c.gacha, headW), hx, hy)
+  // ガチャ名: 入りきらなければ小さくし、それでも長ければ 2 行に（切らない）
+  const big = wide ? 52 : 64
+  let ts = big * u
+  ctx.font = `700 ${Math.round(ts)}px ${FONT}`
+  while (ctx.measureText(c.gacha).width > headW && ts > big * u * 0.7) { ts -= 2 * u; ctx.font = `700 ${Math.round(ts)}px ${FONT}` }
+  ctx.fillStyle = title
+  if (ctx.measureText(c.gacha).width > headW) {
+    let cut = c.gacha.length
+    while (cut > 1 && ctx.measureText(c.gacha.slice(0, cut)).width > headW) cut--
+    ctx.fillText(c.gacha.slice(0, cut), hx, hy)
+    hy += ts * 1.15
+    ctx.fillText(fit(ctx, c.gacha.slice(cut), headW), hx, hy)
+  } else ctx.fillText(c.gacha, hx, hy)
   const d = new Date(c.at)
   const meta = `${c.listener} さん · ${c.rolls}連${c.pt ? ` · ${c.pt.toLocaleString('ja-JP')}pt` : ''} · ${d.getMonth() + 1}/${d.getDate()}`
-  ctx.fillStyle = sub; ctx.font = `400 ${Math.round(28 * u)}px ${FONT}`
+  ctx.fillStyle = sub; ctx.font = `400 ${Math.round((wide ? 28 : 32) * u)}px ${FONT}`
   if (wide) {
     const words = meta.split(' · '); let yy = hy + 52 * u
     for (const w of words) { ctx.fillText(fit(ctx, w, headW), hx, yy); yy += 40 * u }
-  } else ctx.fillText(fit(ctx, meta, headW), hx, hy + 48 * u)
+  } else ctx.fillText(fit(ctx, meta, headW), hx, hy + 54 * u)
   if (pages > 1) { ctx.font = `600 ${Math.round(24 * u)}px ${FONT}`; ctx.textAlign = 'right'; ctx.fillText(`${page + 1} / ${pages}`, px + pw - pad, py + pad + 30 * u); ctx.textAlign = 'left' }
   // 行
   const cols = o.dense === 'B' && rows.length > capacity(o.ratio, 'A') ? 2 : 1
   const lx = wide ? px + pad + headW + pad : px + pad
   const lw = (wide ? pw - headW - pad * 3 : pw - pad * 2)
-  const top = wide ? py + pad : hy + 92 * u
+  const top = wide ? py + pad : hy + 100 * u
   const avail = py + ph - pad - top
   const perCol = Math.ceil(rows.length / cols) || 1
-  const rh = Math.min(76 * u, avail / Math.max(perCol, 1))
-  const fs = Math.round(Math.min(34 * u, rh * 0.46))
+  const rh = Math.min((wide ? 76 : 92) * u, avail / Math.max(perCol, 1))
+  const fs = Math.round(Math.min((wide ? 34 : 40) * u, rh * 0.46))
   const colW = (lw - (cols - 1) * pad) / cols
   rows.forEach((r, i) => {
     const col = Math.floor(i / perCol), x0 = lx + col * (colW + pad), y = top + (i % perCol) * rh, x1 = x0 + colW
