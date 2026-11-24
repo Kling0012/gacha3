@@ -44,3 +44,8 @@ test('X の投稿画面の URL', async () => {
   assert.equal(u.searchParams.get('hashtags'), 'ガチャボックス')
   assert.equal(u.searchParams.get('url'), 'https://pon.klinglab.app/c/abc')
 })
+
+test('D でレア度の無い景品は「景品 N 種」', () => {
+  const d = cardPages([{ name: 'a', n: 2 }, { name: 'b', n: 3 }], 'square', 'D')[0]
+  assert.deepEqual(d.map((r) => [r.tag, r.name, r.n]), [[null, '景品 2 種', 5]])
+})
