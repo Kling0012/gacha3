@@ -51,9 +51,15 @@ def _flat(data: dict, prefix: str = "") -> list[tuple[str, str]]:
     return out
 
 
+_transport = None  # 試験で httpx.MockTransport を入れる
+
+
 async def _request(method: str, path: str, data: Optional[dict] = None) -> tuple[int, dict]:
-    async with httpx.AsyncClient(timeout=15) as c:
-        r = await c.request(method, settings.STRIPE_API_BASE.rstrip("/") + path, data=_flat(data or {}),
+    from urllib.parse import urlencode
+    body = urlencode(_flat(data or {})) if method != "GET" else None
+    async with httpx.AsyncClient(timeout=15, transport=_transport) as c:
+        r = await c.request(method, settings.STRIPE_API_BASE.rstrip("/") + path, content=body,
+                            headers={"Content-Type": "application/x-www-form-urlencoded"} if body is not None else None,
                             auth=(settings.STRIPE_SECRET_KEY, ""))
         try:
             return r.status_code, r.json()
