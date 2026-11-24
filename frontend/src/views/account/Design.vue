@@ -135,8 +135,8 @@ legend { font-size: var(--text-sm); font-weight: 600; margin-bottom: var(--space
 .up.disabled { opacity: 0.5; }
 .end { justify-content: flex-end; }
 .preview { min-height: 360px; padding: var(--space-6); border: 1px solid var(--color-border); border-radius: var(--radius-lg); background: var(--color-background); color: var(--color-foreground); display: grid; place-items: center; }
-.pv-card { width: min(420px, 100%); display: grid; gap: var(--space-2); padding: var(--space-5); background: var(--color-card); border-radius: var(--radius-lg); box-shadow: var(--shadow-sheet); }
-.pv-title { font-size: var(--text-lg); }
+.pv-card { width: min(420px, 100%); color: var(--color-foreground); display: grid; gap: var(--space-2); padding: var(--space-5); background: var(--color-card); border-radius: var(--radius-lg); box-shadow: var(--shadow-sheet); }
+.pv-title { font-size: var(--text-lg); color: inherit; }
 .pv-sub { opacity: 0.75; }
 .pv-list { margin: 0; padding-left: 1.2em; }
 .pv-btn { justify-self: start; pointer-events: none; }
