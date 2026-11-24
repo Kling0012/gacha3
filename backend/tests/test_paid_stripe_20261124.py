@@ -132,3 +132,22 @@ async def test_ticket_extends_500_subscription(client, test_user, test_user_toke
 async def test_flat_form():
     assert billing._flat({"line_items": [{"price": "p", "quantity": 1}], "metadata": {"user_id": 3}, "x": True}) == [
         ("line_items[0][price]", "p"), ("line_items[0][quantity]", "1"), ("metadata[user_id]", "3"), ("x", "true")]
+
+
+async def test_request_sends_form_with_basic_auth(monkeypatch):
+    import httpx
+    seen = {}
+
+    def handler(req: httpx.Request):
+        seen.update(method=req.method, url=str(req.url), body=req.content.decode(), auth=req.headers.get("authorization"),
+                    ctype=req.headers.get("content-type"))
+        return httpx.Response(200, json={"id": "cus_9"})
+    monkeypatch.setattr(settings, "STRIPE_SECRET_KEY", "sk_test_x")
+    monkeypatch.setattr(settings, "STRIPE_API_BASE", "https://stripe.test/v1")
+    monkeypatch.setattr(billing, "_transport", httpx.MockTransport(handler))
+    st, body = await billing._request("POST", "/customers", {"email": "a@b.c", "metadata": {"user_id": 3}})
+    assert st == 200 and body["id"] == "cus_9"
+    assert seen["url"] == "https://stripe.test/v1/customers" and seen["ctype"] == "application/x-www-form-urlencoded"
+    assert seen["body"] == "email=a%40b.c&metadata%5Buser_id%5D=3" and seen["auth"].startswith("Basic ")
+    st, _ = await billing._request("GET", "/subscriptions/sub_1")
+    assert seen["method"] == "GET" and seen["body"] == ""
