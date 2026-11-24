@@ -18,7 +18,10 @@ import { resultRows, rollCount } from '../../domain/rollItems.ts'
 import ListenerPicker from '../../components/ListenerPicker.vue'
 import { shareText } from '../../domain/draw.ts'
 import { copyText, toast } from '../../toast.ts'
-import { drawCard, shareCard } from '../../domain/card.ts'
+import { drawCards, shareCard, xIntent } from '../../domain/card.ts'
+import { cardOptions } from '../../store/cardPrefs.ts'
+import { features } from '../../store/features.ts'
+import { paid } from '../../api/paid.ts'
 import PityChoices from '../../components/account/PityChoices.vue'
 import DiscordPick from '../../components/account/DiscordPick.vue'
 import WatchShare from '../../components/account/WatchShare.vue'
@@ -239,11 +242,30 @@ async function saveCard() {
   if (!s || carding.value) return
   carding.value = true
   try {
-    const blob = await drawCard({ gacha: s.res.gacha_set_name, listener: s.res.target_name, rolls: rollsOf(s), pt: s.res.pt_spent, at: s.at,
-      rows: grouped.value.map((x) => ({ name: x.name, tag: x.tag?.name, color: x.tag?.color, n: x.n, pity: x.pity, lose: x.lose })) })
+    const blob = await drawCards(cardInput(s), await cardOptions())
     const r = await shareCard(blob, `${s.res.target_name}-${s.res.gacha_set_name}.png`)
     if (r === 'saved') toast('画像を保存しました')
   } catch (e) { toast(errText(e, '画像を作れませんでした')) } finally { carding.value = false }
+}
+function cardInput(s: NonNullable<typeof shown.value>) {
+  return { gacha: s.res.gacha_set_name, listener: s.res.target_name, rolls: rollsOf(s), pt: s.res.pt_spent, at: s.at,
+    rows: grouped.value.map((x) => ({ name: x.name, tag: x.tag?.name, color: x.tag?.color, n: x.n, pity: x.pity, lose: x.lose })) }
+}
+// X に投稿（有料化の設置、2026-11-24 段 8）: カードの共有ページを作り、投稿画面に URL とタグを渡す
+const posting = ref(false)
+async function postX() {
+  const s = shown.value
+  if (!s || posting.value) return
+  posting.value = true
+  const w = window.open('', '_blank')
+  try {
+    const o = await cardOptions()
+    const [png] = await drawCards(cardInput(s), o)
+    const title = `${s.res.gacha_set_name} の結果`
+    const page = await paid.shareCardPage(png, title)
+    const to = xIntent(title, page.url, o.tags)
+    if (w) w.location.href = to; else location.href = to
+  } catch (e) { w?.close(); toast(errText(e, '投稿の準備ができませんでした')) } finally { posting.value = false }
 }
 async function copyShare() {
   if (!shown.value) return
@@ -359,6 +381,7 @@ const lineHint = computed(() => [remaining.value != null ? `残り ${num(remaini
         <button class="btn primary span2" type="button" @click="copyLink"><Icon name="link" size="sm" />受け取りリンクをコピー</button>
         <button class="btn" type="button" @click="copyShare"><Icon name="copy" size="sm" />X 用にコピー</button>
         <button class="btn" type="button" :disabled="carding" @click="saveCard"><Icon name="image" size="sm" />画像で共有</button>
+        <button v-if="features.billing" class="btn" type="button" :disabled="posting" @click="postX">X に投稿</button>
       </div>
       <p v-if="!shown.trial && shareOf(shown)" class="small muted link"><a :href="shareOf(shown)!" target="_blank" rel="noopener">{{ shareOf(shown) }}</a></p>
     </section>

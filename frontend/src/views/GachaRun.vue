@@ -16,7 +16,8 @@ import type { Draw } from '../domain/types.ts'
 import { addDraw, addListener, findGacha, ready, snapshot, ws } from '../store/workspace.ts'
 import { registrationOpen, user } from '../store/session.ts'
 import { copyText, toast } from '../toast.ts'
-import { drawCard, shareCard } from '../domain/card.ts'
+import { drawCards, shareCard } from '../domain/card.ts'
+import { cardOptions } from '../store/cardPrefs.ts'
 
 const props = defineProps<{ id: string }>()
 const g = computed(() => findGacha(props.id))
@@ -129,8 +130,8 @@ async function saveCard() {
   if (!s || !g.value || carding.value) return
   carding.value = true
   try {
-    const blob = await drawCard({ gacha: g.value.name, listener: s.listenerName, rolls: rollsOf(s.outcome), pt: s.outcome.pt_spent, at: s.at,
-      rows: grouped.value.map((x) => ({ name: x.name, tag: x.tag?.name, color: x.tag?.color, n: x.n, pity: x.pity, lose: x.lose })) })
+    const blob = await drawCards({ gacha: g.value.name, listener: s.listenerName, rolls: rollsOf(s.outcome), pt: s.outcome.pt_spent, at: s.at,
+      rows: grouped.value.map((x) => ({ name: x.name, tag: x.tag?.name, color: x.tag?.color, n: x.n, pity: x.pity, lose: x.lose })) }, await cardOptions())
     const r = await shareCard(blob, `${s.listenerName}-${g.value.name}.png`)
     if (r === 'saved') toast('画像を保存しました')
   } catch { toast('画像を作れませんでした') } finally { carding.value = false }

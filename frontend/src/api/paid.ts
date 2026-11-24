@@ -37,7 +37,14 @@ export type BillingSub = { tier: 0 | 300 | 500; status: string | null; current_p
 export type DesignImage = { id: number; url: string; width: number | null; height: number | null }
 export type ThemeState = { default: import('../domain/theme.ts').ThemeTokens | null; projects: Record<string, import('../domain/theme.ts').ThemeTokens>; can_theme: boolean }
 
+export type CardDesign = { template: 'ribbon' | 'knight' | 'ticket'; ratio: 'wide' | 'tall' | 'square'; dense: 'A' | 'B' | 'C' | 'D'
+  watermark_show: boolean; watermark_text: string | null; image_id: number | null; image_url: string | null; use_theme: boolean; tags: string[]
+  tier?: number; can_upload_design?: boolean; can_pick_tags?: boolean; tag_presets?: string[] }
+
 export const paid = {
+  cardDesign: () => call<CardDesign>('GET', '/api/card-design'),
+  saveCardDesign: (d: Partial<CardDesign>) => call<CardDesign>('PUT', '/api/card-design', d),
+  shareCardPage: (png: Blob, title: string) => { const d = new FormData(); d.append('file', new File([png], 'card.png', { type: 'image/png' })); return call<{ id: string; url: string }>('POST', `/api/shared-cards?title=${encodeURIComponent(title)}`, d) },
   theme: () => call<ThemeState>('GET', '/api/theme'),
   saveTheme: (tokens: import('../domain/theme.ts').ThemeTokens | null, project_id?: number) => call<ThemeState>('PUT', '/api/theme', { tokens, project_id: project_id ?? null }),
   designImages: () => call<{ items: DesignImage[]; max: number }>('GET', '/api/design-images'),
