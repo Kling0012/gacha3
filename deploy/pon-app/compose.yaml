@@ -94,7 +94,8 @@ services:
     restart: unless-stopped
     ports: ["127.0.0.1:${PONAPP_PORT:-18797}:80"]
     volumes:
-      - ./nginx.conf:/etc/nginx/conf.d/default.conf:ro
+      # ファイルでなくディレクトリで渡す（git checkout でファイルが入れ替わっても入れ物から新しい中身が見える）
+      - ./nginx:/etc/nginx/conf.d:ro
     depends_on: [backend]
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1/"]
