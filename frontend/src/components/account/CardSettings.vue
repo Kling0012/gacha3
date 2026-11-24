@@ -72,7 +72,7 @@ function toggleTag(t: string) {
         <fieldset class="tags">
           <legend>ハッシュタグ</legend>
           <div class="row wrap">
-            <button v-for="t in d.tag_presets" :key="t" class="btn chip" type="button" :aria-pressed="d.tags.includes(t)" @click="toggleTag(t)">#{{ t }}</button>
+            <button v-for="t in d.tag_presets" :key="t" class="btn tagbtn" type="button" :aria-pressed="d.tags.includes(t)" @click="toggleTag(t)">#{{ t }}</button>
           </div>
         </fieldset>
       </template>
@@ -94,7 +94,7 @@ function toggleTag(t: string) {
 fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
 legend { font-size: var(--text-sm); font-weight: 600; margin-bottom: var(--space-2); }
 .check-row { display: flex; align-items: center; gap: var(--space-2); min-height: 44px; font-size: var(--text-sm); font-weight: 600; }
-.chip[aria-pressed="true"] { background: var(--color-primary); border-color: var(--color-primary); color: var(--color-on-primary); }
+.tagbtn[aria-pressed="true"] { background: var(--color-primary); border-color: var(--color-primary); color: var(--color-on-primary); }
 .wrap { flex-wrap: wrap; }
 .end { justify-content: flex-end; }
 .preview { display: grid; gap: var(--space-3); }
