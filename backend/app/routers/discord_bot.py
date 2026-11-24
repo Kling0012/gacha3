@@ -64,9 +64,10 @@ async def _state_out(db: AsyncSession, u: User, project_id: Optional[int]) -> di
     guild・can_create は前の画面のため（最初のサーバー）。"""
     on = bot.enabled()
     gs = await guilds.guilds_of(db, u) if on or u.discord_guild_id else []
+    slot = await guilds.slot_state(db, u)
     await db.commit()
     out_gs = [{"id": g.guild_id, "name": g.name, "category_ids": g.category_ids or [], "visible_category_ids": g.visible_category_ids,
-               "can_create": bool(on and g.category_ids)} for g in gs]
+               "can_create": bool(on and g.category_ids), "enabled": g.enabled is not False, "active": g.guild_id in slot["active"]} for g in gs]
     gw = None
     if on:
         from app.discord_gateway import read_status
@@ -80,6 +81,8 @@ async def _state_out(db: AsyncSession, u: User, project_id: Optional[int]) -> di
         "can_create": bool(out_gs and out_gs[0]["can_create"]),
         "bot": gw,
         "send_link": u.discord_send_link is not False,
+        "slots": slot["slots"],
+        "reselect": slot["reselect"],
     }
 
 
@@ -345,7 +348,10 @@ async def save_send_guild(pid: int, data: SendGuildBody, user: User = Depends(ge
     """このプロジェクトで引いた結果を、どのサーバーの個人チャンネルに送るか。null = 送らない。"""
     p = await _project(db, user, pid)
     if data.guild_id is not None:
-        await _need_guild(db, await _owner(db, p), data.guild_id)
+        owner = await _owner(db, p)
+        await _need_guild(db, owner, data.guild_id)
+        if data.guild_id not in await guilds.active_ids(db, owner):
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="有効化されていないサーバーには送信できません")
     p.discord_send_guild_id = data.guild_id
     await db.commit()
     return {"guild_id": p.discord_send_guild_id}
@@ -373,13 +379,41 @@ async def link_guild(data: LinkBody, user: User = Depends(get_current_user), db:
         raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail="Discord でサーバーを確かめられませんでした。もう一度招待してください")
     row = await guilds.find(db, u, g["id"])
     if row is None:
-        db.add(DiscordGuild(owner_id=u.id, guild_id=g["id"], name=g["name"]))
+        # 新しいサーバーは枠に空きがあれば有効、無ければ無効で入る（連携は何個でもできる）
+        slot = await guilds.slot_state(db, u)
+        room = slot["slots"] is None or (not slot["reselect"] and len(slot["active"]) < slot["slots"])
+        db.add(DiscordGuild(owner_id=u.id, guild_id=g["id"], name=g["name"], enabled=room))
     else:
         row.name = g["name"]
     if u.discord_guild_id == g["id"]:
         u.discord_guild_name = g["name"]
     await db.commit()
     return {"project_id": p.id if p else None, "guild": g}
+
+
+class GuildEnabledBody(BaseModel):
+    enabled: bool
+
+
+@router.put("/discord/guilds/{guild_id}")
+async def set_guild_enabled(guild_id: str, data: GuildEnabledBody, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    """送る対象にするか（有効化）。有効にできる数を超えるなら 402。枠を超えている間（選び直し中）に 1 つ有効にすると、
+    ほかは全部いったん無効にしてから選び直す（利用者 14:36「一度全部外して選び直させる」）。"""
+    g = await _need_guild(db, user, guild_id)
+    slot = await guilds.slot_state(db, user)
+    if data.enabled and slot["slots"] is not None:
+        gs = await guilds.guilds_of(db, user)
+        if slot["reselect"]:
+            for x in gs:
+                x.enabled = False
+        on = [x for x in gs if x.enabled is not False and x.guild_id != guild_id]
+        if len(on) >= slot["slots"]:
+            await db.rollback()
+            raise HTTPException(status_code=status.HTTP_402_PAYMENT_REQUIRED,
+                                detail=f"有効化できるサーバーは {slot['slots']} 件までです。ほかのサーバーを無効化するか、プランを変更してください")
+    g.enabled = data.enabled
+    await db.commit()
+    return await _state_out(db, user, None)
 
 
 # ---- 古い口（/projects/{pid}/…）。そのプロジェクトのオーナーの最初のサーバーの値を同じ中身で返す

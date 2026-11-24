@@ -27,6 +27,7 @@ export type InviteCode = { code: string; link: string; used: number; max_uses: n
 export type Ticket = { id: number; granted_at: string | null; used_at: string | null }
 
 export const paid = {
+  setGuildEnabled: (gid: string, enabled: boolean) => call<import('./types.ts').DiscordState>('PUT', `/api/discord/guilds/${encodeURIComponent(gid)}`, { enabled }),
   features: () => call<Features>('GET', '/api/features'),
   plan: () => call<MyPlan>('GET', '/api/me/plan'),
   inviteCode: () => call<InviteCode>('GET', '/api/me/invite-code'),

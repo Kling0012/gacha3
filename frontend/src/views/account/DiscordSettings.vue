@@ -9,6 +9,7 @@ import LoadError from '../../components/account/LoadError.vue'
 import DiscordPick from '../../components/account/DiscordPick.vue'
 import { api, type DiscordChannels, type DiscordForTarget, type DiscordMember, type DiscordProjectGuild, type DiscordState } from '../../api/index.ts'
 import { toast } from '../../toast.ts'
+import { paid } from '../../api/paid.ts'
 import { errText, timeText } from '../../components/account/util.ts'
 import { counts, filterMembers, memberState, type MemberFilter } from '../../domain/discordMembers.ts'
 import { NO_CATEGORY, toVisible } from '../../domain/discordVisible.ts'
@@ -49,6 +50,14 @@ async function setProjectGuild(p: DiscordProjectGuild, gid: string) {
 }
 onMounted(load)
 const guilds = computed(() => st.value?.guilds ?? [])
+// 有効にできるサーバーの数（有料化、BILLING_ENABLED の設置だけ。null なら今まで通り全部に送る）
+const slots = computed(() => st.value?.slots ?? null)
+const activeGuilds = computed(() => guilds.value.filter((g) => g.active !== false))
+const onCount = computed(() => guilds.value.filter((g) => g.enabled !== false).length)
+async function setEnabled(id: string, on: boolean) {
+  try { st.value = await paid.setGuildEnabled(id, on); await loadProjects(); toast(on ? '有効化しました' : '無効化しました') }
+  catch (e) { toast(errText(e, '変更できませんでした')) }
+}
 
 // ---- サーバーごとのカテゴリ（開いた 1 つだけ読む）
 const openG = ref<string | null>(null)
@@ -120,12 +129,15 @@ async function setLink(e: Event) {
             <h2 id="sv-h">サーバー</h2>
             <p v-if="st.bot" class="botst small" :class="{ ok: st.bot.online }" role="status"><span class="dot" aria-hidden="true" />{{ st.bot.online ? `${st.bot.user ?? 'Bot'} が接続中` : 'Bot が止まっています' }}</p>
           </div>
+          <p v-if="slots != null && guilds.length" class="small muted num">有効 {{ st.reselect ? activeGuilds.length : onCount }} / {{ slots }}</p>
+          <p v-if="st.reselect" class="err" role="alert"><Icon name="alert" size="sm" />有効化できるサーバーの数が変わりました。送信するサーバーを選び直してください。選び直すまでは先に連携した {{ slots }} 件へ送信します</p>
           <p v-if="!guilds.length">特典配布用のサーバーに Bot を招待すると、メンバーを作るときに送り先のチャンネルを設定できます。回した結果と受け取りリンクがそこに届きます。</p>
           <ul v-else class="list">
             <li v-for="g in guilds" :key="g.id">
               <div class="item">
                 <span class="grow"><span class="title">{{ g.name || g.id }}</span>
                   <span class="sub">{{ g.category_ids.length ? `チャンネルを作るカテゴリ ${g.category_ids.length}` : 'チャンネルを作るカテゴリなし' }}</span></span>
+                <label v-if="slots != null" class="sw small"><input type="checkbox" :aria-label="`${g.name || g.id} を有効化`" :checked="st.reselect ? false : g.enabled !== false" @change="setEnabled(g.id, ($event.target as HTMLInputElement).checked)" />有効</label>
                 <button class="btn quiet" type="button" :aria-expanded="openG === g.id" :aria-controls="`g-${g.id}`" @click="toggleG(g.id)">カテゴリ</button>
                 <button class="btn icon quiet" type="button" :aria-label="`${g.name || g.id} を外す`" @click="unlink(g.id, g.name)"><Icon name="x" /></button>
               </div>
@@ -172,7 +184,7 @@ async function setLink(e: Event) {
                 <span class="grow title">{{ p.name }}</span>
                 <select :value="p.guild_id ?? ''" :aria-label="`${p.name} の結果を送るサーバー`" @change="setProjectGuild(p, ($event.target as HTMLSelectElement).value)">
                   <option value="">送らない</option>
-                  <option v-for="g in guilds" :key="g.id" :value="g.id">{{ g.name || g.id }}</option>
+                  <option v-for="g in activeGuilds" :key="g.id" :value="g.id">{{ g.name || g.id }}</option>
                 </select>
               </label>
             </li>
@@ -264,4 +276,5 @@ async function setLink(e: Event) {
 .item .sub.err { color: var(--color-destructive); white-space: normal; }
 .badge.failed { background: var(--color-destructive); color: var(--color-background); }
 .badge.none, .badge.unsent { color: var(--color-muted-foreground); }
+.sw { display: inline-flex; align-items: center; gap: var(--space-1); min-height: 44px; padding: 0 var(--space-2); font-weight: 600; }
 </style>

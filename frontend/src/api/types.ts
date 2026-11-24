@@ -109,10 +109,12 @@ export interface PtBulkResult { added: { listener_id: number; name: string; pt: 
 export interface PtEntryBody { occurred_at: string; pt: number; memo: string | null }
 // ---- Discord の Bot（#113〜#116）
 /** つないだサーバー（配信者ごとに複数、2026-11-22） */
-export interface DiscordGuild { id: string; name: string | null; category_ids: string[]; visible_category_ids?: string[] | null; can_create: boolean }
+export interface DiscordGuild { id: string; name: string | null; category_ids: string[]; visible_category_ids?: string[] | null; can_create: boolean
+  /** 有効化しているか・今送り先になっているか（2026-11-24 有料化、無い時は両方 true 扱い） */ enabled?: boolean; active?: boolean }
 /** guild・can_create は最初のサーバー（前の画面のため） */
 export interface DiscordState { enabled: boolean; guild: { id: string; name: string | null } | null; invite_url: string | null; can_create: boolean
-  guilds?: DiscordGuild[]; bot?: { online: boolean; user: string | null } | null; send_link?: boolean }
+  guilds?: DiscordGuild[]; bot?: { online: boolean; user: string | null } | null; send_link?: boolean
+  /** 有効にできるサーバーの数（null = 枠なし）・選び直しが要るか（2026-11-24 有料化） */ slots?: number | null; reselect?: boolean }
 /** Discord のページの送り先の一覧の 1 行 */
 export interface DiscordMember { id: number; name: string; channel_id: string | null; channel_name: string | null; guild_id: string | null; guild_name: string | null
   last_sent_at: string | null; last_error: string | null }

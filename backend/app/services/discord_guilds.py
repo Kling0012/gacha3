@@ -29,6 +29,25 @@ async def guilds_of(db: AsyncSession, u: User) -> list[DiscordGuild]:
     return rows
 
 
+async def slot_state(db: AsyncSession, u: User) -> dict:
+    """有効にできる数の枠（2026-11-24 有料化）。BILLING_ENABLED が false なら枠なし＝全部送る（今まで通り）。
+    有効の数が枠を超えている間（プランが切れた・下がった）は、データは書き換えず、連携の古い順に枠の数だけを送り先にし、
+    画面で選び直しを促す（reselect）。"""
+    from app.services.entitlements import enabled_slots
+    gs = await guilds_of(db, u)
+    slots = await enabled_slots(db, u)
+    if slots is None:
+        return {"slots": None, "active": [g.guild_id for g in gs], "reselect": False}
+    on = [g for g in gs if g.enabled is not False]
+    if len(on) <= slots:
+        return {"slots": slots, "active": [g.guild_id for g in on], "reselect": False}
+    return {"slots": slots, "active": [g.guild_id for g in gs[:slots]], "reselect": True}
+
+
+async def active_ids(db: AsyncSession, u: User) -> set[str]:
+    return set((await slot_state(db, u))["active"])
+
+
 async def find(db: AsyncSession, u: User, guild_id: Optional[str]) -> Optional[DiscordGuild]:
     """guild_id が無ければ最初のサーバー（古い口・1 つだけの人）。"""
     gs = await guilds_of(db, u)
@@ -90,7 +109,7 @@ async def send_guild(db: AsyncSession, p: Project, u: User) -> Optional[str]:
     """プロジェクトが結果を送るサーバー。選んでいない・もう外したサーバーなら None。"""
     if not p.discord_send_guild_id:
         return None
-    return p.discord_send_guild_id if any(g.guild_id == p.discord_send_guild_id for g in await guilds_of(db, u)) else None
+    return p.discord_send_guild_id if p.discord_send_guild_id in await active_ids(db, u) else None
 
 
 async def move_channels(db: AsyncSession, keep_id: int, other_id: int) -> None:
