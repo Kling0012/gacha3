@@ -33,6 +33,11 @@ class User(Base):
     discord_send_link = Column(Boolean, nullable=False, default=True, server_default="1")
     # 1pt を何円とみなすか（ダッシュボードの売上・利益率、B-6）。NULL = 利益率を出さない
     pt_yen_rate = Column(Numeric(10, 4), nullable=True)
+    # 有料化・ログインの方法（2026-11-24）。足すだけ、既存の人は NULL のまま
+    email_verified_at = Column(DateTime(timezone=True), nullable=True)
+    last_mode = Column(String(10), nullable=True)  # streamer | viewer（最後に使った方）。NULL = 配信者
+    index_design_link_id = Column(Integer, nullable=True)  # /me の索引をどの受け取りページのデザインに合わせるか
+    password_disabled = Column(Boolean, nullable=False, default=False, server_default="0")
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     updated_at = Column(DateTime(timezone=True), onupdate=func.now())
 

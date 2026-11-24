@@ -3,7 +3,7 @@
 users.discord_guild_id・discord_guild_name・discord_category_ids は前の形（1 つだけ）。消さずに残し、
 読むときにまだ行が無ければ 1 行に移す（services/discord_guilds.guilds_of）。
 """
-from sqlalchemy import JSON, Column, DateTime, ForeignKey, Integer, String, UniqueConstraint
+from sqlalchemy import JSON, Boolean, Column, DateTime, ForeignKey, Integer, String, UniqueConstraint
 from sqlalchemy.sql import func
 
 from app.database import Base
@@ -20,6 +20,8 @@ class DiscordGuild(Base):
     category_ids = Column(JSON, nullable=True)  # 新しく作るチャンネルのカテゴリ（上から順）
     # チャンネルを選ぶときに表示するカテゴリ。null = 全部（今まで通り）、"none" = カテゴリなしのチャンネル
     visible_category_ids = Column(JSON, nullable=True)
+    # 送る対象か（2026-11-24 有料化）。有効にできる数はプランで決まる（無料 2・300 は 3・500 は 5）
+    enabled = Column(Boolean, nullable=False, default=True, server_default="1")
     created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
 
 
