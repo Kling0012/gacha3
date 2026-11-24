@@ -12,6 +12,7 @@ import { toast } from '../toast.ts'
 import { features } from '../store/features.ts'
 import { paid } from '../api/paid.ts'
 import { INVITE_RESULT } from '../domain/plan.ts'
+import { cancelled, loginWithPasskey } from '../domain/passkey.ts'
 
 const props = defineProps<{ mode: 'signup' | 'login' }>()
 const route = useRoute()
@@ -48,6 +49,14 @@ async function submit() {
   } finally {
     busy.value = false
   }
+}
+
+async function passkey() {
+  error.value = ''
+  busy.value = true
+  try { user.value = await loginWithPasskey(); router.replace(next.value) }
+  catch (e) { if (!cancelled(e)) error.value = e instanceof ApiError ? e.message : 'パスキーでログインできませんでした' }
+  finally { busy.value = false }
 }
 
 async function doImport() {
@@ -99,7 +108,10 @@ async function doImport() {
         </div>
       </details>
       <TermsBox v-if="mode === 'signup'" v-model="agreed" :invalid="!!error && !agreed" />
-      <button class="btn primary big" type="submit" :disabled="busy">{{ mode === 'signup' ? '登録する' : 'ログイン' }}</button>
+      <div class="go" :class="{ two: mode === 'login' && features.passkey }">
+        <button class="btn primary big" type="submit" :disabled="busy">{{ mode === 'signup' ? '登録する' : 'ログイン' }}</button>
+        <button v-if="mode === 'login' && features.passkey" class="btn big" type="button" :disabled="busy" @click="passkey"><Icon name="lock" size="sm" />パスキーでログイン</button>
+      </div>
       <p class="small muted center">
         <RouterLink v-if="mode === 'signup'" class="btn quiet" :to="{ path: '/login', query: route.query }">アカウントがある</RouterLink>
         <RouterLink v-else-if="registrationOpen" class="btn quiet" :to="{ path: '/signup', query: route.query }">アカウントを作る</RouterLink>
@@ -126,6 +138,9 @@ async function doImport() {
 .pw input { padding-right: 52px; }
 .eye { position: absolute; right: 0; top: 0; color: var(--color-muted-foreground); }
 .import { padding-top: 8px; }
+.go { display: grid; gap: var(--space-2); }
+.go.two { grid-template-columns: 1fr 1fr; }
+@media (max-width: 380px) { .go.two { grid-template-columns: 1fr; } }
 .invite { border-radius: var(--radius-lg); }
 .forgot { justify-self: end; margin-top: calc(-1 * var(--space-2)); }
 </style>

@@ -971,8 +971,9 @@ async def reset_password(
             detail="パスワードは100文字以下で入力してください"
         )
 
-    # Update password
+    # Update password（再設定はパスワードを有効に戻す道でもある、2026-11-24）
     user.password_hash = hash_password(data.new_password)
+    user.password_disabled = False
     user.failed_login_attempts = 0
     user.locked_until = None
 

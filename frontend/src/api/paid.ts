@@ -26,7 +26,19 @@ export type MyPlan = {
 export type InviteCode = { code: string; link: string; used: number; max_uses: number; received: boolean; received_status: string | null; email_verified: boolean }
 export type Ticket = { id: number; granted_at: string | null; used_at: string | null }
 
+export type Passkey = { id: number; name: string | null; created_at: string | null; last_used_at: string | null }
+export type Security = { has_password: boolean; password_disabled: boolean; passkeys: Passkey[] }
+
 export const paid = {
+  security: () => call<Security>('GET', '/api/auth/passkeys'),
+  passkeyRegOptions: () => call<{ state: string; options: unknown }>('POST', '/api/auth/passkey/register/options'),
+  passkeyRegVerify: (state: string, credential: unknown) => call<Security & { ask_disable_password: boolean }>('POST', '/api/auth/passkey/register/verify', { state, credential }),
+  renamePasskey: (id: number, name: string) => call<Security>('PATCH', `/api/auth/passkeys/${id}`, { name }),
+  deletePasskey: (id: number) => call<Security>('DELETE', `/api/auth/passkeys/${id}`),
+  disablePassword: () => call<Security>('DELETE', '/api/auth/password'),
+  enablePassword: () => call<Security>('POST', '/api/auth/password/enable'),
+  passkeyLoginOptions: () => call<{ state: string; options: unknown }>('POST', '/api/auth/passkey/login/options'),
+  passkeyLoginVerify: (state: string, credential: unknown) => call<{ user: import('./types.ts').AuthUser }>('POST', '/api/auth/passkey/login/verify', { state, credential }),
   setGuildEnabled: (gid: string, enabled: boolean) => call<import('./types.ts').DiscordState>('PUT', `/api/discord/guilds/${encodeURIComponent(gid)}`, { enabled }),
   features: () => call<Features>('GET', '/api/features'),
   plan: () => call<MyPlan>('GET', '/api/me/plan'),

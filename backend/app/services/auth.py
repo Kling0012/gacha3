@@ -138,6 +138,10 @@ async def authenticate_user(
     # Check if account is locked
     await check_account_lockout(user)
 
+    # パスキーを追加してパスワードを無効にした人・外部ログインだけの人（2026-11-24）はパスワードでは入れない
+    if getattr(user, "password_disabled", False) or (user.password_hash or "").startswith("!"):
+        return None
+
     if not verify_password(password, user.password_hash):
         await record_failed_login(db, user)
         return None
