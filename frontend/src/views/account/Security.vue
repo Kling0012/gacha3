@@ -4,7 +4,9 @@
 import { onMounted, ref } from 'vue'
 import Icon from '../../components/Icon.vue'
 import { ApiError } from '../../api/index.ts'
-import { paid, type Security } from '../../api/paid.ts'
+import { paid, type Identity, type Security } from '../../api/paid.ts'
+import { useRoute } from 'vue-router'
+import { oauthMessage } from '../../domain/oauth.ts'
 import { addPasskey, cancelled } from '../../domain/passkey.ts'
 import { features } from '../../store/features.ts'
 import { toast } from '../../toast.ts'
@@ -16,9 +18,26 @@ const askDisable = ref(false)
 const editing = ref<number | null>(null)
 const draft = ref('')
 
+// 外部サービスの連携（段 5）。鍵のある提供元だけ並べる
+const NAMES: Record<string, string> = { google: 'Google', discord: 'Discord', x: 'X' }
+const linked = ref<Identity[]>([])
+const route = useRoute()
+const providers = () => (['google', 'discord', 'x'] as const).filter((p) => features.value.oauth[p])
+const ident = (p: string) => linked.value.find((i) => i.provider === p)
 onMounted(async () => {
-  try { s.value = await paid.security() } catch (e) { err.value = e instanceof ApiError ? e.message : '読み込めませんでした' }
+  const m = oauthMessage(route.query.oauth)
+  if (m) toast(m)
+  try {
+    if (features.value.passkey) s.value = await paid.security()
+    else s.value = { has_password: true, password_disabled: false, passkeys: [] }
+    linked.value = (await paid.identities()).items
+  } catch (e) { err.value = e instanceof ApiError ? e.message : '読み込めませんでした' }
 })
+async function unlink(p: string) {
+  if (!confirm(`${NAMES[p]} の連携を解除しますか`)) return
+  const r = await act(() => paid.unlinkIdentity(p), '連携を解除しました')
+  if (r) linked.value = r.items
+}
 async function act<T>(fn: () => Promise<T>, done?: string): Promise<T | undefined> {
   busy.value = true
   try { const r = await fn(); if (done) toast(done); return r }
@@ -91,6 +110,19 @@ const date = (v: string | null) => (v ? new Date(v).toLocaleDateString('ja-JP') 
           </div>
         </template>
         <p v-else class="small muted">外部サービスでログインしている</p>
+      </section>
+
+      <section v-if="providers().length" class="panel" aria-labelledby="h-oa">
+        <h2 id="h-oa">外部サービスの連携</h2>
+        <ul class="list">
+          <li v-for="p in providers()" :key="p" class="item">
+            <span class="grow"><span class="title">{{ NAMES[p] }}</span>
+              <span class="sub">{{ ident(p) ? (ident(p)!.email || '連携済み') : '未連携' }}</span></span>
+            <button v-if="ident(p) && ident(p)!.removable" class="btn" type="button" :disabled="busy" @click="unlink(p)">連携を解除</button>
+            <span v-else-if="ident(p)" class="badge">連携済み</span>
+            <a v-else class="btn primary" :href="`/api/auth/oauth/${p}/start?mode=link`">{{ NAMES[p] }} と連携</a>
+          </li>
+        </ul>
       </section>
     </div>
   </main>
