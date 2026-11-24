@@ -34,7 +34,7 @@ async def _create_invitation(db_session: AsyncSession, test_user: User) -> Invit
 def _register_payload() -> dict:
     return {
         "token": INVITE_TOKEN,
-        "password": PASSWORD,
+        "password": PASSWORD, "agree_terms": True,
         "username": "ratelimited-user",
     }
 

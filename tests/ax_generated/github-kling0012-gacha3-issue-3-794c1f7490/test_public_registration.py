@@ -62,7 +62,7 @@ async def test_register_without_invitation_returns_created_user_from_me(
 
     response = await client.post(
         REGISTER_URL,
-        json={"email": email, "password": PASSWORD},
+        json={"email": email, "password": PASSWORD, "agree_terms": True},
     )
 
     assert response.status_code == 201
@@ -84,7 +84,7 @@ async def test_register_with_site_role_in_body_creates_normal_user(
         REGISTER_URL,
         json={
             "email": email,
-            "password": PASSWORD,
+            "password": PASSWORD, "agree_terms": True,
             "site_role": "super_admin",
         },
     )
@@ -103,7 +103,7 @@ async def test_register_duplicate_email_returns_400_with_invite_message(
 ):
     response = await client.post(
         REGISTER_URL,
-        json={"email": test_user.email, "password": PASSWORD},
+        json={"email": test_user.email, "password": PASSWORD, "agree_terms": True},
     )
 
     assert response.status_code == 400
@@ -116,7 +116,7 @@ async def test_register_password_shorter_than_8_returns_400_with_invite_message(
 ):
     response = await client.post(
         REGISTER_URL,
-        json={"email": "example-short@example.com", "password": SHORT_PASSWORD},
+        json={"email": "example-short@example.com", "password": SHORT_PASSWORD, "agree_terms": True},
     )
 
     assert response.status_code == 400
@@ -129,7 +129,7 @@ async def test_register_password_longer_than_100_returns_400_with_invite_message
 ):
     response = await client.post(
         REGISTER_URL,
-        json={"email": "example-long@example.com", "password": LONG_PASSWORD},
+        json={"email": "example-long@example.com", "password": LONG_PASSWORD, "agree_terms": True},
     )
 
     assert response.status_code == 400
@@ -140,7 +140,7 @@ async def test_register_password_longer_than_100_returns_400_with_invite_message
 async def test_register_sets_access_and_refresh_cookies(client, open_registration):
     response = await client.post(
         REGISTER_URL,
-        json={"email": "example-cookies@example.com", "password": PASSWORD},
+        json={"email": "example-cookies@example.com", "password": PASSWORD, "agree_terms": True},
     )
 
     assert response.status_code == 201
@@ -155,11 +155,11 @@ async def test_register_sets_same_cookie_names_as_invite_registration(
 ):
     register_response = await client.post(
         REGISTER_URL,
-        json={"email": "example-parity@example.com", "password": PASSWORD},
+        json={"email": "example-parity@example.com", "password": PASSWORD, "agree_terms": True},
     )
     invite_response = await client.post(
         INVITE_REGISTER_URL,
-        json={"token": invite_token, "password": PASSWORD},
+        json={"token": invite_token, "password": PASSWORD, "agree_terms": True},
     )
 
     assert register_response.status_code == 201
@@ -171,7 +171,7 @@ async def test_register_sets_same_cookie_names_as_invite_registration(
 async def test_invite_registration_still_sets_refresh_cookie(client, invite_token):
     response = await client.post(
         INVITE_REGISTER_URL,
-        json={"token": invite_token, "password": PASSWORD},
+        json={"token": invite_token, "password": PASSWORD, "agree_terms": True},
     )
 
     assert response.status_code == 201
@@ -184,7 +184,7 @@ async def test_invite_registration_still_creates_user_with_invited_role(
 ):
     response = await client.post(
         INVITE_REGISTER_URL,
-        json={"token": invite_token, "password": PASSWORD, "username": "invited"},
+        json={"token": invite_token, "password": PASSWORD, "agree_terms": True, "username": "invited"},
     )
 
     assert response.status_code == 201
@@ -201,7 +201,7 @@ async def test_register_applies_default_storage_quota(
 
     response = await client.post(
         REGISTER_URL,
-        json={"email": email, "password": PASSWORD},
+        json={"email": email, "password": PASSWORD, "agree_terms": True},
     )
 
     assert response.status_code == 201
@@ -218,7 +218,7 @@ async def test_register_closed_gate_returns_403_without_creating_user(
 
     response = await client.post(
         REGISTER_URL,
-        json={"email": email, "password": PASSWORD},
+        json={"email": email, "password": PASSWORD, "agree_terms": True},
     )
 
     assert response.status_code == 403
@@ -239,7 +239,7 @@ async def test_login_still_sets_access_and_refresh_cookies(client, db_session):
 
     response = await client.post(
         LOGIN_URL,
-        json={"email": user.email, "password": PASSWORD},
+        json={"email": user.email, "password": PASSWORD, "agree_terms": True},
     )
 
     assert response.status_code == 200
