@@ -530,15 +530,17 @@ async def get_project_targets_for_filter(
     # Get targets that have rolls in this project
     from app.services import roll_store
     L = roll_store.lines()
+    # 列を id・name だけにして DISTINCT する（Target には JSON の列 common_files があり、
+    # Postgres は json の等しさを比べられず 500 になっていた）
     result = await db.execute(
-        select(Target)
+        select(Target.id, Target.name)
         .join(L, Target.id == L.c.target_id)
         .join(GachaSet, L.c.gacha_set_id == GachaSet.id)
         .where(GachaSet.project_id == project_id)
         .distinct()
         .order_by(Target.name)
     )
-    targets = list(result.scalars().all())
+    targets = list(result.all())
 
     return {
         "items": [

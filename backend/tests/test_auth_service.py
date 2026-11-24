@@ -36,14 +36,12 @@ class TestGetUserByEmail:
         assert user is None
 
     @pytest.mark.asyncio
-    async def test_get_user_by_email_case_sensitive(self, db_session: AsyncSession, test_user: User):
-        """Test that email lookup is case sensitive."""
-        # Try uppercase email
-        user = await get_user_by_email(db_session, test_user.email.upper())
+    async def test_get_user_by_email_ignores_case(self, db_session: AsyncSession, test_user: User):
+        """大文字で打っても同じアカウントが見つかる（同じ宛先で 2 つ目を作らせない・ログインできる）。"""
+        user = await get_user_by_email(db_session, "  " + test_user.email.upper() + " ")
 
-        # Should not find (case sensitive)
-        # Note: This depends on DB collation settings
-        assert user is None or user.email == test_user.email
+        assert user is not None
+        assert user.id == test_user.id
 
 
 class TestGetUserById:
