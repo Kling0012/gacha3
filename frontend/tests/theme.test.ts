@@ -21,3 +21,10 @@ test('色・文字色・フォント・背景', () => {
 test('形の違う値は使わない', () => {
   assert.deepEqual(themeStyle({ tokens: { accent: 'red' as string }, bg_url: null }), {})
 })
+
+test('薄い文字は文字色とカードの色から', async () => {
+  const { mix } = await import('../src/domain/theme.ts')
+  const s = themeStyle({ tokens: { text: '#000000', card: '#ffffff' }, bg_url: null })
+  assert.equal(s['--color-muted-foreground'], mix('#000000', '#ffffff', 0.72))
+  assert.equal(mix('#000000', '#ffffff', 0.5), '#808080')
+})

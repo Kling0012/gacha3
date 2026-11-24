@@ -22,6 +22,12 @@ export function onColor(hex: string): string {
   return L > 0.179 ? '#111111' : '#ffffff'
 }
 
+/** 2 色を混ぜる（a を w の割合） */
+export function mix(a: string, b: string, w: number): string {
+  const h = (x: string, i: number) => parseInt(x.slice(i, i + 2), 16)
+  return '#' + [1, 3, 5].map((i) => Math.round(h(a, i) * w + h(b, i) * (1 - w)).toString(16).padStart(2, '0')).join('')
+}
+
 function presetBg(p: ThemeTokens['preset'], accent: string): string | null {
   if (p === 'dots') return `radial-gradient(${accent}22 1.5px, transparent 1.6px) 0 0 / 18px 18px`
   if (p === 'stripe') return `repeating-linear-gradient(135deg, ${accent}14 0 12px, transparent 12px 24px)`
@@ -36,7 +42,12 @@ export function themeStyle(th: PageTheme): Record<string, string> {
   if (t.accent && HEX.test(t.accent)) { s['--color-primary'] = t.accent; s['--color-on-primary'] = onColor(t.accent) }
   if (t.background && HEX.test(t.background)) { s['--color-background'] = t.background; s['background-color'] = t.background }
   if (t.card && HEX.test(t.card)) s['--color-card'] = t.card
-  if (t.text && HEX.test(t.text)) { s['--color-foreground'] = t.text; s.color = t.text }
+  if (t.text && HEX.test(t.text)) {
+    s['--color-foreground'] = t.text; s.color = t.text
+    // 薄い文字・枠も文字色から作る（暗い表示の色が明るいデザインの上に残らないように）
+    const under = (t.card && HEX.test(t.card) ? t.card : t.background && HEX.test(t.background) ? t.background : null)
+    if (under) { s['--color-muted-foreground'] = mix(t.text, under, 0.72); s['--color-border'] = mix(t.text, under, 0.16); s['--color-input'] = mix(t.text, under, 0.4); s['--color-muted'] = mix(t.text, under, 0.06) }
+  }
   const f = FONTS.find((x) => x.id === t.font)
   if (f && f.id !== 'system') s['font-family'] = f.stack
   const layers = [th.bg_url ? `url("${th.bg_url}") center / cover no-repeat` : null, presetBg(t.preset, t.accent && HEX.test(t.accent) ? t.accent : '#e11d48')].filter(Boolean)
