@@ -211,7 +211,7 @@ async def health_check(db: AsyncSession = Depends(get_db)):
 
 
 # Include routers
-from app.routers import auth, projects, files, gacha, download, targets, tags, admin, my_links, receive_links, local_links, short_links, discord_bot, listeners, dashboard, public, draws, watch, plan, account
+from app.routers import auth, projects, files, gacha, download, targets, tags, admin, my_links, receive_links, local_links, short_links, discord_bot, listeners, dashboard, public, draws, watch, plan, account, passkeys
 from app.routers.auth import get_current_super_admin
 
 app.include_router(auth.router, prefix="/api/auth", tags=["auth"])
@@ -234,6 +234,7 @@ app.include_router(watch.router, prefix="/api", tags=["watch"])
 app.include_router(plan.router, prefix="/api", tags=["plan"])
 # メール確認 /api/auth/verify-email*、招待コード・チケット /api/me/*（どれも BILLING_ENABLED の時だけ）
 app.include_router(account.router, prefix="/api", tags=["account"])
+app.include_router(passkeys.router, prefix="/api/auth", tags=["passkeys"])
 app.add_api_route(
     "/api/my-links/{distribution_id}",
     my_links.delete_my_link_route,
