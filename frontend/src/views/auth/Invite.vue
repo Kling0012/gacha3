@@ -66,7 +66,7 @@ async function submit() {
     <div v-else-if="loadError" class="empty">
       <Icon name="mail" />
       <p>{{ loadError }}</p>
-      <RouterLink v-if="registrationOpen" class="btn primary" to="/signup">アカウントを作る</RouterLink>
+      <RouterLink v-if="registrationOpen" class="btn primary" to="/signup">アカウント作成</RouterLink>
     </div>
 
     <form v-else-if="inv" class="stack" novalidate @submit.prevent="submit">
@@ -86,7 +86,7 @@ async function submit() {
       </label>
       <p v-if="error" class="err" role="alert"><Icon name="alert" size="sm" />{{ error }}</p>
       <TermsBox v-model="agreed" :invalid="!!error && !agreed" />
-      <button class="btn primary big" type="submit" :disabled="busy">登録する</button>
+      <button class="btn primary big" type="submit" :disabled="busy">アカウント作成</button>
     </form>
   </main>
 </template>

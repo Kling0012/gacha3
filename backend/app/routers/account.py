@@ -133,3 +133,20 @@ async def use_ticket(data: TicketUse, user: User = Depends(get_current_user), db
     if not r["used"]:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="使用できるチケットがありません")
     return r
+
+
+
+# ==================== 参加者と配信者の切り替え（2026-11-24 段 6） ====================
+# 画面の見せ方だけ。配信者の API はどちらでも今まで通り呼べる。NULL の既存の人は配信者のまま＝今と同じ。
+
+class ModeIn(BaseModel):
+    mode: str
+
+
+@router.put("/me/mode")
+async def set_mode(data: ModeIn, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    if data.mode not in ("streamer", "viewer"):
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="streamer か viewer")
+    user.last_mode = data.mode
+    await db.commit()
+    return {"mode": user.last_mode}

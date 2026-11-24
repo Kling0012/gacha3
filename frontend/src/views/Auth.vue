@@ -13,13 +13,16 @@ import { features } from '../store/features.ts'
 import { paid } from '../api/paid.ts'
 import { INVITE_RESULT } from '../domain/plan.ts'
 import { cancelled, loginWithPasskey } from '../domain/passkey.ts'
+import { homeOf, modeOf, viewerEntry } from '../domain/mode.ts'
 import OAuthButtons from '../components/OAuthButtons.vue'
 import { oauthMessage } from '../domain/oauth.ts'
 
 const props = defineProps<{ mode: 'signup' | 'login' }>()
 const route = useRoute()
 const router = useRouter()
-const next = computed(() => (typeof route.query.next === 'string' && route.query.next.startsWith('/') ? route.query.next : '/p'))
+const nextQ = computed(() => (typeof route.query.next === 'string' && route.query.next.startsWith('/') && !route.query.next.startsWith('//') ? route.query.next : null))
+// 行き先の指定が無ければ、最後に使った方の最初の画面（参加者は受け取った景品）
+const next = computed(() => nextQ.value ?? (features.value.billing ? homeOf(modeOf(user.value)) : '/p'))
 
 const email = ref(typeof route.query.email === 'string' ? route.query.email : '')
 const password = ref('')
@@ -40,6 +43,10 @@ async function submit() {
     user.value = props.mode === 'signup'
       ? await api.register({ email: email.value, password: password.value, username: username.value || undefined })
       : await api.login({ email: email.value, password: password.value })
+    // 受け取りリンク・受け取った景品から来た人は参加者として開く（見せ方だけ）
+    if (user.value && features.value.billing && viewerEntry(nextQ.value) && modeOf(user.value) !== 'viewer') {
+      try { await paid.setMode('viewer'); user.value = { ...user.value, last_mode: 'viewer' } } catch { /* 見せ方だけなので止めない */ }
+    }
     if (props.mode === 'signup' && features.value.billing && inviteCode.value.trim()) {
       try { const r = await paid.applyCode(inviteCode.value); toast(INVITE_RESULT[r.status] ?? '招待コードを登録できませんでした') } catch { toast('招待コードはプランのページから登録できます') }
     }
@@ -80,7 +87,7 @@ async function doImport() {
   <main id="main" class="page" tabindex="-1">
     <header class="bar">
       <BackLink to="/" label="トップへ" />
-      <h1>{{ mode === 'signup' ? 'はじめる' : 'ログイン' }}</h1>
+      <h1>{{ mode === 'signup' ? 'アカウント作成' : 'ログイン' }}</h1>
     </header>
 
     <form v-if="step === 'form'" class="stack" novalidate @submit.prevent="submit">
@@ -111,13 +118,13 @@ async function doImport() {
       </details>
       <TermsBox v-if="mode === 'signup'" v-model="agreed" :invalid="!!error && !agreed" />
       <div class="go" :class="{ two: mode === 'login' && features.passkey }">
-        <button class="btn primary big" type="submit" :disabled="busy">{{ mode === 'signup' ? '登録する' : 'ログイン' }}</button>
+        <button class="btn primary big" type="submit" :disabled="busy">{{ mode === 'signup' ? 'アカウント作成' : 'ログイン' }}</button>
         <button v-if="mode === 'login' && features.passkey" class="btn big" type="button" :disabled="busy" @click="passkey"><Icon name="lock" size="sm" />パスキーでログイン</button>
       </div>
       <OAuthButtons :invite="mode === 'signup' && features.billing ? inviteCode : undefined" :next="typeof route.query.next === 'string' ? route.query.next : undefined" />
       <p class="small muted center">
-        <RouterLink v-if="mode === 'signup'" class="btn quiet" :to="{ path: '/login', query: route.query }">アカウントがある</RouterLink>
-        <RouterLink v-else-if="registrationOpen" class="btn quiet" :to="{ path: '/signup', query: route.query }">アカウントを作る</RouterLink>
+        <RouterLink v-if="mode === 'signup'" class="btn" :to="{ path: '/login', query: route.query }">ログイン</RouterLink>
+        <RouterLink v-else-if="registrationOpen" class="btn" :to="{ path: '/signup', query: route.query }">アカウント作成</RouterLink>
       </p>
     </form>
 

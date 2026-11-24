@@ -50,7 +50,7 @@ function price(g: (typeof ws.gachas)[number]) {
     <header class="bar">
       <BackLink to="/" label="トップへ" />
       <h1>ガチャ</h1>
-      <RouterLink v-if="!user && registrationOpen" class="btn quiet" to="/signup">アカウントを作る</RouterLink>
+      <RouterLink v-if="!user && registrationOpen" class="btn quiet" to="/signup">アカウント作成</RouterLink>
       <span v-else-if="user" class="badge">{{ user.username ?? user.email }}</span>
     </header>
 

@@ -61,7 +61,7 @@ async function logout() {
       <Icon name="gift" />
       <div class="grid2 w">
         <RouterLink class="btn primary" :to="{ path: '/login', query: { next: '/me' } }">ログイン</RouterLink>
-        <RouterLink v-if="registrationOpen" class="btn" :to="{ path: '/signup', query: { next: '/me' } }">アカウントを作る</RouterLink>
+        <RouterLink v-if="registrationOpen" class="btn" :to="{ path: '/signup', query: { next: '/me' } }">アカウント作成</RouterLink>
       </div>
     </div>
 
