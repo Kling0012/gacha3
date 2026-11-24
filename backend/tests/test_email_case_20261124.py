@@ -16,7 +16,7 @@ def clear_store():
 
 
 async def _register(client, email, username):
-    return await client.post("/api/auth/register", json={
+    return await client.post("/api/auth/register", json={"agree_terms": True, 
         "email": email, "password": "password123", "username": username})
 
 

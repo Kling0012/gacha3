@@ -198,6 +198,7 @@ class RegisterRequest(BaseModel):
     email: EmailStr
     password: str
     username: Optional[str] = None
+    agree_terms: bool = False  # 利用規約・プライバシーポリシーへの同意。true でないと登録しない
 
 
 @router.get("/registration")
@@ -227,6 +228,12 @@ async def register(
             detail="新規登録は受け付けていません"
         )
 
+    if not data.agree_terms:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="利用規約とプライバシーポリシーに同意してください"
+        )
+
     if len(data.password) < 8:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -251,6 +258,9 @@ async def register(
         password=data.password,
         username=data.username
     )
+    user.terms_agreed_at = datetime.now(timezone.utc)
+    await db.commit()
+    await db.refresh(user)
 
     access_token = generate_auth_token(user)
     refresh_token = create_refresh_token(user.id)
@@ -393,6 +403,7 @@ class InviteRegisterRequest(BaseModel):
     password: str
     email: Optional[EmailStr] = None  # 招待にメールがない場合に必要
     username: Optional[str] = None
+    agree_terms: bool = False  # 利用規約・プライバシーポリシーへの同意。true でないと登録しない
 
 
 class UserInvitationCreate(BaseModel):
@@ -741,6 +752,12 @@ async def register_with_invitation(
     """
     await check_rate_limit(request, settings.REGISTER_RATE_LIMIT_PER_MINUTE, "register")
 
+    if not data.agree_terms:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="利用規約とプライバシーポリシーに同意してください"
+        )
+
     # Validate invitation token
     result = await db.execute(
         select(InvitationToken).where(InvitationToken.token == data.token)
@@ -806,6 +823,7 @@ async def register_with_invitation(
 
     # Set the site role from invitation
     user.site_role = invitation.site_role
+    user.terms_agreed_at = datetime.now(timezone.utc)
 
     # Mark invitation as used
     invitation.used_at = datetime.now(timezone.utc)

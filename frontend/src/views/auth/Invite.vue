@@ -40,7 +40,7 @@ async function submit() {
   if (!agreed.value) { error.value = '利用規約とプライバシーポリシーに同意してください'; return }
   busy.value = true
   try {
-    user.value = await api.inviteRegister({ token: token(), password: password.value, email: inv.value?.has_email ? undefined : email.value.trim(), username: username.value || undefined })
+    user.value = await api.inviteRegister({ token: token(), password: password.value, email: inv.value?.has_email ? undefined : email.value.trim(), username: username.value || undefined, agree_terms: true })
     toast('登録しました')
     router.replace('/p')
   } catch (e) {
