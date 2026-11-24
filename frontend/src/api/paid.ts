@@ -1,0 +1,39 @@
+// 有料化・招待コード・メール確認の口（2026-11-24）。Api の型（モックと共通）とは別に置く。
+// どれも BILLING_ENABLED の設置だけで使う。features() が billing: false なら呼ばない。
+import { ApiError } from './types.ts'
+
+async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
+  const init: RequestInit = { method, credentials: 'same-origin', headers: {} }
+  if (body !== undefined) { init.body = JSON.stringify(body); (init.headers as Record<string, string>)['Content-Type'] = 'application/json' }
+  let r: Response
+  try { r = await fetch(path, init) } catch { throw new ApiError(0, '通信できませんでした') }
+  if (!r.ok) {
+    let d: unknown = null
+    try { d = ((await r.json()) as { detail?: unknown }).detail } catch { /* 本文なし */ }
+    throw new ApiError(r.status, typeof d === 'string' ? d : '処理できませんでした')
+  }
+  return (await r.json()) as T
+}
+
+export type Features = {
+  billing: boolean; checkout: boolean; passkey: boolean
+  oauth: { google: boolean; discord: boolean; x: boolean }; x_login_paused: boolean; invite_code_max_uses: number
+}
+export type MyPlan = {
+  billing: boolean; tier: 0 | 300 | 500; ends_at: string | null; quota_bytes: number | null; discord_slots: number | null
+  can_theme: boolean; can_upload_design: boolean; can_pick_tags: boolean; ads_hidden: boolean
+}
+export type InviteCode = { code: string; link: string; used: number; max_uses: number; received: boolean; received_status: string | null; email_verified: boolean }
+export type Ticket = { id: number; granted_at: string | null; used_at: string | null }
+
+export const paid = {
+  features: () => call<Features>('GET', '/api/features'),
+  plan: () => call<MyPlan>('GET', '/api/me/plan'),
+  inviteCode: () => call<InviteCode>('GET', '/api/me/invite-code'),
+  regenerateCode: () => call<InviteCode>('POST', '/api/me/invite-code/regenerate'),
+  applyCode: (code: string) => call<{ status: string; granted: number[]; email_verified: boolean }>('POST', '/api/me/invite-code', { code }),
+  tickets: () => call<{ tickets: Ticket[]; unused: number; days: number }>('GET', '/api/me/tickets'),
+  useTicket: (id?: number) => call<{ used: boolean; ends_at?: string }>('POST', '/api/me/tickets/use', id ? { id } : {}),
+  sendVerify: () => call<{ verified: boolean; sent: boolean }>('POST', '/api/auth/verify-email/send'),
+  verify: (code: string) => call<{ verified: boolean; granted: number[] }>('POST', '/api/auth/verify-email', { code }),
+}

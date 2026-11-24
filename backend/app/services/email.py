@@ -183,3 +183,34 @@ def send_password_reset_email(to: str, reset_code: str, expires_minutes: int) ->
 """
 
     return send_email(to, subject, html_body, text_body)
+
+
+def send_verify_email(to: str, code: str, expires_minutes: int) -> bool:
+    """メールアドレスの確認コード（2026-11-24）。"""
+    subject = "【ガチャボックス】メールアドレスの確認"
+    html_body = f"""
+<!DOCTYPE html>
+<html>
+<head><meta charset="utf-8"></head>
+<body style="font-family: sans-serif; max-width: 600px; margin: 0 auto; padding: 20px; color: #333;">
+  <h2 style="color: #2563eb;">メールアドレスの確認</h2>
+  <p>以下の確認コードを画面に入力してください。</p>
+  <div style="background: #f3f4f6; border-radius: 8px; padding: 24px; margin: 24px 0; text-align: center;">
+    <p style="margin: 0 0 8px; font-size: 13px; color: #6b7280;">確認コード</p>
+    <p style="margin: 0; font-size: 32px; font-weight: bold; letter-spacing: 8px; color: #1f2937;">{code}</p>
+  </div>
+  <p style="font-size: 14px; color: #4b5563;">この確認コードの有効期限は <strong>{expires_minutes}分</strong> です。</p>
+  <p style="font-size: 13px; color: #9ca3af; margin-top: 32px;">このメールに心当たりがない場合は無視してください。</p>
+</body>
+</html>
+"""
+    text_body = f"""メールアドレスの確認
+
+以下の確認コードを画面に入力してください。
+
+確認コード: {code}
+
+この確認コードの有効期限は {expires_minutes}分 です。
+このメールに心当たりがない場合は無視してください。
+"""
+    return send_email(to, subject, html_body, text_body)

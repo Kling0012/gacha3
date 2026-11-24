@@ -253,6 +253,10 @@ async def delete_user(
     # 招待トークン削除
     await db.execute(sa_delete(InvitationToken).where(InvitationToken.created_by == user_id))
 
+    # 作り直した人に招待の特典を付けないため、メールと外部ログインをハッシュで残す（2026-11-24）
+    from app.services.referrals import record_deletion
+    await record_deletion(db, user)
+
     # ユーザー本体を削除
     await db.delete(user)
     await db.commit()
