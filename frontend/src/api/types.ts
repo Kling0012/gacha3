@@ -176,14 +176,14 @@ export interface MyLink { id: number; project_name: string; streamer_name: strin
 export interface Api {
   // アカウント
   /** GET /api/auth/registration（#6） */ registration(): Promise<{ open: boolean }>
-  /** POST /api/auth/register（#3〜#5） */ register(body: { email: string; password: string; username?: string }): Promise<AuthUser>
+  /** POST /api/auth/register（#3〜#5） */ register(body: { email: string; password: string; username?: string; agree_terms?: boolean }): Promise<AuthUser>
   /** POST /api/auth/login */ login(body: { email: string; password: string }): Promise<AuthUser>
   /** POST /api/auth/logout */ logout(): Promise<void>
   /** GET /api/auth/me */ me(): Promise<AuthUser | null>
   /** POST /api/auth/forgot-password */ forgotPassword(body: { email: string }): Promise<{ message: string }>
   /** POST /api/auth/reset-password */ resetPassword(body: { email: string; code: string; new_password: string }): Promise<AuthUser>
   /** GET /api/auth/invite/validate?token= */ inviteValidate(token: string): Promise<InviteValidate>
-  /** POST /api/auth/invite/register */ inviteRegister(body: { token: string; password: string; email?: string; username?: string }): Promise<AuthUser>
+  /** POST /api/auth/invite/register */ inviteRegister(body: { token: string; password: string; email?: string; username?: string; agree_terms?: boolean }): Promise<AuthUser>
 
   // プロジェクト
   /** GET /api/projects/user/my-projects → {projects} */ myProjects(): Promise<Project[]>

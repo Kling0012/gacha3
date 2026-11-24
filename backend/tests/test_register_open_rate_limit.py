@@ -20,7 +20,7 @@ async def test_open_register_is_rate_limited(client: AsyncClient):
          patch("app.middleware.rate_limit._get_redis", AsyncMock(return_value=None)):
         codes = []
         for i in range(settings.REGISTER_RATE_LIMIT_PER_MINUTE + 1):
-            r = await client.post("/api/auth/register", json={
+            r = await client.post("/api/auth/register", json={"agree_terms": True, 
                 "email": f"open-rate-{i}@example.com", "password": "password123", "username": f"open{i}"})
             codes.append(r.status_code)
     assert codes[:-1] == [201] * settings.REGISTER_RATE_LIMIT_PER_MINUTE
