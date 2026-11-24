@@ -7,7 +7,7 @@ import type { ItemKind } from '../domain/prizeKind.ts'
 export type Iso = string
 
 // ---- アカウント
-export interface AuthUser { id: number; email: string; username: string | null; site_role?: string }
+export interface AuthUser { id: number; email: string; username: string | null; site_role?: string; last_mode?: string | null }
 // ---- サイト管理（super_admin）・招待・公開一覧
 export interface AdminUser { id: number; email: string; username: string | null; site_role: string; is_active: boolean; storage_quota_bytes: number | null; file_expiry_days: number | null; total_upload_bytes: number | null; created_at: Iso }
 /** サイト管理の Discord の値: 値は返らず、入っているか（configured）と画面から入れた値か（saved）だけ */

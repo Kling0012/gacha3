@@ -11,7 +11,7 @@ export const router = createRouter({
   routes: [
     { path: '/', component: Top, meta: { title: 'ガチャボックス' } },
     // アカウント
-    { path: '/signup', component: () => import('./views/Auth.vue'), props: { mode: 'signup' }, meta: { title: 'はじめる' } },
+    { path: '/signup', component: () => import('./views/Auth.vue'), props: { mode: 'signup' }, meta: { title: 'アカウント作成' } },
     { path: '/login', component: () => import('./views/Auth.vue'), props: { mode: 'login' }, meta: { title: 'ログイン' } },
     { path: '/signup/email', component: () => import('./views/auth/SignupEmail.vue'), meta: { title: 'メールアドレスの登録' } },
     { path: '/forgot', component: () => import('./views/auth/Forgot.vue'), meta: { title: 'パスワードを忘れた' } },

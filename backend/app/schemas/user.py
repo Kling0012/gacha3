@@ -33,6 +33,7 @@ class UserResponse(UserBase):
     file_expiry_days: Optional[int] = None
     total_upload_bytes: Optional[int] = None  # 集計値（モデルにはないが管理画面向けに付与）
     email_verified_at: Optional[datetime] = None
+    last_mode: Optional[str] = None  # streamer | viewer（最後に使った方、NULL は配信者）
     created_at: datetime
 
     class Config:

@@ -6,6 +6,9 @@ import Icon from './Icon.vue'
 import { api } from '../api/index.ts'
 import { user } from '../store/session.ts'
 import { features } from '../store/features.ts'
+import { paid } from '../api/paid.ts'
+import { homeOf, modeOf, type Mode } from '../domain/mode.ts'
+import { computed } from 'vue'
 
 defineProps<{ wide?: boolean }>()
 const open = ref(false)
@@ -15,6 +18,14 @@ function onDoc(e: MouseEvent) { if (open.value && root.value && !root.value.cont
 document.addEventListener('click', onDoc)
 onBeforeUnmount(() => document.removeEventListener('click', onDoc))
 function onKey(e: KeyboardEvent) { if (e.key === 'Escape' && open.value) { open.value = false; (root.value?.querySelector('button') as HTMLElement | null)?.focus() } }
+// 参加者と配信者の切り替え（段 6、BILLING_ENABLED の設置だけ）。参加者の時は配信者のメニュー・プランを出さない
+const viewer = computed(() => features.value.billing && modeOf(user.value) === 'viewer')
+async function switchTo(m: Mode) {
+  open.value = false
+  try { await paid.setMode(m) } catch { /* 見せ方だけ */ }
+  if (user.value) user.value = { ...user.value, last_mode: m }
+  router.push(homeOf(m))
+}
 async function logout() {
   try { await api.logout() } catch { /* 切れていても画面は戻す */ }
   user.value = null; open.value = false; router.replace('/')
@@ -28,11 +39,12 @@ async function logout() {
     </button>
     <div v-if="open" id="acct-menu" class="acct-menu" role="group" aria-label="アカウント">
       <p class="small muted mail">{{ user.email }}</p>
-      <RouterLink class="mi" to="/p" @click="open = false"><Icon name="box" size="sm" />プロジェクト</RouterLink>
+      <RouterLink v-if="!viewer" class="mi" to="/p" @click="open = false"><Icon name="box" size="sm" />プロジェクト</RouterLink>
       <RouterLink class="mi" to="/me" @click="open = false"><Icon name="gift" size="sm" />受け取った景品</RouterLink>
       <RouterLink v-if="features.passkey || features.oauth.google || features.oauth.discord || features.oauth.x" class="mi" to="/security" @click="open = false"><Icon name="lock" size="sm" />セキュリティ</RouterLink>
-      <RouterLink v-if="features.billing" class="mi" to="/plan" @click="open = false"><Icon name="star" size="sm" />プラン</RouterLink>
+      <RouterLink v-if="features.billing && !viewer" class="mi" to="/plan" @click="open = false"><Icon name="star" size="sm" />プラン</RouterLink>
       <RouterLink v-if="user.site_role === 'super_admin'" class="mi" to="/admin" @click="open = false"><Icon name="settings" size="sm" />サイト管理</RouterLink>
+      <button v-if="features.billing" class="mi" type="button" @click="switchTo(viewer ? 'streamer' : 'viewer')"><Icon name="refresh" size="sm" />{{ viewer ? '配信者に切り替え' : '参加者に切り替え' }}</button>
       <RouterLink class="mi" to="/guide" @click="open = false"><Icon name="book" size="sm" />使い方ガイド</RouterLink>
       <button class="mi" type="button" @click="logout"><Icon name="logout" size="sm" />ログアウト</button>
     </div>

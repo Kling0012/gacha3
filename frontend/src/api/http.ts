@@ -62,7 +62,7 @@ const qs = (q: object) => {
   return t ? `?${t}` : ''
 }
 const abs = (u: string | null | undefined) => (u ? new URL(u, location.origin).href : null)
-const user = (u: Json): AuthUser => ({ id: u.id as number, email: u.email as string, username: (u.username as string | null) ?? null, site_role: (u.site_role as string) ?? 'normal' })
+const user = (u: Json): AuthUser => ({ id: u.id as number, email: u.email as string, username: (u.username as string | null) ?? null, site_role: (u.site_role as string) ?? 'normal', last_mode: (u.last_mode as string | null) ?? null })
 // この端末の目印（端末のガチャから出す受け取りリンクを、端末ごとに 1 つのプロジェクトにまとめる）
 function deviceKey(): string {
   const k = 'gacha3-device'

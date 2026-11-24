@@ -32,6 +32,7 @@ export type Security = { has_password: boolean; password_disabled: boolean; pass
 export type Identity = { provider: 'google' | 'discord' | 'x'; email: string | null; removable: boolean }
 
 export const paid = {
+  setMode: (mode: 'streamer' | 'viewer') => call<{ mode: string }>('PUT', '/api/me/mode', { mode }),
   oauthPendingEmail: (pending: string, email: string) => call<{ pending: string }>('POST', '/api/auth/oauth/pending/email', { pending, email }),
   oauthPendingVerify: (pending: string, code: string) => call<{ user: import('./types.ts').AuthUser }>('POST', '/api/auth/oauth/pending/verify', { pending, code }),
   identities: () => call<{ items: Identity[]; providers: Record<string, boolean> }>('GET', '/api/auth/identities'),
