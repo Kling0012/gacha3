@@ -31,7 +31,12 @@ export type Security = { has_password: boolean; password_disabled: boolean; pass
 
 export type Identity = { provider: 'google' | 'discord' | 'x'; email: string | null; removable: boolean }
 
+export type BillingSub = { tier: 0 | 300 | 500; status: string | null; current_period_end: string | null; cancel_at_period_end: boolean; pending_tier: number | null }
+
 export const paid = {
+  subscription: () => call<BillingSub>('GET', '/api/billing/subscription'),
+  checkout: (tier: 300 | 500) => call<{ url?: string; changed?: boolean; subscription?: BillingSub }>('POST', '/api/billing/checkout', { tier }),
+  portal: () => call<{ url: string }>('POST', '/api/billing/portal'),
   setMode: (mode: 'streamer' | 'viewer') => call<{ mode: string }>('PUT', '/api/me/mode', { mode }),
   oauthPendingEmail: (pending: string, email: string) => call<{ pending: string }>('POST', '/api/auth/oauth/pending/email', { pending, email }),
   oauthPendingVerify: (pending: string, code: string) => call<{ user: import('./types.ts').AuthUser }>('POST', '/api/auth/oauth/pending/verify', { pending, code }),

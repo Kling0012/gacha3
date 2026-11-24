@@ -1,11 +1,11 @@
 <script setup lang="ts">
 // プランのページ（2026-11-24 設計案 v13）: プラン一覧・メールアドレスの確認・招待コード・チケット。
-// BILLING_ENABLED の設置だけ（メニューから出る）。申し込みのボタンは決済の段で PlanCheckout に入る。
+// BILLING_ENABLED の設置だけ（メニューから出る）。申し込み・変更・お支払いの管理は Stripe の鍵がある設置だけ（features.checkout）。
 import { computed, onMounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import Icon from '../../components/Icon.vue'
 import { ApiError } from '../../api/index.ts'
-import { paid, type InviteCode, type MyPlan, type Ticket } from '../../api/paid.ts'
+import { paid, type BillingSub, type InviteCode, type MyPlan, type Ticket } from '../../api/paid.ts'
 import { INVITE_RESULT, PLANS, bytesLabel, looksLikeCode } from '../../domain/plan.ts'
 import { features } from '../../store/features.ts'
 import { copyText, toast } from '../../toast.ts'
@@ -25,6 +25,25 @@ const sent = ref(false)
 const justGranted = ref<number | null>(null)
 const busy = ref(false)
 
+const sub = ref<BillingSub | null>(null)
+const confirmTier = ref<300 | 500 | null>(null)
+const dlg = ref<HTMLDialogElement>()
+const subTier = computed(() => (sub.value && sub.value.status ? sub.value.tier : 0))
+const nextBill = computed(() => sub.value?.current_period_end ? new Date(sub.value.current_period_end).toLocaleDateString('ja-JP') : '')
+function actionLabel(_t: number) { return subTier.value ? 'プランを変更' : '申し込む' }
+function ask(t: 300 | 500) { confirmTier.value = t; dlg.value?.showModal() }
+async function go() {
+  const t = confirmTier.value
+  if (!t) return
+  try {
+    const r = await run(() => paid.checkout(t))
+    if (r?.url) { location.href = r.url; return }
+    if (r?.changed) { dlg.value?.close(); toast(t > subTier.value ? 'プランを変更しました' : '次回の請求日からプランを変更します'); await load() }
+  } catch (e) { toast(e instanceof ApiError ? e.message : 'お申し込みを開始できませんでした') }
+}
+async function manage() {
+  try { const r = await run(() => paid.portal()); if (r) location.href = r.url } catch (e) { toast(e instanceof ApiError ? e.message : '開けませんでした') }
+}
 const unused = computed(() => tickets.value.filter((t) => !t.used_at))
 const until = computed(() => plan.value?.ends_at ? new Date(plan.value.ends_at).toLocaleDateString('ja-JP') : '')
 
@@ -33,9 +52,10 @@ async function load() {
   try {
     const [p, i, t] = await Promise.all([paid.plan(), paid.inviteCode(), paid.tickets()])
     plan.value = p; invite.value = i; tickets.value = t.tickets; days.value = t.days
+    if (features.value.checkout) sub.value = await paid.subscription()
   } catch (e) { loadErr.value = e instanceof ApiError ? e.message : '読み込めませんでした' }
 }
-onMounted(load)
+onMounted(() => { if (route.query.checkout === 'done') toast('お申し込みを受け付けました。反映まで少しかかる場合があります'); load() })
 
 async function run<T>(fn: () => Promise<T>): Promise<T | undefined> {
   busy.value = true
@@ -113,8 +133,14 @@ async function use(id?: number) {
           <li v-for="it in p.items" :key="it"><Icon name="check" size="sm" />{{ it }}</li>
         </ul>
         <p v-if="plan?.tier === p.tier && p.tier && until" class="small muted">{{ until }} まで</p>
+        <p v-if="sub?.pending_tier === p.tier" class="small"><span class="badge">次回の請求日から</span></p>
+        <button v-if="features.checkout && p.tier && p.tier !== subTier && sub?.pending_tier !== p.tier" class="btn" :class="{ primary: !subTier }" type="button" :disabled="busy" @click="ask(p.tier as 300 | 500)">{{ actionLabel(p.tier) }}</button>
       </article>
     </section>
+    <div v-if="features.checkout && sub?.status" class="row wrap manage">
+      <p class="small muted grow">{{ sub.cancel_at_period_end ? `${nextBill} に解約` : `次回の請求日 ${nextBill}` }}</p>
+      <button class="btn" type="button" :disabled="busy" @click="manage">お支払いの管理</button>
+    </div>
     <p v-if="plan" class="small muted">容量 {{ bytesLabel(plan.quota_bytes) }}<template v-if="plan.discord_slots != null"> ・ Discord 連携サーバー {{ plan.discord_slots }} 件</template></p>
 
     <div class="cols">
@@ -162,6 +188,23 @@ async function use(id?: number) {
       </section>
     </div>
     <p v-if="!features.billing" class="small muted">この設置では有料プランを利用できない</p>
+    <dialog ref="dlg" class="confirm" aria-labelledby="cf-h" @close="confirmTier = null">
+      <form v-if="confirmTier" method="dialog" class="stack" @submit.prevent="go">
+        <h2 id="cf-h">お申し込みの確認</h2>
+        <dl class="cf">
+          <dt>プラン</dt><dd>{{ confirmTier }} 円プラン</dd>
+          <dt>料金</dt><dd>月額 {{ confirmTier }} 円</dd>
+          <dt>更新</dt><dd>毎月自動で更新されます</dd>
+          <dt>解約</dt><dd>お支払いの管理からいつでも解約できます。解約しても期間の終わりまで利用できます</dd>
+          <template v-if="subTier && confirmTier > subTier"><dt>変更</dt><dd>すぐに切り替わり、差額は日割りで請求されます</dd></template>
+          <template v-else-if="subTier"><dt>変更</dt><dd>{{ nextBill }} の請求日から切り替わります</dd></template>
+        </dl>
+        <div class="row end">
+          <button class="btn" type="button" @click="dlg?.close()">取り消し</button>
+          <button class="btn primary" type="submit" :disabled="busy">{{ subTier ? '変更を確定' : 'お支払いへ進む' }}</button>
+        </div>
+      </form>
+    </dialog>
   </main>
 </template>
 
@@ -183,6 +226,13 @@ async function use(id?: number) {
 .code { font-size: var(--text-xl); font-weight: 700; letter-spacing: 0.08em; }
 .big-n { font-size: var(--text-xl); }
 .wrap { flex-wrap: wrap; align-items: end; }
+.manage { margin-top: var(--space-3); align-items: center; }
+.confirm { width: min(520px, calc(100vw - 32px)); padding: var(--space-5); border: 1px solid var(--color-border); border-radius: var(--radius-lg); background: var(--color-card); color: var(--color-foreground); }
+.confirm::backdrop { background: rgb(0 0 0 / 0.4); }
+.cf { display: grid; grid-template-columns: auto 1fr; gap: var(--space-2) var(--space-4); margin: 0; font-size: var(--text-sm); }
+.cf dt { font-weight: 700; }
+.cf dd { margin: 0; }
+.end { justify-content: flex-end; }
 .granted { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin-bottom: var(--space-4); padding: var(--space-3) var(--space-4); background: var(--color-card); border: 1px solid var(--color-primary); border-radius: var(--radius-lg); }
 .granted .grow { flex: 1; min-width: 12em; font-weight: 700; }
 </style>
