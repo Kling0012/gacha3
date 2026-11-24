@@ -103,7 +103,7 @@ async def test_legacy_single_guild_is_adopted(client, test_user_token, test_user
     test_user.discord_guild_id, test_user.discord_guild_name, test_user.discord_category_ids = G1, "前の", ["50"]
     await db_session.commit()
     st = (await client.get("/api/discord", headers=_h(test_user_token))).json()
-    assert st["guilds"] == [{"id": G1, "name": "前の", "category_ids": ["50"], "visible_category_ids": None, "can_create": True}] and st["can_create"] is True
+    assert st["guilds"] == [{"id": G1, "name": "前の", "category_ids": ["50"], "visible_category_ids": None, "can_create": True, "enabled": True, "active": True}] and st["can_create"] is True
     assert len((await db_session.scalars(select(DiscordGuild))).all()) == 1
 
 

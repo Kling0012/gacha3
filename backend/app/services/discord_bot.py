@@ -322,14 +322,14 @@ async def send_feed(project_id: int, payload: dict) -> None:
     from app.database import async_session_maker
     from app.models.project import Project
     from app.models.user import User
-    from app.services.discord_guilds import guilds_of
+    from app.services.discord_guilds import active_ids
 
     async with async_session_maker() as db:
         p = await db.get(Project, project_id)
         if p is None or not p.discord_feed_channel_id:
             return
         u = await db.get(User, p.created_by)
-        if u is None or p.discord_feed_guild_id not in {g.guild_id for g in await guilds_of(db, u)}:
+        if u is None or p.discord_feed_guild_id not in await active_ids(db, u):
             return
         await db.commit()
         cid = p.discord_feed_channel_id
