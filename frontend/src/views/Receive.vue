@@ -139,7 +139,7 @@ const histTotal = computed(() => hist.value?.reduce((a, s) => a + s.total_rolls,
         <h1>{{ error || info?.message || 'このリンクは無効化されています' }}</h1>
         <p class="muted small">配信者さんに新しいリンクをもらってください</p>
       </div>
-      <AdSlot name="empty" />
+      <AdSlot name="empty" :off="info?.ads === false" />
     </template>
 
     <template v-else-if="info && page">
@@ -154,7 +154,7 @@ const histTotal = computed(() => hist.value?.reduce((a, s) => a + s.total_rolls,
 
       <template v-if="!total">
         <div class="empty"><Icon name="inbox" /><p class="muted">まだ景品がありません</p></div>
-        <AdSlot name="empty" />
+        <AdSlot name="empty" :off="info?.ads === false" />
       </template>
 
       <template v-else>
@@ -198,7 +198,7 @@ const histTotal = computed(() => hist.value?.reduce((a, s) => a + s.total_rolls,
             </ul>
           </details>
         </section>
-        <AdSlot name="end" />
+        <AdSlot name="end" :off="info?.ads === false" />
       </template>
 
       <details class="fold hist" @toggle="openHist">

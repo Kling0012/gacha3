@@ -54,9 +54,10 @@ const guilds = computed(() => st.value?.guilds ?? [])
 const slots = computed(() => st.value?.slots ?? null)
 const activeGuilds = computed(() => guilds.value.filter((g) => g.active !== false))
 const onCount = computed(() => guilds.value.filter((g) => g.enabled !== false).length)
-async function setEnabled(id: string, on: boolean) {
+async function setEnabled(id: string, el: HTMLInputElement) {
+  const on = el.checked
   try { st.value = await paid.setGuildEnabled(id, on); await loadProjects(); toast(on ? '有効化しました' : '無効化しました') }
-  catch (e) { toast(errText(e, '変更できませんでした')) }
+  catch (e) { el.checked = !on; toast(errText(e, '変更できませんでした')) }
 }
 
 // ---- サーバーごとのカテゴリ（開いた 1 つだけ読む）
@@ -137,7 +138,7 @@ async function setLink(e: Event) {
               <div class="item">
                 <span class="grow"><span class="title">{{ g.name || g.id }}</span>
                   <span class="sub">{{ g.category_ids.length ? `チャンネルを作るカテゴリ ${g.category_ids.length}` : 'チャンネルを作るカテゴリなし' }}</span></span>
-                <label v-if="slots != null" class="sw small"><input type="checkbox" :aria-label="`${g.name || g.id} を有効化`" :checked="st.reselect ? false : g.enabled !== false" @change="setEnabled(g.id, ($event.target as HTMLInputElement).checked)" />有効</label>
+                <label v-if="slots != null" class="sw small"><input type="checkbox" :aria-label="`${g.name || g.id} を有効化`" :checked="st.reselect ? false : g.enabled !== false" @change="setEnabled(g.id, $event.target as HTMLInputElement)" />有効</label>
                 <button class="btn quiet" type="button" :aria-expanded="openG === g.id" :aria-controls="`g-${g.id}`" @click="toggleG(g.id)">カテゴリ</button>
                 <button class="btn icon quiet" type="button" :aria-label="`${g.name || g.id} を外す`" @click="unlink(g.id, g.name)"><Icon name="x" /></button>
               </div>

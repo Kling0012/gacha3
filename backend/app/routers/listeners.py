@@ -299,6 +299,8 @@ async def person_links(token: str, db: AsyncSession = Depends(get_db)):
     rows = (await db.execute(select(Target, Project.name).join(Project, Project.id == Target.project_id)
                              .where(Target.listener_id == lis.id, Target.is_archived == False)  # noqa: E712
                              .order_by(Target.created_at.desc()))).all()
-    return {"name": lis.name, "streamer_name": owner.username if owner else None, "links": [
+    from app.services.receive_page import page_extras
+    extras = await page_extras(db, owner)
+    return {**extras, "name": lis.name, "streamer_name": owner.username if owner else None, "links": [
         {"id": t.id, "project_name": pname, "streamer_name": owner.username if owner else None, "target_name": t.name,
          "file_count": None, "dl_url": f"/dl/{t.dl_token}", "status": "ok"} for t, pname in rows]}
