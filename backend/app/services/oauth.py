@@ -42,7 +42,11 @@ def creds(p: str) -> tuple[str, str]:
     if p == "google":
         return settings.GOOGLE_CLIENT_ID, settings.GOOGLE_CLIENT_SECRET
     if p == "discord":
-        return (settings.DISCORD_CLIENT_ID, settings.DISCORD_CLIENT_SECRET) if settings.DISCORD_LOGIN_ENABLED else ("", "")
+        # Bot と同じアプリ。鍵は管理画面（site_secrets）に入れた値が先、無ければ環境変数（Bot と同じ読み方）
+        from app.services import site_secrets
+        if not settings.DISCORD_LOGIN_ENABLED:
+            return "", ""
+        return site_secrets.get("discord_client_id"), site_secrets.get("discord_client_secret")
     if p == "x":
         return settings.X_CLIENT_ID, settings.X_CLIENT_SECRET
     return "", ""

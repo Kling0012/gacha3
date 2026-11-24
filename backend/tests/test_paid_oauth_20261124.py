@@ -118,3 +118,15 @@ async def test_x_paused(client, prov, monkeypatch):
     monkeypatch.setattr(settings, "X_LOGIN_PAUSED", True)
     r = await client.get("/api/auth/oauth/x/start", follow_redirects=False)
     assert r.headers["location"].endswith("/login?oauth=x_paused")
+
+
+async def test_discord_reads_site_secrets(monkeypatch):
+    from app.services import site_secrets
+    monkeypatch.setattr(settings, "DISCORD_LOGIN_ENABLED", True)
+    monkeypatch.setattr(settings, "DISCORD_CLIENT_ID", "")
+    monkeypatch.setattr(settings, "DISCORD_CLIENT_SECRET", "")
+    monkeypatch.setitem(site_secrets._cache, "discord_client_id", "from-admin")
+    monkeypatch.setitem(site_secrets._cache, "discord_client_secret", "s")
+    assert oauth.enabled("discord") and oauth.creds("discord")[0] == "from-admin"
+    monkeypatch.setattr(settings, "DISCORD_LOGIN_ENABLED", False)
+    assert not oauth.enabled("discord")
