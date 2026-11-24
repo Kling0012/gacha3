@@ -2,7 +2,7 @@
 Authentication service for user registration and login.
 """
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select
+from sqlalchemy import func, select
 from typing import Optional
 from fastapi import HTTPException, status
 from datetime import datetime, timezone, timedelta
@@ -13,9 +13,13 @@ from app.config import settings
 
 
 async def get_user_by_email(db: AsyncSession, email: str) -> Optional[User]:
-    """Get a user by email address."""
-    result = await db.execute(select(User).where(User.email == email))
-    return result.scalar_one_or_none()
+    """Get a user by email address. 大文字と小文字は区別しない（同じ宛先で 2 つ目のアカウントを作らせない・大文字で打ってもログインできる）。
+    既存の DB に大文字違いの行が既にある場合は、先に作られた方を返す。"""
+    key = (email or "").strip().lower()
+    result = await db.execute(
+        select(User).where(func.lower(User.email) == key).order_by(User.id).limit(1)
+    )
+    return result.scalars().first()
 
 
 async def get_user_by_id(db: AsyncSession, user_id: int) -> Optional[User]:
