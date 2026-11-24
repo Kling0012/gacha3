@@ -30,6 +30,7 @@ class Project(Base):
     local_key = Column(String(64), nullable=True, index=True)
     # 結果を流す Discord のチャンネル（2026-11-22 A-2）。既定はなし。最後の失敗は設定の 1 行に出す
     discord_feed_channel_id = Column(String(32), nullable=True)
+    theme_id = Column(Integer, nullable=True)  # 受け取りページのデザイン。NULL = 配信者の既定
     discord_feed_guild_id = Column(String(32), nullable=True)
     discord_feed_last_error = Column(String(200), nullable=True)
     # 引いた結果をメンバーの個人チャンネルへ送るサーバー（2026-11-23 案 A）。null = 送らない

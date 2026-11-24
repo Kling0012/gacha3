@@ -92,7 +92,10 @@ async def check_storage_quota(db: AsyncSession, user_id: int, file_size: int) ->
     """
     user_result = await db.execute(select(User).where(User.id == user_id))
     user = user_result.scalar_one_or_none()
-    if user and user.storage_quota_bytes is not None:
+    # プランの追加分を含めた上限（BILLING_ENABLED が false か無料なら storage_quota_bytes のまま）
+    from app.services.entitlements import effective_quota
+    quota = await effective_quota(db, user) if user else None
+    if user and quota is not None:
         # テキストエントリー(file_size=0)はクォータ対象外なので実際のファイルのみ集計
         current_usage = await db.scalar(
             select(func.coalesce(func.sum(File.file_size), 0)).where(
@@ -100,8 +103,8 @@ async def check_storage_quota(db: AsyncSession, user_id: int, file_size: int) ->
                 File.file_type == 'file'
             )
         ) or 0
-        if current_usage + file_size > user.storage_quota_bytes:
-            remaining = max(0, user.storage_quota_bytes - current_usage)
+        if current_usage + file_size > quota:
+            remaining = max(0, quota - current_usage)
             raise HTTPException(
                 status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
                 detail=(

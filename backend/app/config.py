@@ -126,6 +126,45 @@ class Settings(BaseSettings):
     SMTP_FALLBACK_HOST: str = ""
     SMTP_FALLBACK_PORT: int = 1025
 
+    # 有料プラン（2026-11-24 設計案 v13）。BILLING_ENABLED が false なら /plan・デザイン・メール確認の促し・
+    # Discord の有効の枠・招待コードは全部出ない（今と同じ見た目・動き）。秘密は env/ の 600、木に置かない
+    BILLING_ENABLED: bool = False
+    STRIPE_SECRET_KEY: str = ""
+    STRIPE_WEBHOOK_SECRET: str = ""
+    STRIPE_PRICE_300: str = ""
+    STRIPE_PRICE_500: str = ""
+    STRIPE_API_BASE: str = "https://api.stripe.com/v1"
+    PLAN_EXTRA_BYTES_300: int = 1024 * 1024 * 1024  # 1GB
+    PLAN_EXTRA_BYTES_500: int = 3 * 1024 * 1024 * 1024  # 3GB
+    DISCORD_SLOTS_FREE: int = 2
+    DISCORD_SLOTS_300: int = 3
+    DISCORD_SLOTS_500: int = 5
+    DESIGN_IMAGES_MAX: int = 20
+    SHARED_CARD_DAYS: int = 90
+    # 招待コード
+    INVITE_CODE_MAX_USES: int = 20
+    INVITE_TICKETS_PER_MONTH: int = 5
+    INVITE_TICKETS_MAX: int = 26
+    INVITE_TICKET_DAYS: int = 14
+    INVITE_CODE_FAIL_LIMIT_PER_HOUR: int = 10
+    # メール確認
+    EMAIL_VERIFY_EXPIRE_MINUTES: int = 30
+    EMAIL_VERIFY_MAX_ATTEMPTS: int = 5
+    # パスキー（WebAuthn）。RP_ID が空ならパスキーは出ない
+    WEBAUTHN_RP_ID: str = ""
+    WEBAUTHN_RP_NAME: str = "ガチャボックス"
+    WEBAUTHN_ORIGINS: str = ""  # カンマ区切り
+    # 外部ログイン。client id と secret がそろった物だけ出る。Discord は Bot と同じアプリ（DISCORD_CLIENT_ID/SECRET）
+    GOOGLE_CLIENT_ID: str = ""
+    GOOGLE_CLIENT_SECRET: str = ""
+    X_CLIENT_ID: str = ""
+    X_CLIENT_SECRET: str = ""
+    DISCORD_LOGIN_ENABLED: bool = False  # Bot の鍵とは別に、ログインに使うかを決める
+    OAUTH_REDIRECT_BASE: str = ""  # 例 https://pon.klinglab.app。空なら FRONTEND_URL
+    X_LOGIN_PAUSED: bool = False  # X API のクレジットが尽きた時に止める
+    # 広告（受け取りページ）。配信コードが空の設置では出ない
+    ADS_ENABLED: bool = False
+
     @field_validator("SECRET_KEY")
     @classmethod
     def validate_secret_key(cls, v: str, info) -> str:
