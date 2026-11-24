@@ -559,6 +559,7 @@ class TestInvitationFlow:
         response = await client.post(
             "/api/auth/invite/register",
             json={
+                "agree_terms": True,
                 "token": invite_token,
                 "password": "newpassword123",
                 "username": "newuser"
@@ -587,6 +588,7 @@ class TestInvitationFlow:
         response = await client.post(
             "/api/auth/invite/register",
             json={
+                "agree_terms": True,
                 "token": used.token,
                 "password": "newpassword123"
             }
@@ -704,6 +706,7 @@ class TestSiteAdmin:
         register_response = await client.post(
             "/api/auth/invite/register",
             json={
+                "agree_terms": True,
                 "token": invite.token,
                 "password": "adminpassword123",
                 "username": "newadmin"

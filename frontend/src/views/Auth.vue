@@ -41,7 +41,7 @@ async function submit() {
   busy.value = true
   try {
     user.value = props.mode === 'signup'
-      ? await api.register({ email: email.value, password: password.value, username: username.value || undefined })
+      ? await api.register({ email: email.value, password: password.value, username: username.value || undefined, agree_terms: true })
       : await api.login({ email: email.value, password: password.value })
     // 受け取りリンク・受け取った景品から来た人は参加者として開く（見せ方だけ）
     if (user.value && features.value.billing && viewerEntry(nextQ.value) && modeOf(user.value) !== 'viewer') {

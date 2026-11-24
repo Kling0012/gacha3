@@ -37,6 +37,7 @@ class TestAuthEndpoints:
         response = await client.post(
             "/api/auth/invite/register",
             json={
+                "agree_terms": True,
                 "token": invite_token,
                 "password": "password123",
                 "username": "newuser",
@@ -53,6 +54,7 @@ class TestAuthEndpoints:
         response = await client.post(
             "/api/auth/invite/register",
             json={
+                "agree_terms": True,
                 "token": invite_token_with_existing_email,
                 "password": "password123",
             },
@@ -345,6 +347,7 @@ class TestAuthEndpoints:
         response = await client.post(
             "/api/auth/invite/register",
             json={
+                "agree_terms": True,
                 "token": invite_response.json()["token"],
                 "password": "password123",
                 "username": "joined",
@@ -363,6 +366,7 @@ class TestAuthEndpoints:
         response = await client.post(
             "/api/auth/invite/register",
             json={
+                "agree_terms": True,
                 "token": invite_token,
                 "password": "password123",
                 "username": "token_test",
@@ -409,6 +413,7 @@ class TestAuthEndpoints:
         response = await client.post(
             "/api/auth/invite/register",
             json={
+                "agree_terms": True,
                 "token": "totally-invalid-token",
                 "password": "password123",
             },
@@ -422,6 +427,7 @@ class TestAuthEndpoints:
         response = await client.post(
             "/api/auth/invite/register",
             json={
+                "agree_terms": True,
                 "token": invite_token,
                 "email": "empty_pw@example.com",
                 "password": "",
@@ -435,6 +441,7 @@ class TestAuthEndpoints:
         response = await client.post(
             "/api/auth/invite/register",
             json={
+                "agree_terms": True,
                 "token": invite_token,
                 "password": "abc",
             },
@@ -448,6 +455,7 @@ class TestAuthEndpoints:
         response = await client.post(
             "/api/auth/invite/register",
             json={
+                "agree_terms": True,
                 "token": invite_token,
                 "email": "short_pw@example.com",
                 "password": "123",
@@ -503,6 +511,7 @@ class TestAuthEndpoints:
         response = await client.post(
             "/api/auth/invite/register",
             json={
+                "agree_terms": True,
                 "token": invite_token,
                 "email": "'; DROP TABLE users; --@example.com",
                 "password": "password123",
@@ -530,6 +539,7 @@ class TestAuthEndpoints:
         response = await client.post(
             "/api/auth/invite/register",
             json={
+                "agree_terms": True,
                 "token": invite_token,
                 "email": "sql_test@example.com",
                 "password": "password123",
@@ -547,6 +557,7 @@ class TestAuthEndpoints:
         response = await client.post(
             "/api/auth/invite/register",
             json={
+                "agree_terms": True,
                 "token": invite_token,
                 "email": "xss_test@example.com",
                 "password": "password123",
@@ -562,6 +573,7 @@ class TestAuthEndpoints:
         response = await client.post(
             "/api/auth/invite/register",
             json={
+                "agree_terms": True,
                 "token": invite_token,
                 "username": "<script>alert('xss')</script>",
                 "password": "password123",
@@ -766,6 +778,7 @@ class TestAuthEndpoints:
         response = await client.post(
             "/api/auth/invite/register",
             json={
+                "agree_terms": True,
                 "token": invite_token_no_email,
                 "email": "self-registered@example.com",
                 "password": "testPassword123",
@@ -783,6 +796,7 @@ class TestAuthEndpoints:
         response = await client.post(
             "/api/auth/invite/register",
             json={
+                "agree_terms": True,
                 "token": invite_token_no_email,
                 "password": "testPassword123",
             },
@@ -798,6 +812,7 @@ class TestAuthEndpoints:
         response = await client.post(
             "/api/auth/invite/register",
             json={
+                "agree_terms": True,
                 "token": invite_token_no_email,
                 "email": test_user.email,
                 "password": "testPassword123",
@@ -873,7 +888,7 @@ class TestSuperAdminInvitations:
 
         reg = await client.post(
             "/api/auth/invite/register",
-            json={"token": token, "email": "sa-invited@example.com", "password": "password123"},
+            json={"agree_terms": True, "token": token, "email": "sa-invited@example.com", "password": "password123"},
         )
         assert reg.status_code == 201, reg.text
         assert reg.json()["user"]["site_role"] == "super_admin"
