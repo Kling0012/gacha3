@@ -5,6 +5,7 @@ Falls back to in-memory if Redis is unavailable.
 """
 import time
 import logging
+import uuid
 from collections import defaultdict
 from fastapi import Request, HTTPException, status
 from fastapi.responses import JSONResponse
@@ -76,7 +77,7 @@ async def _is_rate_limited_redis(redis, key: str, limit: int, window: int = 60) 
         window_start = now - window
 
         pipe.zremrangebyscore(key, 0, window_start)
-        pipe.zadd(key, {str(now): now})
+        pipe.zadd(key, {uuid.uuid4().hex: now})
         pipe.zcard(key)
         pipe.expire(key, window)
         results = await pipe.execute()
