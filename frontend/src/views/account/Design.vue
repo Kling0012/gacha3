@@ -7,6 +7,7 @@ import { api, ApiError, type Project } from '../../api/index.ts'
 import { paid, type DesignImage, type ThemeState } from '../../api/paid.ts'
 import { DEFAULT_TOKENS, FONTS, PRESETS, themeStyle, type ThemeTokens } from '../../domain/theme.ts'
 import { toast } from '../../toast.ts'
+import CardSettings from '../../components/account/CardSettings.vue'
 
 const state = ref<ThemeState | null>(null)
 const projects = ref<Project[]>([])
@@ -112,6 +113,7 @@ async function removeImage(id: number) {
         </div>
       </section>
     </div>
+    <CardSettings v-if="state" />
   </main>
 </template>
 
