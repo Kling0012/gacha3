@@ -100,5 +100,6 @@ export function importJson(text: string): string | null {
   normalizeTagOrder(data)
   data.tallies = talliesOf(data.tallies) // 累計の無い前の形のファイル。前の中身の累計は引き継がない
   Object.assign(ws, data)
+  setTimeout(() => void flush(), 0)
   return null
 }
