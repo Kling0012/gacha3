@@ -119,6 +119,14 @@ const plans = {
     await tidy(page)
     return { clip: await rectOf(page, () => document.querySelector('#to-h').closest('section')) }
   },
+  async local(page) { // 登録なしで試す: ガチャの見本の一覧（端末の保存は空のまま）
+    await page.goto(`${base}#/local`)
+    await page.waitForSelector('main .templates .tpl')
+    await tidy(page)
+    const c = await rectOf(page, () => document.querySelector('main .templates').closest('section'))
+    const pad = 16 // 枠の線が切れないよう周りに余白
+    return { clip: { x: Math.max(0, c.x - pad), y: c.y - pad, width: c.width + pad * 2, height: c.height + pad * 2 } }
+  },
   async receive(page) { // 受け取りページ: ログインなしで開いた形。上から 1 画面ぶん
     await page.goto(`${base}#/dl/demo`)
     await page.waitForSelector('main ul.list li.item') // 読み込み中の骨組み（.list .item）ではなく、本物の一覧を待つ
@@ -128,8 +136,8 @@ const plans = {
   },
 }
 // 撮る組: 名前 → [撮り方, 画面の大きさ]。-sp はスマホの縦の幅で撮った物（スマホの縦の画面だけで使う）
-const jobs = [['run', DESK], ['pity', DESK], ['people', DESK], ['discord', DESK], ['receive', DESK],
-  ['run-sp', PHONE], ['pity-sp', PHONE], ['people-sp', PHONE], ['discord-sp', PHONE], ['receive-sp', PHONE]]
+const jobs = [['run', DESK], ['pity', DESK], ['people', DESK], ['discord', DESK], ['receive', DESK], ['local', DESK],
+  ['run-sp', PHONE], ['pity-sp', PHONE], ['people-sp', PHONE], ['discord-sp', PHONE], ['receive-sp', PHONE], ['local-sp', PHONE]]
 const needLogin = new Set(['run', 'pity', 'people', 'discord', 'receive'])
 const camel = (s) => s.replace(/-(\w)/g, (_, c) => c.toUpperCase())
 
