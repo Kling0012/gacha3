@@ -12,6 +12,7 @@ from app.models.user import User
 from app.services.entitlements import ads_hidden, tier_of
 
 
-async def page_extras(db: AsyncSession, streamer: Optional[User]) -> dict:
+async def page_extras(db: AsyncSession, streamer: Optional[User], project=None) -> dict:
+    from app.services.design import theme_for
     tier = await tier_of(db, streamer) if streamer is not None else 0
-    return {"ads": not ads_hidden(tier), "theme": None}
+    return {"ads": not ads_hidden(tier), "theme": await theme_for(db, streamer, project) if streamer is not None else None}

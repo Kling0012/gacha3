@@ -165,7 +165,7 @@ export interface DLPending { id: number; original_name: string; won_at: Iso | nu
 export interface DLPage { target_name: string; is_archived: boolean; files: DLFile[]; text_entries: DLText[]; pending_entries?: DLPending[]; common_files: DLFile[]; common_text_entries: DLText[]; total_files: number; total_size: number; rates?: DLRate[] }
 /** 仕様 4 章: info に project_name・streamer_name を足す。 */
 export interface DownloadInfo { target_name: string; is_archived: boolean; message?: string; project_name: string | null; streamer_name: string | null; file_count?: number
-  /** 広告を出すか（配信者のプランで決まる、無ければ出す）・デザイン（2026-11-24 有料化） */ ads?: boolean; theme?: unknown }
+  /** 広告を出すか（配信者のプランで決まる、無ければ出す）・デザイン（2026-11-24 有料化） */ ads?: boolean; theme?: import('../domain/theme.ts').PageTheme }
 export interface DLHistorySet { gacha_set_id: number; gacha_set_name: string; total_rolls: number; wins: number; loses: number; pity_count: number; rolls: { roll_number: number; prize_name: string; is_lose: boolean; is_pity: boolean; rolled_at: Iso }[]; next_offset?: number | null }
 /** 等級の色はタグ名から（受け取りの応答は tag_name だけ）。 */
 export interface DLTagColor { [tag_name: string]: string }

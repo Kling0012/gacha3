@@ -16,6 +16,7 @@ PyJWT==2.13.0
 passlib[bcrypt]==1.7.4
 bcrypt==4.1.2
 webauthn==2.8.0  # パスキー（2026-11-24）
+pillow==12.0.0  # デザインの画像（2026-11-24）
 
 # Utilities
 pydantic==2.13.4

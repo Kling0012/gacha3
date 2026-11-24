@@ -91,7 +91,7 @@ async def get_download_info(
         files=files,
     )
     from app.services.receive_page import page_extras
-    response.update(await page_extras(db, target.project.owner))
+    response.update(await page_extras(db, target.project.owner, target.project))
     if not target.is_archived:
         await mark_target_info_opened(db, target)
     return response

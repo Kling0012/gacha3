@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue'
 import AdSlot from '../components/AdSlot.vue'
+import { themeStyle } from '../domain/theme.ts'
 import Icon from '../components/Icon.vue'
 import Rarity from '../components/Rarity.vue'
 import { api, ApiError, type DLHistorySet, type DLPage, type DLTagColor, type DownloadInfo } from '../api/index.ts'
@@ -122,6 +123,7 @@ const histTotal = computed(() => hist.value?.reduce((a, s) => a + s.total_rolls,
 </script>
 
 <template>
+  <div class="themed" :style="themeStyle(info?.theme)">
   <main id="main" class="page recv" :class="{ 'has-action': !!page?.total_files }" tabindex="-1">
     <template v-if="loading">
       <div class="head" aria-busy="true">
@@ -243,6 +245,7 @@ const histTotal = computed(() => hist.value?.reduce((a, s) => a + s.total_rolls,
     <RingTry ref="ringTry" />
     <footer class="foot small"><RouterLink to="/">ガチャボックスで作られています</RouterLink></footer>
   </main>
+  </div>
 </template>
 
 <style scoped>

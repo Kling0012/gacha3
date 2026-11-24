@@ -42,6 +42,7 @@ async function logout() {
       <RouterLink v-if="!viewer" class="mi" to="/p" @click="open = false"><Icon name="box" size="sm" />プロジェクト</RouterLink>
       <RouterLink class="mi" to="/me" @click="open = false"><Icon name="gift" size="sm" />受け取った景品</RouterLink>
       <RouterLink v-if="features.passkey || features.oauth.google || features.oauth.discord || features.oauth.x" class="mi" to="/security" @click="open = false"><Icon name="lock" size="sm" />セキュリティ</RouterLink>
+      <RouterLink v-if="features.billing && !viewer" class="mi" to="/design" @click="open = false"><Icon name="image" size="sm" />デザイン</RouterLink>
       <RouterLink v-if="features.billing && !viewer" class="mi" to="/plan" @click="open = false"><Icon name="star" size="sm" />プラン</RouterLink>
       <RouterLink v-if="user.site_role === 'super_admin'" class="mi" to="/admin" @click="open = false"><Icon name="settings" size="sm" />サイト管理</RouterLink>
       <button v-if="features.billing" class="mi" type="button" @click="switchTo(viewer ? 'streamer' : 'viewer')"><Icon name="refresh" size="sm" />{{ viewer ? '配信者に切り替え' : '参加者に切り替え' }}</button>
