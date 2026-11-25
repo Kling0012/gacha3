@@ -18,3 +18,11 @@ test('受け取りから来たら参加者', () => {
   assert.equal(viewerEntry('/media'), false)
   assert.equal(viewerEntry(undefined), false)
 })
+
+test('ログイン済みでホームを開いた時の行き先', async () => {
+  const { signedInHome } = await import('../src/domain/mode.ts')
+  assert.equal(signedInHome({ last_mode: null }, false), '/p')
+  assert.equal(signedInHome({ last_mode: 'viewer' }, false), '/p')
+  assert.equal(signedInHome({ last_mode: 'streamer' }, true), '/p')
+  assert.equal(signedInHome({ last_mode: 'viewer' }, true), '/me')
+})

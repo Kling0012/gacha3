@@ -1,6 +1,9 @@
 import { createRouter, createWebHashHistory, createWebHistory } from 'vue-router'
 import Top from './views/Top.vue'
 import Receive from './views/Receive.vue'
+import { sessionLoaded, user } from './store/session.ts'
+import { features, featuresLoaded } from './store/features.ts'
+import { signedInHome } from './domain/mode.ts'
 
 const num = (k: string) => (r: { params: Record<string, string | string[]> }) => ({ [k]: Number(r.params[k]) })
 const nums = (...ks: string[]) => (r: { params: Record<string, string | string[]> }) => Object.fromEntries(ks.map((k) => [k, Number(r.params[k])]))
@@ -9,7 +12,9 @@ export const router = createRouter({
   // 本物はパス（受け取りリンクはサーバーが /dl/{token} で出す）。サーバー無しのデモ（VITE_API=mock）だけハッシュ。
   history: import.meta.env.VITE_API === 'mock' ? createWebHashHistory() : createWebHistory(),
   routes: [
-    { path: '/', component: Top, meta: { title: 'ガチャボックス' } },
+    // ログイン済みはホームを出さずにプロジェクト一覧へ（ロゴ・「トップへ」から来ても同じ）。状態が分かるまで待つのでホームは一瞬も出ない
+    { path: '/', component: Top, meta: { title: 'ガチャボックス' },
+      beforeEnter: async () => { await Promise.all([sessionLoaded, featuresLoaded]); return user.value ? signedInHome(user.value, features.value.billing) : true } },
     // アカウント
     { path: '/signup', component: () => import('./views/Auth.vue'), props: { mode: 'signup' }, meta: { title: 'アカウント作成' } },
     { path: '/login', component: () => import('./views/Auth.vue'), props: { mode: 'login' }, meta: { title: 'ログイン' } },

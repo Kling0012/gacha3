@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import BackLink from '../../components/BackLink.vue'
 import Icon from '../../components/Icon.vue'
 import LoadError from '../../components/account/LoadError.vue'
 import AccountMenu from '../../components/AccountMenu.vue'
@@ -85,7 +84,6 @@ async function importLocal() {
 <template>
   <main id="main" class="page has-nav" tabindex="-1">
     <header class="bar">
-      <BackLink to="/" label="トップへ" />
       <h1>プロジェクト</h1>
       <AccountMenu />
     </header>
