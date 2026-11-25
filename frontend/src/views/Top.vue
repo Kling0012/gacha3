@@ -172,10 +172,10 @@ const altLocal = '登録なしで使う画面 闇・デジタル・リアグ・�
 
 <style scoped>
 /* 間隔は 5 段: 8・16・24・40・64。節どうしは帯で分ける */
-.home { --g1: 8px; --g2: 16px; --g3: 24px; --g4: 40px; --g5: 64px;
+.home { --g1: clamp(4px, calc(4px + 4 * var(--fl-t)), 8px); --g2: clamp(10px, calc(10px + 6 * var(--fl-t)), 16px); --g3: clamp(16px, calc(16px + 8 * var(--fl-t)), 24px); --g4: clamp(16px, calc(16px + 24 * var(--fl-t)), 40px); --g5: clamp(32px, calc(32px + 32 * var(--fl-t)), 64px);
   --hm-hero-h: min(calc(100svh - 160px), 620px); --hm-try-h: calc(100svh - 160px);
-  --hm-half-w: calc((min(100vw, 1280px) - 2 * var(--g3) - var(--g4)) / 2);
-  width: 100%; max-width: 1280px; margin: 0 auto; padding: 0 var(--g3); display: grid; gap: 0; }
+  --hm-half-w: calc((min(100vw, 1280px) - 2 * var(--gutter) - var(--g4)) / 2);
+  width: 100%; max-width: 1280px; margin: 0 auto; padding: 0 var(--gutter); display: grid; gap: 0; }
 .band { background: var(--hm-bg); box-shadow: 0 0 0 100vmax var(--hm-bg); clip-path: inset(0 -100vmax); }
 .band.a { --hm-bg: var(--color-background); }
 .band.b { --hm-bg: var(--hm-band); }
@@ -240,11 +240,6 @@ const altLocal = '登録なしで使う画面 闇・デジタル・リアグ・�
 .narrow-only { display: none; }
 
 /* 高さの低い PC（1280×720 など）: 詰める */
-@media (min-width: 600px) and (max-height: 760px) and (min-height: 501px) {
-  .sec { gap: var(--g2); }
-  .card { padding: var(--g2); }
-  .no { margin-bottom: var(--g1); }
-}
 /* タブレット */
 @media (max-width: 1099px) {
   .feat { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -256,37 +251,30 @@ const altLocal = '登録なしで使う画面 闇・デジタル・リアグ・�
 /* タブレット縦: 最初の画面とお試しを縦に */
 @media (max-width: 899px) and (min-width: 600px) and (min-height: 501px) {
   .hero, .try { grid-template-columns: minmax(0, 1fr); }
-  .home { --hm-hero-h: min(calc(100svh - 460px), 640px); --hm-try-h: calc(100svh - 520px); --hm-half-w: calc(100vw - 2 * var(--g3)); }
+  .home { --hm-hero-h: min(calc(100svh - 460px), 640px); --hm-try-h: calc(100svh - 520px); --hm-half-w: calc(100vw - 2 * var(--gutter)); }
   .plans { grid-template-columns: 1fr; }
   .solo { grid-template-columns: minmax(0, 1fr); }
 }
 /* 低い横長（スマホの横向き）: 詰める */
 @media (min-width: 600px) and (max-height: 500px) {
-  .home { --g4: 16px; --hm-hero-h: calc(100svh - 80px); --hm-try-h: calc(100svh - 34px); }
-  .first { gap: var(--g1); padding-bottom: var(--g2); }
+  .home { --hm-hero-h: calc(100svh - 80px); --hm-try-h: calc(100svh - 34px); }
   .top { min-height: 40px; }
   .catch { font-size: var(--text-xl); }
-  .desc { font-size: var(--text-sm); margin-top: var(--g1); }
-  .btns { margin-top: var(--g2); gap: var(--g1); }
+  .desc { font-size: var(--text-sm); }
   .btns .big, .end-btns .big { min-height: 44px; }
-  .sec { gap: var(--g2); padding-block: var(--g2); }
   .head h2 { font-size: var(--text-lg); }
   .kicker, .lead, .card p { font-size: var(--text-sm); }
-  .card { padding: var(--g2); }
   .card h3 { font-size: var(--text-md); }
   .steps, .feat { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   .pains { grid-template-columns: repeat(4, minmax(0, 1fr)); }
-  .no { width: 24px; height: 24px; margin-bottom: 4px; font-size: var(--text-sm); }
-  .pic { aspect-ratio: 4 / 3; padding: 4px; }
-  .fig figcaption { padding: var(--g1); }
+  .no { width: 24px; height: 24px; font-size: var(--text-sm); }
+  .pic { aspect-ratio: 4 / 3; }
   .fig figcaption p { display: none; }
   .plan ul { line-height: 1.5; font-size: var(--text-sm); }
   .price { font-size: var(--text-xl); }
-  .end { padding-block: var(--g4); }
 }
 /* スマホの縦向き: スマホの幅で撮った絵に替え、縦に並べる */
 @media (max-width: 599px) {
-  .home { padding-inline: var(--g2); }
   .links .wide-only, .wide-only { display: none; }
   .narrow-only { display: block; }
   .hero, .try { grid-template-columns: minmax(0, 1fr); }
@@ -295,6 +283,5 @@ const altLocal = '登録なしで使う画面 闇・デジタル・リアグ・�
   .pic { aspect-ratio: auto; }
   .hm-screen { width: auto; }
   .hero-pic, .try-pic { justify-self: stretch; }
-  .end { padding-block: var(--g4); }
 }
 </style>

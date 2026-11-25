@@ -192,13 +192,13 @@ const img = (id: string) => ({
 </template>
 
 <style scoped>
-.gd { --g1: 8px; --g2: 16px; --g3: 24px; --g4: 40px; --g5: 64px;
+.gd { --g1: clamp(4px, calc(4px + 4 * var(--fl-t)), 8px); --g2: clamp(10px, calc(10px + 6 * var(--fl-t)), 16px); --g3: clamp(16px, calc(16px + 8 * var(--fl-t)), 24px); --g4: clamp(16px, calc(16px + 24 * var(--fl-t)), 40px); --g5: clamp(32px, calc(32px + 32 * var(--fl-t)), 64px);
   /* 見本の枠の線 2px の分も引く */
   --gd-pic-h: calc(100svh - 2 * var(--g4) - 2px);
-  --gd-half: calc((min(100vw, 1280px) - 2 * var(--g3) - var(--g3)) / 2 - 2px);
-  --gd-pic-w: min(calc(min(100vw, 1280px) - 2 * var(--g3) - 26em - var(--g4)), 820px);
+  --gd-half: calc((min(100vw, 1280px) - 2 * var(--gutter) - var(--g3)) / 2 - 2px);
+  --gd-pic-w: min(calc(min(100vw, 1280px) - 2 * var(--gutter) - 26em - var(--g4)), 820px);
   --gd-run-h: min(calc(100svh - 2 * var(--g4) - 2px), 560px);
-  width: 100%; max-width: 1280px; margin: 0 auto; padding: 0 var(--g3); display: grid; }
+  width: 100%; max-width: 1280px; margin: 0 auto; padding: 0 var(--gutter); display: grid; }
 .band { background: var(--hm-bg); box-shadow: 0 0 0 100vmax var(--hm-bg); clip-path: inset(0 -100vmax); }
 .band.a { --hm-bg: var(--color-background); }
 .band.b { --hm-bg: var(--hm-band); }
@@ -261,26 +261,25 @@ const img = (id: string) => ({
 
 /* タブレット縦・狭い横長: 文を上、見本を下 */
 @media (max-width: 1023px) and (min-width: 600px) {
-  .gd { --gd-pic-w: calc(100vw - 2 * var(--g3)); --gd-pic-h: calc(100svh - 2 * var(--g4) - 18em); }
-  .sec { grid-template-columns: minmax(0, 1fr); gap: var(--g3); }
+  .gd { --gd-pic-w: calc(100vw - 2 * var(--gutter)); --gd-pic-h: calc(100svh - 2 * var(--g4) - 18em); }
+  .sec { grid-template-columns: minmax(0, 1fr); }
   .toc ol { grid-template-columns: repeat(2, minmax(0, 15rem)); }
   .run .txt ol { grid-template-columns: 1fr; }
   .gd .run { --gd-run-h: min(calc(100svh - 2 * var(--g4) - 18em), 520px); }
 }
 /* 低い横長（スマホの横向き）: 詰める */
 @media (min-width: 600px) and (max-height: 500px) {
-  .gd { --g4: 16px; --gd-pic-h: calc(100svh - 34px); --gd-pic-w: calc(100vw - 2 * var(--g3) - 22em - var(--g3)); --gd-half: calc((100vw - 2 * var(--g3) - 22em - 2 * var(--g3)) / 2 - 2px); }
-  .sec { grid-template-columns: minmax(0, 22em) minmax(0, 1fr); gap: var(--g3); padding-block: var(--g2); }
-  .txt { gap: var(--g1); font-size: var(--text-sm); line-height: 1.5; }
+  .gd { --gd-pic-h: calc(100svh - 34px); --gd-pic-w: calc(100vw - 2 * var(--gutter) - 22em - var(--g3)); --gd-half: calc((100vw - 2 * var(--gutter) - 22em - 2 * var(--gutter)) / 2 - 2px); }
+  .sec { grid-template-columns: minmax(0, 22em) minmax(0, 1fr); }
+  .txt { font-size: var(--text-sm); line-height: 1.5; }
   .txt h2 { font-size: var(--text-lg); }
   .ways { grid-template-columns: 1fr; }
-  .way { padding: var(--g2); font-size: var(--text-sm); line-height: 1.5; }
+  .way { font-size: var(--text-sm); line-height: 1.5; }
   .sec#give { grid-template-columns: minmax(0, 16em) minmax(0, 1fr); }
   .sec#give .ways { grid-template-columns: 1fr 1fr; }
   .run { grid-template-columns: minmax(0, 22em) minmax(0, 1fr); justify-items: stretch; }
   .run .txt ol { grid-template-columns: 1fr; }
   .gd .run { --gd-run-h: calc(100svh - 34px); }
-  .cover { gap: var(--g1); padding-block: var(--g1); }
   .cover h1 { font-size: var(--text-xl); }
   .lead { font-size: var(--text-sm); }
   .toc ol { margin-top: 0; }
@@ -288,8 +287,7 @@ const img = (id: string) => ({
 }
 /* スマホの縦向き: スマホの幅で撮った見本に替え、縦に並べる */
 @media (max-width: 599px) {
-  .gd { padding-inline: var(--g2); }
-  .sec, .run { grid-template-columns: minmax(0, 1fr); gap: var(--g3); }
+  .sec, .run { grid-template-columns: minmax(0, 1fr); }
   .wide-only { display: none; }
   .narrow-only { display: block; }
   .ways { grid-template-columns: 1fr; }
@@ -299,6 +297,5 @@ const img = (id: string) => ({
   .pair { flex-direction: column; align-items: stretch; justify-self: stretch; }
   .run { justify-items: stretch; }
   .hm-screen, .stage { width: auto; }
-  .end { padding-block: var(--g4); }
 }
 </style>

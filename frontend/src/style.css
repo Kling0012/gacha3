@@ -37,8 +37,13 @@
   --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Noto Sans JP", "Yu Gothic UI", "Segoe UI", sans-serif;
   --text-xs: 12px; --text-sm: 14px; --text-md: 16px; --text-lg: 18px; --text-xl: 24px; --text-2xl: 32px; --text-3xl: 40px;
 
-  /* 余白（8 の刻み、density 5 = 16〜64） */
-  --space-1: 4px; --space-2: 8px; --space-3: 12px; --space-4: 16px; --space-6: 24px; --space-8: 32px; --space-12: 48px; --space-16: 64px;
+  /* 余白: 画面の大きさに比例して連続で変わる。上限が 8 の刻み（density 5 = 16〜64）、下限はスマホ横・320px 幅
+     --fl-t は 画面の幅 0.35vw・高さ 0.65svh の和が 5px（320×568・844×390）で 0、11px（1440×900 あたり）で 1px */
+  --fl-t: calc((.35vw + .65svh - 5px) / 6);
+  --space-1: clamp(3px, calc(3px + 1 * var(--fl-t)), 4px); --space-2: clamp(6px, calc(6px + 2 * var(--fl-t)), 8px); --space-3: clamp(10px, calc(10px + 2 * var(--fl-t)), 12px); --space-4: clamp(14px, calc(14px + 2 * var(--fl-t)), 16px);
+  --space-6: clamp(18px, calc(18px + 6 * var(--fl-t)), 24px); --space-8: clamp(24px, calc(24px + 8 * var(--fl-t)), 32px); --space-12: clamp(32px, calc(32px + 16 * var(--fl-t)), 48px); --space-16: clamp(40px, calc(40px + 24 * var(--fl-t)), 64px);
+  /* 画面の左右の端: 幅だけに比例 */
+  --gutter: clamp(16px, calc(8px + 2vw), 24px);
 
   /* 形（Swiss: 角は小さく・影は使わないか薄く） */
   --radius-sm: 6px; --radius-md: 8px; --radius-lg: 12px;
@@ -110,11 +115,10 @@ svg.i.lg { width: var(--icon-lg); height: var(--icon-lg); }
 .page {
   max-width: 600px;
   margin: 0 auto;
-  padding: 0 var(--space-4) calc(var(--space-8) + env(safe-area-inset-bottom));
+  padding: 0 var(--gutter) calc(var(--space-8) + env(safe-area-inset-bottom));
 }
 .page.has-nav { padding-bottom: calc(64px + var(--space-8) + env(safe-area-inset-bottom)); }
 .page.has-action { padding-bottom: calc(140px + env(safe-area-inset-bottom)); }
-@media (min-width: 768px) { .page { padding-left: var(--space-6); padding-right: var(--space-6); } }
 
 .bar {
   position: sticky; top: 0; z-index: var(--z-bar);
