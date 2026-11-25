@@ -7,6 +7,8 @@ import { isLoseTag, LOSE_TAG_ID, nextTopOrder, RARITY_PRESETS, sortTags } from '
 import Icon from '../components/Icon.vue'
 import Rarity from '../components/Rarity.vue'
 import RateSim from '../components/RateSim.vue'
+import RateExamples from '../components/RateExamples.vue'
+import { weightsFor } from '../domain/rateExamples.ts'
 import { bundleProblem } from '../domain/pt.ts'
 import { prizeRates } from '../domain/draw.ts'
 import { uid } from '../domain/templates.ts'
@@ -41,6 +43,16 @@ function setRarityRate(tagId: string, v: number) {
   const ps = g.value.prizes.filter((p) => p.tag_local_id === tagId)
   const s = ps.reduce((a, p) => a + p.weight, 0)
   for (const p of ps) p.weight = s > 0 ? (p.weight / s) * v : v / ps.length
+}
+
+// おすすめの例（#277）: 選んだ時だけ、段ごとの確率をまとめて入れる（端末は重みが % そのもの）
+const exampleRows = computed(() => rarityRows.value.map((r) => ({ key: r.tag.local_id, name: r.tag.name, pct: r.sum })))
+function applyExample(pct: Map<string, number>) {
+  if (!g.value) return
+  const ps = g.value.prizes
+  const next = weightsFor(ps.map((p) => ({ weight: p.weight, row: p.tag_local_id ?? '' })), pct, 1)
+  ps.forEach((p, i) => { p.weight = next[i] })
+  toast('確率を入れました')
 }
 
 // 景品の追加
@@ -255,6 +267,7 @@ function del() {
             <span class="num" :class="{ err: Math.abs(weightTotal - 100) > 0.01 }">{{ round(weightTotal) }}%</span>
           </li>
         </ul>
+        <RateExamples :rows="exampleRows" @apply="applyExample" />
       </section>
 
       <div class="folds">
