@@ -159,7 +159,7 @@ const time = (iso: string) => new Date(iso).toLocaleTimeString('ja-JP', { hour: 
 </script>
 
 <template>
-  <main id="main" class="page has-action" tabindex="-1">
+  <main id="main" class="page run has-action" tabindex="-1">
     <header class="bar">
       <BackLink :to="`/local/g/${id}`" label="ガチャの中身へ" />
       <h1>{{ g?.name ?? '回す' }}</h1>
@@ -168,6 +168,8 @@ const time = (iso: string) => new Date(iso).toLocaleTimeString('ja-JP', { hour: 
     <div v-if="ready && !g" class="empty"><Icon name="box" /><p>このガチャはありません</p><RouterLink class="btn" to="/local">一覧へ</RouterLink></div>
     <div v-else-if="g && !g.prizes.length" class="empty"><Icon name="gift" /><p>景品がありません</p><RouterLink class="btn primary" :to="`/local/g/${id}`">景品を追加</RouterLink></div>
 
+    <div class="run-cols">
+    <div class="run-in">
     <form v-if="g && g.prizes.length" id="draw-form" class="stack" novalidate @keydown.capture="keyed" @pointerdown.capture="viaKey = false" @submit.prevent="draw">
       <ListenerPicker v-model:query="name" v-model:selected="listenerId" :items="pickItems" :error="nameError" :hint="left" @create="createListener" />
 
@@ -193,6 +195,8 @@ const time = (iso: string) => new Date(iso).toLocaleTimeString('ja-JP', { hour: 
       </div>
     </form>
 
+    </div>
+    <div class="run-out">
     <section v-if="shown && g" class="result section" aria-labelledby="res-h">
       <div class="res-head">
         <h2 id="res-h" ref="resultEl" class="res-title" tabindex="-1">{{ shown.listenerName }}<span class="muted num"> · {{ rollsOf(shown.outcome) }}{{ shown.outcome.kind === 'comp' ? '個' : '連' }}<template v-if="shown.outcome.pt_spent"> · {{ shown.outcome.pt_spent.toLocaleString('ja-JP') }}pt</template></span></h2>
@@ -230,6 +234,9 @@ const time = (iso: string) => new Date(iso).toLocaleTimeString('ja-JP', { hour: 
         </li>
       </ul>
     </section>
+
+    </div>
+    </div>
 
     <div v-if="g && g.prizes.length" class="actionbar" @keydown.capture="keyed" @pointerdown.capture="viaKey = false">
       <div class="inner">

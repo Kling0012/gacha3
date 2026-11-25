@@ -295,7 +295,7 @@ const lineHint = computed(() => [remaining.value != null ? `残り ${num(remaini
 </script>
 
 <template>
-  <main id="main" class="page has-action" tabindex="-1">
+  <main id="main" class="page run has-action" tabindex="-1">
     <header class="bar">
       <BackLink :to="`/p/${pid}/g/${sid}`" label="ガチャの中身へ" />
       <h1>{{ g?.name ?? '回す' }}</h1>
@@ -307,6 +307,8 @@ const lineHint = computed(() => [remaining.value != null ? `残り ${num(remaini
 
     <div v-else-if="g.status === 'distributed'" class="empty"><Icon name="box" /><p>このガチャは終えました</p><RouterLink class="btn" :to="`/p/${pid}/g/${sid}`">ガチャの中身へ</RouterLink></div>
 
+    <div class="run-cols">
+    <div class="run-in">
     <p v-if="g && g.prizes.length && g.status !== 'distributed' && pendingCount" class="small muted pending-note">
       <RouterLink :to="{ path: `/p/${pid}/g/${sid}`, query: { pending: '1' } }">ファイル未設定の景品が {{ pendingCount }} 個</RouterLink>
     </p>
@@ -360,6 +362,8 @@ const lineHint = computed(() => [remaining.value != null ? `残り ${num(remaini
       </div>
     </form>
 
+    </div>
+    <div class="run-out">
     <section v-if="shown" class="result section" aria-labelledby="res-h">
       <div class="res-head">
         <h2 id="res-h" ref="resultEl" class="res-title" tabindex="-1">{{ shown.res.target_name }}<span class="muted num"> · {{ rollsOf(shown) }}{{ shown.comp ? '個' : '連' }}<template v-if="shown.res.pt_spent"> · {{ num(shown.res.pt_spent) }}pt</template><template v-if="shown.res.balance_used"> · 残高から {{ num(shown.res.balance_used) }}</template></span></h2>
@@ -399,6 +403,8 @@ const lineHint = computed(() => [remaining.value != null ? `残り ${num(remaini
     </section>
 
     <WatchShare v-if="g && g.prizes.length && g.status !== 'distributed'" :pid="pid" />
+    </div>
+    </div>
 
     <div v-if="g && g.prizes.length && g.status !== 'distributed'" class="actionbar" @keydown.capture="keyed" @pointerdown.capture="viaKey = false">
       <div class="inner">
