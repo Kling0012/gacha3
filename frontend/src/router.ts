@@ -42,7 +42,12 @@ export const router = createRouter({
     { path: '/p/:pid/g/:sid', component: () => import('./views/account/SetEdit.vue'), props: nums('pid', 'sid'), meta: { title: 'ガチャの中身' } },
     { path: '/p/:pid/g/:sid/run', component: () => import('./views/account/SetRun.vue'), props: nums('pid', 'sid'), meta: { title: '回す' } },
     // Discord は配信者全体の 1 ページ（2026-11-22）。古いプロジェクトの下の URL はそこへ
-    { path: '/security', component: () => import('./views/account/Security.vue'), meta: { title: 'セキュリティ', global: true } },
+    // 設定（2026-11-25 利用者「セキュリティじゃなくて設定というタブを作って、その中に」）: アカウント・ログインのタブ
+    { path: '/settings', redirect: '/settings/account' },
+    { path: '/settings/account', component: () => import('./views/account/AccountSettings.vue'), meta: { title: '設定', global: true } },
+    { path: '/settings/login', component: () => import('./views/account/Security.vue'), meta: { title: '設定', global: true } },
+    // 外部ログインの連携から戻る所（/security?oauth=…）も含めて、前の URL はログインのタブへ
+    { path: '/security', redirect: (to) => ({ path: '/settings/login', query: to.query }) },
     { path: '/design', component: () => import('./views/account/Design.vue'), meta: { title: 'デザイン', global: true } },
     { path: '/plan', component: () => import('./views/account/Plan.vue'), meta: { title: 'プラン', global: true } },
     { path: '/discord', component: () => import('./views/account/DiscordSettings.vue'), meta: { title: 'Discord', global: true } },

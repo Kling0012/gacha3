@@ -1,8 +1,9 @@
 <script setup lang="ts">
-// セキュリティ（2026-11-24 設計案 v13）: ログインの方法。普段あまり触らない設定なので主な画面とは別のページ。
+// 設定のログインのタブ（/settings/login、2026-11-24 設計案 v13 のセキュリティ）: ログインの方法。普段あまり触らない設定なので主な画面とは別のページ。
 // パスワード・パスキー（追加・名前の変更・削除は行の右端）。外部ログインの連携は段 5 でここに入る。
 import { onMounted, ref } from 'vue'
 import Icon from '../../components/Icon.vue'
+import SettingsTabs from '../../components/SettingsTabs.vue'
 import { ApiError } from '../../api/index.ts'
 import { paid, type Identity, type Security } from '../../api/paid.ts'
 import { useRoute } from 'vue-router'
@@ -65,7 +66,8 @@ const date = (v: string | null) => (v ? new Date(v).toLocaleDateString('ja-JP') 
 
 <template>
   <main id="main" class="page wide" tabindex="-1">
-    <header class="bar"><h1>セキュリティ</h1></header>
+    <header class="bar"><h1>設定</h1></header>
+    <SettingsTabs />
     <p v-if="err" class="err" role="alert"><Icon name="alert" size="sm" />{{ err }}</p>
     <div v-if="s" class="cols">
       <section v-if="features.passkey" class="panel" aria-labelledby="h-pk">
