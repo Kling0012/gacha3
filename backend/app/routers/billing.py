@@ -86,14 +86,16 @@ async def webhook(request: Request, db: AsyncSession = Depends(get_db)):
             await db.commit()
             return {"received": True}
         if typ.startswith("customer.subscription."):
-            await billing.sync(db, await billing.call("GET", f"/subscriptions/{obj.get('id')}"))
+            fetched = await billing.call("GET", f"/subscriptions/{obj.get('id')}")
+            await billing.sync(db, {**obj, **fetched})
         else:
             sid = obj.get("subscription")
             if sid:
                 uid = obj.get("client_reference_id")
                 if uid and await db.get(User, int(uid)) is None:
                     raise LookupError("webhook user not found")
-                await billing.sync(db, await billing.call("GET", f"/subscriptions/{sid}"), int(uid) if uid else None)
+                fetched = await billing.call("GET", f"/subscriptions/{sid}")
+                await billing.sync(db, {**obj, **fetched}, int(uid) if uid else None)
         await db.commit()
     except Exception:
         await db.rollback()
