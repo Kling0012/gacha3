@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue'
 import AdSlot from '../components/AdSlot.vue'
+import { waitAdOff } from '../domain/ads.ts'
 import { themeStyle } from '../domain/theme.ts'
 import Icon from '../components/Icon.vue'
 import Rarity from '../components/Rarity.vue'
@@ -32,9 +33,11 @@ watch(() => props.token, async (t) => {
   error.value = ''
   info.value = page.value = hist.value = null
   try {
-    const [i, p] = await Promise.all([api.downloadInfo(t), api.dlPage(t)])
-    info.value = i
-    page.value = p
+    // info を先に反映する（プランが分かった時点で読み込み中の広告の枠を決める、#309）
+    const pp = api.dlPage(t)
+    pp.catch(() => {})
+    info.value = await api.downloadInfo(t)
+    page.value = await pp
     colors.value = api.tagColors(t)
   } catch (e) {
     error.value = e instanceof ApiError ? e.message : '読み込めませんでした'
@@ -132,7 +135,7 @@ const histTotal = computed(() => hist.value?.reduce((a, s) => a + s.total_rolls,
         <div class="sk sk-sub" />
       </div>
       <div class="list" aria-hidden="true"><div v-for="i in 3" :key="i" class="item"><span class="sk sk-row" /></div></div>
-      <AdSlot name="wait" />
+      <AdSlot name="wait" :off="waitAdOff(info)" />
     </template>
 
     <template v-else-if="error || archived">

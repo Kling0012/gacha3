@@ -32,7 +32,6 @@ watch(() => props.code, async (c) => {
     </template>
     <template v-else>
       <div class="head" aria-busy="true"><h1 class="sr-only">読み込み中</h1></div>
-      <AdSlot name="wait" />
     </template>
   </main>
 </template>
