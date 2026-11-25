@@ -54,6 +54,7 @@ class TargetResponse(BaseModel):
     total_pt_spent: int = 0
     discord_channel_id: Optional[str] = None  # Bot の送り先（#114）。人（listeners）の値
     listener_id: Optional[int] = None  # 「人」（D1）
+    stock_prize_count: int = 0  # 在庫を数える景品（リアグ）の当たりの個数（#276、一覧だけ）
 
     class Config:
         from_attributes = True

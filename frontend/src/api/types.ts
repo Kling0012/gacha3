@@ -90,6 +90,7 @@ export interface Target {
   prize_count: number; file_count: number; total_pt_spent: number; receive_last_opened_at: Iso | null
   discord_channel_id?: string | null // Bot の送り先（人に付く、D3）
   listener_id?: number | null // 「人」（D1）
+  stock_prize_count?: number // 在庫を数える景品（リアグ）の当たりの個数（#276、一覧だけ）
 }
 /** 配信者全体のリスナー（人、D1）。project_ids は参加しているプロジェクト */
 /** ダッシュボードの数（設計案 6 章） */
