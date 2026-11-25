@@ -184,10 +184,10 @@ const histTotal = computed(() => hist.value?.reduce((a, s) => a + s.total_rolls,
                   <span v-else-if="r.size" class="sub num">{{ fmtSize(r.size) }}</span>
                 </span>
                 <span v-if="r.pending" class="badge">準備中</span>
-                <a v-if="r.text != null && isUrl(r.text)" class="btn quiet" :href="r.text" target="_blank" rel="noopener" :aria-label="`${r.name} を開く`"><Icon name="external" size="sm" />開く</a>
-                <button v-else-if="r.text != null" class="btn quiet" type="button" :aria-label="`${r.name} をコピー`" @click="copy(r)"><span :key="st[r.key] ?? 'idle'" class="morph"><Icon :name="st[r.key] === 'done' ? 'check' : 'copy'" size="sm" />{{ st[r.key] === 'done' ? 'コピー済み' : 'コピー' }}</span></button>
-                <button v-if="r.text == null && !r.pending && isRing(r)" class="btn quiet" type="button" :aria-label="`${r.name} を試着`" @click="tryOn(r)"><Icon name="user" size="sm" />試着</button>
-                <button v-if="r.text == null && !r.pending" class="btn quiet" type="button" :aria-label="`${r.name} を保存`" :aria-busy="st[r.key] === 'busy'" @click="save(r.key, () => api.downloadFile(token, r.id))"><span :key="st[r.key] ?? 'idle'" class="morph"><Icon :name="st[r.key] === 'done' ? 'check' : 'download'" size="sm" />{{ st[r.key] === 'busy' ? '保存中' : st[r.key] === 'done' ? '保存済み' : '保存' }}</span></button>
+                <a v-if="r.text != null && isUrl(r.text)" class="btn quiet" :href="r.text" target="_blank" rel="noopener" :aria-label="`${r.name} を開く`"><Icon name="external" size="sm" /><span class="lbl">開く</span></a>
+                <button v-else-if="r.text != null" class="btn quiet" type="button" :aria-label="`${r.name} をコピー`" @click="copy(r)"><span :key="st[r.key] ?? 'idle'" class="morph"><Icon :name="st[r.key] === 'done' ? 'check' : 'copy'" size="sm" /><span class="lbl">{{ st[r.key] === 'done' ? 'コピー済み' : 'コピー' }}</span></span></button>
+                <button v-if="r.text == null && !r.pending && isRing(r)" class="btn quiet" type="button" :aria-label="`${r.name} を試着`" @click="tryOn(r)"><Icon name="user" size="sm" /><span class="lbl">試着</span></button>
+                <button v-if="r.text == null && !r.pending" class="btn quiet" type="button" :aria-label="`${r.name} を保存`" :aria-busy="st[r.key] === 'busy'" @click="save(r.key, () => api.downloadFile(token, r.id))"><span :key="st[r.key] ?? 'idle'" class="morph"><Icon :name="st[r.key] === 'done' ? 'check' : 'download'" size="sm" /><span class="lbl">{{ st[r.key] === 'busy' ? '保存中' : st[r.key] === 'done' ? '保存済み' : '保存' }}</span></span></button>
               </li>
           </ul>
           <details v-if="g.set_id != null && rateOf(g.set_id)" class="folds rates">
@@ -283,5 +283,28 @@ const histTotal = computed(() => hist.value?.reduce((a, s) => a + s.total_rolls,
   .actionbar .btn.primary.big { width: 100%; min-height: 64px; }
   .list .btn.quiet { min-width: 64px; min-height: 48px; }
   .aux-count { display: none; }
+}
+/* 縦のスマホ: 行の操作はアイコンだけにして、名前と本文の列を広く取る（#285） */
+@media (max-width: 767px) and (orientation: portrait) {
+  .list .item { gap: var(--space-2); }
+  .list .btn.quiet { min-width: 48px; width: 48px; padding: 0; }
+  .list .btn.quiet .lbl { display: none; }
+  .rar { width: auto; min-width: 3em; }
+}
+@media (max-width: 379px) and (orientation: portrait) {
+  .list .item .kind { display: none; }
+}
+/* 高さの低い横向き: 見出しを 1 行にまとめ、帯を低くして、最初の画面に景品の行を出す（#284） */
+@media (orientation: landscape) and (max-height: 500px) {
+  .recv { max-width: none; gap: var(--space-2); }
+  .head { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: var(--space-3); padding-top: max(var(--space-3), env(safe-area-inset-top)); }
+  .head h1 { font-size: var(--text-lg); }
+  .meta { flex: 1 1 auto; min-height: 0; }
+  .toc { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+  .toc-a { flex: none; }
+  .grp { padding-top: 0; }
+  .aux-count { display: none; }
+  .actionbar { padding: var(--space-2) var(--space-4) calc(var(--space-2) + env(safe-area-inset-bottom)); }
+  .actionbar .btn.primary.big { min-height: 48px; }
 }
 </style>

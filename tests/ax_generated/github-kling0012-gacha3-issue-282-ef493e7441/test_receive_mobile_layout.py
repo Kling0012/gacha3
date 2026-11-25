@@ -128,7 +128,8 @@ def test_mobile_row_action_buttons_meet_touch_target() -> None:
     contract = ReceiveLayoutContract.load()
     declarations = contract.declarations(contract.mobile_rules, ".list .btn.quiet")
 
-    assert declarations.get("min-width") == "64px"
+    # #285 で縦のスマホはアイコンだけの 48px 角になった。タップ領域は 48×48px 以上を保つ
+    assert int(declarations.get("min-width", "0px").removesuffix("px")) >= 48
     assert declarations.get("min-height") == "48px"
 
 
