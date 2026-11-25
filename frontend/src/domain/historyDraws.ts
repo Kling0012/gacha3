@@ -1,0 +1,38 @@
+// 履歴の見せ方（#274）: 既定は 1 回の引き 1 行。開くと景品ごとの個数、1 連ずつは開いた中で
+import type { DrawRow, HistoryItem } from '../api/types.ts'
+
+export type HistoryView = 'draws' | 'list' | 'sum'
+const KEY = 'gacha3-history-view'
+type Store = { getItem(k: string): string | null; setItem(k: string, v: string): void }
+export function loadView(s: Store): HistoryView {
+  const v = s.getItem(KEY)
+  return v === 'list' || v === 'sum' ? v : 'draws'
+}
+export function saveView(s: Store, v: HistoryView) { s.setItem(KEY, v) }
+
+const n = (x: number) => x.toLocaleString('ja-JP')
+/** 連数。絞り込みで引きの一部だけが当たった時は「個数/連数」 */
+export function rollsText(d: Pick<DrawRow, 'rolls' | 'draw_rolls'>): string {
+  return d.draw_rolls != null && d.draw_rolls !== d.rolls ? `${n(d.rolls)}/${n(d.draw_rolls)}連` : `${n(d.rolls)}連`
+}
+
+/** 1 連 1 行を 1 回の引きにまとめる（デモの偽サーバー用）。サーバーの /gacha-history/draws と同じ形 */
+export function groupDraws(rows: HistoryItem[]): DrawRow[] {
+  const m = new Map<string, DrawRow>()
+  for (const r of rows) {
+    const g = r.draw_id != null ? `d${r.draw_id}` : `${r.gacha_set_id}:${r.target_id}:${r.rolled_at}`
+    let d = m.get(g)
+    if (!d) {
+      d = { key: r.draw_id != null ? g : `r${r.id}`, draw_ref: r.draw_id != null ? g : null, at: r.rolled_at, target_id: r.target_id, target_name: r.target_name, target_archived: r.target_archived,
+        gacha_set_id: r.gacha_set_id, gacha_set_name: r.gacha_set_name, rolls: 0, draw_rolls: r.draw_rolls ?? null, pt: r.draw_pt ?? 0, balance_used: r.balance_used ?? 0, voided: !!r.voided, items: [] }
+      m.set(g, d)
+    }
+    d.rolls++
+    let it = d.items.find((x) => x.prize_id === r.prize_id)
+    if (!it) { it = { prize_id: r.prize_id, prize_name: r.prize_name, is_lose: r.is_lose, tag: null, count: 0, pity_count: 0 }; d.items.push(it) }
+    it.count++
+    if (r.is_pity) it.pity_count++
+  }
+  for (const d of m.values()) if (d.draw_ref == null && d.rolls === 1) d.draw_ref = d.key
+  return [...m.values()]
+}

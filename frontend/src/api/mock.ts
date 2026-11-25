@@ -1,6 +1,7 @@
 // サーバーの代わり（デモ用）。中身は localStorage の 'gachabox-demo:server:v2' に置き、本物のサーバーには何も送らない。
 // 決まりは gacha3 master の backend と docs/spec-p0.md に合わせてある（抽選は src/domain/draw.ts をそのまま使う）。
 // 見本: demo@example.com / password1234（プロジェクト・ガチャ・リスナー・履歴入り）、受け取り /#/dl/demo、招待 /#/invite?token=demo、再設定の認証コード 123456。
+import { groupDraws } from '../domain/historyDraws.ts'
 import type { Draw, Gacha, PityRule, Prize, Tag, Workspace } from '../domain/types.ts'
 import { exhaustibleLeft, listenerState, roll as rollLocal, RollError, toDraw, type RollRequest } from '../domain/draw.ts'
 import { nameKey, sameName } from '../domain/names.ts'
@@ -759,6 +760,14 @@ export const api: Api = {
     if (q.exclude_lose) rows = rows.filter((r) => !r.is_lose)
     const page = q.page ?? 1, size = Math.min(200, q.page_size ?? 50)
     return { items: rows.slice((page - 1) * size, page * size), total: rows.length, page, page_size: size, pages: rows.length ? Math.ceil(rows.length / size) : 0 }
+  },
+  async historyDraws(pid, q = {}) {
+    // デモ: 1 連 1 行を 1 回の引きにまとめる（同じ時刻・メンバー・ガチャ）
+    const all = await this.history(pid, { ...q, page: 1, page_size: 200 })
+    const rows = (await Promise.all(Array.from({ length: Math.max(0, all.pages - 1) }, (_, i) => this.history(pid, { ...q, page: i + 2, page_size: 200 })))).flatMap((r) => r.items)
+    const g = groupDraws([...all.items, ...rows])
+    const page = q.page ?? 1, size = Math.min(100, q.page_size ?? 50)
+    return { items: g.slice((page - 1) * size, page * size), total: g.length, page, page_size: size, pages: g.length ? Math.ceil(g.length / size) : 0 }
   },
 
   // ---- 受け取り

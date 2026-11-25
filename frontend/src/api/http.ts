@@ -388,6 +388,7 @@ export const http: Api = {
 
   // 履歴
   history: (pid, q = {}) => get(`/api/projects/${pid}/gacha-history${qs(q)}`),
+  historyDraws: (pid, q = {}) => get(`/api/projects/${pid}/gacha-history/draws${qs(q)}`),
   getDraw: (pid, ref) => get(`/api/projects/${pid}/draws/${encodeURIComponent(ref)}`),
   editDraw: (pid, ref, action, body) => post(`/api/projects/${pid}/draws/${encodeURIComponent(ref)}/${action}`, body),
   resendDraw: (pid, ref) => post(`/api/projects/${pid}/draws/${encodeURIComponent(ref)}/resend`),

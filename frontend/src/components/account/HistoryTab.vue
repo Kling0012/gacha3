@@ -4,7 +4,9 @@ import { useWide } from '../../composables/wide.ts'
 import Icon from '../Icon.vue'
 import Rarity from '../Rarity.vue'
 import DrawSheet from './DrawSheet.vue'
-import { api, type GachaSet, type HistoryItem, type HistoryQuery, type PrizeTag } from '../../api/index.ts'
+import DrawOpen from './DrawOpen.vue'
+import { loadView, rollsText, saveView, type HistoryView } from '../../domain/historyDraws.ts'
+import { api, type DrawRow, type GachaSet, type HistoryItem, type HistoryQuery, type PrizeTag } from '../../api/index.ts'
 import { downloadText, historyCsv, summarize, toCsv, type Row } from '../../domain/summary.ts'
 import { toast } from '../../toast.ts'
 import { byRank, errText, num, timeText } from './util.ts'
@@ -23,7 +25,13 @@ const from = ref('')
 const to = ref('')
 const noLose = ref(false)
 const who = ref('')
-const view = ref<'list' | 'sum'>('list')
+// 見せ方（#274）: 既定は 1 回の引き 1 行。選んだ物は覚える
+const view = ref<HistoryView>(loadView(localStorage))
+const drawRows = ref<DrawRow[] | null>(null)
+const dTotal = ref(0)
+const dPage = ref(1)
+const dPages = ref(0)
+const opened = ref(new Set<string>())
 const items = ref<HistoryItem[] | null>(null)
 const total = ref(0)
 const page = ref(1)
@@ -68,6 +76,17 @@ async function load(more = false) {
     total.value = r.total; page.value = r.page; pages.value = r.pages
   } catch (e) { toast(errText(e, '履歴を読めませんでした')); items.value ??= [] } finally { busy.value = false }
 }
+async function loadDraws(more = false) {
+  busy.value = true
+  try {
+    const r = await api.historyDraws(props.pid, { ...query(), include_voided: true, page: more ? dPage.value + 1 : 1, page_size: 50 })
+    drawRows.value = more ? [...(drawRows.value ?? []), ...r.items] : r.items
+    if (!more) opened.value = new Set()
+    dTotal.value = r.total; dPage.value = r.page; dPages.value = r.pages
+  } catch (e) { toast(errText(e, '履歴を読めませんでした')); drawRows.value ??= [] } finally { busy.value = false }
+}
+function toggleOpen(k: string) { const s = new Set(opened.value); if (s.has(k)) s.delete(k); else s.add(k); opened.value = s }
+const reload = () => (view.value === 'sum' ? loadAll() : view.value === 'list' ? load() : loadDraws())
 async function loadAll() {
   busy.value = true
   try {
@@ -77,9 +96,10 @@ async function loadAll() {
   } catch (e) { toast(errText(e, '集計できませんでした')) } finally { busy.value = false }
 }
 let timer: ReturnType<typeof setTimeout> | undefined
-watch([setIds, tagMin, word, mode, from, to, noLose, who], () => { clearTimeout(timer); timer = setTimeout(() => { all.value = null; void (view.value === 'sum' ? loadAll() : load()) }, 300) })
-watch(view, (v) => { if (v === 'sum' && !all.value) void loadAll(); if (v === 'list' && !items.value) void load() })
-onMounted(() => load())
+watch([setIds, tagMin, word, mode, from, to, noLose, who], () => { clearTimeout(timer); timer = setTimeout(() => { all.value = null; items.value = null; drawRows.value = null; void reload() }, 300) })
+watch(view, (v) => { saveView(localStorage, v); if (v === 'sum' && !all.value) void loadAll(); if (v === 'list' && !items.value) void load(); if (v === 'draws' && !drawRows.value) void loadDraws() })
+onMounted(() => reload())
+function edited() { all.value = null; items.value = null; drawRows.value = null; void reload() }
 
 // 値段のある回の頭に 1 行の見出し（メンバー・ガチャ・何連・pt・残高から消費した分、A-3）
 const heads = computed(() => drawHeads(items.value ?? []))
@@ -111,11 +131,51 @@ const csv = (kind: 'listener' | 'rows') => downloadText(`${props.projectName}-${
       </div>
     </div>
     <fieldset class="seg" aria-label="見方">
-      <label><input v-model="view" type="radio" name="hs-view" value="list" />履歴</label>
+      <label><input v-model="view" type="radio" name="hs-view" value="draws" />引いた回</label>
+      <label><input v-model="view" type="radio" name="hs-view" value="list" />1 連ずつ</label>
       <label><input v-model="view" type="radio" name="hs-view" value="sum" />集計</label>
     </fieldset>
 
-    <div v-if="view === 'list'" class="stack inner" :aria-busy="busy">
+    <div v-if="view === 'draws'" class="stack inner" :aria-busy="busy">
+      <ul v-if="drawRows == null" class="list" aria-hidden="true"><li v-for="i in 4" :key="i" class="item"><span class="sk" /></li></ul>
+      <template v-else-if="drawRows.length">
+        <p class="small muted num">{{ num(dTotal) }} 回</p>
+        <div v-if="wide" class="tablewrap">
+          <table class="tbl dtbl">
+            <caption class="sr-only">引いた回</caption>
+            <thead><tr><th scope="col">日時</th><th scope="col">メンバー</th><th scope="col">ガチャ</th><th scope="col" class="r">連数</th><th scope="col" class="r">pt</th><th scope="col"><span class="sr-only">印</span></th></tr></thead>
+            <tbody>
+              <template v-for="d in drawRows" :key="d.key">
+              <tr :class="{ void: d.voided, on: opened.has(d.key) }">
+                <td class="num"><button class="dtog" type="button" :aria-expanded="opened.has(d.key)" :aria-controls="`dr-${d.key}`" @click="toggleOpen(d.key)"><Icon name="chevron" size="sm" class="chev" /><time :datetime="d.at">{{ timeText(d.at) }}</time></button></td>
+                <td class="cut" :title="d.target_name ?? undefined">{{ d.target_name }}<span v-if="d.target_archived" class="badge arc">アーカイブ</span></td>
+                <td class="cut" :title="d.gacha_set_name ?? undefined">{{ d.gacha_set_name }}</td>
+                <td class="r num">{{ rollsText(d) }}</td>
+                <td class="r num">{{ d.pt ? num(d.pt) : '' }}<span v-if="d.balance_used" class="muted"> · 残高から {{ num(d.balance_used) }}</span></td>
+                <td class="marks"><span v-if="d.voided" class="badge">取り消し</span></td>
+              </tr>
+              <tr v-if="opened.has(d.key)" :id="`dr-${d.key}`" class="dopen-row"><td colspan="6"><DrawOpen :pid="pid" :row="d" :query="query()" @edit="sheet?.open($event)" /></td></tr>
+              </template>
+            </tbody>
+          </table>
+        </div>
+        <ul v-else class="list">
+          <li v-for="d in drawRows" :key="d.key" class="dli" :class="{ void: d.voided }">
+            <button class="item dbtn" type="button" :aria-expanded="opened.has(d.key)" :aria-controls="`dr-${d.key}`" @click="toggleOpen(d.key)">
+              <span class="grow"><span class="title">{{ d.target_name }}<span v-if="d.target_archived" class="badge arc">アーカイブ</span></span>
+                <span class="sub num"><time :datetime="d.at">{{ timeText(d.at) }}</time> · {{ d.gacha_set_name }} · {{ rollsText(d) }}<template v-if="d.pt"> · {{ num(d.pt) }} pt</template></span></span>
+              <span v-if="d.voided" class="badge">取り消し</span>
+              <Icon name="chevron" size="sm" class="chev" />
+            </button>
+            <div v-if="opened.has(d.key)" :id="`dr-${d.key}`" class="dli-in"><DrawOpen :pid="pid" :row="d" :query="query()" @edit="sheet?.open($event)" /></div>
+          </li>
+        </ul>
+        <button v-if="dPage < dPages" class="btn block" type="button" :disabled="busy" @click="loadDraws(true)">もっと見る</button>
+      </template>
+      <div v-else class="empty"><Icon name="history" /><p>履歴がありません</p></div>
+    </div>
+
+    <div v-else-if="view === 'list'" class="stack inner" :aria-busy="busy">
       <ul v-if="items == null" class="list" aria-hidden="true"><li v-for="i in 4" :key="i" class="item"><span class="sk" /></li></ul>
       <template v-else-if="items.length">
         <p class="small muted num">{{ num(total) }} 件</p>
@@ -191,8 +251,9 @@ const csv = (kind: 'listener' | 'rows') => downloadText(`${props.projectName}-${
         </div>
       </template>
     </div>
-    <DrawSheet ref="sheet" :pid="pid" @changed="all = null; load()" />
-    <footer v-if="wide && items?.length && view === 'list'" class="statusbar num" aria-label="履歴の状態"><span>{{ num(total) }} 件</span><span v-if="filtered">絞り込み中</span></footer>
+    <DrawSheet ref="sheet" :pid="pid" @changed="edited" />
+    <footer v-if="wide && view === 'list' && items?.length" class="statusbar num" aria-label="履歴の状態"><span>{{ num(total) }} 件</span><span v-if="filtered">絞り込み中</span></footer>
+    <footer v-else-if="wide && view === 'draws' && drawRows?.length" class="statusbar num" aria-label="履歴の状態"><span>{{ num(dTotal) }} 回</span><span v-if="filtered">絞り込み中</span></footer>
   </section>
 </template>
 
@@ -220,4 +281,12 @@ li.dhead { padding: var(--space-2) var(--space-4); font-weight: 600; background:
 .check { display: flex; gap: var(--space-2); align-items: center; min-height: 44px; }
 .sumgrid.wide { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-4); align-items: start; }
 .sumgrid.wide > .section { padding-top: 0; }
+.dtog { display: inline-flex; align-items: center; gap: var(--space-2); min-height: 32px; padding: 0 var(--space-1); background: none; border: 0; border-radius: var(--radius-sm); font: inherit; color: inherit; cursor: pointer; }
+.chev { transition: transform var(--dur-press) ease; }
+[aria-expanded="true"] > .chev { transform: rotate(90deg); }
+.dopen-row > td { white-space: normal; height: auto; background: var(--color-background); padding: 0 var(--space-3); }
+.dli { display: grid; }
+.dbtn { width: 100%; background: none; border: 0; font: inherit; text-align: left; cursor: pointer; }
+.dli-in { padding: 0 var(--space-3); border-top: 1px solid var(--color-border); background: var(--color-background); }
+.void .dbtn .title { text-decoration: line-through; color: var(--color-muted-foreground); }
 </style>
