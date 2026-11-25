@@ -5,6 +5,7 @@ import pytest
 from httpx import AsyncClient
 from unittest.mock import patch, MagicMock
 from datetime import datetime, timezone, timedelta
+from sqlalchemy import select
 
 from app.models.user import User
 from app.models.invitation import InvitationToken
@@ -215,23 +216,34 @@ class TestAuthEndpoints:
         assert response.status_code == 401
 
     @pytest.mark.asyncio
-    async def test_user_can_create_normal_invitation(self, client: AsyncClient, test_user: User, test_user_token: str):
-        """Test normal users can create normal-role invitation URLs."""
+    async def test_normal_user_cannot_create_invitation(self, client: AsyncClient, db_session, test_user_token: str):
+        """招待の発行はサイト管理だけ（#305）。一般の人は 403 で、招待は作られない。"""
         response = await client.post(
             "/api/auth/invitations",
             json={"invite_email": "invited@example.com", "expires_in_days": 7},
             headers={"Authorization": f"Bearer {test_user_token}"},
+        )
+        assert response.status_code == 403
+        assert (await db_session.execute(select(InvitationToken))).first() is None
+
+    @pytest.mark.asyncio
+    async def test_super_admin_can_create_normal_invitation(self, client: AsyncClient, super_admin_user: User, super_admin_token: str):
+        """Super admins can create normal-role invitation URLs here."""
+        response = await client.post(
+            "/api/auth/invitations",
+            json={"invite_email": "invited@example.com", "expires_in_days": 7},
+            headers={"Authorization": f"Bearer {super_admin_token}"},
         )
 
         assert response.status_code == 201
         data = response.json()
         assert data["site_role"] == "normal"
         assert data["invite_email"] == "invited@example.com"
-        assert data["created_by"] == test_user.id
+        assert data["created_by"] == super_admin_user.id
         assert "/invite?token=" in data["invite_url"]
 
     @pytest.mark.asyncio
-    async def test_user_invitation_rejects_site_role_escalation(self, client: AsyncClient, test_user_token: str):
+    async def test_user_invitation_rejects_site_role_escalation(self, client: AsyncClient, super_admin_token: str):
         """Test normal user invitation payloads cannot request super_admin role."""
         response = await client.post(
             "/api/auth/invitations",
@@ -240,18 +252,18 @@ class TestAuthEndpoints:
                 "expires_in_days": 7,
                 "site_role": "super_admin",
             },
-            headers={"Authorization": f"Bearer {test_user_token}"},
+            headers={"Authorization": f"Bearer {super_admin_token}"},
         )
 
         assert response.status_code == 422
 
     @pytest.mark.asyncio
-    async def test_user_invitation_validates_expiry_range(self, client: AsyncClient, test_user_token: str):
+    async def test_user_invitation_validates_expiry_range(self, client: AsyncClient, super_admin_token: str):
         """Test user-created invitation expiry must be between 1 and 30 days."""
         response = await client.post(
             "/api/auth/invitations",
             json={"invite_email": "late@example.com", "expires_in_days": 31},
-            headers={"Authorization": f"Bearer {test_user_token}"},
+            headers={"Authorization": f"Bearer {super_admin_token}"},
         )
 
         assert response.status_code == 400
@@ -335,12 +347,12 @@ class TestAuthEndpoints:
         assert "既に使用" in response.json()["detail"]
 
     @pytest.mark.asyncio
-    async def test_user_created_invitation_can_register_new_user(self, client: AsyncClient, test_user_token: str):
+    async def test_user_created_invitation_can_register_new_user(self, client: AsyncClient, super_admin_token: str):
         """Test user-created invitation tokens work with the existing registration flow."""
         invite_response = await client.post(
             "/api/auth/invitations",
             json={"invite_email": "joined@example.com", "expires_in_days": 7},
-            headers={"Authorization": f"Bearer {test_user_token}"},
+            headers={"Authorization": f"Bearer {super_admin_token}"},
         )
         assert invite_response.status_code == 201
 
@@ -742,13 +754,13 @@ class TestAuthEndpoints:
 
     @pytest.mark.asyncio
     async def test_create_invitation_without_email(
-        self, client: AsyncClient, test_user_token: str
+        self, client: AsyncClient, super_admin_token: str
     ):
         """Test creating an invitation without email (URL-only)."""
         response = await client.post(
             "/api/auth/invitations",
             json={"expires_in_days": 7},
-            headers={"Authorization": f"Bearer {test_user_token}"},
+            headers={"Authorization": f"Bearer {super_admin_token}"},
         )
         assert response.status_code == 201
         data = response.json()

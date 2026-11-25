@@ -483,7 +483,7 @@ def _invitation_list_response(invitation: InvitationToken) -> InvitationListResp
 @router.post("/invitations", response_model=InvitationResponse, status_code=status.HTTP_201_CREATED)
 async def create_user_invitation(
     data: UserInvitationCreate,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_current_super_admin),  # 招待はサイト管理だけ（#305）。招待の登録は OPEN_REGISTRATION を通らないため
     db: AsyncSession = Depends(get_db)
 ):
     """Create a normal-user invitation owned by the current user."""
