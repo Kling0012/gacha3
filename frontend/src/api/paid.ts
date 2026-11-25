@@ -56,6 +56,8 @@ export const paid = {
   checkout: (tier: 300 | 500) => call<{ url?: string; changed?: boolean; subscription?: BillingSub }>('POST', '/api/billing/checkout', { tier }),
   portal: () => call<{ url: string }>('POST', '/api/billing/portal'),
   setMode: (mode: 'streamer' | 'viewer') => call<{ mode: string }>('PUT', '/api/me/mode', { mode }),
+  // 設定のアカウント（2026-11-25）。課金の有無に関係なく使う
+  setUsername: (username: string) => call<{ username: string }>('PUT', '/api/me/username', { username }),
   oauthPendingEmail: (pending: string, email: string) => call<{ pending: string }>('POST', '/api/auth/oauth/pending/email', { pending, email }),
   oauthPendingVerify: (pending: string, code: string) => call<{ user: import('./types.ts').AuthUser }>('POST', '/api/auth/oauth/pending/verify', { pending, code }),
   identities: () => call<{ items: Identity[]; providers: Record<string, boolean> }>('GET', '/api/auth/identities'),

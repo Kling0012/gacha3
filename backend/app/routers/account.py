@@ -150,3 +150,22 @@ async def set_mode(data: ModeIn, user: User = Depends(get_current_user), db: Asy
     user.last_mode = data.mode
     await db.commit()
     return {"mode": user.last_mode}
+
+
+# ==================== ユーザー名（2026-11-25 設定の画面） ====================
+# 作成の時の欄と同じ users.username。受け取りページなどの配信者名もここから出る。空白は打ったまま残す。
+
+class UsernameIn(BaseModel):
+    username: str
+
+
+@router.put("/me/username")
+async def set_username(data: UsernameIn, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    name = data.username
+    if not name.strip():
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="ユーザー名を入力してください")
+    if len(name) > 100:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="ユーザー名は100文字以下で入力してください")
+    user.username = name
+    await db.commit()
+    return {"username": user.username}
