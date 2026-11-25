@@ -203,7 +203,7 @@ const img = (id: string) => ({
 .band.a { --hm-bg: var(--color-background); }
 .band.b { --hm-bg: var(--hm-band); }
 
-.first { display: grid; grid-template-rows: auto 1fr; padding-top: max(var(--g1), env(safe-area-inset-top)); padding-bottom: var(--g4); }
+.first { display: grid; grid-template-rows: auto 1fr; padding-top: max(var(--g1), env(safe-area-inset-top)); }
 .top { display: flex; align-items: center; justify-content: space-between; gap: var(--g3); min-height: 48px; }
 .brand { display: flex; align-items: center; gap: var(--g2); font-weight: 800; font-size: var(--text-lg); white-space: nowrap; color: var(--color-foreground); text-decoration: none; }
 .mark { width: 32px; height: 32px; flex: none; }
@@ -219,7 +219,7 @@ const img = (id: string) => ({
 @media (hover: hover) and (pointer: fine) { .toc a:hover { border-color: var(--color-input); } }
 
 /* 節: 横長の画面は文を左・見本を右に並べ、1 節を 1 画面に収める */
-.sec { display: grid; grid-template-columns: minmax(0, 26em) minmax(0, 1fr); align-items: center; gap: var(--g4); padding-block: var(--g4); scroll-margin-top: 0; }
+.sec { display: grid; grid-template-columns: minmax(0, 26em) minmax(0, 1fr); align-items: center; gap: var(--g4); padding-block: var(--g3); scroll-margin-top: 0; }
 .txt { display: grid; gap: var(--g2); align-content: center; line-height: 1.7; }
 .txt h2 { font-size: var(--text-xl); outline: none; }
 .txt ol { padding-left: 1.4em; list-style: decimal; display: grid; gap: var(--g1); margin: 0; }
@@ -239,7 +239,7 @@ const img = (id: string) => ({
 .lim dt { color: var(--color-muted-foreground); }
 .lim dd { margin: 0; font-weight: 700; }
 
-.end { display: grid; gap: var(--g2); justify-items: center; text-align: center; padding-block: var(--g5); }
+.end { display: grid; gap: var(--g2); justify-items: center; text-align: center; padding-block: var(--g4); }
 .end h2 { font-size: var(--text-xl); }
 .end p { color: var(--color-muted-foreground); max-width: 32em; line-height: 1.6; word-break: auto-phrase; }
 .end-btns { display: grid; grid-template-columns: 1fr 1fr; gap: var(--g1); width: min(100%, 28rem); margin-top: var(--g1); }
@@ -253,9 +253,6 @@ const img = (id: string) => ({
 .wait { visibility: hidden; }
 .narrow-only { display: none; }
 
-@media (min-width: 600px) and (min-height: 501px) {
-  .first, .sec { min-height: 100svh; box-sizing: border-box; }
-}
 /* 回す は 2 枚を並べるので、文を上・2 枚を下に置く */
 .run { grid-template-columns: minmax(0, 1fr); justify-items: center; gap: var(--g3); }
 .run .txt { max-width: 60em; }
@@ -273,7 +270,7 @@ const img = (id: string) => ({
 /* 低い横長（スマホの横向き）: 詰める */
 @media (min-width: 600px) and (max-height: 500px) {
   .gd { --g4: 16px; --gd-pic-h: calc(100svh - 34px); --gd-pic-w: calc(100vw - 2 * var(--g3) - 22em - var(--g3)); --gd-half: calc((100vw - 2 * var(--g3) - 22em - 2 * var(--g3)) / 2 - 2px); }
-  .sec { grid-template-columns: minmax(0, 22em) minmax(0, 1fr); gap: var(--g3); }
+  .sec { grid-template-columns: minmax(0, 22em) minmax(0, 1fr); gap: var(--g3); padding-block: var(--g2); }
   .txt { gap: var(--g1); font-size: var(--text-sm); line-height: 1.5; }
   .txt h2 { font-size: var(--text-lg); }
   .ways { grid-template-columns: 1fr; }
