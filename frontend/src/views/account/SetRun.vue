@@ -14,7 +14,7 @@ import LoadError from '../../components/account/LoadError.vue'
 import { api, type GachaProgress, type GachaSet, type HistoryItem, type RollBody, type RollResponse, type Target, type Person } from '../../api/index.ts'
 import { costForRolls } from '../../domain/pt.ts'
 import { ptToRolls } from '../../domain/ptCalc.ts'
-import { resultRows, rollCount } from '../../domain/rollItems.ts'
+import { itemsFromDetail, resultRows, rollCount } from '../../domain/rollItems.ts'
 import ListenerPicker from '../../components/ListenerPicker.vue'
 import { shareText } from '../../domain/draw.ts'
 import { copyText, toast } from '../../toast.ts'
@@ -25,7 +25,8 @@ import { paid } from '../../api/paid.ts'
 import PityChoices from '../../components/account/PityChoices.vue'
 import DiscordPick from '../../components/account/DiscordPick.vue'
 import WatchShare from '../../components/account/WatchShare.vue'
-import type { DiscordForTarget, DiscordState } from '../../api/index.ts'
+import ResultFix from '../../components/account/ResultFix.vue'
+import type { DiscordForTarget, DiscordState, DrawDetail, PrizeTag } from '../../api/index.ts'
 import { errText, nextPitiesServer, num } from '../../components/account/util.ts'
 import { balanceOn, ptInput, setBalanceOn, shortText } from '../../domain/ptEntries.ts'
 
@@ -34,6 +35,7 @@ const g = ref<GachaSet | null>(null)
 const targets = ref<Target[]>([])
 const recent = ref<HistoryItem[]>([])
 const tagOrder = ref(new Map<number, number>())
+const tagList = ref<PrizeTag[]>([])
 const loadErr = ref<unknown>(null)
 
 async function loadRecent() {
@@ -123,7 +125,7 @@ async function addPt() {
   } catch (e) { ptErr.value = errText(e, '登録できませんでした') } finally { ptBusy.value = false }
 }
 
-interface Shown { res: RollResponse; trial: boolean; owned: Set<number>; at: string; comp: boolean }
+interface Shown { res: RollResponse; trial: boolean; owned: Set<number>; at: string; comp: boolean; voided?: boolean }
 const shown = ref<Shown | null>(null)
 
 watch(() => props.sid, async () => {
@@ -133,7 +135,7 @@ watch(() => props.sid, async () => {
     const [s, ts, tags] = await Promise.all([api.getSet(props.pid, props.sid), api.listTargets(props.pid), api.listTags(props.pid)])
     api.listPeople().then((ps) => (people.value = ps)).catch(() => (people.value = []))
     api.myProjects().then((ps) => (projectNames.value = new Map(ps.map((p) => [p.id, p.name])))).catch(() => {})
-    g.value = s; targets.value = ts; tagOrder.value = new Map(tags.map((t) => [t.id, t.sort_order]))
+    g.value = s; targets.value = ts; tagList.value = tags; tagOrder.value = new Map(tags.map((t) => [t.id, t.sort_order]))
     api.discordState().then((d) => {
       dstate.value = d
       // 名前の候補に Discord のメンバー（A-2）。Bot をつないだ人だけ。一覧はサーバーが 10 秒覚える
@@ -216,6 +218,14 @@ async function draw() {
     if (r.dropHaipos) haipos.value = false
     error.value = r.text
   } finally { busy.value = false }
+}
+
+// 結果から直した後（#273）: 表示をその場で直した中身にする。取り消しは中身を残して印だけ
+function onFixed(d: DrawDetail) {
+  const s = shown.value
+  if (!s || !g.value) return
+  shown.value = d.voided ? { ...s, voided: true } : { ...s, voided: false, res: { ...s.res, items: itemsFromDetail(d, s.res.items, g.value.prizes, tagList.value) } }
+  void loadRecent(); void loadProgress()
 }
 
 const grouped = computed(() => (shown.value ? resultRows(shown.value.res.items, shown.value.owned, tagOrder.value) : []))
@@ -368,8 +378,9 @@ const lineHint = computed(() => [remaining.value != null ? `残り ${num(remaini
       <div class="res-head">
         <h2 id="res-h" ref="resultEl" class="res-title" tabindex="-1">{{ shown.res.target_name }}<span class="muted num"> · {{ rollsOf(shown) }}{{ shown.comp ? '個' : '連' }}<template v-if="shown.res.pt_spent"> · {{ num(shown.res.pt_spent) }}pt</template><template v-if="shown.res.balance_used"> · 残高から {{ num(shown.res.balance_used) }}</template></span></h2>
         <span v-if="shown.trial" class="badge">試し</span>
+        <span v-else-if="shown.voided" class="badge">取り消し</span>
       </div>
-      <ul :key="shown.at" class="list" :class="{ still: still || reveal === 'off', rich: reveal === 'rich' }">
+      <ul :key="shown.at" class="list" :class="{ still: still || reveal === 'off', rich: reveal === 'rich', void: shown.voided }">
         <li v-for="(x, i) in grouped" :key="x.key" class="item res reveal" :class="[{ lose: x.lose, shine: !x.lose && x.sort === top }, reveal === 'rich' ? `t${revealTier(i, x.sort, x.lose, winSorts)}` : '']" :style="{ ...revealVars(i), '--c': x.tag?.color ?? undefined }">
           <span class="rar"><Rarity :name="x.tag?.name" :color="x.tag?.color" /></span>
           <span class="grow"><span class="title" :title="x.name">{{ x.name }}</span><span v-if="x.lose && x.msg" class="sub">{{ x.msg }}</span></span>
@@ -381,13 +392,14 @@ const lineHint = computed(() => [remaining.value != null ? `残り ${num(remaini
       <p v-if="shown.res.stock_out_prize_names.length" class="small muted">在庫切れ: {{ shown.res.stock_out_prize_names.join('、') }}</p>
       <p v-if="shown.res.pt_leftover" class="small muted num">余り {{ num(shown.res.pt_leftover) }}pt</p>
       <p v-if="shown.res.balance_short" class="small muted num">{{ shortText(shown.res.balance_short) }}</p>
-      <div v-if="!shown.trial" class="grid2 share">
+      <div v-if="!shown.trial && !shown.voided" class="grid2 share">
         <button class="btn primary span2" type="button" @click="copyLink"><Icon name="link" size="sm" />受け取りリンクをコピー</button>
         <button class="btn" type="button" @click="copyShare"><Icon name="copy" size="sm" />X 用にコピー</button>
         <button class="btn" type="button" :disabled="carding" @click="saveCard"><Icon name="image" size="sm" />画像で共有</button>
         <button v-if="features.billing" class="btn" type="button" :disabled="posting" @click="postX">X に投稿</button>
       </div>
-      <p v-if="!shown.trial && shareOf(shown)" class="small muted link"><a :href="shareOf(shown)!" target="_blank" rel="noopener">{{ shareOf(shown) }}</a></p>
+      <p v-if="!shown.trial && !shown.voided && shareOf(shown)" class="small muted link"><a :href="shareOf(shown)!" target="_blank" rel="noopener">{{ shareOf(shown) }}</a></p>
+      <ResultFix v-if="g && !shown.trial && shown.res.draw_id" :key="shown.at" class="fixes" :pid="pid" :draw-ref="`d${shown.res.draw_id}`" :prizes="g.prizes" :items="shown.res.items" :voided="!!shown.voided" :name="shown.res.target_name" @changed="onFixed" />
     </section>
 
     <PityChoices v-if="g && g.pity_rules.some((r) => r.reward.kind === 'choice')" :pid="pid" :sid="sid" :prizes="g.prizes" :targets="targets" :stamp="last" @chosen="loadRecent" />
@@ -460,4 +472,5 @@ const lineHint = computed(() => [remaining.value != null ? `残り ${num(remaini
 .share .btn { white-space: normal; text-align: center; }
 .link { overflow-wrap: anywhere; }
 .span2 { grid-column: 1 / -1; }
+.void .title { text-decoration: line-through; color: var(--color-muted-foreground); }
 </style>
