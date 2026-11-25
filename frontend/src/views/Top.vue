@@ -1,6 +1,6 @@
 <script setup lang="ts">
 // ホーム（2026-11-24 利用者「協力者向けの概要ページの並びと書き方で HP を作り直す」）。
-// 並び: 最初の画面 → できること → 困りごと → 主な機能 → すぐに試せる → 料金 → 締め。1 節 1 画面、白と灰の帯を交互に。
+// 並び: 最初の画面 → できること → 困りごと → 主な機能 → すぐに試せる → 料金 → 締め。節の高さは中身に合わせ、1 節が 1 画面に収まる。白と灰の帯を交互に。
 // 流れは ホーム → 使い方ガイド → お試し・ログイン（利用者 17:03）。だから主なボタンは使い方ガイドへ。
 // 料金は BILLING_ENABLED の設置（GET /api/features の billing）だけ 3 つのプランを出す。それ以外は今と同じ「すべて無料」。
 // ログイン済みの人はルートの振り分けでプロジェクト一覧へ移る（router.ts）。ここに来るのは未ログインか、開いたままログインした時
@@ -180,7 +180,7 @@ const altLocal = '登録なしで使う画面 闇・デジタル・リアグ・�
 .band.a { --hm-bg: var(--color-background); }
 .band.b { --hm-bg: var(--hm-band); }
 
-.first { display: grid; grid-template-rows: auto 1fr; gap: var(--g2); padding-top: max(var(--g1), env(safe-area-inset-top)); padding-bottom: var(--g4); }
+.first { display: grid; grid-template-rows: auto 1fr; gap: var(--g2); padding-top: max(var(--g1), env(safe-area-inset-top)); padding-bottom: var(--g3); }
 .top { display: flex; align-items: center; justify-content: space-between; gap: var(--g3); min-height: 48px; }
 .brand { display: flex; align-items: center; gap: var(--g2); font-weight: 800; font-size: var(--text-lg); white-space: nowrap; }
 .mark { width: 32px; height: 32px; flex: none; }
@@ -196,7 +196,7 @@ const altLocal = '登録なしで使う画面 闇・デジタル・リアグ・�
 .hero-pic, .try-pic { justify-self: center; }
 
 .hm-screen { max-width: 100%; width: fit-content; }
-.sec { display: grid; align-content: center; gap: var(--g3); padding-block: var(--g4); }
+.sec { display: grid; align-content: center; gap: var(--g3); padding-block: var(--g3); }
 .head { display: grid; gap: var(--g1); }
 .kicker { color: color-mix(in oklab, var(--color-primary) 72%, var(--color-foreground)); font-weight: 700; font-size: var(--text-sm); }
 .head h2 { font-size: clamp(24px, 2.6vw, 34px); line-height: 1.35; word-break: auto-phrase; text-wrap: balance; }
@@ -228,7 +228,7 @@ const altLocal = '登録なしで使う画面 闇・デジタル・リアグ・�
 .price { font-size: 28px; font-weight: 800; color: var(--color-foreground) !important; margin: 4px 0 var(--g1) !important; }
 .plan ul { margin: 0; padding-left: 1.1em; list-style: disc; color: var(--color-muted-foreground); line-height: 1.8; }
 
-.end { display: grid; gap: var(--g2); justify-items: center; text-align: center; padding-block: var(--g5); }
+.end { display: grid; gap: var(--g2); justify-items: center; text-align: center; padding-block: var(--g4); }
 .end h2 { font-size: var(--text-xl); }
 .end p { color: var(--color-muted-foreground); max-width: 32em; line-height: 1.6; word-break: auto-phrase; }
 .end-btns { display: grid; width: min(100%, 22rem); margin-top: var(--g1); }
@@ -239,10 +239,6 @@ const altLocal = '登録なしで使う画面 闇・デジタル・リアグ・�
 .wait { visibility: hidden; }
 .narrow-only { display: none; }
 
-/* 横長の画面とタブレット縦: 最初の画面と各節を 1 画面の高さに */
-@media (min-width: 600px) and (min-height: 501px) {
-  .first, .sec { min-height: 100svh; box-sizing: border-box; }
-}
 /* 高さの低い PC（1280×720 など）: 詰める */
 @media (min-width: 600px) and (max-height: 760px) and (min-height: 501px) {
   .sec { gap: var(--g2); }
@@ -264,9 +260,8 @@ const altLocal = '登録なしで使う画面 闇・デジタル・リアグ・�
   .plans { grid-template-columns: 1fr; }
   .solo { grid-template-columns: minmax(0, 1fr); }
 }
-/* 低い横長（スマホの横向き）: 1 節 1 画面のまま詰める */
+/* 低い横長（スマホの横向き）: 詰める */
 @media (min-width: 600px) and (max-height: 500px) {
-  .first, .sec { min-height: 100svh; box-sizing: border-box; }
   .home { --g4: 16px; --hm-hero-h: calc(100svh - 80px); --hm-try-h: calc(100svh - 34px); }
   .first { gap: var(--g1); padding-bottom: var(--g2); }
   .top { min-height: 40px; }
@@ -274,7 +269,7 @@ const altLocal = '登録なしで使う画面 闇・デジタル・リアグ・�
   .desc { font-size: var(--text-sm); margin-top: var(--g1); }
   .btns { margin-top: var(--g2); gap: var(--g1); }
   .btns .big, .end-btns .big { min-height: 44px; }
-  .sec { gap: var(--g2); }
+  .sec { gap: var(--g2); padding-block: var(--g2); }
   .head h2 { font-size: var(--text-lg); }
   .kicker, .lead, .card p { font-size: var(--text-sm); }
   .card { padding: var(--g2); }
