@@ -53,7 +53,7 @@ async def test_off_404(client):
 
 async def test_google_creates_then_logs_in(client, db_session, prov):
     PROFILES["g1"] = {"sub": "G-1", "email": "new@example.com", "email_verified": True, "name": "新しい人"}
-    cb, state = await _flow(client, "google", "g1", next="/plan")
+    cb, state = await _flow(client, "google", "g1", next="/plan", agree_terms="true")
     assert cb.status_code == 302 and cb.headers["location"] == "https://pon.example/plan" and "access_token" in cb.cookies
     u = (await db_session.execute(select(User).where(User.email == "new@example.com"))).scalars().one()
     assert u.password_hash.startswith("!") and u.email_verified_at is not None
@@ -77,7 +77,7 @@ async def test_x_basic_auth_and_no_email_flow(client, db_session, prov, monkeypa
     sent = []
     monkeypatch.setattr("app.services.email.send_verify_email", lambda to, code, m: sent.append((to, code)) or True)
     PROFILES["x1"] = {"data": {"id": "X-1", "name": "えっくす"}}
-    cb, _ = await _flow(client, "x", "x1")
+    cb, _ = await _flow(client, "x", "x1", agree_terms="true")
     assert prov[-1][3] == ("xid", "xs")  # X は Basic 認証
     loc = cb.headers["location"]
     assert "/signup/email?pending=" in loc and "access_token" not in cb.cookies
@@ -105,7 +105,7 @@ async def test_link_and_unlink_rules(client, test_user, test_user_token, db_sess
     # 外部ログインで始めた人は外せない
     client.cookies.clear()
     PROFILES["g3"] = {"sub": "G-3", "email": "ext@example.com", "email_verified": True}
-    cb, _ = await _flow(client, "google", "g3")
+    cb, _ = await _flow(client, "google", "g3", agree_terms="true")
     ext = (await db_session.execute(select(User).where(User.email == "ext@example.com"))).scalars().one()
     from app.utils.security import create_access_token
     h2 = {"Authorization": f"Bearer {create_access_token({'sub': ext.id})}"}

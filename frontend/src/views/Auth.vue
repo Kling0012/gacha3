@@ -15,7 +15,7 @@ import { INVITE_RESULT } from '../domain/plan.ts'
 import { cancelled, loginWithPasskey } from '../domain/passkey.ts'
 import { homeOf, modeOf, viewerEntry } from '../domain/mode.ts'
 import OAuthButtons from '../components/OAuthButtons.vue'
-import { oauthMessage } from '../domain/oauth.ts'
+import { oauthMessage, TERMS_REQUIRED } from '../domain/oauth.ts'
 
 const props = defineProps<{ mode: 'signup' | 'login' }>()
 const route = useRoute()
@@ -37,7 +37,7 @@ const inviteCode = ref(typeof route.query.invite === 'string' ? route.query.invi
 
 async function submit() {
   error.value = ''
-  if (props.mode === 'signup' && !agreed.value) { error.value = '利用規約とプライバシーポリシーに同意してください'; return }
+  if (props.mode === 'signup' && !agreed.value) { error.value = TERMS_REQUIRED; return }
   busy.value = true
   try {
     user.value = props.mode === 'signup'
@@ -121,7 +121,8 @@ async function doImport() {
         <button class="btn primary big" type="submit" :disabled="busy">{{ mode === 'signup' ? 'アカウント作成' : 'ログイン' }}</button>
         <button v-if="mode === 'login' && features.passkey" class="btn big" type="button" :disabled="busy" @click="passkey"><Icon name="lock" size="sm" />パスキーでログイン</button>
       </div>
-      <OAuthButtons :invite="mode === 'signup' && features.billing ? inviteCode : undefined" :next="typeof route.query.next === 'string' ? route.query.next : undefined" />
+      <OAuthButtons :invite="mode === 'signup' && features.billing ? inviteCode : undefined" :next="typeof route.query.next === 'string' ? route.query.next : undefined"
+        :signup="mode === 'signup'" :agreed="agreed" @need-agree="error = TERMS_REQUIRED" />
       <p class="small muted center">
         <RouterLink v-if="mode === 'signup'" class="btn" :to="{ path: '/login', query: route.query }">ログイン</RouterLink>
         <RouterLink v-else-if="registrationOpen" class="btn" :to="{ path: '/signup', query: route.query }">アカウント作成</RouterLink>

@@ -59,7 +59,9 @@ export const paid = {
   // 設定のアカウント（2026-11-25）。課金の有無に関係なく使う
   setUsername: (username: string) => call<{ username: string }>('PUT', '/api/me/username', { username }),
   oauthPendingEmail: (pending: string, email: string) => call<{ pending: string }>('POST', '/api/auth/oauth/pending/email', { pending, email }),
-  oauthPendingVerify: (pending: string, code: string) => call<{ user: import('./types.ts').AuthUser }>('POST', '/api/auth/oauth/pending/verify', { pending, code }),
+  oauthPendingVerify: (pending: string, code: string, agree_terms = false) => call<{ user: import('./types.ts').AuthUser }>('POST', '/api/auth/oauth/pending/verify', { pending, code, agree_terms }),
+  // 外部ログインから同意せずに戻った人のアカウント作成（#306）
+  oauthPendingTerms: (pending: string) => call<{ user: import('./types.ts').AuthUser; next: string }>('POST', '/api/auth/oauth/pending/terms', { pending, agree_terms: true }),
   identities: () => call<{ items: Identity[]; providers: Record<string, boolean> }>('GET', '/api/auth/identities'),
   unlinkIdentity: (p: string) => call<{ items: Identity[]; providers: Record<string, boolean> }>('DELETE', `/api/auth/identities/${p}`),
   security: () => call<Security>('GET', '/api/auth/passkeys'),
