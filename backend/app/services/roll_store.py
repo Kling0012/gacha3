@@ -30,11 +30,13 @@ _COLS = ("rid", "gacha_set_id", "target_id", "gacha_prize_id", "is_pity", "is_fr
          "pt_spent", "draw_id", "rolled_at", "n", "in_cum")
 
 
-def lines(name: str = "roll_lines", cols: Optional[Sequence[str]] = None):
+def lines(name: str = "roll_lines", cols: Optional[Sequence[str]] = None, include_voided: bool = False):
     """2 つの形を同じ列で並べた SQL。列: rid（古い形は gacha_rolls.id、新しい形は -items.id）・gacha_set_id・target_id・
     gacha_prize_id・is_pity・is_free_draw・is_comp・pt_spent・draw_id・rolled_at・n（何連分か）・
     in_cum（天井の累計に入るか＝引きが無いかコンプ以外。今までの `GachaDraw.id IS NULL OR kind != 'comp'` と同じ）。
-    cols で要る列だけに絞れる（n は必ず入る）。"""
+    cols で要る列だけに絞れる（n は必ず入る）。
+    include_voided=True は履歴の一覧用（#274）: 取り消した引きの行も出し、列 voided（取り消しの印）を足す。
+    直した古い 1 連 1 行（gacha_rolls の印つき）はどちらでも出さない（中身は新しい形の行にある）。集計には使わない。"""
     want = [c for c in _COLS if cols is None or c in cols or c == "n"]
     old = {
         "rid": GachaRoll.id, "gacha_set_id": GachaRoll.gacha_set_id, "target_id": GachaRoll.target_id,
@@ -50,13 +52,18 @@ def lines(name: str = "roll_lines", cols: Optional[Sequence[str]] = None):
         "rolled_at": GachaDrawItem.created_at, "n": GachaDrawItem.count,
         "in_cum": case((GachaDraw.kind != "comp", True), else_=False),
     }
+    if include_voided:
+        old["voided"] = new["voided"] = case((GachaDraw.voided_at.isnot(None), True), else_=False)
+        want = want + ["voided"]
     # 取り消した物（A-1 の印）は数えない。印の無い記録は今までどおり
     legacy = (select(*[old[c].label(c) for c in want]).select_from(GachaRoll)
               .outerjoin(GachaDraw, GachaRoll.draw_id == GachaDraw.id)
-              .where(GachaRoll.voided_at.is_(None), or_(GachaDraw.id.is_(None), GachaDraw.voided_at.is_(None))))
+              .where(GachaRoll.voided_at.is_(None)))
     compact = (select(*[new[c].label(c) for c in want]).select_from(GachaDrawItem)
-               .join(GachaDraw, GachaDrawItem.draw_id == GachaDraw.id)
-               .where(GachaDraw.voided_at.is_(None)))
+               .join(GachaDraw, GachaDrawItem.draw_id == GachaDraw.id))
+    if not include_voided:
+        legacy = legacy.where(or_(GachaDraw.id.is_(None), GachaDraw.voided_at.is_(None)))
+        compact = compact.where(GachaDraw.voided_at.is_(None))
     return union_all(legacy, compact).subquery(name)
 
 

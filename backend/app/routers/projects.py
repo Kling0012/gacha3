@@ -348,6 +348,7 @@ async def get_project_gacha_history(
     date_to: Optional[datetime] = Query(None),
     exclude_lose: bool = Query(False),
     include_voided: bool = Query(False, description="取り消した回も出す（印つき）。集計・CSV は出さない側を使う"),
+    draw_key: Optional[str] = Query(None, description="1 回の引きだけ（/gacha-history/draws の key、#274）"),
     page: int = Query(1, ge=1),
     page_size: int = Query(50, ge=1, le=200),
     current_user: User = Depends(get_current_user),
@@ -366,6 +367,7 @@ async def get_project_gacha_history(
     def _conds(R, at):
         # R は GachaRoll（古い形）か GachaDrawItem（新しい形）。at はその時刻の列
         conds = [GachaSet.project_id == project_id]
+        conds += _draw_key_conds(draw_key, R, at)
         if target_id:
             conds.append(R.target_id == target_id)
         sids = _ids(gacha_set_ids) + ([gacha_set_id] if gacha_set_id else [])
@@ -451,6 +453,162 @@ async def get_project_gacha_history(
         **_draw_extra(roll),
     } for roll in rolls]
     return {"items": items, "total": total, "page": page, "page_size": page_size,
+            "pages": math.ceil(total / page_size) if total > 0 else 0}
+
+
+def _draw_key_conds(draw_key: Optional[str], R, at) -> list:
+    """1 回の引きの key（d<引き> か、引きの無い古い 1 連 1 行の束の r<最初の行>）の条件。R は GachaRoll・GachaDrawItem・lines の列。"""
+    if not draw_key:
+        return []
+    from sqlalchemy import false
+    try:
+        kind, n = draw_key[0], int(draw_key[1:])
+    except (ValueError, IndexError):
+        return [false()]
+    if kind == "d":
+        return [R.draw_id == n]
+    if kind == "r":
+        one = lambda col: select(col).where(GachaRoll.id == n).scalar_subquery()  # noqa: E731
+        return [R.draw_id.is_(None), R.gacha_set_id == one(GachaRoll.gacha_set_id), R.target_id == one(GachaRoll.target_id),
+                at == one(GachaRoll.rolled_at)]
+    return [false()]
+
+
+@router.get("/{project_id}/gacha-history/draws")
+async def get_project_gacha_history_draws(
+    project_id: int,
+    target_id: Optional[int] = Query(None),
+    gacha_set_id: Optional[int] = Query(None),
+    target_name: Optional[str] = Query(None),
+    gacha_set_ids: Optional[str] = Query(None),
+    tag_ids: Optional[str] = Query(None),
+    q: Optional[str] = Query(None),
+    draw_mode: Optional[str] = Query(None),
+    date_from: Optional[datetime] = Query(None),
+    date_to: Optional[datetime] = Query(None),
+    exclude_lose: bool = Query(False),
+    include_voided: bool = Query(False),
+    page: int = Query(1, ge=1),
+    page_size: int = Query(50, ge=1, le=100),
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db)
+):
+    """引いた記録を 1 回の引き 1 行で（#274）。新しい順。絞り込みは /gacha-history と同じで、連数と景品ごとの個数は絞り込んだ後の数。
+    引きのある物は key=d<引き>、引きの無い古い 1 連 1 行は同じガチャ・メンバー・時刻の束を 1 回とし key=r<最初の行>。"""
+    from sqlalchemy import case, literal
+    from sqlalchemy.orm import selectinload
+    from app.models.gacha import GachaDraw
+    from app.models.listener import ListenerPtEntry
+    from app.services import roll_store
+
+    if not await get_project_with_counts(db, project_id):
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="プロジェクトが見つかりません")
+    if not await is_project_owner(db, current_user.id, project_id):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="このプロジェクトの履歴にアクセスする権限がありません")
+
+    L = roll_store.lines("hist_draws", include_voided=include_voided)
+    c = L.c
+    conds = [GachaSet.project_id == project_id]
+    if target_id:
+        conds.append(c.target_id == target_id)
+    sids = _ids(gacha_set_ids) + ([gacha_set_id] if gacha_set_id else [])
+    if sids:
+        conds.append(c.gacha_set_id.in_(sids))
+    if target_name:
+        conds.append(or_(Target.name.ilike(f"%{target_name}%"), Target.archived_name.ilike(f"%{target_name}%")))
+    tids = _ids(tag_ids)
+    if tids:
+        conds.append(GachaPrize.tag_id.in_(tids))
+    if q and q.strip():
+        like = f"%{q.strip()}%"
+        conds.append(or_(GachaPrize.name.ilike(like), Target.name.ilike(like), Target.archived_name.ilike(like), GachaSet.name.ilike(like)))
+    if draw_mode:
+        conds.append(GachaSet.draw_mode == draw_mode)
+    if date_from:
+        conds.append(c.rolled_at >= date_from)
+    if date_to:
+        conds.append(c.rolled_at < date_to)
+    if exclude_lose:
+        conds.append(GachaPrize.is_lose == False)  # noqa: E712
+
+    def joined(sel):
+        return (sel.select_from(L).join(GachaSet, c.gacha_set_id == GachaSet.id).join(Target, c.target_id == Target.id)
+                .join(GachaPrize, c.gacha_prize_id == GachaPrize.id).where(*conds))
+
+    lat = case((c.draw_id.is_(None), c.rolled_at), else_=None)
+    keys = (c.draw_id, c.gacha_set_id, c.target_id, lat)
+    at = func.max(c.rolled_at).label("at")
+    rid = func.min(c.rid).label("rid")
+    voided = func.max(case((c.voided == True, 1), else_=0)) if include_voided else literal(0)  # noqa: E712
+    grp = joined(select(c.draw_id, c.gacha_set_id, c.target_id, lat.label("lat"), at, rid, roll_store.total(L).label("n"),
+                        func.coalesce(func.sum(c.pt_spent), 0).label("pt"), voided.label("voided"))).group_by(*keys)
+    total = int(await db.scalar(select(func.count()).select_from(grp.subquery())) or 0)
+    rows = (await db.execute(grp.order_by(at.desc(), rid.desc()).offset((page - 1) * page_size).limit(page_size))).all()
+
+    def gkey(r):
+        return ("d", r.draw_id) if r.draw_id is not None else ("r", r.gacha_set_id, r.target_id, r.lat)
+
+    counts: dict = {}
+    if rows:
+        member = []
+        dids = [r.draw_id for r in rows if r.draw_id is not None]
+        if dids:
+            member.append(c.draw_id.in_(dids))
+        for r in rows:
+            if r.draw_id is None:
+                member.append(and_(*_draw_key_conds(f"r{r.rid}", c, c.rolled_at)))
+        pity = func.coalesce(func.sum(case((c.is_pity == True, c.n), else_=0)), 0)  # noqa: E712
+        its = (await db.execute(joined(select(c.draw_id, c.gacha_set_id, c.target_id, lat.label("lat"), c.gacha_prize_id,
+                                                roll_store.total(L).label("n"), pity.label("pity")))
+                                .where(or_(*member)).group_by(*keys, c.gacha_prize_id))).all()
+        for it in its:
+            counts.setdefault(gkey(it), []).append((it.gacha_prize_id, int(it.n), int(it.pity)))
+
+    pids = {p for v in counts.values() for p, _, _ in v}
+    prizes = {p.id: p for p in (await db.scalars(select(GachaPrize).options(selectinload(GachaPrize.tag)).where(GachaPrize.id.in_(pids)))).all()} if pids else {}
+    tmap = {t.id: t for t in (await db.scalars(select(Target).where(Target.id.in_({r.target_id for r in rows})))).all()} if rows else {}
+    smap = {g.id: g for g in (await db.scalars(select(GachaSet).where(GachaSet.id.in_({r.gacha_set_id for r in rows})))).all()} if rows else {}
+    dids = [r.draw_id for r in rows if r.draw_id is not None]
+    dinfo = {i: (pt, n) for i, pt, n in (await db.execute(select(GachaDraw.id, GachaDraw.pt_total, GachaDraw.roll_count).where(GachaDraw.id.in_(dids)))).all()} if dids else {}
+    used = dict((await db.execute(select(ListenerPtEntry.draw_id, func.sum(-ListenerPtEntry.pt))
+                                  .where(ListenerPtEntry.draw_id.in_(dids)).group_by(ListenerPtEntry.draw_id))).all()) if dids else {}
+
+    def _item(p_id, n, pity):
+        p = prizes.get(p_id)
+        tag = p.tag if p is not None else None
+        return {"prize_id": p_id, "prize_name": p.name if p else None, "is_lose": bool(p and p.is_lose),
+                "tag": {"id": tag.id, "name": tag.name, "color": tag.color, "sort_order": tag.sort_order} if tag is not None and not (p and p.is_lose) else None,
+                "count": n, "pity_count": pity}
+
+    def _rank(it):
+        # レアリティの高い順（sort_order の大きい順）、レアリティ無しの当たり、ハズレの順。同じなら多い順
+        return (2 if it["is_lose"] else 1 if it["tag"] is None else 0, -(it["tag"]["sort_order"] if it["tag"] else 0), -it["count"])
+
+    def _name(t):
+        if t is None:
+            return None
+        return t.archived_name if t.is_archived and t.archived_name else t.name
+
+    out = []
+    for r in rows:
+        t, g = tmap.get(r.target_id), smap.get(r.gacha_set_id)
+        key = f"d{r.draw_id}" if r.draw_id is not None else f"r{r.rid}"
+        pt_total, roll_count = dinfo.get(r.draw_id, (None, None))
+        items = sorted((_item(*x) for x in counts.get(gkey(r), [])), key=_rank)
+        out.append({
+            "key": key,
+            # 直す単位（A-1）: 引きは d<引き>。引きの無い古い行は 1 連だけの束なら r<行>、複数なら 1 連ずつの中で直す
+            "draw_ref": key if r.draw_id is not None or int(r.n) == 1 else None,
+            "at": r.at.isoformat() if hasattr(r.at, "isoformat") else r.at,
+            "target_id": r.target_id, "target_name": _name(t), "target_archived": bool(t and t.is_archived),
+            "gacha_set_id": r.gacha_set_id, "gacha_set_name": g.name if g else None,
+            "rolls": int(r.n), "draw_rolls": int(roll_count) if roll_count is not None else None,
+            "pt": int(pt_total) if pt_total is not None else int(r.pt or 0),
+            "balance_used": int(used.get(r.draw_id) or 0) if r.draw_id is not None else 0,
+            "voided": bool(r.voided),
+            "items": items,
+        })
+    return {"items": out, "total": total, "page": page, "page_size": page_size,
             "pages": math.ceil(total / page_size) if total > 0 else 0}
 
 
