@@ -16,6 +16,7 @@ from app.models.password_reset import PasswordResetToken
 from app.models.site_secret import SiteSecret
 from app.models.discord_guild import DiscordGuild, ListenerDiscordChannel
 from app.models.billing import (
+    DuplicateSubscription,
     Entitlement, Subscription, BillingEvent, ReferralCode, Referral, ReferralBlock, InviteTicket,
     EmailVerification, AuthIdentity, WebAuthnCredential, Theme, CardDesign, DesignImage, SharedCard,
 )

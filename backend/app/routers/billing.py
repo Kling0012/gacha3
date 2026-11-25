@@ -84,10 +84,11 @@ async def webhook(request: Request, db: AsyncSession = Depends(get_db)):
     if typ not in HANDLED:
         return {"received": True}
     if typ.startswith("customer.subscription."):
-        await billing.sync(db, obj)
+        await billing.sync(db, obj, event_id=ev["id"])
     else:
         sid = obj.get("subscription")
         if sid:
             uid = obj.get("client_reference_id")
-            await billing.sync(db, await billing.call("GET", f"/subscriptions/{sid}"), int(uid) if uid else None)
+            await billing.sync(db, await billing.call("GET", f"/subscriptions/{sid}"), int(uid) if uid else None,
+                               event_id=ev["id"])
     return {"received": True}

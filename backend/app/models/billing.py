@@ -52,6 +52,21 @@ class BillingEvent(Base):
     received_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
 
 
+class DuplicateSubscription(Base):
+    """同一 customer の 2 つ目の有効サブスク。自動処理せず、調査と通知の対象として残す。"""
+    __tablename__ = "duplicate_subscriptions"
+
+    id = Column(Integer, primary_key=True)
+    event_id = Column(String(100), ForeignKey("billing_events.event_id", ondelete="CASCADE"), nullable=False, unique=True)
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    customer_id = Column(String(100), nullable=False, index=True)
+    extra_subscription_id = Column(String(100), nullable=False, index=True)
+    payload = Column(JSON, nullable=True)
+    notification_status = Column(String(20), nullable=False, default="pending", server_default="pending")
+    notified_at = Column(DateTime(timezone=True), nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+
 class ReferralCode(Base):
     """利用者どうしの招待コード（サイト管理の招待 invitation_tokens とは別）。1 人 1 つの有効なコード。"""
     __tablename__ = "referral_codes"

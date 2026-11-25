@@ -6,7 +6,9 @@
 - 解約・期限切れでファイルは消さない（tier_of が 0 になって新しいアップロードと有料機能が止まるだけ）。
 - 権利（entitlements の source=subscription）は Webhook のたびに作り直す。ends_at は期間の終わり＋猶予（更新の Webhook の遅れ）。
 """
+import asyncio
 import hashlib
+import inspect
 import hmac
 import time
 from datetime import datetime, timedelta, timezone
@@ -17,11 +19,13 @@ from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
-from app.models.billing import Entitlement, Subscription
+from app.models.billing import DuplicateSubscription, Entitlement, Subscription
 from app.models.user import User
 
 GRACE = timedelta(days=2)
 LIVE = {"active", "trialing", "past_due"}
+_customer_creation_locks: dict[int, asyncio.Lock] = {}
+IDEMPOTENCY_WINDOW = 600
 
 
 def configured() -> bool:
@@ -51,15 +55,38 @@ def _flat(data: dict, prefix: str = "") -> list[tuple[str, str]]:
     return out
 
 
+def _idempotency_key(*parts: object) -> str:
+    value = "\0".join(str(part) for part in parts)
+    return hashlib.sha256(value.encode()).hexdigest()
+
+
+def _create_idempotency_key(path: str, data: dict) -> str:
+    if path == "/customers":
+        return _idempotency_key("stripe-customer", (data.get("metadata") or {}).get("user_id"))
+    window = int(time.time()) // IDEMPOTENCY_WINDOW
+    if path == "/checkout/sessions":
+        return _idempotency_key("stripe-checkout", data.get("client_reference_id"), data.get("customer"),
+                                (data.get("line_items") or [{}])[0].get("price"), window)
+    if path == "/billing_portal/sessions":
+        return _idempotency_key("stripe-portal", data.get("customer"), window)
+    return _idempotency_key("stripe-create", path, _flat(data), window)
+
+
 _transport = None  # 試験で httpx.MockTransport を入れる
 
 
-async def _request(method: str, path: str, data: Optional[dict] = None) -> tuple[int, dict]:
+async def _request(method: str, path: str, data: Optional[dict] = None,
+                   headers: Optional[dict] = None) -> tuple[int, dict]:
     from urllib.parse import urlencode
     body = urlencode(_flat(data or {})) if method != "GET" else None
+    headers = dict(headers or {})
+    if settings.STRIPE_API_VERSION:
+        headers.setdefault("Stripe-Version", settings.STRIPE_API_VERSION)
+    if body is not None:
+        headers.setdefault("Content-Type", "application/x-www-form-urlencoded")
     async with httpx.AsyncClient(timeout=15, transport=_transport) as c:
         r = await c.request(method, settings.STRIPE_API_BASE.rstrip("/") + path, content=body,
-                            headers={"Content-Type": "application/x-www-form-urlencoded"} if body is not None else None,
+                            headers=headers or None,
                             auth=(settings.STRIPE_SECRET_KEY, ""))
         try:
             return r.status_code, r.json()
@@ -72,7 +99,16 @@ class StripeError(Exception):
 
 
 async def call(method: str, path: str, data: Optional[dict] = None) -> dict:
-    st, body = await _request(method, path, data)
+    headers = None
+    if method == "POST":
+        headers = {"Idempotency-Key": _create_idempotency_key(path, data or {})}
+        if settings.STRIPE_API_VERSION:
+            headers["Stripe-Version"] = settings.STRIPE_API_VERSION
+    request_kwargs = {}
+    parameters = inspect.signature(_request).parameters
+    if "headers" in parameters or any(parameter.kind is inspect.Parameter.VAR_KEYWORD for parameter in parameters.values()):
+        request_kwargs["headers"] = headers
+    st, body = await _request(method, path, data, **request_kwargs)
     if st >= 400:
         raise StripeError(((body or {}).get("error") or {}).get("message") or f"stripe {st}")
     return body
@@ -96,15 +132,18 @@ async def sub_row(db: AsyncSession, user_id: int) -> Optional[Subscription]:
 
 
 async def ensure_customer(db: AsyncSession, user: User) -> Subscription:
-    row = await sub_row(db, user.id)
-    if row is None:
-        row = Subscription(user_id=user.id, provider="stripe")
-        db.add(row)
-    if not row.customer_id:
-        c = await call("POST", "/customers", {"email": user.email, "metadata": {"user_id": user.id}})
-        row.customer_id = c["id"]
-    await db.commit()
-    return row
+    lock = _customer_creation_locks.setdefault(user.id, asyncio.Lock())
+    async with lock:
+        await db.execute(select(User).where(User.id == user.id).with_for_update())
+        row = await sub_row(db, user.id)
+        if row is None:
+            row = Subscription(user_id=user.id, provider="stripe")
+            db.add(row)
+        if not row.customer_id:
+            c = await call("POST", "/customers", {"email": user.email, "metadata": {"user_id": user.id}})
+            row.customer_id = c["id"]
+        await db.commit()
+        return row
 
 
 def _ts(v) -> Optional[datetime]:
@@ -121,7 +160,8 @@ def _price(sub: dict) -> Optional[str]:
     return (item.get("price") or {}).get("id")
 
 
-async def sync(db: AsyncSession, sub: dict, user_id: Optional[int] = None) -> Optional[Subscription]:
+async def sync(db: AsyncSession, sub: dict, user_id: Optional[int] = None,
+               event_id: Optional[str] = None) -> Optional[Subscription]:
     """Stripe の subscription の形からこちらの行と権利を作り直す。"""
     row = (await db.execute(select(Subscription).where(Subscription.customer_id == sub.get("customer")))).scalars().first()
     if row is None:
@@ -131,6 +171,15 @@ async def sync(db: AsyncSession, sub: dict, user_id: Optional[int] = None) -> Op
         row = await sub_row(db, uid) or Subscription(user_id=uid, provider="stripe")
         row.customer_id = sub.get("customer")
         db.add(row)
+    elif (row.subscription_id and row.subscription_id != sub.get("id") and
+          row.status in LIVE and sub.get("status") in LIVE):
+        db.add(DuplicateSubscription(
+            event_id=event_id,
+            user_id=row.user_id,
+            customer_id=row.customer_id,
+            extra_subscription_id=sub["id"],
+            payload=sub,
+        ))
     end = _period_end(sub)
     price_tier = tier_of_price(_price(sub))
     old_end = row.current_period_end.replace(tzinfo=timezone.utc) if row.current_period_end and row.current_period_end.tzinfo is None else row.current_period_end
