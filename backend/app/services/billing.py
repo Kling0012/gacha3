@@ -143,7 +143,10 @@ async def sync(db: AsyncSession, sub: dict, user_id: Optional[int] = None) -> Op
     row.price = _price(sub)
     row.status = sub.get("status")
     row.current_period_end = end
-    row.cancel_at_period_end = bool(sub.get("cancel_at_period_end"))
+    row.cancel_at = _ts(sub.get("cancel_at"))
+    row.cancel_at_period_end = bool(sub.get("cancel_at_period_end")) or (
+        row.cancel_at is not None and end is not None and row.cancel_at <= end
+    )
     await db.flush()
     await db.execute(delete(Entitlement).where(Entitlement.user_id == row.user_id, Entitlement.source == "subscription"))
     now = datetime.now(timezone.utc)
