@@ -384,3 +384,26 @@ details.fold > .body .row { flex-wrap: wrap; }
 
 /* 受け取りページのデザイン（2026-11-24）: 画面全体に背景を当てる外側。デザインが無ければ何も変わらない */
 .themed { min-height: 100dvh; }
+
+/* 回す画面（#272）: 横長の画面は 2 列。左に入力、右に結果と共有。縦長の画面は今までどおり 1 列 */
+.run-in, .run-out { display: contents; }
+@media (min-width: 1024px), (orientation: landscape) and (max-height: 499px) {
+  .page.run { max-width: 1120px; }
+  .run-cols { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); gap: var(--space-6); align-items: start; }
+  .run-in, .run-out { display: grid; align-content: start; gap: var(--space-4); min-width: 0; }
+  .run-out > .section { padding-top: 0; }
+  /* 引いた直後に共有の操作が結果の先頭と一緒に見えるよう、見出しのすぐ下に置く */
+  .run .result > .res-head { order: -3; }
+  .run .result > .share { order: -2; }
+  .run .result > .link { order: -1; }
+  .page.run.has-action { padding-bottom: calc(96px + env(safe-area-inset-bottom)); }
+  /* 下の帯は 1 行: 左に連数の要約、右に「引く」 */
+  .run .actionbar { padding-top: var(--space-2); padding-bottom: calc(var(--space-2) + env(safe-area-inset-bottom)); }
+  .run .actionbar > .inner { max-width: 1072px; grid-template-columns: minmax(0, 1fr) minmax(200px, 360px); align-items: center; column-gap: var(--space-4); row-gap: 0; }
+  .run .actionbar > .inner > * { grid-column: 1; }
+  .run .actionbar > .inner > .btn.big { grid-column: 2; grid-row: 1 / span 3; }
+}
+@media (orientation: landscape) and (max-height: 499px) {
+  .page.run.has-action { padding-bottom: calc(76px + env(safe-area-inset-bottom)); }
+  .run .actionbar .btn.big { min-height: 48px; }
+}
