@@ -132,9 +132,11 @@ async function use(id?: number) {
         <ul class="items">
           <li v-for="it in p.items" :key="it"><Icon name="check" size="sm" />{{ it }}</li>
         </ul>
-        <p v-if="plan?.tier === p.tier && p.tier && until" class="small muted">{{ until }} まで</p>
-        <p v-if="sub?.pending_tier === p.tier" class="small"><span class="badge">次回の請求日から</span></p>
-        <button v-if="features.checkout && p.tier && p.tier !== subTier && sub?.pending_tier !== p.tier" class="btn" :class="{ primary: !subTier }" type="button" :disabled="busy" @click="ask(p.tier as 300 | 500)">{{ actionLabel(p.tier) }}</button>
+        <div class="plan-foot">
+          <p v-if="plan?.tier === p.tier && p.tier && until" class="small muted">{{ until }} まで</p>
+          <p v-if="sub?.pending_tier === p.tier" class="small"><span class="badge">次回の請求日から</span></p>
+          <button v-if="features.checkout && p.tier && p.tier !== subTier && sub?.pending_tier !== p.tier" class="btn" :class="{ primary: !subTier }" type="button" :disabled="busy" @click="ask(p.tier as 300 | 500)">{{ actionLabel(p.tier) }}</button>
+        </div>
       </article>
     </section>
     <div v-if="features.checkout && sub?.status" class="row wrap manage">
@@ -211,7 +213,10 @@ async function use(id?: number) {
 <style scoped>
 .plans { display: grid; gap: var(--space-3); grid-template-columns: 1fr; }
 @media (min-width: 720px) { .plans { grid-template-columns: repeat(3, 1fr); } }
-.plan { display: grid; align-content: start; gap: var(--space-2); padding: var(--space-4); background: var(--color-card); border: 1px solid var(--color-border); border-radius: var(--radius-lg); }
+.plan { display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-4); background: var(--color-card); border: 1px solid var(--color-border); border-radius: var(--radius-lg); }
+/* 並んだカードで主ボタンの高さをそろえる: 機能の行数が違っても下端に置く */
+.plan-foot { display: grid; gap: var(--space-2); margin-top: auto; }
+.plan-foot:empty { display: none; }
 .plan.now { border-color: var(--color-primary); box-shadow: inset 0 0 0 1px var(--color-primary); }
 .plan-head { display: flex; align-items: center; gap: var(--space-2); justify-content: space-between; }
 .plan-head h2 { font-size: var(--text-md); }
