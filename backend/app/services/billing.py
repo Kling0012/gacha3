@@ -156,7 +156,6 @@ async def sync(db: AsyncSession, sub: dict, user_id: Optional[int] = None) -> Op
         if row.pending_tier and not row.cancel_at_period_end:
             db.add(Entitlement(user_id=row.user_id, tier=row.pending_tier, source="subscription", starts_at=end,
                                ends_at=end + GRACE, ref_id=row.subscription_id))
-    await db.commit()
     return row
 
 
@@ -185,7 +184,9 @@ async def change_plan(db: AsyncSession, user: User, tier: int) -> Subscription:
         "proration_behavior": "create_prorations" if up else "none",
         "cancel_at_period_end": False,
     })
-    return await sync(db, sub, user.id)
+    row = await sync(db, sub, user.id)
+    await db.commit()
+    return row
 
 
 async def portal_url(db: AsyncSession, user: User) -> str:
@@ -210,4 +211,5 @@ async def extend(db: AsyncSession, user: User, days: int) -> bool:
     except StripeError:
         return False
     await sync(db, sub, user.id)
+    await db.commit()
     return True

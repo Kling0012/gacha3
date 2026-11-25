@@ -76,18 +76,26 @@ async def webhook(request: Request, db: AsyncSession = Depends(get_db)):
     ev = json.loads(payload)
     db.add(BillingEvent(event_id=ev["id"], type=ev.get("type", "")))
     try:
-        await db.commit()
+        await db.flush()
     except IntegrityError:
         await db.rollback()
         return {"received": True, "duplicate": True}
-    typ, obj = ev.get("type"), (ev.get("data") or {}).get("object") or {}
-    if typ not in HANDLED:
-        return {"received": True}
-    if typ.startswith("customer.subscription."):
-        await billing.sync(db, obj)
-    else:
-        sid = obj.get("subscription")
-        if sid:
-            uid = obj.get("client_reference_id")
-            await billing.sync(db, await billing.call("GET", f"/subscriptions/{sid}"), int(uid) if uid else None)
+    try:
+        typ, obj = ev.get("type"), (ev.get("data") or {}).get("object") or {}
+        if typ not in HANDLED:
+            await db.commit()
+            return {"received": True}
+        if typ.startswith("customer.subscription."):
+            await billing.sync(db, await billing.call("GET", f"/subscriptions/{obj.get('id')}"))
+        else:
+            sid = obj.get("subscription")
+            if sid:
+                uid = obj.get("client_reference_id")
+                if uid and await db.get(User, int(uid)) is None:
+                    raise LookupError("webhook user not found")
+                await billing.sync(db, await billing.call("GET", f"/subscriptions/{sid}"), int(uid) if uid else None)
+        await db.commit()
+    except Exception:
+        await db.rollback()
+        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail="webhook processing failed")
     return {"received": True}
