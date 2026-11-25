@@ -74,7 +74,7 @@ async function submit() {
       <label v-else class="field">メールアドレス
         <input v-model="email" name="email" type="email" inputmode="email" autocomplete="email" spellcheck="false" required />
       </label>
-      <label class="field">配信者名
+      <label class="field">ユーザー名
         <input v-model="username" name="username" autocomplete="nickname" maxlength="40" />
       </label>
       <label class="field">パスワード

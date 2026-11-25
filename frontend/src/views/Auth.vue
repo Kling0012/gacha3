@@ -91,7 +91,7 @@ async function doImport() {
     </header>
 
     <form v-if="step === 'form'" class="stack" novalidate @submit.prevent="submit">
-      <label v-if="mode === 'signup'" class="field">配信者名
+      <label v-if="mode === 'signup'" class="field">ユーザー名
         <input v-model="username" name="username" autocomplete="nickname" maxlength="40" />
       </label>
       <label class="field">メールアドレス
