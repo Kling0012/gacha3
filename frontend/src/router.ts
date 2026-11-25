@@ -19,6 +19,7 @@ export const router = createRouter({
     { path: '/signup', component: () => import('./views/Auth.vue'), props: { mode: 'signup' }, meta: { title: 'アカウント作成' } },
     { path: '/login', component: () => import('./views/Auth.vue'), props: { mode: 'login' }, meta: { title: 'ログイン' } },
     { path: '/signup/email', component: () => import('./views/auth/SignupEmail.vue'), meta: { title: 'メールアドレスの登録' } },
+    { path: '/signup/terms', component: () => import('./views/auth/SignupTerms.vue'), meta: { title: 'アカウント作成' } },
     { path: '/forgot', component: () => import('./views/auth/Forgot.vue'), meta: { title: 'パスワードを忘れた' } },
     { path: '/reset', component: () => import('./views/auth/Reset.vue'), meta: { title: 'パスワードの再設定' } },
     { path: '/invite', component: () => import('./views/auth/Invite.vue'), meta: { title: '招待' } },

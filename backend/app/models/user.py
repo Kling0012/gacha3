@@ -38,7 +38,7 @@ class User(Base):
     last_mode = Column(String(10), nullable=True)  # streamer | viewer（最後に使った方）。NULL = 配信者
     index_design_link_id = Column(Integer, nullable=True)  # /me の索引をどの受け取りページのデザインに合わせるか
     password_disabled = Column(Boolean, nullable=False, default=False, server_default="0")
-    terms_agreed_at = Column(DateTime(timezone=True), nullable=True)  # 利用規約・プライバシーポリシーに同意した時刻（登録の時）。NULL = 記録なし（前からいる人・外部ログイン）
+    terms_agreed_at = Column(DateTime(timezone=True), nullable=True)  # 利用規約・プライバシーポリシーに同意した時刻（登録の時、外部ログインの作成も #306 から）。NULL = 記録なし（前からいる人・#306 より前の外部ログイン）
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     updated_at = Column(DateTime(timezone=True), onupdate=func.now())
 

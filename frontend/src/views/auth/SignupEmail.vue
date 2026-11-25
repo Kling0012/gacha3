@@ -1,6 +1,9 @@
 <script setup lang="ts">
 // X でメールアドレスが返らなかった人（2026-11-24 q-x-noemail=A）: メールアドレスを入れて確認コードで確かめるまでアカウントは作らない。
+// 作成のページで同意せずに来た人（agreed=1 なし）は、作成の直前に規約の同意を求める（#306）。
 import { ref } from 'vue'
+import TermsBox from '../../components/TermsBox.vue'
+import { TERMS_REQUIRED } from '../../domain/oauth.ts'
 import { useRoute, useRouter } from 'vue-router'
 import Icon from '../../components/Icon.vue'
 import { ApiError } from '../../api/index.ts'
@@ -15,6 +18,8 @@ const code = ref('')
 const sent = ref(false)
 const err = ref('')
 const busy = ref(false)
+const needTerms = route.query.agreed !== '1'
+const agreed = ref(false)
 
 async function send() {
   err.value = ''; busy.value = true
@@ -22,8 +27,10 @@ async function send() {
   catch (e) { err.value = e instanceof ApiError ? e.message : '送信できませんでした' } finally { busy.value = false }
 }
 async function verify() {
-  err.value = ''; busy.value = true
-  try { user.value = (await paid.oauthPendingVerify(pending.value, code.value)).user; router.replace('/p') }
+  err.value = ''
+  if (needTerms && !agreed.value) { err.value = TERMS_REQUIRED; return }
+  busy.value = true
+  try { user.value = (await paid.oauthPendingVerify(pending.value, code.value, needTerms && agreed.value)).user; router.replace('/p') }
   catch (e) { err.value = e instanceof ApiError ? e.message : '確認できませんでした' } finally { busy.value = false }
 }
 </script>
@@ -44,6 +51,7 @@ async function verify() {
         <input v-model="code" name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" required />
       </label>
       <p v-if="err" class="err" role="alert"><Icon name="alert" size="sm" />{{ err }}</p>
+      <TermsBox v-if="needTerms" v-model="agreed" :invalid="!!err && !agreed" />
       <button class="btn primary big" type="submit" :disabled="busy || code.length < 6">アカウント作成</button>
     </form>
   </main>

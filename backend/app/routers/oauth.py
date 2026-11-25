@@ -1,11 +1,16 @@
 """外部ログインの口（2026-11-24 設計案 v13、段 5）。鍵の無い provider は 404。
 
-GET  /api/auth/oauth/{p}/start?mode=login|link&invite=&next=   提供元へ（302）
+GET  /api/auth/oauth/{p}/start?mode=login|link&invite=&next=&agree_terms=   提供元へ（302）
 GET  /api/auth/oauth/{p}/callback                              提供元から戻る（302 で画面へ）
 POST /api/auth/oauth/pending/email {pending, email}             X でメールが返らない人: 確認コードを送る
-POST /api/auth/oauth/pending/verify {pending, code}             確かめたらアカウントを作ってログイン
+POST /api/auth/oauth/pending/verify {pending, code, agree_terms} 確かめたらアカウントを作ってログイン
+POST /api/auth/oauth/pending/terms {pending, agree_terms}       同意せずに戻った人: 同意したらアカウントを作ってログイン
 GET  /api/auth/identities ・ DELETE /api/auth/identities/{p}     セキュリティのページの連携
-画面への戻り先は /login?oauth=<理由>・/security?oauth=<理由>・/signup/email?pending=<鍵>・next。
+画面への戻り先は /login?oauth=<理由>・/security?oauth=<理由>・/signup/email?pending=<鍵>・/signup/terms?pending=<鍵>・next。
+
+アカウントを作るのは利用規約・プライバシーポリシーに同意した時だけ（#306、通常の作成と同じ）。作成のページで同意して
+押した人は start の agree_terms で持ち越し、そのまま作る。同意せずに戻った人（ログインのページから初めての外部アカウント）は
+作らずに /signup/terms へ回し、同意したら作る。作った時に terms_agreed_at を記録する。
 """
 import hashlib
 import hmac
@@ -52,16 +57,22 @@ def _login(resp: Response, user: User) -> None:
     set_refresh_cookie(resp, create_refresh_token(user.id))
 
 
+TERMS_REQUIRED = "利用規約とプライバシーポリシーに同意してください"
+
+
 def _no_password() -> str:
     """外部ログインで始めた人のパスワード（照合に使えない値）。"""
     return "!" + secrets.token_urlsafe(24)
 
 
 async def _create(db: AsyncSession, email: str, verified: bool, name: Optional[str], p: str, subject: str,
-                  invite: Optional[str]) -> User:
+                  invite: Optional[str], *, agreed: bool) -> User:
+    if not agreed:  # 同意なしでは作らない（#306）。呼ぶ側で確かめているはずの最後の守り
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=TERMS_REQUIRED)
+    now = datetime.now(timezone.utc)
     u = User(email=email, password_hash=_no_password(), username=(name or None) and name[:100], is_active=True,
              storage_quota_bytes=settings.DEFAULT_STORAGE_QUOTA_BYTES,
-             email_verified_at=datetime.now(timezone.utc) if verified else None)
+             email_verified_at=now if verified else None, terms_agreed_at=now)
     db.add(u)
     await db.flush()
     db.add(AuthIdentity(user_id=u.id, provider=p, subject=subject, email=email, email_verified=verified))
@@ -78,7 +89,7 @@ async def _create(db: AsyncSession, email: str, verified: bool, name: Optional[s
 
 @router.get("/oauth/{p}/start")
 async def start(p: str, request: Request, mode: str = "login", invite: Optional[str] = None, next: Optional[str] = None,
-                user: Optional[User] = Depends(get_current_user_optional)):
+                agree_terms: bool = False, user: Optional[User] = Depends(get_current_user_optional)):
     _need(p)
     if p == "x" and settings.X_LOGIN_PAUSED:
         return _go("/login?oauth=x_paused")
@@ -88,7 +99,8 @@ async def start(p: str, request: Request, mode: str = "login", invite: Optional[
     verifier, challenge = oauth.pkce()
     state = await onetime.put("oauth", {"p": p, "v": verifier, "m": "link" if mode == "link" else "login",
                                         "u": user.id if (mode == "link" and user) else None,
-                                        "i": (invite or "")[:20] or None, "n": _safe_next(next)}, ttl=600)
+                                        "i": (invite or "")[:20] or None, "n": _safe_next(next),
+                                        "a": bool(agree_terms) and mode != "link"}, ttl=600)
     return RedirectResponse(oauth.authorize_url(p, state, challenge), status_code=status.HTTP_302_FOUND)
 
 
@@ -124,11 +136,17 @@ async def callback(p: str, request: Request, code: Optional[str] = None, state: 
         return resp
     if not prof.email:
         # X でメールが返らない人（q-x-noemail=A）: アカウントはまだ作らない
-        pend = await onetime.put("oauth-pending", {"p": p, "s": prof.subject, "name": prof.name, "i": st.get("i"), "n": st["n"]}, ttl=1800)
-        return _go(f"/signup/email?pending={quote(pend)}")
+        agreed = bool(st.get("a"))
+        pend = await onetime.put("oauth-pending", {"p": p, "s": prof.subject, "name": prof.name, "i": st.get("i"), "n": st["n"], "a": agreed}, ttl=1800)
+        return _go(f"/signup/email?pending={quote(pend)}" + ("&agreed=1" if agreed else ""))
     if await get_user_by_email(db, prof.email):
         return _go("/login?oauth=exists")
-    u = await _create(db, prof.email, prof.email_verified, prof.name, p, prof.subject, st.get("i"))
+    if not st.get("a"):
+        # 同意せずに来た人: まだ作らない。同意の画面で同意したら作る（#306）
+        pend = await onetime.put("oauth-terms", {"p": p, "s": prof.subject, "email": prof.email, "v": bool(prof.email_verified),
+                                                 "name": prof.name, "i": st.get("i"), "n": st["n"]}, ttl=1800)
+        return _go(f"/signup/terms?pending={quote(pend)}")
+    u = await _create(db, prof.email, prof.email_verified, prof.name, p, prof.subject, st.get("i"), agreed=True)
     resp = _go(st["n"])
     _login(resp, u)
     return resp
@@ -142,6 +160,16 @@ class PendingEmail(BaseModel):
 class PendingVerify(BaseModel):
     pending: str = Field(..., max_length=100)
     code: str = Field(..., max_length=10)
+    agree_terms: bool = False  # 作成のページで同意していない人はここで同意する
+
+
+class PendingTerms(BaseModel):
+    pending: str = Field(..., max_length=100)
+    agree_terms: bool = False
+
+
+class PendingAuthResponse(AuthResponse):
+    next: str = "/p"
 
 
 def _code_hash(code: str) -> str:
@@ -169,6 +197,10 @@ async def pending_verify(request: Request, response: Response, data: PendingVeri
     pend = await onetime.take("oauth-pending", data.pending)
     if not pend or "email" not in pend:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="確認の期限が切れました。もう一度ログインしてください")
+    agreed = bool(pend.get("a")) or data.agree_terms
+    if not agreed:  # 確認コードは使わずに残す（同意してから同じコードで押し直せる）
+        await onetime.put("oauth-pending", pend, ttl=1800, key=data.pending)
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=TERMS_REQUIRED)
     if not hmac.compare_digest(pend["h"], _code_hash(data.code.strip())):
         tries = pend.get("tries", 0) + 1
         if tries < settings.EMAIL_VERIFY_MAX_ATTEMPTS:
@@ -179,9 +211,28 @@ async def pending_verify(request: Request, response: Response, data: PendingVeri
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="このメールアドレスのアカウントがあります。ログインしてから連携してください")
     if (await db.execute(select(AuthIdentity.id).where(AuthIdentity.provider == pend["p"], AuthIdentity.subject == pend["s"]))).first():
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="このアカウントは連携済みです。ログインしてください")
-    u = await _create(db, pend["email"], True, pend.get("name"), pend["p"], pend["s"], pend.get("i"))
+    u = await _create(db, pend["email"], True, pend.get("name"), pend["p"], pend["s"], pend.get("i"), agreed=True)
     _login(response, u)
     return AuthResponse(access_token=generate_auth_token(u), token_type="bearer", user=UserResponse.model_validate(u))
+
+
+@router.post("/oauth/pending/terms", response_model=PendingAuthResponse)
+async def pending_terms(request: Request, response: Response, data: PendingTerms, db: AsyncSession = Depends(get_db)):
+    """外部ログインから同意せずに戻った人のアカウント作成（#306）。同意が無ければ作らず、鍵も残す。"""
+    await check_rate_limit(request, settings.LOGIN_RATE_LIMIT_PER_MINUTE, "oauth_terms")
+    if not data.agree_terms:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=TERMS_REQUIRED)
+    pend = await onetime.take("oauth-terms", data.pending)
+    if not pend:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="確認の期限が切れました。もう一度ログインしてください")
+    if await get_user_by_email(db, pend["email"]):
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="このメールアドレスのアカウントがあります。ログインしてから連携してください")
+    if (await db.execute(select(AuthIdentity.id).where(AuthIdentity.provider == pend["p"], AuthIdentity.subject == pend["s"]))).first():
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="このアカウントは連携済みです。ログインしてください")
+    u = await _create(db, pend["email"], pend.get("v", False), pend.get("name"), pend["p"], pend["s"], pend.get("i"), agreed=True)
+    _login(response, u)
+    return PendingAuthResponse(access_token=generate_auth_token(u), token_type="bearer", user=UserResponse.model_validate(u),
+                               next=_safe_next(pend.get("n")))
 
 
 @router.get("/identities")
