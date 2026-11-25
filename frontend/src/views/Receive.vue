@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue'
 import AdSlot from '../components/AdSlot.vue'
-import { waitAdOff } from '../domain/ads.ts'
+import { errorAdOff, waitAdOff } from '../domain/ads.ts'
 import { themeStyle } from '../domain/theme.ts'
 import Icon from '../components/Icon.vue'
 import Rarity from '../components/Rarity.vue'
@@ -22,6 +22,7 @@ const rateOf = (sid: number) => page.value?.rates?.find((r) => r.gacha_set_id ==
 const pct = (v: number) => `${v.toLocaleString('ja-JP', { maximumFractionDigits: 3 })}%`
 const colors = ref<DLTagColor>({})
 const error = ref('')
+const errStatus = ref<number | null>(null)
 const loading = ref(true)
 const added = ref(false)
 const q = ref('')
@@ -31,6 +32,7 @@ const histTab = ref<'all' | 'win' | 'lose' | 'pity'>('all')
 watch(() => props.token, async (t) => {
   loading.value = true
   error.value = ''
+  errStatus.value = null
   info.value = page.value = hist.value = null
   try {
     // info を先に反映する（プランが分かった時点で読み込み中の広告の枠を決める、#309）
@@ -41,6 +43,7 @@ watch(() => props.token, async (t) => {
     colors.value = api.tagColors(t)
   } catch (e) {
     error.value = e instanceof ApiError ? e.message : '読み込めませんでした'
+    errStatus.value = e instanceof ApiError ? e.status : null
   } finally {
     loading.value = false
   }
@@ -144,7 +147,7 @@ const histTotal = computed(() => hist.value?.reduce((a, s) => a + s.total_rolls,
         <h1>{{ error || info?.message || 'このリンクは無効化されています' }}</h1>
         <p class="muted small">配信者さんに新しいリンクをもらってください</p>
       </div>
-      <AdSlot name="empty" :off="info?.ads === false" />
+      <AdSlot name="empty" :off="errorAdOff(info, errStatus)" />
     </template>
 
     <template v-else-if="info && page">
