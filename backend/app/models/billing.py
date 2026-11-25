@@ -37,6 +37,7 @@ class Subscription(Base):
     tier = Column(Integer, nullable=True)
     status = Column(String(30), nullable=True)
     current_period_end = Column(DateTime(timezone=True), nullable=True)
+    cancel_at = Column(DateTime(timezone=True), nullable=True)
     cancel_at_period_end = Column(Boolean, nullable=False, default=False, server_default="0")
     pending_tier = Column(Integer, nullable=True)  # 下げる予約（期間の終わりに切り替える）
     updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
