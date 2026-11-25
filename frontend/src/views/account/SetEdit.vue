@@ -6,6 +6,8 @@ import BackLink from '../../components/BackLink.vue'
 import Icon from '../../components/Icon.vue'
 import Rarity from '../../components/Rarity.vue'
 import RateSim from '../../components/RateSim.vue'
+import RateExamples from '../../components/RateExamples.vue'
+import { weightsFor } from '../../domain/rateExamples.ts'
 import FilePicker from '../../components/account/FilePicker.vue'
 import LoadError from '../../components/account/LoadError.vue'
 import MenuImage from '../../components/account/MenuImage.vue'
@@ -175,6 +177,21 @@ async function setRarityRate(key: string, v: number) {
   try {
     await Promise.all(ps.map((p, i) => (next[i] !== p.weight ? api.updatePrize(props.pid, props.sid, p.id, { weight: next[i] }) : null)))
   } catch (e) { toast(errText(e, '保存できませんでした')) }
+  await reload()
+}
+
+// おすすめの例（#277）: 選んだ時だけ、段ごとの確率をまとめて入れる。段の中の比は保つ
+const rateBusy = ref(false)
+async function applyExample(pct: Map<string, number>) {
+  if (!g.value || rateBusy.value) return
+  rateBusy.value = true
+  try {
+    if (g.value.probability_mode === 'fixed') g.value = await api.toWeight(props.pid, props.sid)
+    const ps = g.value.prizes
+    const next = weightsFor(ps.map((p) => ({ weight: p.weight, row: p.is_lose ? LOSE : p.tag_id != null ? String(p.tag_id) : '' })), pct, 100)
+    await Promise.all(ps.map((p, i) => (next[i] !== p.weight ? api.updatePrize(props.pid, props.sid, p.id, { weight: next[i] }) : null)))
+    toast('確率を入れました')
+  } catch (e) { toast(errText(e, '保存できませんでした')) } finally { rateBusy.value = false }
   await reload()
 }
 
@@ -426,6 +443,7 @@ async function del() {
             <span class="unit rate-in"><input class="pt" inputmode="decimal" :value="round(r.pct)" :aria-label="`${r.name} の確率`" @change="setRarityRate(r.key, Number(val($event)))" /><span>%</span></span>
           </li>
         </ul>
+        <RateExamples v-if="g.can_edit" :rows="rarityRows" :busy="rateBusy" @apply="applyExample" />
       </section>
 
       <div class="folds">
