@@ -260,8 +260,9 @@ const csv = (kind: 'listener' | 'rows') => downloadText(`${props.projectName}-${
 <style scoped>
 .period { border: 0; margin: 0; padding: 0; min-width: 0; }
 .period legend { padding: 0; margin-bottom: var(--space-1); }
-.dates { display: flex; align-items: center; gap: var(--space-1); }
-.dates input { min-width: 0; }
+/* 320px 幅でも 2 つの日付の欄が縮んで収まるように（#319） */
+.dates { display: flex; align-items: center; gap: var(--space-1); min-width: 0; }
+.dates input { flex: 1 1 0; min-width: 0; }
 .arc { margin-left: var(--space-1); }
 .void td, .void .title { color: var(--color-muted-foreground); }
 .void .nm, .void .title { text-decoration: line-through; }
