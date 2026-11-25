@@ -118,6 +118,22 @@ async def _channels_in_project(db: AsyncSession, project_id: int, lids: list) ->
     return {lid: m[gid].channel_id for lid, m in (await discord_guilds.channels_of(db, lids)).items() if gid in m}
 
 
+async def _stock_prize_counts(db: AsyncSession, project_id: int) -> dict:
+    """人ごとの、在庫を数える景品（ファイルの stock_quantity が有る当たり）の個数（#276）。取り消した回は数えない。"""
+    from sqlalchemy import func
+    from app.models.file import File
+    from app.models.gacha import GachaPrize, GachaSet
+    from app.services import roll_store
+    L = roll_store.lines("stock_wins", cols=("gacha_set_id", "target_id", "gacha_prize_id"))
+    rows = await db.execute(
+        select(L.c.target_id, roll_store.total(L)).select_from(L)
+        .join(GachaSet, L.c.gacha_set_id == GachaSet.id).join(GachaPrize, L.c.gacha_prize_id == GachaPrize.id)
+        .join(File, GachaPrize.file_id == File.id)
+        .where(GachaSet.project_id == project_id, GachaPrize.is_lose == False, File.stock_quantity.isnot(None))  # noqa: E712
+        .group_by(L.c.target_id))
+    return {int(t): int(n) for t, n in rows.all()}
+
+
 @router.get("/projects/{project_id}/targets", response_model=TargetListResponse)
 async def list_targets(
     project_id: int,
@@ -138,6 +154,7 @@ async def list_targets(
     lids = [t.listener_id for t in targets if t.listener_id]
     channel_by_listener = await _channels_in_project(db, project_id, lids)
     total_pt_spent_by_target = await get_project_target_pt_totals(db, project_id)
+    stock_wins = await _stock_prize_counts(db, project_id)
 
     items = []
     for t in targets:
@@ -162,6 +179,7 @@ async def list_targets(
             total_pt_spent=total_pt_spent_by_target.get(t.id, 0),
             discord_channel_id=channel_by_listener.get(t.listener_id),
             listener_id=t.listener_id,
+            stock_prize_count=stock_wins.get(t.id, 0),
         ))
 
     return TargetListResponse(items=items, total=len(items))

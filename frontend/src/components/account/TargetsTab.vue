@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import SortTh from '../SortTh.vue'
 import { sortBy } from '../../domain/sort.ts'
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useWide } from '../../composables/wide.ts'
 import Icon from '../Icon.vue'
 import DiscordPick from './DiscordPick.vue'
@@ -9,11 +9,18 @@ import { nameKey, sameName, searchNames } from '../../domain/names.ts'
 import { api, type DiscordForTarget, type DiscordState, type Person, type Target } from '../../api/index.ts'
 import { copyText, toast } from '../../toast.ts'
 import { dateText, errText, num } from './util.ts'
+import { activeCount, filterTargets, loadFilters, saveFilters } from '../../domain/targetFilters.ts'
 
 const props = defineProps<{ pid: number }>()
 const wide = useWide()
 const sort = ref('created_at:desc') // 表の見出し（D15）とスマホの並びの選択で共有
 const onlyUnopened = ref(false)
+// pt の残高・リアグの絞り込み（#276）。畳んだ欄、選んだ物は覚える
+const filters = ref(loadFilters(localStorage))
+watch(filters, (f) => saveFilters(localStorage, f), { deep: true })
+const nFilters = computed(() => activeCount(filters.value))
+const filterOpen = nFilters.value > 0 // 絞り込み中に開いた時だけ最初から開く（外しても閉じない）
+const balanceOf = (lid: number) => people.value.find((p) => p.id === lid)?.pt_balance ?? 0
 const all = ref<Target[] | null>(null)
 const lastRoll = ref(new Map<number, string>())
 const q = ref('')
@@ -67,6 +74,7 @@ const archived = computed(() => (all.value ?? []).filter((t) => t.is_archived))
 const shown = computed(() => {
   let list = nameKey(q.value) ? searchNames(active.value, q.value) : [...active.value]
   if (onlyUnopened.value) list = list.filter((t) => unopened(t))
+  list = filterTargets(list, filters.value, balanceOf)
   return sortBy(list, sort.value, (t, k) => (k === 'name' ? nameKey(t.name) : k === 'pt' ? t.total_pt_spent : k === 'prizes' ? t.prize_count : k === 'opened' ? (unopened(t) ? 0 : 1) : t.created_at))
 })
 const unopenedCount = computed(() => active.value.filter((t) => unopened(t)).length)
@@ -128,6 +136,13 @@ async function copy(t: Target) {
       </div>
     </div>
     <label v-else-if="active.length > 8" class="field">探す<input v-model="q" type="search" autocomplete="off" /></label>
+    <details v-if="active.length" class="fold tfilter" :open="filterOpen">
+      <summary>絞り込み<span v-if="nFilters" class="val num">{{ nFilters }}</span></summary>
+      <div class="row tf-in">
+        <label class="check"><input v-model="filters.pt" type="checkbox" />pt の残高がある人</label>
+        <label class="check"><input v-model="filters.real" type="checkbox" />リアグが当たった人</label>
+      </div>
+    </details>
     <ul v-if="all == null" class="list" aria-busy="true" aria-label="読み込み中"><li v-for="i in 3" :key="i" class="item"><span class="sk" /></li></ul>
     <div v-else-if="wide && shown.length" class="tablewrap">
       <table class="tbl">
@@ -179,7 +194,7 @@ async function copy(t: Target) {
         </div>
       </li>
     </ul>
-    <div v-else-if="!q" class="empty"><Icon name="users" /><p>参加者がいません</p></div>
+    <div v-else-if="!q && !nFilters && !active.length" class="empty"><Icon name="users" /><p>参加者がいません</p></div>
     <p v-else class="small muted">見つかりません</p>
 
     <form class="row end" novalidate @submit.prevent="add">
@@ -228,5 +243,7 @@ async function copy(t: Target) {
 .hit .add { display: inline-flex; align-items: center; gap: 2px; color: var(--color-primary-text); }
 .sk { display: block; height: 16px; width: 50%; }
 .arch { border-radius: var(--radius-lg); margin-top: var(--space-4); }
+.tfilter { border-radius: var(--radius-lg); }
+.tf-in { flex-wrap: wrap; column-gap: var(--space-6); padding: 0 var(--space-4) var(--space-2); }
 .body-list { border-radius: 0; border-left: 0; border-right: 0; border-bottom: 0; }
 </style>
