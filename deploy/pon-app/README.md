@@ -32,6 +32,20 @@ kclab からは `/srv/hot/wang/pon-refresh.sh`（origin/master を bundle で渡
   パスワード再設定の認証コードと、招待のリンク（`FRONTEND_URL` = https://pon.klinglab.app）を送る。
 - 接続の枠: worker 数 × (`DB_POOL_SIZE` + `DB_MAX_OVERFLOW`) ≤ `POSTGRES_MAX_CONNECTIONS` − 10。超えると backend が起動時に警告する。
 
+## ログイン（2026-11-25 から）
+
+`env/backend.env` に次を入れてある。有料プラン（`BILLING_ENABLED`）は入れていないので、課金・プラン・デザイン・テーマ・
+メール確認・招待コード・チケットの口は 404 のまま（`/api/features` の `billing` が false）。
+
+- パスキー: `WEBAUTHN_RP_ID=klinglab.app`、`WEBAUTHN_ORIGINS=https://pon.klinglab.app`。セキュリティのページ（/security）で追加する。
+- 外部ログイン: `OAUTH_REDIRECT_BASE=https://pon.klinglab.app`。Discord は Bot と同じアプリの鍵（サイト管理の Discord に入れた値）を使い、
+  `DISCORD_LOGIN_ENABLED=true` で出る。Developer Portal の OAuth2 の Redirect に
+  `https://pon.klinglab.app/api/auth/oauth/discord/callback` が要る（Bot 用の `/discord/callback` とは別）。
+- Google・X は `GOOGLE_CLIENT_ID`/`GOOGLE_CLIENT_SECRET`・`X_CLIENT_ID`/`X_CLIENT_SECRET` がそろうまで出ない。
+  Redirect は同じ形（`/api/auth/oauth/google/callback`・`/api/auth/oauth/x/callback`）。
+
+入れ替えたら `/api/features` で `passkey`・`oauth` の値を見る。外すときは該当の行を消して `up.sh`。
+
 ## サイト管理者
 
 サイト管理（ユーザー・招待・Discord の鍵）は `site_role=super_admin` のアカウントだけが開ける。登録した人は全員 `normal`。
