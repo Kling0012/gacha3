@@ -3,7 +3,7 @@
 // 並び: 最初の画面 → できること → 困りごと → 主な機能 → すぐに試せる → 料金 → 締め。1 節 1 画面、白と灰の帯を交互に。
 // 流れは ホーム → 使い方ガイド → お試し・ログイン（利用者 17:03）。だから主なボタンは使い方ガイドへ。
 // 料金は BILLING_ENABLED の設置（GET /api/features の billing）だけ 3 つのプランを出す。それ以外は今と同じ「すべて無料」。
-// ログイン済みで前回のプロジェクトがある人は、今までどおりそのダッシュボードへ移す
+// ログイン済みの人はルートの振り分けでプロジェクト一覧へ移る（router.ts）。ここに来るのは未ログインか、開いたままログインした時
 import HomeImg from '../components/home/HomeImg.vue'
 import Shot from '../components/home/Shot.vue'
 import Icon from '../components/Icon.vue'
@@ -13,14 +13,11 @@ import { QUOTA_MB } from '../domain/guide.ts'
 import { PLANS } from '../domain/plan.ts'
 import { registrationOpen, sessionReady, user } from '../store/session.ts'
 import { features as flags } from '../store/features.ts'
-import { computed, watch } from 'vue'
-import { useRouter } from 'vue-router'
+import { computed } from 'vue'
 import { isSite } from '../site/flag.ts'
+import { signedInHome } from '../domain/mode.ts'
 
-const lastProject = localStorage.getItem('gacha3-last-project')
-const router = useRouter()
-watch(sessionReady, (r) => { if (r && user.value && lastProject) router.replace(`/p/${lastProject}`) }, { immediate: true })
-const start = computed(() => user.value ? { to: lastProject ? `/p/${lastProject}` : '/p', label: `${user.value.username ?? user.value.email} のガチャ` } : { to: '/local', label: '登録なしで試す' })
+const start = computed(() => user.value ? { to: signedInHome(user.value, flags.value.billing), label: `${user.value.username ?? user.value.email} のガチャ` } : { to: '/local', label: '登録なしで試す' })
 const billing = computed(() => flags.value.billing)
 
 const steps = [

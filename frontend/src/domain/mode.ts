@@ -9,3 +9,6 @@ export const homeOf = (m: Mode) => (m === 'viewer' ? '/me' : '/p')
 
 /** 受け取りリンク・受け取った景品から来たログイン・作成は参加者 */
 export const viewerEntry = (next: string | null | undefined) => !!next && /^\/(dl|me|s)(\/|$|\?)/.test(next)
+
+/** ログイン済みの人がホーム（/）を開いた時の行き先（2026-11-25 利用者「ホームじゃなくて /p に」）。切り替えは課金を開けた設置だけ */
+export const signedInHome = (u: { last_mode?: string | null }, billing: boolean) => homeOf(billing ? modeOf(u) : 'streamer')

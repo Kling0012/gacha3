@@ -10,9 +10,10 @@ import '../components/home/home.css'
 import { FILE_MAX_MB, QUOTA_MB } from '../domain/guide.ts'
 import { sessionReady, user } from '../store/session.ts'
 import { computed } from 'vue'
+import { features } from '../store/features.ts'
+import { signedInHome } from '../domain/mode.ts'
 
-const lastProject = localStorage.getItem('gacha3-last-project')
-const start = computed(() => user.value ? { to: lastProject ? `/p/${lastProject}` : '/p', label: `${user.value.username ?? user.value.email} のガチャ` } : { to: '/local', label: '登録なしで試す' })
+const start = computed(() => user.value ? { to: signedInHome(user.value, features.value.billing), label: `${user.value.username ?? user.value.email} のガチャ` } : { to: '/local', label: '登録なしで試す' })
 
 const toc = [
   ['give', '景品の渡し方'], ['make', 'ガチャを作る'], ['run', '回す'], ['members', 'メンバーと pt'],
