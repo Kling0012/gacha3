@@ -284,4 +284,19 @@ const histTotal = computed(() => hist.value?.reduce((a, s) => a + s.total_rolls,
   .list .btn.quiet { min-width: 64px; min-height: 48px; }
   .aux-count { display: none; }
 }
+@media (orientation: landscape) and (max-height: 500px) {
+  .page.recv { max-width: 100%; min-width: 0; gap: 6px; padding: 0 8px 64px; }
+  .page.recv.has-action { padding-bottom: 64px; }
+  .head { display: flex; align-items: center; gap: var(--space-2); max-height: 100px; overflow: hidden; }
+  .head > * { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .head .meta { flex: none; flex-wrap: nowrap; }
+  .toc { flex-wrap: nowrap; overflow-x: auto; }
+  .section.grp { padding-top: 2px; }
+  .ghead { height: 48px; overflow: hidden; }
+  .list .item { max-height: 96px; overflow: hidden; }
+  .list .item .title, .list .item .sub { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .aux-count { display: none; }
+  .actionbar { height: 64px; padding-top: 0px; padding-right: 0px; padding-bottom: 0px; padding-left: 0px; }
+  .actionbar .btn.primary.big { min-height: 44px; }
+}
 </style>
