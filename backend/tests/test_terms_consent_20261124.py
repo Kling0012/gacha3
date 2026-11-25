@@ -34,8 +34,8 @@ async def test_open_register_requires_consent(client: AsyncClient, db_session):
 
 
 @pytest.mark.asyncio
-async def test_invite_register_requires_consent(client: AsyncClient, test_user_token: str):
-    h = {"Authorization": f"Bearer {test_user_token}"}
+async def test_invite_register_requires_consent(client: AsyncClient, super_admin_token: str):
+    h = {"Authorization": f"Bearer {super_admin_token}"}
     with patch("app.middleware.rate_limit._get_redis", AsyncMock(return_value=None)):
         inv = await client.post("/api/auth/invitations", json={"expires_in_days": 7}, headers=h)
         assert inv.status_code == 201, inv.text
