@@ -161,7 +161,7 @@ const histTotal = computed(() => hist.value?.reduce((a, s) => a + s.total_rolls,
 
       <template v-else>
         <nav v-if="groups.length >= 2" class="toc" aria-label="ガチャ">
-          <a v-for="g in groups" :key="g.key" class="toc-a" :href="`#${anchor(g.key)}`" @click.prevent="jump(g.key)">{{ g.name }}<span class="muted num">{{ g.rows.length }}</span></a>
+          <a v-for="g in groups" :key="g.key" class="toc-a" :href="`#${anchor(g.key)}`" @click.prevent="jump(g.key)">{{ g.name }}<span class="muted num aux-count">{{ g.rows.length }}</span></a>
         </nav>
 
         <label v-if="total > 20" class="field search">景品を探す
@@ -171,7 +171,7 @@ const histTotal = computed(() => hist.value?.reduce((a, s) => a + s.total_rolls,
 
         <section v-for="g in shown" :key="g.key" class="section grp" :aria-labelledby="anchor(g.key)">
           <div class="row ghead">
-            <h2 :id="anchor(g.key)" class="grow gname" tabindex="-1">{{ g.name }}<span class="muted num small"> · {{ g.rows.length }} 件<template v-if="g.at"> · {{ date(g.at) }}</template></span></h2>
+            <h2 :id="anchor(g.key)" class="grow gname" tabindex="-1">{{ g.name }}<span class="muted num small"><span class="aux-count"> · {{ g.rows.length }} 件</span><template v-if="g.at"> · {{ date(g.at) }}</template></span></h2>
             <button v-if="g.set_id != null && g.rows.some((x) => x.text == null && !x.pending)" class="btn quiet gsave" type="button" :aria-label="`${g.name} を保存`" @click="save(`g${g.key}`, () => api.downloadZip(token, g.set_id!))"><span :key="st[`g${g.key}`] ?? 'idle'" class="morph"><Icon :name="st[`g${g.key}`] === 'done' ? 'check' : 'download'" size="sm" />{{ st[`g${g.key}`] === 'busy' ? '保存中…' : st[`g${g.key}`] === 'done' ? '保存済み' : '保存' }}</span></button>
           </div>
           <ul class="list">
@@ -204,7 +204,7 @@ const histTotal = computed(() => hist.value?.reduce((a, s) => a + s.total_rolls,
       </template>
 
       <details class="fold hist" @toggle="openHist">
-        <summary>引いた記録<span class="val num">{{ histTotal != null ? `${histTotal.toLocaleString('ja-JP')} 回` : '' }}</span></summary>
+        <summary>引いた記録<span class="val num aux-count">{{ histTotal != null ? `${histTotal.toLocaleString('ja-JP')} 回` : '' }}</span></summary>
         <div class="body">
           <div v-if="!hist" class="sk sk-row" aria-busy="true"><span class="sr-only">読み込み中</span></div>
           <p v-else-if="!hist.length" class="muted small">まだありません</p>
@@ -279,4 +279,9 @@ const histTotal = computed(() => hist.value?.reduce((a, s) => a + s.total_rolls,
 .foot a { color: var(--color-muted-foreground); display: inline-flex; align-items: center; min-height: 44px; }
 .rates { margin-top: var(--space-2); }
 .rates .list + .list { margin-top: var(--space-2); }
+@media (max-width: 767px) {
+  .actionbar .btn.primary.big { width: 100%; min-height: 64px; }
+  .list .btn.quiet { min-width: 64px; min-height: 48px; }
+  .aux-count { display: none; }
+}
 </style>
