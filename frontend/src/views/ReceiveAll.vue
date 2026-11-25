@@ -6,20 +6,22 @@ import MergedPrizes from '../components/MergedPrizes.vue'
 import AdSlot from '../components/AdSlot.vue'
 import { themeStyle, type PageTheme } from '../domain/theme.ts'
 import { api, ApiError, type MyLink } from '../api/index.ts'
+import { errorAdOff } from '../domain/ads.ts'
 
 const props = defineProps<{ token: string }>()
 const data = ref<{ name: string; streamer_name: string | null; links: MyLink[]; ads?: boolean; theme?: PageTheme } | null>(null)
 const error = ref('')
+const errStatus = ref<number | null>(null)
 watch(() => props.token, async (t) => {
-  data.value = null; error.value = ''
-  try { data.value = await api.personLinks(t) } catch (e) { error.value = e instanceof ApiError ? e.message : '読み込めませんでした' }
+  data.value = null; error.value = ''; errStatus.value = null
+  try { data.value = await api.personLinks(t) } catch (e) { error.value = e instanceof ApiError ? e.message : '読み込めませんでした'; errStatus.value = e instanceof ApiError ? e.status : null }
 }, { immediate: true })
 </script>
 
 <template>
   <div class="themed" :style="themeStyle(data?.theme)">
   <main id="main" class="page recv" tabindex="-1">
-    <div v-if="error" class="empty"><Icon name="alert" /><h1>{{ error }}</h1><p class="muted small">配信者さんに新しいリンクをもらってください</p><AdSlot name="empty" /></div>
+    <div v-if="error" class="empty"><Icon name="alert" /><h1>{{ error }}</h1><p class="muted small">配信者さんに新しいリンクをもらってください</p><AdSlot name="empty" :off="errorAdOff(null, errStatus)" /></div>
     <template v-else-if="data">
       <header class="head">
         <p v-if="data.streamer_name" class="muted small">{{ data.streamer_name }}</p>

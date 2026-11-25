@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { groupItems } from '../src/domain/receive.ts'
-import { adsEnabled, waitAdOff } from '../src/domain/ads.ts'
+import { adsEnabled, errorAdOff, waitAdOff } from '../src/domain/ads.ts'
 import type { DLFile, DLPage } from '../src/api/types.ts'
 
 const f = (id: number, set: number | null, at: string | null): DLFile => ({ id, original_name: `f${id}`, file_size: 1, mime_type: null, won_at: at, gacha_set_name: set ? `S${set}` : null, gacha_set_id: set, tag_id: null, tag_name: null, is_common: set == null, added_at: null })
@@ -25,6 +25,15 @@ test('広告: 読み込み中の枠はプランが分かるまで・広告を出
   assert.equal(waitAdOff({ ads: false }), true)
   assert.equal(waitAdOff({ ads: true }), false)
   assert.equal(waitAdOff({}), false)
+})
+
+test('広告: 止まった画面の枠はプランに従い、分からない時は無効なリンクだけ出す（#309）', () => {
+  assert.equal(errorAdOff({ ads: true }, null), false)
+  assert.equal(errorAdOff({ ads: false }, null), true)
+  assert.equal(errorAdOff(null, 404), false)
+  assert.equal(errorAdOff(null, 429), true)
+  assert.equal(errorAdOff(null, 503), true)
+  assert.equal(errorAdOff(null, null), true)
 })
 
 test('仮置き: ファイル未設定の景品は、同じガチャの組に「準備中」の行として入る（保存の対象にしない）', () => {
