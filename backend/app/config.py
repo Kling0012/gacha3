@@ -134,7 +134,7 @@ class Settings(BaseSettings):
     STRIPE_PRICE_300: str = ""
     STRIPE_PRICE_500: str = ""
     STRIPE_API_BASE: str = "https://api.stripe.com/v1"
-    STRIPE_API_VERSION: str = "2026-11-01"
+    STRIPE_API_VERSION: str = "2026-11-18.endive"
     STRIPE_CHECKOUT_REUSE_SECONDS: int = 3600
     PLAN_EXTRA_BYTES_300: int = 1024 * 1024 * 1024  # 1GB
     PLAN_EXTRA_BYTES_500: int = 3 * 1024 * 1024 * 1024  # 3GB
