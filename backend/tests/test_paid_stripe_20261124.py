@@ -169,3 +169,10 @@ async def test_request_sends_form_with_basic_auth(monkeypatch):
     assert seen["body"] == "email=a%40b.c&metadata%5Buser_id%5D=3" and seen["auth"].startswith("Basic ")
     st, _ = await billing._request("GET", "/subscriptions/sub_1")
     assert seen["method"] == "GET" and seen["body"] == ""
+
+
+def test_stripe_api_version_default_is_a_real_name():
+    # Stripe の版は「日付.名前」。日付だけだと Invalid Stripe API version で全部 400（#330）
+    import re
+    from app.config import Settings
+    assert re.fullmatch(r"\d{4}-\d{2}-\d{2}\.[a-z]+", Settings.model_fields["STRIPE_API_VERSION"].default)
