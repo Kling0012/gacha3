@@ -104,17 +104,35 @@ async def test_upgrade_now_downgrade_at_period_end_cancel(client, test_user, tes
     up = (await client.post("/api/billing/checkout", headers=H(test_user_token), json={"tier": 500})).json()
     assert up["changed"] and up["subscription"]["tier"] == 500
     post = [c for c in stripe.calls if c[0] == "POST" and c[1] == "/subscriptions/sub_1"][-1][2]
-    assert post["proration_behavior"] == "create_prorations"
+    assert post["proration_behavior"] == "always_invoice" and post["payment_behavior"] == "error_if_incomplete"
     assert await ent.tier_of(db_session, test_user) == 500
     down = (await client.post("/api/billing/checkout", headers=H(test_user_token), json={"tier": 300})).json()
     assert down["subscription"]["tier"] == 500 and down["subscription"]["pending_tier"] == 300
-    assert [c for c in stripe.calls if c[1] == "/subscriptions/sub_1" and c[0] == "POST"][-1][2]["proration_behavior"] == "none"
+    last = [c for c in stripe.calls if c[1] == "/subscriptions/sub_1" and c[0] == "POST"][-1][2]
+    assert last["proration_behavior"] == "none" and "payment_behavior" not in last
     assert await ent.tier_of(db_session, test_user) == 500  # 期間の終わりまでは 500
     after = datetime.fromtimestamp(end, tz=timezone.utc) + timedelta(hours=1)
     assert await ent.tier_of(db_session, test_user, after) == 300
     s["status"] = "canceled"
     await hook(client, {"id": "e3", "type": "customer.subscription.deleted", "data": {"object": s}})
     assert await ent.tier_of(db_session, test_user) == 0
+
+
+async def test_upgrade_payment_failure_keeps_tier(client, test_user, test_user_token, db_session, stripe, monkeypatch):
+    s = stripe.sub("sub_1", "cus_1", "price_300", stripe.now + 20 * DAY, uid=test_user.id)
+    await hook(client, {"id": "e1", "type": "customer.subscription.created", "data": {"object": s}})
+    ok = stripe.req
+
+    async def fail(method, path, data=None):
+        if method == "POST" and path == "/subscriptions/sub_1":
+            stripe.calls.append((method, path, data))
+            return 402, {"error": {"message": "Your card was declined."}}
+        return await ok(method, path, data)
+
+    monkeypatch.setattr(billing, "_request", fail)
+    r = await client.post("/api/billing/checkout", headers=H(test_user_token), json={"tier": 500})
+    assert r.status_code == 502 and "declined" in r.json()["detail"]
+    assert await ent.tier_of(db_session, test_user) == 300
 
 
 async def test_ticket_extends_500_subscription(client, test_user, test_user_token, db_session, stripe):
