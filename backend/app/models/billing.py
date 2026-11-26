@@ -29,7 +29,7 @@ class Subscription(Base):
     __tablename__ = "subscriptions"
 
     id = Column(Integer, primary_key=True)
-    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, unique=True)
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
     provider = Column(String(20), nullable=False, default="stripe")
     customer_id = Column(String(100), nullable=True, index=True)
     subscription_id = Column(String(100), nullable=True, index=True)
@@ -51,6 +51,32 @@ class BillingEvent(Base):
     event_id = Column(String(100), nullable=False, unique=True)
     type = Column(String(100), nullable=False)
     received_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+
+class CheckoutIntent(Base):
+    """Checkout の作成前から鍵だけを確保し、URL を同じ意図で使い回す。payload は保存しない。"""
+    __tablename__ = "checkout_intents"
+
+    id = Column(Integer, primary_key=True)
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    tier = Column(Integer, nullable=False)
+    idempotency_key = Column(String(100), nullable=False)
+    session_id = Column(String(100), nullable=True)
+    url = Column(String(1000), nullable=True)
+    created_at = Column(DateTime(timezone=True), default=func.now(), server_default=func.now(), nullable=False)
+    updated_at = Column(DateTime(timezone=True), default=func.now(), server_default=func.now(), onupdate=func.now(), nullable=False)
+    __table_args__ = (UniqueConstraint("user_id", "tier", name="uq_checkout_intents_user_tier"),)
+
+
+class DuplicateSubscription(Base):
+    """同じ利用者の有効なサブスクが重なった事実だけを残す（自動解約はしない）。"""
+    __tablename__ = "duplicate_subscriptions"
+
+    id = Column(Integer, primary_key=True)
+    event_id = Column(String(100), nullable=False, unique=True)
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    subscription_id = Column(String(100), nullable=False, unique=True)
+    detected_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
 
 
 class ReferralCode(Base):

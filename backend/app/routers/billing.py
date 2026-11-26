@@ -85,7 +85,9 @@ async def webhook(request: Request, db: AsyncSession = Depends(get_db)):
         if typ not in HANDLED:
             await db.commit()
             return {"received": True}
+        duplicate = False
         if typ.startswith("customer.subscription."):
+            duplicate = await billing.record_duplicate_subscription(db, ev["id"], obj)
             fetched = await billing.call("GET", f"/subscriptions/{obj.get('id')}")
             await billing.sync(db, {**obj, **fetched})
         else:
@@ -100,4 +102,4 @@ async def webhook(request: Request, db: AsyncSession = Depends(get_db)):
     except Exception:
         await db.rollback()
         raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail="webhook processing failed")
-    return {"received": True}
+    return {"received": True, **({"duplicate_subscription": True} if duplicate else {})}
