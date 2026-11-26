@@ -1,7 +1,7 @@
 """Stripe のサブスク（2026-11-24 設計案 v13、段 10）。SDK は使わず httpx で（要求は _request の 1 か所、試験で差し替える）。
 
 - 月払いだけ。300 と 500 の 2 つの価格（STRIPE_PRICE_300・STRIPE_PRICE_500）。
-- 上げる（300→500）はすぐ・差額は Stripe の日割り（proration_behavior=create_prorations）。
+- 上げる（300→500）はすぐ・差額はその場で請求（proration_behavior=always_invoice、payment_behavior=error_if_incomplete）。払えなければ Stripe がエラーを返し、tier は変えない。
 - 下げる（500→300）は期間の終わり: Stripe の価格は proration なしで替え、こちらの権利は今の期間の終わりまで 500 のまま（pending_tier）。
 - 解約・期限切れでファイルは消さない（tier_of が 0 になって新しいアップロードと有料機能が止まるだけ）。
 - 権利（entitlements の source=subscription）は Webhook のたびに作り直す。ends_at は期間の終わり＋猶予（更新の Webhook の遅れ）。
@@ -271,11 +271,14 @@ async def change_plan(db: AsyncSession, user: User, tier: int) -> Subscription:
     sub = await call("GET", f"/subscriptions/{row.subscription_id}")
     item = sub["items"]["data"][0]["id"]
     up = tier > (row.tier or 0)
-    sub = await call("POST", f"/subscriptions/{row.subscription_id}", {
+    body = {
         "items": [{"id": item, "price": price_of(tier)}],
-        "proration_behavior": "create_prorations" if up else "none",
+        "proration_behavior": "always_invoice" if up else "none",
         "cancel_at_period_end": False,
-    })
+    }
+    if up:
+        body["payment_behavior"] = "error_if_incomplete"
+    sub = await call("POST", f"/subscriptions/{row.subscription_id}", body)
     row = await sync(db, sub, user.id)
     await db.commit()
     return row
