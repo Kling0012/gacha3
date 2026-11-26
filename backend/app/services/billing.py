@@ -6,18 +6,22 @@
 - 解約・期限切れでファイルは消さない（tier_of が 0 になって新しいアップロードと有料機能が止まるだけ）。
 - 権利（entitlements の source=subscription）は Webhook のたびに作り直す。ends_at は期間の終わり＋猶予（更新の Webhook の遅れ）。
 """
+import asyncio
 import hashlib
 import hmac
 import time
+from contextvars import ContextVar
+import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Optional
 
 import httpx
 from sqlalchemy import delete, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
-from app.models.billing import Entitlement, Subscription
+from app.models.billing import CheckoutIntent, DuplicateSubscription, Entitlement, Subscription
 from app.models.user import User
 
 GRACE = timedelta(days=2)
@@ -52,6 +56,8 @@ def _flat(data: dict, prefix: str = "") -> list[tuple[str, str]]:
 
 
 _transport = None  # 試験で httpx.MockTransport を入れる
+_customer_lock = asyncio.Lock()
+_request_idempotency_key: ContextVar[str | None] = ContextVar("stripe_idempotency_key", default=None)
 
 
 async def _request(method: str, path: str, data: Optional[dict] = None) -> tuple[int, dict]:
@@ -59,7 +65,11 @@ async def _request(method: str, path: str, data: Optional[dict] = None) -> tuple
     body = urlencode(_flat(data or {})) if method != "GET" else None
     async with httpx.AsyncClient(timeout=15, transport=_transport) as c:
         r = await c.request(method, settings.STRIPE_API_BASE.rstrip("/") + path, content=body,
-                            headers={"Content-Type": "application/x-www-form-urlencoded"} if body is not None else None,
+                            headers={
+                                "Content-Type": "application/x-www-form-urlencoded",
+                                "Stripe-Version": settings.STRIPE_API_VERSION,
+                                **({"Idempotency-Key": uuid.uuid4().hex} if method == "POST" else {}),
+                            },
                             auth=(settings.STRIPE_SECRET_KEY, ""))
         try:
             return r.status_code, r.json()
@@ -96,14 +106,54 @@ async def sub_row(db: AsyncSession, user_id: int) -> Optional[Subscription]:
 
 
 async def ensure_customer(db: AsyncSession, user: User) -> Subscription:
-    row = await sub_row(db, user.id)
-    if row is None:
-        row = Subscription(user_id=user.id, provider="stripe")
-        db.add(row)
-    if not row.customer_id:
-        c = await call("POST", "/customers", {"email": user.email, "metadata": {"user_id": user.id}})
-        row.customer_id = c["id"]
-    await db.commit()
+    async with _customer_lock:
+        row = (await db.execute(
+            select(Subscription).where(Subscription.user_id == user.id).with_for_update()
+        )).scalars().first()
+        if row is None:
+            row = Subscription(user_id=user.id, provider="stripe")
+            db.add(row)
+            try:
+                await db.flush()
+            except IntegrityError:
+                await db.rollback()
+                db.expunge_all()
+                row = await sub_row(db, user.id)
+                if row is None:
+                    raise
+        if not row.customer_id:
+            c = await call("POST", "/customers", {"email": user.email, "metadata": {"user_id": user.id}})
+            row.customer_id = c["id"]
+        await db.commit()
+        return row
+
+
+def _utc(value: datetime) -> datetime:
+    return value.replace(tzinfo=timezone.utc) if value.tzinfo is None else value
+
+
+async def _checkout_intent(db: AsyncSession, user_id: int, tier: int) -> CheckoutIntent:
+    row = (await db.execute(
+        select(CheckoutIntent).where(CheckoutIntent.user_id == user_id, CheckoutIntent.tier == tier)
+    )).scalars().first()
+    if row is not None:
+        age = datetime.now(timezone.utc) - _utc(row.created_at)
+        if age.total_seconds() < settings.STRIPE_CHECKOUT_REUSE_SECONDS:
+            return row
+        await db.delete(row)
+        await db.commit()
+    row = CheckoutIntent(user_id=user_id, tier=tier, idempotency_key=uuid.uuid4().hex)
+    db.add(row)
+    try:
+        await db.flush()
+        await db.commit()
+    except IntegrityError:
+        await db.rollback()
+        row = (await db.execute(
+            select(CheckoutIntent).where(CheckoutIntent.user_id == user_id, CheckoutIntent.tier == tier)
+        )).scalars().first()
+        if row is None:
+            raise
     return row
 
 
@@ -159,17 +209,59 @@ async def sync(db: AsyncSession, sub: dict, user_id: Optional[int] = None) -> Op
     return row
 
 
+async def record_duplicate_subscription(db: AsyncSession, event_id: str, sub: dict) -> bool:
+    """既存の有効なサブスクと別 ID の場合は事実を記録し、権利は sync に任せて 1 つに保つ。"""
+    if sub.get("status") not in LIVE:
+        return False
+    subscription_id = sub.get("id")
+    if not subscription_id:
+        return False
+    row = (await db.execute(
+        select(Subscription).where(
+            (Subscription.customer_id == sub.get("customer"))
+            | (Subscription.subscription_id == subscription_id)
+        )
+    )).scalars().first()
+    if row is None or row.subscription_id == subscription_id:
+        return False
+    duplicate = (await db.execute(
+        select(DuplicateSubscription).where(
+            (DuplicateSubscription.event_id == event_id)
+            | (DuplicateSubscription.subscription_id == subscription_id)
+        )
+    )).scalars().first()
+    if duplicate is not None:
+        return True
+    db.add(DuplicateSubscription(event_id=event_id, user_id=row.user_id, subscription_id=subscription_id))
+    await db.flush()
+    return True
+
+
 async def checkout_url(db: AsyncSession, user: User, tier: int) -> str:
     row = await ensure_customer(db, user)
+    intent = await _checkout_intent(db, user.id, tier)
     base = (settings.OAUTH_REDIRECT_BASE or settings.FRONTEND_URL).rstrip("/")
-    s = await call("POST", "/checkout/sessions", {
-        "mode": "subscription", "customer": row.customer_id, "client_reference_id": user.id,
-        "line_items": [{"price": price_of(tier), "quantity": 1}],
-        "subscription_data": {"metadata": {"user_id": user.id}},
-        "success_url": f"{base}/plan?checkout=done", "cancel_url": f"{base}/plan?checkout=cancel",
-        "locale": "ja",
-    })
-    return s["url"]
+    if intent.url:
+        return intent.url
+    key_token = _request_idempotency_key.set(intent.idempotency_key)
+    try:
+        s = await call("POST", "/checkout/sessions", {
+            "mode": "subscription", "customer": row.customer_id, "client_reference_id": user.id,
+            "line_items": [{"price": price_of(tier), "quantity": 1}],
+            "subscription_data": {"metadata": {"user_id": user.id}},
+            "success_url": f"{base}/plan?checkout=done", "cancel_url": f"{base}/plan?checkout=cancel",
+            "locale": "ja",
+        })
+    except Exception:
+        await db.delete(intent)
+        await db.commit()
+        raise
+    finally:
+        _request_idempotency_key.reset(key_token)
+    intent.session_id = s.get("id")
+    intent.url = s["url"]
+    await db.commit()
+    return intent.url
 
 
 async def change_plan(db: AsyncSession, user: User, tier: int) -> Subscription:
