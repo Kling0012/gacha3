@@ -232,7 +232,7 @@ async function use(id?: number) {
 .big-n { font-size: var(--text-xl); }
 .wrap { flex-wrap: wrap; align-items: end; }
 .manage { margin-top: var(--space-3); align-items: center; }
-.confirm { width: min(520px, calc(100vw - 32px)); padding: var(--space-5); border: 1px solid var(--color-border); border-radius: var(--radius-lg); background: var(--color-card); color: var(--color-foreground); }
+.confirm { width: min(520px, calc(100vw - 32px)); padding: var(--space-6); border: 1px solid var(--color-border); border-radius: var(--radius-lg); background: var(--color-card); color: var(--color-foreground); }
 .confirm::backdrop { background: rgb(0 0 0 / 0.4); }
 .cf { display: grid; grid-template-columns: auto 1fr; gap: var(--space-2) var(--space-4); margin: 0; font-size: var(--text-sm); }
 .cf dt { font-weight: 700; }

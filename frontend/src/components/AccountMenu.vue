@@ -1,10 +1,11 @@
 <script setup lang="ts">
 // アカウントのメニュー（D4）: メール・ログアウト・受け取る人に切り替え・サイト管理（サイト管理者だけ）。
 import { onBeforeUnmount, ref } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import Icon from './Icon.vue'
 import { api } from '../api/index.ts'
-import { user } from '../store/session.ts'
+import { sessionReady, user } from '../store/session.ts'
+import { loginTo } from '../domain/auth.ts'
 import { features } from '../store/features.ts'
 import { paid } from '../api/paid.ts'
 import { homeOf, modeOf, type Mode } from '../domain/mode.ts'
@@ -14,6 +15,7 @@ defineProps<{ wide?: boolean }>()
 const open = ref(false)
 const root = ref<HTMLElement>()
 const router = useRouter()
+const route = useRoute()
 function onDoc(e: MouseEvent) { if (open.value && root.value && !root.value.contains(e.target as Node)) open.value = false }
 document.addEventListener('click', onDoc)
 onBeforeUnmount(() => document.removeEventListener('click', onDoc))
@@ -49,6 +51,10 @@ async function logout() {
       <RouterLink class="mi" to="/guide" @click="open = false"><Icon name="book" size="sm" />使い方ガイド</RouterLink>
       <button class="mi" type="button" @click="logout"><Icon name="logout" size="sm" />ログアウト</button>
     </div>
+  </div>
+  <!-- ログインが要るページでログインが切れている時（2026-11-26） -->
+  <div v-else-if="sessionReady && route.meta.auth" class="acct" :class="{ wide }">
+    <RouterLink class="btn primary acct-btn" :to="loginTo(route.fullPath)"><Icon name="user" size="sm" />ログイン</RouterLink>
   </div>
 </template>
 

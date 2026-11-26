@@ -4,6 +4,8 @@ import Receive from './views/Receive.vue'
 import { sessionLoaded, user } from './store/session.ts'
 import { features, featuresLoaded } from './store/features.ts'
 import { signedInHome } from './domain/mode.ts'
+import { loginTo } from './domain/auth.ts'
+import { isSite } from './site/flag.ts'
 
 const num = (k: string) => (r: { params: Record<string, string | string[]> }) => ({ [k]: Number(r.params[k]) })
 const nums = (...ks: string[]) => (r: { params: Record<string, string | string[]> }) => Object.fromEntries(ks.map((k) => [k, Number(r.params[k])]))
@@ -32,37 +34,37 @@ export const router = createRouter({
     { path: '/local/g/:id', component: () => import('./views/GachaEdit.vue'), props: true, meta: { title: 'ガチャの中身' } },
     { path: '/local/g/:id/run', component: () => import('./views/GachaRun.vue'), props: true, meta: { title: '回す' } },
     // ログインした配信者（サーバー）
-    { path: '/p', component: () => import('./views/account/ProjectList.vue'), meta: { title: 'プロジェクト', global: true } },
+    { path: '/p', component: () => import('./views/account/ProjectList.vue'), meta: { auth: true, title: 'プロジェクト', global: true } },
     // プロジェクトの 8 ページ（設計案 6 章）。旧い ?tab= は新しいページへ
-    { path: '/p/:pid(\\d+)', component: () => import('./views/project/Dashboard.vue'), props: num('pid'), meta: { title: 'ダッシュボード', project: true },
+    { path: '/p/:pid(\\d+)', component: () => import('./views/project/Dashboard.vue'), props: num('pid'), meta: { auth: true, title: 'ダッシュボード', project: true },
       beforeEnter: (to) => { const m: Record<string, string> = { sets: 'sets', targets: 'targets', history: 'history' }; if (to.query.tab === 'files') return '/files'; const t = m[String(to.query.tab ?? '')]; return t ? `/p/${to.params.pid}/${t}` : true } },
     // 景品ファイルは配信者全体の景品ライブラリ（2026-11-22）。前のプロジェクトの URL は全体へ
     { path: '/p/:pid(\\d+)/files', redirect: '/files' },
     { path: '/p/:pid(\\d+)/:section(sets|run|tags|targets|history|settings)', component: () => import('./views/project/ProjectSection.vue'),
-      props: (r) => ({ pid: Number(r.params.pid), section: r.params.section }), meta: { title: 'プロジェクト', project: true } },
-    { path: '/p/:pid/g/:sid', component: () => import('./views/account/SetEdit.vue'), props: nums('pid', 'sid'), meta: { title: 'ガチャの中身' } },
-    { path: '/p/:pid/g/:sid/run', component: () => import('./views/account/SetRun.vue'), props: nums('pid', 'sid'), meta: { title: '回す' } },
+      props: (r) => ({ pid: Number(r.params.pid), section: r.params.section }), meta: { auth: true, title: 'プロジェクト', project: true } },
+    { path: '/p/:pid/g/:sid', component: () => import('./views/account/SetEdit.vue'), props: nums('pid', 'sid'), meta: { auth: true, title: 'ガチャの中身' } },
+    { path: '/p/:pid/g/:sid/run', component: () => import('./views/account/SetRun.vue'), props: nums('pid', 'sid'), meta: { auth: true, title: '回す' } },
     // Discord は配信者全体の 1 ページ（2026-11-22）。古いプロジェクトの下の URL はそこへ
     // 設定（2026-11-25 利用者「セキュリティじゃなくて設定というタブを作って、その中に」）: アカウント・ログインのタブ
     { path: '/settings', redirect: '/settings/account' },
-    { path: '/settings/account', component: () => import('./views/account/AccountSettings.vue'), meta: { title: '設定', global: true } },
-    { path: '/settings/login', component: () => import('./views/account/Security.vue'), meta: { title: '設定', global: true } },
+    { path: '/settings/account', component: () => import('./views/account/AccountSettings.vue'), meta: { auth: true, title: '設定', global: true } },
+    { path: '/settings/login', component: () => import('./views/account/Security.vue'), meta: { auth: true, title: '設定', global: true } },
     // 外部ログインの連携から戻る所（/security?oauth=…）も含めて、前の URL はログインのタブへ
     { path: '/security', redirect: (to) => ({ path: '/settings/login', query: to.query }) },
-    { path: '/design', component: () => import('./views/account/Design.vue'), meta: { title: 'デザイン', global: true } },
-    { path: '/plan', component: () => import('./views/account/Plan.vue'), meta: { title: 'プラン', global: true } },
-    { path: '/discord', component: () => import('./views/account/DiscordSettings.vue'), meta: { title: 'Discord', global: true } },
+    { path: '/design', component: () => import('./views/account/Design.vue'), meta: { auth: true, title: 'デザイン', global: true } },
+    { path: '/plan', component: () => import('./views/account/Plan.vue'), meta: { auth: true, title: 'プラン', global: true } },
+    { path: '/discord', component: () => import('./views/account/DiscordSettings.vue'), meta: { auth: true, title: 'Discord', global: true } },
     { path: '/p/:pid/discord', redirect: '/discord' },
-    { path: '/discord/callback', component: () => import('./views/account/DiscordCallback.vue'), meta: { title: 'Discord', global: true } },
-    { path: '/p/:pid/t/:tid', component: () => import('./views/account/TargetDetail.vue'), props: nums('pid', 'tid'), meta: { title: '参加者' } },
-    { path: '/listeners', component: () => import('./views/people/People.vue'), meta: { title: 'メンバー', global: true } },
-    { path: '/listeners/:lid', component: () => import('./views/people/PersonDetail.vue'), props: num('lid'), meta: { title: 'メンバー', global: true } },
-    { path: '/files', component: () => import('./views/people/Library.vue'), meta: { title: '景品ファイル', global: true } },
+    { path: '/discord/callback', component: () => import('./views/account/DiscordCallback.vue'), meta: { auth: true, title: 'Discord', global: true } },
+    { path: '/p/:pid/t/:tid', component: () => import('./views/account/TargetDetail.vue'), props: nums('pid', 'tid'), meta: { auth: true, title: '参加者' } },
+    { path: '/listeners', component: () => import('./views/people/People.vue'), meta: { auth: true, title: 'メンバー', global: true } },
+    { path: '/listeners/:lid', component: () => import('./views/people/PersonDetail.vue'), props: num('lid'), meta: { auth: true, title: 'メンバー', global: true } },
+    { path: '/files', component: () => import('./views/people/Library.vue'), meta: { auth: true, title: '景品ファイル', global: true } },
     // 招待はサイト管理の中だけ（D5）
     { path: '/invites', redirect: '/admin/invites' },
-    { path: '/admin', component: () => import('./views/admin/SiteAdmin.vue'), meta: { title: 'ユーザー', global: true } },
-    { path: '/admin/invites', component: () => import('./views/admin/AdminInvites.vue'), meta: { title: '招待', global: true } },
-    { path: '/admin/discord', component: () => import('./views/admin/AdminDiscord.vue'), meta: { title: 'Discord', global: true } },
+    { path: '/admin', component: () => import('./views/admin/SiteAdmin.vue'), meta: { auth: true, title: 'ユーザー', global: true } },
+    { path: '/admin/invites', component: () => import('./views/admin/AdminInvites.vue'), meta: { auth: true, title: '招待', global: true } },
+    { path: '/admin/discord', component: () => import('./views/admin/AdminDiscord.vue'), meta: { auth: true, title: 'Discord', global: true } },
     { path: '/pp/:id(\\d+)', component: () => import('./views/PublicProject.vue'), props: (r) => ({ id: Number(r.params.id) }), meta: { title: '公開プロジェクト' } },
     { path: '/projects', component: () => import('./views/Explore.vue'), meta: { title: '公開中のプロジェクト' } },
     // 旧い URL
@@ -82,6 +84,13 @@ export const router = createRouter({
     { path: '/:rest(.*)*', redirect: '/' },
   ],
   scrollBehavior: (_to, _from, saved) => saved ?? { top: 0 },
+})
+
+// ログインが要るページ（meta.auth）: ログインしていなければログインのページへ。ログインの後は元のページに戻る
+router.beforeEach(async (to) => {
+  if (!to.meta.auth || isSite) return true
+  await sessionLoaded
+  return user.value ? true : loginTo(to.fullPath)
 })
 
 router.afterEach((to) => {
