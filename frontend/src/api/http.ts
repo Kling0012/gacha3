@@ -3,6 +3,7 @@
 import type { Bundle, Workspace } from '../domain/types.ts'
 import { chunkPlan, retryable, type Session } from '../domain/chunks.ts'
 import { retryAfterOf } from '../domain/rollRetry.ts'
+import { authFetch } from './authFetch.ts'
 import { tagsForServer } from '../domain/tags.ts'
 import {
   ApiError, type Api, type AuthUser, type DLPage, type DLTagColor, type FileItem, type GachaPrize, type GachaSet, type GachaSetPatch,
@@ -25,22 +26,13 @@ function message(status: number, body: unknown): string {
   return '処理できませんでした'
 }
 
-let refreshing: Promise<boolean> | null = null
-async function refresh(): Promise<boolean> {
-  refreshing ??= fetch('/api/auth/refresh', { method: 'POST', credentials: 'same-origin' }).then((r) => r.ok).catch(() => false).finally(() => { refreshing = null })
-  return refreshing
-}
-
-async function req<T>(method: string, path: string, body?: unknown, opts: { raw?: boolean; form?: FormData; blob?: Blob; retry?: boolean } = {}): Promise<T> {
+async function req<T>(method: string, path: string, body?: unknown, opts: { raw?: boolean; form?: FormData; blob?: Blob } = {}): Promise<T> {
   const init: RequestInit = { method, credentials: 'same-origin', headers: {} }
   if (opts.form) init.body = opts.form
   else if (opts.blob) { init.body = opts.blob; (init.headers as Record<string, string>)['Content-Type'] = 'application/octet-stream' }
   else if (body !== undefined) { init.body = JSON.stringify(body); (init.headers as Record<string, string>)['Content-Type'] = 'application/json' }
   let r: Response
-  try { r = await fetch(path, init) } catch { throw new ApiError(0, '通信できませんでした。電波の良い所でもう一度お試しください') }
-  if (r.status === 401 && opts.retry !== false && !path.startsWith('/api/auth/')) {
-    if (await refresh()) return req<T>(method, path, body, { ...opts, retry: false })
-  }
+  try { r = await authFetch(path, init) } catch { throw new ApiError(0, '通信できませんでした。電波の良い所でもう一度お試しください') }
   if (!r.ok) {
     let b: unknown = null
     try { b = await r.json() } catch { /* 本文なし */ }

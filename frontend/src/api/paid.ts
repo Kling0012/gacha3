@@ -1,13 +1,14 @@
 // 有料化・招待コード・メール確認の口（2026-11-24）。Api の型（モックと共通）とは別に置く。
 // どれも BILLING_ENABLED の設置だけで使う。features() が billing: false なら呼ばない。
 import { ApiError } from './types.ts'
+import { authFetch } from './authFetch.ts'
 
 async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
   const init: RequestInit = { method, credentials: 'same-origin', headers: {} }
   if (body instanceof FormData) init.body = body
   else if (body !== undefined) { init.body = JSON.stringify(body); (init.headers as Record<string, string>)['Content-Type'] = 'application/json' }
   let r: Response
-  try { r = await fetch(path, init) } catch { throw new ApiError(0, '通信できませんでした') }
+  try { r = await authFetch(path, init) } catch { throw new ApiError(0, '通信できませんでした') }
   if (!r.ok) {
     let d: unknown = null
     try { d = ((await r.json()) as { detail?: unknown }).detail } catch { /* 本文なし */ }
@@ -49,7 +50,7 @@ export const paid = {
   saveTheme: (tokens: import('../domain/theme.ts').ThemeTokens | null, project_id?: number) => call<ThemeState>('PUT', '/api/theme', { tokens, project_id: project_id ?? null }),
   designImages: () => call<{ items: DesignImage[]; max: number }>('GET', '/api/design-images'),
   uploadDesignImage: (f: File) => { const d = new FormData(); d.append('file', f); return call<DesignImage>('POST', '/api/design-images', d) },
-  deleteDesignImage: (id: number) => fetch(`/api/design-images/${id}`, { method: 'DELETE', credentials: 'same-origin' }),
+  deleteDesignImage: (id: number) => authFetch(`/api/design-images/${id}`, { method: 'DELETE', credentials: 'same-origin' }),
   indexDesign: () => call<{ link_id: number | null; theme: import('../domain/theme.ts').PageTheme }>('GET', '/api/me/index-design'),
   setIndexDesign: (link_id: number | null) => call<{ link_id: number | null; theme: import('../domain/theme.ts').PageTheme }>('PUT', '/api/me/index-design', { link_id }),
   subscription: () => call<BillingSub>('GET', '/api/billing/subscription'),

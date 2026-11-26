@@ -4,6 +4,7 @@ import { useRoute } from 'vue-router'
 import TabBar from './components/TabBar.vue'
 import StreamerNav from './components/StreamerNav.vue'
 import Toaster from './components/Toaster.vue'
+import AuthLost from './components/AuthLost.vue'
 import { sharedTop } from './domain/sharedNav.ts'
 
 const route = useRoute()
@@ -38,4 +39,5 @@ watch(() => route.fullPath, async () => {
   </div>
   <TabBar v-if="showTabs" />
   <Toaster :lift="showTabs || navTabs" />
+  <AuthLost />
 </template>
