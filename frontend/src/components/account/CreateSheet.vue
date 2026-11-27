@@ -72,7 +72,7 @@ async function make() {
       </fieldset>
       <div v-if="tab === 'preset'" class="presets" role="radiogroup" aria-label="プリセット">
         <label v-for="t in PRESETS" :key="t.id" class="preset" :class="{ on: preset === t.id }"><input v-model="preset" class="sr-only" type="radio" name="cs-preset" :value="t.id" />
-          <span class="title">{{ t.name }}</span><span class="sub num">{{ t.price }}</span><span class="sub num">景品 {{ t.prizes }}</span></label>
+          <span class="title">{{ t.label }}</span><span class="sub num">{{ t.price }}</span><span class="sub num">景品 {{ t.prizes }}</span></label>
       </div>
       <template v-if="tab === 'copy'">
         <label class="field">元のガチャを探す<input v-model="q" type="search" autocomplete="off" /></label>
