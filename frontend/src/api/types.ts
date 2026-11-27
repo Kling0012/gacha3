@@ -66,7 +66,8 @@ export interface GachaSet {
   show_rates: boolean // 受け取りページに排出率を出す（#109）
 }
 export type GachaSetPatch = Partial<Pick<GachaSet, 'name' | 'description' | 'draw_mode' | 'probability_mode' | 'pity_enabled' | 'pity_count' | 'pt_per_roll' | 'bundles' | 'comp_pt' | 'haipos_free_rolls' | 'pity_rules' | 'show_rates'>>
-export type PrizeCreate = { name?: string; weight: number; is_lose?: boolean; lose_message?: string | null; file_id?: number | null; tag_id?: number | null }
+export type PrizeCreate = { name?: string; weight: number; is_lose?: boolean; lose_message?: string | null; file_id?: number | null; tag_id?: number | null
+  /** ファイル無しの仮置きのまま作る（名前だけのテキストを作らない）。受け取りページでは名前と「準備中」 */ placeholder?: boolean }
 export type PrizePatch = Partial<PrizeCreate>
 
 // ---- 回す（仕様 3 章の本文。count・pt・haipos・comp）
