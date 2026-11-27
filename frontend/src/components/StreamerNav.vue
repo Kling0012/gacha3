@@ -10,6 +10,7 @@ import Icon from './Icon.vue'
 import AccountMenu from './AccountMenu.vue'
 import { api, type Project } from '../api/index.ts'
 import { sharedNav, type NavItem } from '../domain/sharedNav.ts'
+import { pickGroups } from '../domain/projectPick.ts'
 import { user } from '../store/session.ts'
 
 const props = defineProps<{ pid: number | null; tabs: boolean }>()
@@ -18,6 +19,8 @@ const router = useRouter()
 const projects = ref<Project[]>([])
 watch(() => props.pid, (v) => { if (v != null) api.myProjects().then((ps) => (projects.value = ps)).catch(() => {}) }, { immediate: true })
 const name = computed(() => projects.value.find((p) => p.id === props.pid)?.name ?? '')
+// 多いときは ピン留め → 最近使った 5 件 → ほか 40 件まで（#352）
+const groups = computed(() => pickGroups(projects.value, props.pid))
 
 const items = computed<NavItem[]>(() => {
   if (props.pid == null) return sharedNav(user.value?.site_role === 'super_admin')
@@ -42,7 +45,9 @@ const more = useSheet(sheet)
 async function openMore() { more.open(); await nextTick() }
 watch(() => route.fullPath, () => more.close())
 function switchProject(e: Event) {
-  router.push(`/p/${(e.target as HTMLSelectElement).value}`)
+  const el = e.target as HTMLSelectElement
+  if (el.value === 'all') { el.value = String(props.pid); router.push('/p'); return }
+  router.push(`/p/${el.value}`)
 }
 </script>
 
@@ -53,7 +58,11 @@ function switchProject(e: Event) {
       <RouterLink class="si to-list" to="/p"><Icon name="back" size="sm" />プロジェクト一覧</RouterLink>
       <label class="sr-only" for="pj-switch">プロジェクト</label>
       <select id="pj-switch" class="pj" :value="String(pid)" @change="switchProject">
-        <option v-for="p in projects" :key="p.id" :value="String(p.id)">{{ p.name }}</option>
+        <optgroup v-if="groups.pinned.length" label="ピン留め"><option v-for="p in groups.pinned" :key="p.id" :value="String(p.id)">{{ p.name }}</option></optgroup>
+        <optgroup v-if="groups.recent.length" label="最近使った"><option v-for="p in groups.recent" :key="p.id" :value="String(p.id)">{{ p.name }}</option></optgroup>
+        <optgroup v-if="groups.others.length && (groups.pinned.length || groups.recent.length)" label="ほか"><option v-for="p in groups.others" :key="p.id" :value="String(p.id)">{{ p.name }}</option></optgroup>
+        <template v-else><option v-for="p in groups.others" :key="p.id" :value="String(p.id)">{{ p.name }}</option></template>
+        <option v-if="groups.hidden" value="all">ほか {{ groups.hidden }} 件を一覧で表示</option>
       </select>
     </template>
     <template v-for="i in items" :key="i.to">
@@ -77,7 +86,11 @@ function switchProject(e: Event) {
     <div class="sheet-grab" v-on="more.grab"><span class="sheet-grip" aria-hidden="true" /><div class="sheet-head"><h2 id="more-h">{{ name || 'メニュー' }}</h2><button class="btn icon quiet" type="button" aria-label="閉じる" @click="more.close()"><Icon name="x" /></button></div></div>
     <label class="field">プロジェクト
       <select :value="String(pid)" @change="switchProject">
-        <option v-for="p in projects" :key="p.id" :value="String(p.id)">{{ p.name }}</option>
+        <optgroup v-if="groups.pinned.length" label="ピン留め"><option v-for="p in groups.pinned" :key="p.id" :value="String(p.id)">{{ p.name }}</option></optgroup>
+        <optgroup v-if="groups.recent.length" label="最近使った"><option v-for="p in groups.recent" :key="p.id" :value="String(p.id)">{{ p.name }}</option></optgroup>
+        <optgroup v-if="groups.others.length && (groups.pinned.length || groups.recent.length)" label="ほか"><option v-for="p in groups.others" :key="p.id" :value="String(p.id)">{{ p.name }}</option></optgroup>
+        <template v-else><option v-for="p in groups.others" :key="p.id" :value="String(p.id)">{{ p.name }}</option></template>
+        <option v-if="groups.hidden" value="all">ほか {{ groups.hidden }} 件を一覧で表示</option>
       </select>
     </label>
     <div class="list">

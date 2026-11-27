@@ -58,7 +58,7 @@ from app.services.gacha_engine import (
 from app.services.probability_service import calculate_prize_probabilities, validate_gacha_set_probability
 from app.services.pt import convert_pt_to_rolls, cost_for_rolls
 from app.services.gacha_engine import effective_bundles
-from app.services.project import is_project_owner
+from app.services.project import is_project_owner, touch_project_used
 from app.models.gacha import DeferredPityGrant, GachaDraw, GachaPityGrant, GachaSet, GachaSetStatus
 from app.models.target import Target
 from app.models.project import Project
@@ -260,6 +260,7 @@ async def list_gacha_sets(
             detail="この操作にはプロジェクトオーナー権限が必要です"
         )
 
+    await touch_project_used(db, project_id)
     gacha_sets = await get_project_gacha_sets(db, project_id, exclude_distributed=not include_distributed)
 
     items = [_build_set_response(gs) for gs in gacha_sets]
@@ -975,6 +976,7 @@ async def roll_gacha_for_target(
     project = await db.get(Project, project_id)
     if project is not None and project.watch_on and project.watch_code:
         background.add_task(watch.publish, project.watch_code, watch.payload(result, summarize_roll_results(result.get("results") or [])))
+    await touch_project_used(db, project_id)
 
     return _roll_out(result, detail)
 

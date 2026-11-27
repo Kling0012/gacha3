@@ -15,7 +15,7 @@ from app.services import roll_store
 from app.models.target import Target
 from app.models.user import User
 from app.routers.auth import get_current_user
-from app.services.project import is_project_owner
+from app.services.project import is_project_owner, touch_project_used
 from app.services.file_upload import in_library_of
 
 router = APIRouter()
@@ -26,6 +26,7 @@ async def dashboard(pid: int, tz_offset_min: int = Query(540, ge=-840, le=840), 
     """tz_offset_min: 「今日」を決める端末の時差（分、既定は日本）。"""
     if not await is_project_owner(db, user.id, pid):
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="この操作にはプロジェクトオーナー権限が必要です")
+    await touch_project_used(db, pid)
     sets = dict((await db.execute(select(GachaSet.status, func.count(GachaSet.id)).where(GachaSet.project_id == pid).group_by(GachaSet.status))).all())
     tz = timezone(timedelta(minutes=tz_offset_min))
     start = datetime.now(tz).replace(hour=0, minute=0, second=0, microsecond=0).astimezone(timezone.utc)

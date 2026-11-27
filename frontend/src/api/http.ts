@@ -215,10 +215,14 @@ export const http: Api = {
 
   // プロジェクト
   async myProjects() { const r = await get<{ projects: Project[] }>('/api/projects/user/my-projects'); return r.projects },
+  myProjectsPage: (q) => get(`/api/projects/user/my-projects${qs(q)}`),
+  async archiveProject(pid) { await post(`/api/projects/${pid}/archive`) },
+  async unarchiveProject(pid) { await post(`/api/projects/${pid}/unarchive`) },
   async createProject(body) { const p = await post<Json>('/api/projects', body); return { ...(p as unknown as Project), file_count: 0 } },
   async getProject(pid) {
     const p = await get<Json>(`/api/projects/${pid}`)
-    const row = (await http.myProjects()).find((x) => x.id === pid)
+    // 景品ライブラリの数は配信者の物でどの行も同じなので、1 行だけ読む（#352、全件を取りに行かない）
+    const row = (await http.myProjectsPage({ page_size: 1 })).projects[0]
     return { ...(p as unknown as Project), file_count: row?.file_count ?? 0 }
   },
   async updateProject(pid, body) { const p = await patch<Json>(`/api/projects/${pid}`, body); return { ...(p as unknown as Project), file_count: 0 } },

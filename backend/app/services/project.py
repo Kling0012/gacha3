@@ -3,13 +3,13 @@ Project service for project management operations.
 Simplified version: Owner-based access control.
 """
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select, func, or_
+from sqlalchemy import select, func, or_, update
 from sqlalchemy.orm import selectinload
 from typing import Optional, List
 from fastapi import HTTPException, status
 from pathlib import Path
 import hashlib
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from app.services import roll_store
 
 from app.models.project import Project, ProjectStatus
@@ -555,6 +555,95 @@ async def archive_project(
     return project
 
 
+async def unarchive_project(
+    db: AsyncSession,
+    project_id: int,
+    user_id: int
+) -> Project:
+    """アーカイブから戻す（#352）。記録・受け取りリンクはアーカイブ中も変わらない。"""
+    project = await verify_project_access(db, user_id, project_id)
+
+    project.status = ProjectStatus.ACTIVE.value
+    await db.commit()
+    await db.refresh(project)
+
+    return project
+
+
+TOUCH_EVERY = timedelta(minutes=1)
+
+
+async def touch_project_used(db: AsyncSession, project_id: int) -> None:
+    """持ち主がプロジェクトを使った時刻を残す（#352）。1 分以内なら書かない。updated_at は変えない。"""
+    now = datetime.now(timezone.utc)
+    r = await db.execute(
+        update(Project)
+        .where(Project.id == project_id,
+               or_(Project.last_used_at.is_(None), Project.last_used_at < now - TOUCH_EVERY))
+        .values(last_used_at=now, updated_at=Project.updated_at)
+        .execution_options(synchronize_session=False)
+    )
+    if r.rowcount:
+        await db.commit()
+
+
+MY_SORTS = ("used", "created", "name")
+
+
+async def list_my_projects(
+    db: AsyncSession,
+    user_id: int,
+    *,
+    q: Optional[str] = None,
+    status_filter: Optional[str] = None,
+    sort: Optional[str] = None,
+    page: Optional[int] = None,
+    page_size: Optional[int] = None,
+) -> tuple[List[Project], int]:
+    """自分のプロジェクトの一覧（#352）。引数がすべて無ければ今と同じ（全件・作った順の新しい順）。
+    sort を指定したときはピン留めを先に。q はプロジェクト名・説明で探す（自分の一覧なので配信者は自分だけ）。"""
+    cond = [Project.created_by == user_id]
+    if status_filter in ("active", "archived"):
+        cond.append(Project.status == status_filter)
+    if q and q.strip():
+        like = f"%{q.strip()}%"
+        cond.append(or_(Project.name.ilike(like), Project.description.ilike(like)))
+    total = int(await db.scalar(select(func.count(Project.id)).where(*cond)) or 0)
+    stmt = select(Project).where(*cond)
+    if sort in MY_SORTS:
+        order = [Project.pinned.desc()]
+        if sort == "used":
+            # まだ使っていない物は後ろ。同じなら新しく作った順
+            order += [Project.last_used_at.is_(None), Project.last_used_at.desc(), Project.created_at.desc()]
+        elif sort == "created":
+            order += [Project.created_at.desc()]
+        else:
+            order += [func.lower(Project.name).asc()]
+        stmt = stmt.order_by(*order, Project.id.desc())
+    else:
+        stmt = stmt.order_by(Project.created_at.desc())
+    if page_size:
+        stmt = stmt.offset(((page or 1) - 1) * page_size).limit(page_size)
+    return list((await db.scalars(stmt)).all()), total
+
+
+async def project_counts(db: AsyncSession, user_id: int, project_ids: List[int]) -> dict:
+    """一覧の件数をまとめて取る（#352、1 件ずつ数えない）。景品ライブラリは配信者の物なので全部同じ数。"""
+    if not project_ids:
+        return {}
+    tc = dict((await db.execute(
+        select(Target.project_id, func.count(Target.id))
+        .where(Target.project_id.in_(project_ids), Target.is_archived == False)  # noqa: E712
+        .group_by(Target.project_id))).all())
+    gc = dict((await db.execute(
+        select(GachaSet.project_id, func.count(GachaSet.id))
+        .where(GachaSet.project_id.in_(project_ids))
+        .group_by(GachaSet.project_id))).all())
+    fc = int(await db.scalar(select(func.count(File.id)).where(File.owner_id == user_id)) or 0)
+    return {pid: {"target_count": int(tc.get(pid, 0)), "gacha_set_count": int(gc.get(pid, 0)), "file_count": fc}
+            for pid in project_ids}
+
+
 async def update_project(
     db: AsyncSession,
     project_id: int,
@@ -563,7 +652,8 @@ async def update_project(
     description: Optional[str] = None,
     is_public: Optional[bool] = None,
     password: Optional[str] = None,
-    allow_search: Optional[bool] = None
+    allow_search: Optional[bool] = None,
+    pinned: Optional[bool] = None
 ) -> Project:
     """Update project settings."""
     project = await verify_project_access(db, user_id, project_id)
@@ -578,6 +668,8 @@ async def update_project(
         project.password = hashlib.sha256(password.encode()).hexdigest() if password else None
     if allow_search is not None:
         project.allow_search = allow_search
+    if pinned is not None:
+        project.pinned = pinned
 
     await db.commit()
     await db.refresh(project)

@@ -30,6 +30,7 @@ class ProjectUpdate(BaseModel):
     is_public: Optional[bool] = None
     password: Optional[str] = None
     allow_search: Optional[bool] = None
+    pinned: Optional[bool] = None
 
 
 class ProjectResponse(ProjectBase):
@@ -44,6 +45,8 @@ class ProjectResponse(ProjectBase):
     target_count: int = 0  # Active targets
     gacha_set_count: int = 0
     is_owner: bool = False
+    pinned: bool = False
+    last_used_at: Optional[datetime] = None
 
     class Config:
         from_attributes = True

@@ -19,7 +19,7 @@ interface LocalReceive { listener_local_id: string; opened_at: string | null; pr
 interface DB {
   v: 2; seq: number; session: number | null
   users: { id: number; email: string; password: string; username: string | null; pt_yen_rate?: number | null }[]
-  projects: { id: number; owner: number; name: string; description: string | null; status: string; created_at: string }[]
+  projects: { id: number; owner: number; name: string; description: string | null; status: string; created_at: string; pinned?: boolean; last_used_at?: string | null }[]
   files: FileItem[]; tags: PrizeTag[]; sets: DBSet[]; prizes: GachaPrize[]; targets: DBTarget[]; draws: DBDraw[]
   resets: { email: string; code: string; tries: number }[]
   invites: { token: string; email: string | null; expires_at: string; used: boolean }[]
@@ -76,7 +76,7 @@ function targetOf(pid: number, tid: number) {
 
 // ---- 応答の形を作る
 function projectOut(p: DB['projects'][number]): Project {
-  return { id: p.id, name: p.name, description: p.description, status: p.status, created_at: p.created_at,
+  return { id: p.id, name: p.name, description: p.description, status: p.status, created_at: p.created_at, pinned: !!p.pinned, last_used_at: p.last_used_at ?? null,
     target_count: db.targets.filter((t) => t.project_id === p.id && !t.is_archived).length,
     file_count: db.files.filter((f) => f.project_id === p.id).length,
     gacha_set_count: db.sets.filter((s) => s.project_id === p.id).length }
@@ -354,6 +354,23 @@ export const api: Api = {
 
   // ---- プロジェクト
   async myProjects() { await wait(); const u = me(); return db.projects.filter((p) => p.owner === u.id).map(projectOut) },
+  async myProjectsPage(q) {
+    await wait()
+    const u = me()
+    const mine = db.projects.filter((p) => p.owner === u.id)
+    const k = (q.q ?? '').trim().toLowerCase()
+    let rows = mine.filter((p) => (!q.status || q.status === 'all' || p.status === q.status) && (!k || p.name.toLowerCase().includes(k)))
+    if (q.sort) {
+      const t = (s?: string | null) => (s ? Date.parse(s) : 0)
+      rows = [...rows].sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned)
+        || (q.sort === 'name' ? a.name.localeCompare(b.name, 'ja') : q.sort === 'used' ? (t(b.last_used_at) - t(a.last_used_at)) || (t(b.created_at) - t(a.created_at)) : t(b.created_at) - t(a.created_at)))
+    }
+    const total = rows.length
+    if (q.page_size) rows = rows.slice(((q.page ?? 1) - 1) * q.page_size, (q.page ?? 1) * q.page_size)
+    return { projects: rows.map(projectOut), total, status_counts: { active: mine.filter((p) => p.status === 'active').length, archived: mine.filter((p) => p.status === 'archived').length } }
+  },
+  async archiveProject(pid) { await wait(); owned(pid).status = 'archived'; save() },
+  async unarchiveProject(pid) { await wait(); owned(pid).status = 'active'; save() },
   async createProject({ name, description }) {
     await wait()
     const u = me()
@@ -371,6 +388,7 @@ export const api: Api = {
     const p = owned(pid)
     if (body.name != null) { if (!body.name.trim()) throw new ApiError(422, '名前を入れてください'); p.name = body.name.trim() }
     if (body.description !== undefined) p.description = body.description
+    if (body.pinned !== undefined) p.pinned = body.pinned
     save(); return projectOut(p)
   },
   async deleteProject(pid) {
