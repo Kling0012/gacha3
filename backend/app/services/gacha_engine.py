@@ -243,7 +243,7 @@ async def copy_gacha_set(
     # Create new set
     new_set = GachaSet(
         project_id=source_set.project_id,
-        name=new_name or f"{source_set.name} (コピー)",
+        name=new_name or f"{source_set.name} のコピー",
         description=source_set.description,
         draw_mode=draw_mode or source_set.draw_mode,
         probability_mode=source_set.probability_mode,
