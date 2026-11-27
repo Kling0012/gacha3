@@ -215,6 +215,7 @@ from app.routers import auth, projects, files, gacha, download, targets, tags, a
 from app.routers.auth import get_current_super_admin
 
 app.include_router(auth.router, prefix="/api/auth", tags=["auth"])
+app.include_router(projects.history_router, prefix="/api", tags=["projects"])
 app.include_router(projects.router, prefix="/api/projects", tags=["projects"])
 app.include_router(files.router, prefix="/api", tags=["files"])
 app.include_router(gacha.router, prefix="/api", tags=["gacha"])
