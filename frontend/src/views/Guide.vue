@@ -209,7 +209,7 @@ const is = <K extends string>(b: Block, k: K): b is Extract<Block, Record<K, unk
 .todo li :deep(svg) { flex: none; color: var(--color-primary-text); transform: translateY(2px); }
 .ch strong { font-weight: 800; }
 .tips { padding: var(--space-4) var(--space-6); border-radius: var(--radius-lg); background: var(--hm-band); box-shadow: inset 3px 0 0 var(--color-primary); }
-.tips h4 { display: flex; align-items: center; gap: var(--space-2); font-size: var(--text-sm); font-weight: 700; margin-bottom: var(--space-2); }
+.tips h4 { display: flex; align-items: center; gap: var(--space-2); font-size: var(--text-sm); font-weight: 700; margin: 0 0 var(--space-2); }
 .tips .bul { font-size: var(--text-sm); }
 
 .fig { display: block; }
