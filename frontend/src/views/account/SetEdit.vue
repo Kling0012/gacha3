@@ -12,6 +12,7 @@ import FilePicker from '../../components/account/FilePicker.vue'
 import LoadError from '../../components/account/LoadError.vue'
 import MenuImage from '../../components/account/MenuImage.vue'
 import { allFiles } from '../../domain/files.ts'
+import { canAddPrizes, usedFileIds } from '../../domain/prizeImport.ts'
 import { useWide } from '../../composables/wide.ts'
 import { api, type FileItem, type GachaPrize, type GachaSet, type GachaSetPatch, type PrizeTag, type ServerPityRule } from '../../api/index.ts'
 import { bundleProblem } from '../../domain/pt.ts'
@@ -138,6 +139,27 @@ async function addMany(names: string[]) {
     }
     toast(`${done} 件を追加しました`)
   } catch (e) { addErr.value = `${done} 件まで追加しました。${errText(e, '残りを追加できませんでした')}` } finally { pasting.value = false; await reload() }
+}
+// 景品管理のファイルをまとめて取り込む（2026-11-27 案 A）。レアリティは取り込みの欄で選んだ物
+const used = computed(() => usedFileIds(g.value?.prizes ?? []))
+const canAdd = computed(() => (g.value ? canAddPrizes(g.value) : false))
+async function addFiles(fs: FileItem[]) {
+  addErr.value = ''
+  const lose = newTag.value === LOSE
+  const tag_id = lose || !newTag.value ? null : Number(newTag.value)
+  let done = 0
+  const failed: string[] = []
+  pasting.value = true
+  try {
+    for (const f of fs) {
+      remember(f)
+      try { await api.addPrize(props.pid, props.sid, { name: undefined, weight: newWeight(newTag.value), is_lose: false, tag_id, file_id: f.id, lose_message: null }); done++ } catch (e) { failed.push(`${f.original_name}: ${errText(e, '追加できませんでした')}`) }
+    }
+  } finally { pasting.value = false }
+  picking.value = null
+  await reload()
+  if (done) toast(`${done} 件を追加しました`)
+  if (failed.length) addErr.value = failed.join(' / ')
 }
 async function addPrize(f?: FileItem) {
   addErr.value = ''
@@ -407,7 +429,11 @@ async function del() {
               <button v-if="p.file_id" class="btn quiet danger" type="button" @click="attach(p, null)">ファイルを外す</button>
             </li>
           </template>
-          <li>
+          <li v-if="!canAdd" class="locked item">
+            <span class="grow small muted">回したガチャには景品を追加できません</span>
+            <button class="btn" type="button" @click="copy"><Icon name="copy" size="sm" />複製して追加</button>
+          </li>
+          <li v-else>
             <form class="prize add" novalidate @submit.prevent="addPrize()">
               <div class="line">
                 <select v-model="newTag" class="tag" aria-label="追加する景品のレアリティ" :style="{ '--c': tagMap.get(Number(newTag))?.color ?? undefined }">
@@ -423,12 +449,15 @@ async function del() {
             </form>
             <PasteRows :existing="(g?.prizes ?? []).map((p) => p.name)" :busy="pasting" @add="addMany" />
           </li>
-          <li v-if="picking === 'new'" id="pk-new" class="pick-row">
-            <FilePicker :pid="pid" label="追加する景品のファイル" @pick="addPrize($event)" />
+          <li v-if="canAdd && picking === 'new'" id="pk-new" class="pick-row">
+            <label v-if="sortedTags.length" class="field imp-tag">レアリティ<select v-model="newTag">
+              <option v-for="t in sortedTags" :key="t.id" :value="String(t.id)">{{ t.name }}</option>
+            </select></label>
+            <FilePicker :pid="pid" label="追加する景品のファイル" multiple :exclude="used" @pick="addPrize($event)" @pick-many="addFiles" />
           </li>
         </ul>
         <p id="add-err" class="err" role="alert"><template v-if="addErr"><Icon name="alert" size="sm" />{{ addErr }}</template></p>
-        <footer v-if="wide" class="statusbar num" aria-label="ガチャの状態">
+        <footer v-if="wide" class="statusbar num" :class="{ still: picking != null }" aria-label="ガチャの状態">
           <span>景品 {{ num(g.prizes.length) }}</span><span>重みの合計 {{ num(weightSum) }}</span>
           <span :class="{ warn: outCount }">在庫切れ {{ num(outCount) }}</span><span v-if="g.pt_per_roll != null">1回 {{ num(g.pt_per_roll) }}pt</span>
         </footer>
@@ -629,6 +658,10 @@ async function del() {
 .fname { overflow: hidden; text-overflow: ellipsis; }
 .pick-row { display: grid; gap: var(--space-2); padding: var(--space-3); background: var(--color-muted); }
 .rate-in { width: 104px; }
+.locked { gap: var(--space-3); flex-wrap: wrap; }
+.imp-tag { max-width: 240px; }
+/* 取り込みの一覧を開いている間は下に張り付けない（一覧に重なるため） */
+.statusbar.still { position: static; }
 .rate-in input, .stock input { min-height: 40px; }
 .stock { width: 120px; flex: none; }
 .add { background: var(--color-muted); }
