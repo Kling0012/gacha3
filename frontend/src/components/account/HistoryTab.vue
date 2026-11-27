@@ -128,15 +128,9 @@ const csv = (kind: 'listener' | 'rows') => downloadText(`${props.projectName}-${
         <fieldset class="field period"><legend>期間</legend>
           <span class="dates"><input v-model="from" type="date" aria-label="開始日" /><span aria-hidden="true">〜</span><input v-model="to" type="date" aria-label="終了日" /></span>
         </fieldset>
-<<<<<<< HEAD
-        <label v-if="tags.length" class="field">レアリティ<select v-model="tagMin"><option value="">全部</option><option v-for="n in tagNames" :key="n" :value="n">{{ n }} 以上</option></select></label>
-        <label class="field">引き方<select v-model="mode"><option value="">全部</option><option value="repeatable">重複あり</option><option value="exhaustible_target">1 人ごとに引切</option><option value="exhaustible_set">全体で引切</option></select></label>
-        <label class="field">メンバー<input v-model="who" type="search" autocomplete="off" /></label>
-=======
-        <label v-if="tags.length" class="field">レアリティ<select v-model="tagMin"><option value="">すべて</option><option v-for="t in sortedTags" :key="t.id" :value="t.id">{{ t.name }} 以上</option></select></label>
+        <label v-if="tags.length" class="field">レアリティ<select v-model="tagMin"><option value="">すべて</option><option v-for="n in tagNames" :key="n" :value="n">{{ n }} 以上</option></select></label>
         <label class="field">引き方<select v-model="mode"><option value="">すべて</option><option value="repeatable">重複あり</option><option value="exhaustible_target">1 人ごとに引切</option><option value="exhaustible_set">全体で引切</option></select></label>
         <label class="field">参加者<input v-model="who" type="search" autocomplete="off" /></label>
->>>>>>> d9e0f1a (画面の文と見せ方をそろえる: 見出しの帯の形・主な操作の位置・PC の左端と幅・節の見出しを統一し、ダッシュボードに「対応が必要」を出す。文は短く改まった語に)
       </div>
       <div class="row">
         <label class="check"><input v-model="noLose" type="checkbox" />ハズレを除く</label>
