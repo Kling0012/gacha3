@@ -5,8 +5,13 @@ import { DEFAULT_TAGS, fromTemplate, TEMPLATES, type TemplateId } from './templa
 import { LOSE_TAG_ID } from './tags.ts'
 
 export type PresetId = Exclude<TemplateId, 'blank'>
-export const PRESETS = TEMPLATES.filter((t): t is (typeof TEMPLATES)[number] & { id: PresetId } => t.id !== 'blank')
-  .map((t) => ({ ...t, prizes: fromTemplate(t.id).prizes.length }))
+/** 一覧に出す値は雛形の中身から作る（名前はガチャの名前、値段は実際の pt） */
+export const PRESETS = TEMPLATES.filter((t): t is (typeof TEMPLATES)[number] & { id: PresetId } => t.id !== 'blank').map((t) => {
+  const g = fromTemplate(t.id)
+  const b = g.pt.bundles[0]
+  const price = g.pt.pt_per_roll == null ? '' : `1回 ${g.pt.pt_per_roll.toLocaleString('ja-JP')}pt${b ? `・${b.rolls}連 ${b.pt.toLocaleString('ja-JP')}pt` : ''}`
+  return { id: t.id, label: t.name, name: g.name, price, prizes: g.prizes.length }
+})
 
 /** サーバーの重みは整数。端末の雛形の重み（17.5 など）を 10 倍して丸める。比率は変わらない */
 export const WEIGHT_SCALE = 10

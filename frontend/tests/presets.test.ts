@@ -5,6 +5,7 @@ import { createFromPreset, PRESETS, presetPlan, rulesFor } from '../src/domain/p
 test('プリセット: 端末の雛形と同じ 4 つ（空のガチャは「新しく作る」）', () => {
   assert.deepEqual(PRESETS.map((p) => p.id), ['yami', 'digital', 'real', 'role'])
   assert.ok(PRESETS.every((p) => p.prizes > 0))
+  assert.deepEqual(PRESETS.map((p) => [p.name, p.price]), [['闇ガチャ', '1回 10pt'], ['デジタルガチャ', '1回 300pt'], ['リアグガチャ', '1回 500pt'], ['役職ガチャ', '1回 100pt']])
 })
 
 test('プリセット: 無いレアリティだけ作り、ある物は名前で使う', () => {
