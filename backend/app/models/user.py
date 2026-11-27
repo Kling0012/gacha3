@@ -39,6 +39,8 @@ class User(Base):
     index_design_link_id = Column(Integer, nullable=True)  # /me の索引をどの受け取りページのデザインに合わせるか
     password_disabled = Column(Boolean, nullable=False, default=False, server_default="0")
     terms_agreed_at = Column(DateTime(timezone=True), nullable=True)  # 利用規約・プライバシーポリシーに同意した時刻（登録の時、外部ログインの作成も #306 から）。NULL = 記録なし（前からいる人・#306 より前の外部ログイン）
+    # 画面の上の案内（初回ガイド）の進み具合（#350）。NULL = 記録なし＝案内の申し出を出さない（前からいる人）
+    ui_tour = Column(JSON, nullable=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     updated_at = Column(DateTime(timezone=True), onupdate=func.now())
 

@@ -3,7 +3,7 @@ User-related Pydantic schemas.
 """
 from datetime import datetime
 from typing import Optional
-from pydantic import BaseModel, EmailStr, Field
+from pydantic import BaseModel, EmailStr, Field, field_validator
 
 
 
@@ -34,7 +34,14 @@ class UserResponse(UserBase):
     total_upload_bytes: Optional[int] = None  # 集計値（モデルにはないが管理画面向けに付与）
     email_verified_at: Optional[datetime] = None
     last_mode: Optional[str] = None  # streamer | viewer（最後に使った方、NULL は配信者）
+    ui_tour: Optional[dict] = None  # 画面の上の案内の進み具合（#350）。NULL は既定値で返す
     created_at: datetime
+
+    @field_validator("ui_tour", mode="before")
+    @classmethod
+    def _tour_default(cls, v):
+        from app.schemas.ui_tour import default_tour
+        return default_tour() if v is None else v
 
     class Config:
         from_attributes = True
