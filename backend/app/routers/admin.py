@@ -218,6 +218,8 @@ async def delete_user(
             await db.execute(sa_delete(GachaDrawItem).where(GachaDrawItem.gacha_set_id.in_(gacha_set_ids)))
             await db.execute(sa_delete(GachaDraw).where(GachaDraw.gacha_set_id.in_(gacha_set_ids)))
             await db.execute(sa_delete(GachaPrize).where(GachaPrize.gacha_set_id.in_(gacha_set_ids)))
+            # レアリティはガチャごと（2026-11-27）でガチャを指すので、ガチャより先に消す
+            await db.execute(sa_delete(PrizeTag).where(PrizeTag.project_id.in_(project_ids)))
             await db.execute(sa_delete(GachaSet).where(GachaSet.id.in_(gacha_set_ids)))
 
         await db.execute(sa_delete(Distribution).where(Distribution.project_id.in_(project_ids)))

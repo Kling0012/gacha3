@@ -194,3 +194,32 @@ async def test_import_old_export_without_gacha_id_gives_each_set_all_tags(client
     # 書き出し直すと、各レアリティにガチャの印が付く
     out = (await client.get(f"/api/projects/{pid}/export", headers=h)).json()
     assert sorted(t["gacha_id"] for t in out["tags"]) == sorted([str(sets["A"]["id"])] * 2 + [str(sets["B"]["id"])] * 2)
+
+
+async def test_delete_set_and_project_with_foreign_keys(client, test_user_token, db_session):
+    """レアリティはガチャを指すので、ガチャ・プロジェクトを消す時はレアリティを先に消す（Postgres と同じく外部キーを効かせて確かめる）"""
+    from sqlalchemy import text
+    await db_session.execute(text("PRAGMA foreign_keys=ON"))
+    h = H(test_user_token)
+    pid = (await client.post("/api/projects", json={"name": "P"}, headers=h)).json()["id"]
+    a = await _set(client, h, pid, "A", tags=[{"name": "SSR", "sort_order": 1}, {"name": "N", "sort_order": 0}])
+    b = await _set(client, h, pid, "B")
+    ta = await _tags(client, h, pid, a)
+    await client.post(f"/api/projects/{pid}/gacha-sets/{a}/prizes", json={"name": "x", "weight": 1, "tag_id": ta["SSR"]["id"]}, headers=h)
+    c = (await client.post(f"/api/projects/{pid}/gacha-sets/{a}/copy", json={"name": "C"}, headers=h)).json()["id"]
+    assert (await client.delete(f"/api/projects/{pid}/gacha-sets/{c}", headers=h)).status_code == 204
+    assert (await client.delete(f"/api/projects/{pid}", headers=h)).status_code in (200, 204)
+    assert (await db_session.execute(text("SELECT count(*) FROM prize_tags WHERE project_id = :p"), {"p": pid})).scalar_one() == 0
+    assert (await db_session.execute(text("SELECT count(*) FROM gacha_sets WHERE id IN (:a, :b)"), {"a": a, "b": b})).scalar_one() == 0
+
+
+async def test_admin_delete_user_with_per_set_tags(client, test_user_token, test_user, super_admin_token, db_session):
+    from sqlalchemy import text
+    await db_session.execute(text("PRAGMA foreign_keys=ON"))
+    h = H(test_user_token)
+    pid = (await client.post("/api/projects", json={"name": "P"}, headers=h)).json()["id"]
+    await _set(client, h, pid, "A", tags=[{"name": "SSR", "sort_order": 1}])
+    await _set(client, h, pid, "B")
+    r = await client.delete(f"/api/auth/admin/users/{test_user.id}", headers=H(super_admin_token))
+    assert r.status_code == 200, r.text
+    assert (await db_session.execute(text("SELECT count(*) FROM prize_tags WHERE project_id = :p"), {"p": pid})).scalar_one() == 0
