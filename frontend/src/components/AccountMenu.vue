@@ -1,6 +1,6 @@
 <script setup lang="ts">
 // アカウントのメニュー（D4）: メール・ログアウト・受け取る人に切り替え・サイト管理（サイト管理者だけ）。
-import { onBeforeUnmount, ref } from 'vue'
+import { onBeforeUnmount, ref, useId } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import Icon from './Icon.vue'
 import { api } from '../api/index.ts'
@@ -13,6 +13,8 @@ import { computed } from 'vue'
 
 defineProps<{ wide?: boolean }>()
 const open = ref(false)
+// 同じ画面に 2 つ置かれる（見出しと左のメニュー、左のメニューと「その他」）ので id を重ねない
+const menuId = useId()
 const root = ref<HTMLElement>()
 const router = useRouter()
 const route = useRoute()
@@ -36,10 +38,10 @@ async function logout() {
 
 <template>
   <div v-if="user" ref="root" class="acct" :class="{ wide }" @keydown="onKey">
-    <button class="btn quiet acct-btn" type="button" aria-haspopup="true" :aria-expanded="open" aria-controls="acct-menu" @click.stop="open = !open">
+    <button class="btn quiet acct-btn" type="button" aria-haspopup="true" :aria-expanded="open" :aria-controls="menuId" @click.stop="open = !open">
       <Icon name="user" size="sm" /><span class="nm">{{ user.username || user.email }}</span>
     </button>
-    <div v-if="open" id="acct-menu" class="acct-menu" role="group" aria-label="アカウント">
+    <div v-if="open" :id="menuId" class="acct-menu" role="group" aria-label="アカウント">
       <p class="small muted mail">{{ user.email }}</p>
       <RouterLink v-if="!viewer" class="mi" to="/p" @click="open = false"><Icon name="box" size="sm" />プロジェクト</RouterLink>
       <RouterLink class="mi" to="/me" @click="open = false"><Icon name="gift" size="sm" />受け取った景品</RouterLink>
@@ -63,8 +65,10 @@ async function logout() {
 .acct-btn { max-width: 200px; }
 .wide .acct-btn { max-width: none; width: 100%; justify-content: flex-start; }
 .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.acct-menu { position: absolute; right: 0; top: calc(100% + 4px); z-index: var(--z-toast); display: grid; min-width: 240px; padding: var(--space-1); background: var(--color-card); border: 1px solid var(--color-border); border-radius: var(--radius-lg); box-shadow: var(--shadow-sheet); }
-.wide .acct-menu { left: 0; right: auto; top: auto; bottom: calc(100% + 4px); }
+/* 縦に収まらない時（スマホの横など）は中でスクロールし、下の項目まで押せる（2026-11-27） */
+.acct-menu { position: absolute; right: 0; top: calc(100% + 4px); z-index: var(--z-toast); display: grid; min-width: 240px; max-height: calc(100dvh - 96px); overflow-y: auto; overscroll-behavior: contain; padding: var(--space-1); background: var(--color-card); border: 1px solid var(--color-border); border-radius: var(--radius-lg); box-shadow: var(--shadow-sheet); }
+/* 左のメニューの幅に合わせる（240px で右が切れていた） */
+.wide .acct-menu { left: 0; right: 0; min-width: 0; top: auto; bottom: calc(100% + 4px); }
 .mail { padding: var(--space-2) var(--space-3); overflow-wrap: anywhere; }
 .mi { display: flex; align-items: center; gap: var(--space-2); min-height: 44px; padding: 0 var(--space-3); border: 0; border-radius: var(--radius-md); background: none; color: var(--color-foreground); font: inherit; font-weight: 600; text-align: left; text-decoration: none; cursor: pointer; }
 .mi:focus-visible { background: var(--color-muted); }

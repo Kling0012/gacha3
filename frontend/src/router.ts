@@ -6,6 +6,8 @@ import { features, featuresLoaded } from './store/features.ts'
 import { signedInHome } from './domain/mode.ts'
 import { loginTo } from './domain/auth.ts'
 import { isSite } from './site/flag.ts'
+import { isStaleChunk, reloadOnce } from './domain/staleChunk.ts'
+import { toast } from './toast.ts'
 
 const num = (k: string) => (r: { params: Record<string, string | string[]> }) => ({ [k]: Number(r.params[k]) })
 const nums = (...ks: string[]) => (r: { params: Record<string, string | string[]> }) => Object.fromEntries(ks.map((k) => [k, Number(r.params[k])]))
@@ -93,6 +95,13 @@ router.beforeEach(async (to) => {
   if (!to.meta.auth || isSite) return true
   await sessionLoaded
   return user.value ? true : loginTo(to.fullPath)
+})
+
+// 配備で古い版の JS が消えた後の移動（2026-11-27）: 移動先を新しい版で読み直す。読み直しても読めなければ知らせる
+router.onError((err, to) => {
+  if (!isStaleChunk(err)) return
+  if (reloadOnce(sessionStorage, to.fullPath, Date.now())) location.assign(to.fullPath)
+  else toast('ページを読み込めませんでした。再読み込みしてください')
 })
 
 router.afterEach((to) => {
