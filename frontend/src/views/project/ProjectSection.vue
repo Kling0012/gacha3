@@ -25,6 +25,15 @@ watch(() => props.pid, async () => {
   try { project.value = await api.getProject(props.pid); newName.value = project.value.name } catch (e) { loadErr.value = e }
 }, { immediate: true })
 
+// アーカイブ（#352）: 一覧の「開催中」から外すだけ。回す・記録・受け取りリンクはそのまま。すぐ戻せるので確認は挟まない
+async function setArchived(v: boolean) {
+  busy.value = true
+  try {
+    if (v) await api.archiveProject(props.pid); else await api.unarchiveProject(props.pid)
+    if (project.value) project.value.status = v ? 'archived' : 'active'
+    toast(v ? 'アーカイブしました' : 'アーカイブから戻しました', v ? { label: '元に戻す', run: () => void setArchived(false) } : undefined)
+  } catch (e) { error.value = errText(e, '変更できませんでした') } finally { busy.value = false }
+}
 // ---- ガチャ実行: 前に回したガチャがあればそこへ、無ければ有効なガチャを選ぶ
 // 企画を終える（D9）: まだのガチャを全部終える。回せなくなるだけで受け取りリンクはそのまま
 async function finishAll() {
@@ -131,6 +140,8 @@ async function del() {
           <h2 id="end-h">終了と削除</h2>
           <div class="row">
             <button class="btn" type="button" :disabled="busy" @click="finishAll">企画を終了</button>
+            <button v-if="project.status === 'archived'" class="btn" type="button" :disabled="busy" @click="setArchived(false)"><Icon name="archive" size="sm" />アーカイブから戻す</button>
+            <button v-else class="btn" type="button" :disabled="busy" @click="setArchived(true)"><Icon name="archive" size="sm" />アーカイブ</button>
             <button class="btn danger" type="button" @click="del"><Icon name="trash" size="sm" />このプロジェクトを削除</button>
           </div>
         </section>

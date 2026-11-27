@@ -6,13 +6,14 @@ from fastapi import APIRouter, Depends, HTTPException, status, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, and_, or_, func
 from sqlalchemy.orm import selectinload
-from typing import Optional, List
+from typing import Optional, List, Literal
 import math
 from datetime import datetime
 from pydantic import BaseModel
 
 from app.database import get_db
 from app.models.user import User
+from app.models.project import Project
 from app.models.gacha import GachaSet, GachaRoll, GachaPrize
 from app.models.project import Project, ProjectStatus
 from app.models.target import Target
@@ -35,6 +36,9 @@ from app.services.project import (
     is_project_owner,
     update_project,
     archive_project,
+    unarchive_project,
+    list_my_projects,
+    project_counts,
     delete_project,
     import_local_payload,
     import_local_project,
@@ -133,17 +137,31 @@ async def list_projects(
 
 @router.get("/user/my-projects", response_model=dict)
 async def get_my_projects(
+    q: Optional[str] = Query(None, max_length=100, description="プロジェクト名・説明で探す"),
+    status_filter: Optional[Literal["active", "archived", "all"]] = Query(None, alias="status"),
+    sort: Optional[Literal["used", "created", "name"]] = Query(None, description="どれもピン留めを先に"),
+    page: int = Query(1, ge=1),
+    page_size: Optional[int] = Query(None, ge=1, le=100),
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db)
 ):
     """
-    Get all projects owned by the current user.
+    自分のプロジェクトの一覧。引数が無ければ今と同じ全件（作った順の新しい順）。
+    #352: q・status・sort・page/page_size で絞り込み・並べ替え・ページ分け。件数はまとめて数える。
     """
-    projects = await get_user_projects(db, current_user.id)
+    projects, total = await list_my_projects(
+        db, current_user.id, q=q,
+        status_filter=None if status_filter == "all" else status_filter,
+        sort=sort, page=page, page_size=page_size,
+    )
+    counts = await project_counts(db, current_user.id, [p.id for p in projects])
+    by_status = dict((await db.execute(
+        select(Project.status, func.count(Project.id))
+        .where(Project.created_by == current_user.id).group_by(Project.status))).all())
 
     result = []
     for project in projects:
-        counts = await get_project_with_counts(db, project.id)
+        c = counts.get(project.id, {})
         result.append({
             "id": project.id,
             "name": project.name,
@@ -151,12 +169,20 @@ async def get_my_projects(
             "status": project.status,
             "is_public": project.is_public,
             "created_at": project.created_at.isoformat(),
-            "target_count": counts["target_count"] if counts else 0,
-            "file_count": counts["file_count"] if counts else 0,
-            "gacha_set_count": counts["gacha_set_count"] if counts else 0,
+            "pinned": bool(project.pinned),
+            "last_used_at": project.last_used_at.isoformat() if project.last_used_at else None,
+            "target_count": c.get("target_count", 0),
+            "file_count": c.get("file_count", 0),
+            "gacha_set_count": c.get("gacha_set_count", 0),
         })
 
-    return {"projects": result}
+    return {
+        "projects": result,
+        "total": total,
+        "page": page,
+        "page_size": page_size or total,
+        "status_counts": {"active": int(by_status.get("active", 0)), "archived": int(by_status.get("archived", 0))},
+    }
 
 
 @router.get("/{project_id}", response_model=ProjectResponse)
@@ -199,7 +225,9 @@ async def get_project(
         created_at=project.created_at,
         target_count=counts["target_count"],
         gacha_set_count=counts["gacha_set_count"],
-        is_owner=is_owner
+        is_owner=is_owner,
+        pinned=bool(project.pinned),
+        last_used_at=project.last_used_at,
     )
 
 
@@ -224,7 +252,8 @@ async def update_project_endpoint(
         description=project_data.description,
         is_public=project_data.is_public,
         password=None,  # 閲覧パスワードは外した（D12）。送られても保存しない、既存の値は消さない
-        allow_search=project_data.allow_search
+        allow_search=project_data.allow_search,
+        pinned=project_data.pinned,
     )
 
     counts = await get_project_with_counts(db, project.id)
@@ -241,7 +270,9 @@ async def update_project_endpoint(
         created_at=project.created_at,
         target_count=counts["target_count"] if counts else 0,
         gacha_set_count=counts["gacha_set_count"] if counts else 0,
-        is_owner=True
+        is_owner=True,
+        pinned=bool(project.pinned),
+        last_used_at=project.last_used_at,
     )
 
 
@@ -261,6 +292,17 @@ async def archive_project_endpoint(
     )
 
     return {"message": "プロジェクトをアーカイブしました", "status": project.status}
+
+
+@router.post("/{project_id}/unarchive")
+async def unarchive_project_endpoint(
+    project_id: int,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db)
+):
+    """アーカイブから戻す（#352、Owner only）。"""
+    project = await unarchive_project(db=db, project_id=project_id, user_id=current_user.id)
+    return {"message": "アーカイブから戻しました", "status": project.status}
 
 
 @router.get("/{project_id}/export")

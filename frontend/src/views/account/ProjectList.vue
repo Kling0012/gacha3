@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref } from 'vue'
+import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import Icon from '../../components/Icon.vue'
 import LoadError from '../../components/account/LoadError.vue'
@@ -10,13 +10,47 @@ import { user } from '../../store/session.ts'
 import { toast } from '../../toast.ts'
 import { errText, num } from '../../components/account/util.ts'
 import { importedProject, rememberImport } from '../../domain/imported.ts'
-import { filterProjects } from '../../domain/listing.ts'
 
 const router = useRouter()
-const projects = ref<Project[] | null>(null)
-// 一覧を探す（6 つ以上のときだけ出す）
+// 多いときの一覧（#352）: 探す・並べ替え・開催中／アーカイブ・ピン留めを先に・30 件ずつ
+type Sort = 'used' | 'created' | 'name'
+const SORTS: { v: Sort; label: string }[] = [{ v: 'used', label: '最近使った順' }, { v: 'created', label: '作成順' }, { v: 'name', label: '名前順' }]
+const SORT_KEY = 'gacha3-project-sort'
+const PAGE = 30
+const saved = localStorage.getItem(SORT_KEY) as Sort | null
+const sort = ref<Sort>(SORTS.some((x) => x.v === saved) ? saved! : 'used')
+const view = ref<'active' | 'archived'>('active')
 const pq = ref('')
-const shownProjects = computed(() => filterProjects(projects.value ?? [], pq.value))
+// 読んだ分だけ（さらに表示で足す）。null は読み込み中
+const projects = ref<Project[] | null>(null)
+const total = ref(0)
+const counts = ref({ active: 0, archived: 0 })
+const all = computed(() => counts.value.active + counts.value.archived)
+const more = ref(false)
+let seq = 0
+async function load(reset = true) {
+  const my = ++seq
+  const page = reset ? 1 : Math.floor((projects.value?.length ?? 0) / PAGE) + 1
+  if (reset) loadErr.value = null; else more.value = true
+  try {
+    const r = await api.myProjectsPage({ q: pq.value.trim() || undefined, status: view.value, sort: sort.value, page, page_size: PAGE })
+    if (my !== seq) return
+    projects.value = reset ? r.projects : [...(projects.value ?? []), ...r.projects]
+    total.value = r.total; counts.value = r.status_counts
+    // アーカイブが無くなったら開催中に戻す
+    if (view.value === 'archived' && !r.status_counts.archived) view.value = 'active'
+  } catch (e) { if (my === seq) { if (reset) loadErr.value = e; else toast(errText(e, '読み込めませんでした')) } } finally { if (my === seq) more.value = false }
+}
+watch(sort, (v) => { localStorage.setItem(SORT_KEY, v); void load() })
+watch(view, () => void load())
+let qTimer: ReturnType<typeof setTimeout> | undefined
+watch(pq, () => { clearTimeout(qTimer); qTimer = setTimeout(() => void load(), 250) })
+// ピン留めはその場で印だけ変える（並びは次に読んだときに変わる。押した行が動かないように）
+async function togglePin(p: Project) {
+  const v = !p.pinned
+  p.pinned = v
+  try { await api.updateProject(p.id, { pinned: v }) } catch (e) { p.pinned = !v; toast(errText(e, '変更できませんでした')) }
+}
 const loadErr = ref<unknown>(null)
 const creating = ref(false)
 const name = ref('')
@@ -24,11 +58,12 @@ const error = ref('')
 const busy = ref(false)
 const nameEl = ref<HTMLInputElement>()
 const importedId = computed(() => (user.value ? importedProject(localStorage, user.value.id) : null))
-// 取り込んだ先がまだあれば「開く」にする（消していたらまた取り込める）
-const imported = computed(() => projects.value?.find((p) => p.id === importedId.value) ?? null)
+// 取り込んだ先がまだあれば「開く」にする（消していたらまた取り込める）。一覧は 30 件ずつなので別に確かめる
+const imported = ref<Project | null>(null)
 
 onMounted(async () => {
-  try { projects.value = await api.myProjects() } catch (e) { loadErr.value = e }
+  await load()
+  if (importedId.value != null) imported.value = await api.getProject(importedId.value).catch(() => null)
 })
 
 async function openCreate() {
@@ -85,7 +120,7 @@ async function importLocal() {
   <main id="main" class="page has-nav" tabindex="-1">
     <header class="bar">
       <h1>プロジェクト</h1>
-      <div v-if="projects && projects.length" class="acts"><button class="btn primary" type="button" @click="openCreate"><Icon name="plus" size="sm" />プロジェクトを作成</button></div>
+      <div v-if="all" class="acts"><button class="btn primary" type="button" @click="openCreate"><Icon name="plus" size="sm" />プロジェクトを作成</button></div>
       <AccountMenu />
     </header>
 
@@ -102,20 +137,37 @@ async function importLocal() {
           <button class="btn primary" type="submit" :disabled="busy">作成</button>
         </div>
       </form>
-      <label v-if="(projects?.length ?? 0) > 5" class="field">プロジェクトを検索<input v-model="pq" type="search" autocomplete="off" /></label>
+      <div v-if="all > 1" class="tools">
+        <fieldset v-if="counts.archived || view === 'archived'" class="seg">
+          <legend class="sr-only">表示</legend>
+          <label><input v-model="view" type="radio" name="pv" value="active" />開催中 {{ num(counts.active) }}</label>
+          <label><input v-model="view" type="radio" name="pv" value="archived" />アーカイブ {{ num(counts.archived) }}</label>
+        </fieldset>
+        <label v-if="all > 5 || pq" class="field q">プロジェクトを検索<input v-model="pq" type="search" autocomplete="off" enterkeyhint="search" /></label>
+        <label class="field">並べ替え
+          <select v-model="sort"><option v-for="x in SORTS" :key="x.v" :value="x.v">{{ x.label }}</option></select>
+        </label>
+      </div>
       <ul v-if="projects == null" class="list" aria-busy="true" aria-label="読み込み中">
         <li v-for="i in 2" :key="i" class="item"><span class="grow"><span class="sk l1" /><span class="sk l2" /></span></li>
       </ul>
-      <p v-else-if="projects.length && !shownProjects.length" class="small muted">該当なし</p>
-      <ul v-else-if="projects.length" class="list">
-        <li v-for="p in shownProjects" :key="p.id">
-          <RouterLink class="item" :to="`/p/${p.id}`">
-            <span class="grow"><span class="title">{{ p.name }}</span>
-              <span class="sub num">ガチャ {{ num(p.gacha_set_count) }} · 参加者 {{ num(p.target_count) }}</span></span>
-            <Icon name="chevron" class="chev" />
-          </RouterLink>
-        </li>
-      </ul>
+      <p v-else-if="all && !projects.length" class="small muted" role="status">{{ pq.trim() ? '該当なし' : view === 'archived' ? 'アーカイブなし' : '開催中のプロジェクトなし' }}</p>
+      <template v-else-if="projects.length">
+        <ul class="list">
+          <li v-for="p in projects" :key="p.id" class="prow">
+            <RouterLink class="item" :to="`/p/${p.id}`">
+              <span class="grow"><span class="title">{{ p.name }}</span>
+                <span class="sub num">ガチャ {{ num(p.gacha_set_count) }} · 参加者 {{ num(p.target_count) }}</span></span>
+              <Icon name="chevron" class="chev" />
+            </RouterLink>
+            <button class="btn icon quiet pin" type="button" :aria-pressed="!!p.pinned" :aria-label="`${p.name}をピン留め`" @click="togglePin(p)"><Icon name="star" /></button>
+          </li>
+        </ul>
+        <div v-if="projects.length < total" class="more">
+          <span class="small muted num" role="status">{{ num(projects.length) }} / {{ num(total) }} 件</span>
+          <button class="btn" type="button" :disabled="more" @click="load(false)">さらに表示</button>
+        </div>
+      </template>
       <div v-else-if="!creating" class="empty"><Icon name="folder" /><p>プロジェクトなし</p><button class="btn primary" type="button" @click="openCreate"><Icon name="plus" size="sm" />プロジェクトを作成</button></div>
 
       <div v-if="projects" class="section">
@@ -149,4 +201,17 @@ async function importLocal() {
 .start { justify-self: start; }
 .create { max-width: 560px; margin-bottom: var(--space-4); }
 .fold { border-radius: var(--radius-lg); }
+.tools { display: grid; gap: var(--space-2); margin-bottom: var(--space-3); }
+@media (min-width: 720px) {
+  .tools { grid-template-columns: auto minmax(200px, 1fr) minmax(160px, 200px); align-items: end; }
+  .tools .seg { min-width: 240px; }
+  .tools .q { grid-column: 2; }
+  .tools > .field:last-child { grid-column: 3; }
+}
+.prow { display: flex; align-items: center; min-width: 0; }
+.prow .item { flex: 1; min-width: 0; }
+.pin { flex: none; margin-right: var(--space-2); color: var(--color-muted-foreground); }
+.pin[aria-pressed="true"] { color: var(--color-primary-text); }
+.pin[aria-pressed="true"] :deep(svg) { fill: currentColor; }
+.more { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2); margin-top: var(--space-3); }
 </style>

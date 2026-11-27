@@ -32,7 +32,12 @@ export interface InviteValidate { valid: boolean; site_role: string; expires_at:
 export interface Project {
   id: number; name: string; description: string | null; status: string; created_at: Iso; is_public?: boolean; allow_search?: boolean
   target_count: number; file_count: number; gacha_set_count: number
+  /** 自分の一覧で先に出す（#352） */ pinned?: boolean
+  /** 持ち主がダッシュボード・ガチャ・抽選を使った時刻、null はまだ（#352） */ last_used_at?: Iso | null
 }
+/** 自分の一覧の絞り込み（#352）。sort を付けるとピン留めが先 */
+export interface MyProjectQuery { q?: string; status?: 'active' | 'archived' | 'all'; sort?: 'used' | 'created' | 'name'; page?: number; page_size?: number }
+export interface MyProjectPage { projects: Project[]; total: number; status_counts: { active: number; archived: number } }
 
 // ---- 景品のファイル（FileResponse）。file_type 'text' はテキスト／リンクの景品（容量に数えない）
 /** プロジェクトの書き出しファイル（format gacha3-project）。中身はサーバーが決める */
@@ -201,9 +206,12 @@ export interface Api {
 
   // プロジェクト
   /** GET /api/projects/user/my-projects → {projects} */ myProjects(): Promise<Project[]>
+  /** GET /api/projects/user/my-projects?q&status&sort&page&page_size（#352） */ myProjectsPage(q: MyProjectQuery): Promise<MyProjectPage>
+  /** POST /api/projects/{pid}/archive */ archiveProject(pid: number): Promise<void>
+  /** POST /api/projects/{pid}/unarchive（#352） */ unarchiveProject(pid: number): Promise<void>
   /** POST /api/projects */ createProject(body: { name: string; description?: string }): Promise<Project>
   /** GET /api/projects/{pid} */ getProject(pid: number): Promise<Project>
-  /** PATCH /api/projects/{pid} */ updateProject(pid: number, body: { name?: string; description?: string | null; is_public?: boolean; allow_search?: boolean }): Promise<Project>
+  /** PATCH /api/projects/{pid} */ updateProject(pid: number, body: { name?: string; description?: string | null; is_public?: boolean; allow_search?: boolean; pinned?: boolean }): Promise<Project>
   /** DELETE /api/projects/{pid} */ deleteProject(pid: number): Promise<void>
   /** GET /api/projects/{pid}/export（既定はひな形だけ） */ exportProject(pid: number, opt?: { participants?: boolean; records?: boolean }): Promise<ProjectDoc>
   /** POST /api/projects/import（新しいプロジェクトとして） */ importProject(doc: ProjectDoc, opt?: { participants?: boolean; records?: boolean }): Promise<{ project_id: number; gachas: number; participants: number; rolls: number }>
