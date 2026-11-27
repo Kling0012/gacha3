@@ -323,8 +323,8 @@ export const http: Api = {
   finishProject: (pid) => post(`/api/projects/${pid}/finish`),
   async toWeight(pid, sid) { await post(`/api/projects/${pid}/gacha-sets/${sid}/to-weight`); return http.getSet(pid, sid) },
   async addPrize(pid, sid, body) {
-    const b = { ...body }
-    if (!b.is_lose && !b.file_id) b.file_id = await textFileFor(pid, b.name?.trim() || '景品')
+    const { placeholder, ...b } = body
+    if (!b.is_lose && !b.file_id && !placeholder) b.file_id = await textFileFor(pid, b.name?.trim() || '景品')
     return post(`/api/projects/${pid}/gacha-sets/${sid}/prizes`, b)
   },
   updatePrize: (pid, sid, prid, body) => patch(`/api/projects/${pid}/gacha-sets/${sid}/prizes/${prid}`, body),
