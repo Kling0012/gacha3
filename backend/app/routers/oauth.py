@@ -26,6 +26,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
+from app.schemas.ui_tour import new_account_tour
 from app.database import get_db
 from app.middleware.rate_limit import check_rate_limit
 from app.models.billing import AuthIdentity
@@ -72,7 +73,8 @@ async def _create(db: AsyncSession, email: str, verified: bool, name: Optional[s
     now = datetime.now(timezone.utc)
     u = User(email=email, password_hash=_no_password(), username=(name or None) and name[:100], is_active=True,
              storage_quota_bytes=settings.DEFAULT_STORAGE_QUOTA_BYTES,
-             email_verified_at=now if verified else None, terms_agreed_at=now)
+             email_verified_at=now if verified else None, terms_agreed_at=now,
+             ui_tour=new_account_tour())  # 新しいアカウントだけ案内の申し出を出す（#350）
     db.add(u)
     await db.flush()
     db.add(AuthIdentity(user_id=u.id, provider=p, subject=subject, email=email, email_verified=verified))

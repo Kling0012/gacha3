@@ -22,6 +22,7 @@ from app.schemas.user import (
     UserResponse,
     AuthResponse,
 )
+from app.schemas.ui_tour import UiTour, size_ok
 from app.services.auth import (
     create_user,
     authenticate_user,
@@ -371,6 +372,18 @@ async def get_me(
     return {
         "user": UserResponse.model_validate(current_user)
     }
+
+
+@router.patch("/me/ui-tour")
+async def set_ui_tour(data: UiTour, current_user: User = Depends(get_current_user),
+                      db: AsyncSession = Depends(get_db)):
+    """画面の上の案内の進み具合を丸ごと置き換える（#350）。自分の分だけ。"""
+    v = data.stored()
+    if not size_ok(v):
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="案内の記録が大きすぎます")
+    current_user.ui_tour = v
+    await db.commit()
+    return {"ui_tour": v}
 
 
 # ==================== Invitation Registration ====================

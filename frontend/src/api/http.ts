@@ -9,7 +9,7 @@ import {
   ApiError, type Api, type AuthUser, type DLPage, type DLTagColor, type FileItem, type GachaPrize, type GachaSet, type GachaSetPatch,
   type MyLink, type PityGrant, type PrizeTag, type Project, type PublicProject, type RollBody, type RollResponse, type ServerPityRule, type Target, type Person, type PersonDetail, type PtEntry, type Dashboard,
 } from './types.ts'
-import type { RollItem } from './types.ts'
+import type { RollItem, UiTour } from './types.ts'
 
 type Json = Record<string, unknown>
 
@@ -54,7 +54,7 @@ const qs = (q: object) => {
   return t ? `?${t}` : ''
 }
 const abs = (u: string | null | undefined) => (u ? new URL(u, location.origin).href : null)
-const user = (u: Json): AuthUser => ({ id: u.id as number, email: u.email as string, username: (u.username as string | null) ?? null, site_role: (u.site_role as string) ?? 'normal', last_mode: (u.last_mode as string | null) ?? null })
+const user = (u: Json): AuthUser => ({ id: u.id as number, email: u.email as string, username: (u.username as string | null) ?? null, site_role: (u.site_role as string) ?? 'normal', last_mode: (u.last_mode as string | null) ?? null, ui_tour: (u.ui_tour as UiTour | undefined) ?? { offer: false, done: {}, cur: null } })
 // この端末の目印（端末のガチャから出す受け取りリンクを、端末ごとに 1 つのプロジェクトにまとめる）
 function deviceKey(): string {
   const k = 'gacha3-device'
