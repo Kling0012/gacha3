@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// 足した受け取りリンク（別の配信者・別のプロジェクトでも）の景品を 1 つの一覧にまとめる。新しい順。
+// 足した受け取りリンク（別の配信者・別のイベントでも）の景品を 1 つの一覧にまとめる。新しい順。
 import { computed, ref, watch } from 'vue'
 import Icon from './Icon.vue'
 import Rarity from './Rarity.vue'

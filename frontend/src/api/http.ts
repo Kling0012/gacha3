@@ -55,7 +55,7 @@ const qs = (q: object) => {
 }
 const abs = (u: string | null | undefined) => (u ? new URL(u, location.origin).href : null)
 const user = (u: Json): AuthUser => ({ id: u.id as number, email: u.email as string, username: (u.username as string | null) ?? null, site_role: (u.site_role as string) ?? 'normal', last_mode: (u.last_mode as string | null) ?? null })
-// この端末の目印（端末のガチャから出す受け取りリンクを、端末ごとに 1 つのプロジェクトにまとめる）
+// この端末の目印（端末のガチャから出す受け取りリンクを、端末ごとに 1 つのイベントにまとめる）
 function deviceKey(): string {
   const k = 'gacha3-device'
   let v = localStorage.getItem(k)
@@ -213,7 +213,7 @@ export const http: Api = {
   inviteValidate: (token) => get(`/api/auth/invite/validate${qs({ token })}`),
   async inviteRegister(body) { const r = await post<Json>('/api/auth/invite/register', body); return user(r.user as Json) },
 
-  // プロジェクト
+  // イベント
   async myProjects() { const r = await get<{ projects: Project[] }>('/api/projects/user/my-projects'); return r.projects },
   async createProject(body) { const p = await post<Json>('/api/projects', body); return { ...(p as unknown as Project), file_count: 0 } },
   async getProject(pid) {

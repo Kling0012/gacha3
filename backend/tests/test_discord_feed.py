@@ -1,4 +1,4 @@
-"""プロジェクトの結果を流すチャンネル（A-2）。Discord の API は差し替える。"""
+"""イベントの結果を流すチャンネル（A-2）。Discord の API は差し替える。"""
 from app.models.project import Project
 from tests.test_discord_bot import GUILD, _owner, _setup_roll, bg_session, fake  # noqa: F401
 
@@ -30,7 +30,7 @@ async def test_feed_choose_and_send(client, test_user_token, test_other_user_tok
     assert path == "/channels/51/messages" and "みるく" in body["content"] and "壁紙 ×2" in body["embeds"][0]["description"]
     assert "/s/" not in str(body) and "url" not in body["embeds"][0]  # 受け取りリンクは流さない
 
-    # 送れなくても引きは成功、失敗はプロジェクトに残り、送れたら消える
+    # 送れなくても引きは成功、失敗はイベントに残り、送れたら消える
     await client.put(url, json={"channel_id": "53"}, headers=h)
     assert (await client.post(f"{base}/roll", json={"target_id": t["id"], "count": 1}, headers=h)).status_code == 200
     p = await db_session.get(Project, pid)

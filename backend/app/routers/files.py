@@ -53,7 +53,7 @@ async def upload_project_file(
     if not await is_project_owner(db, current_user.id, project_id):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="この操作にはプロジェクト管理者権限が必要です"
+            detail="この操作にはイベント管理者権限が必要です"
         )
 
     file_record = await upload_file(
@@ -108,7 +108,7 @@ async def create_chunked_upload(
     if not await is_project_owner(db, current_user.id, project_id):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="この操作にはプロジェクト管理者権限が必要です"
+            detail="この操作にはイベント管理者権限が必要です"
         )
 
     # 作成時に TTL を過ぎたセッションを掃除する（失敗しても作成は妨げない）
@@ -219,7 +219,7 @@ async def list_project_files(
     if not await is_project_owner(db, current_user.id, project_id):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="この操作にはプロジェクト管理者権限が必要です"
+            detail="この操作にはイベント管理者権限が必要です"
         )
 
     files, total, summary = await get_project_files(
@@ -257,7 +257,7 @@ async def create_text_entry_file(
     if not await is_project_owner(db, current_user.id, project_id):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="この操作にはプロジェクト管理者権限が必要です"
+            detail="この操作にはイベント管理者権限が必要です"
         )
 
     file_record = await create_text_entry(
@@ -284,7 +284,7 @@ async def rename_project_file(
     if not await is_project_owner(db, current_user.id, project_id):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="この操作にはプロジェクト管理者権限が必要です"
+            detail="この操作にはイベント管理者権限が必要です"
         )
 
     file_record = await rename_file(
@@ -318,7 +318,7 @@ async def update_project_file_stock(
     if not await is_project_owner(db, current_user.id, project_id):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="この操作にはプロジェクト管理者権限が必要です"
+            detail="この操作にはイベント管理者権限が必要です"
         )
 
     file_record = await update_file_stock(
@@ -349,7 +349,7 @@ async def update_project_file_kind(
     if not await is_project_owner(db, current_user.id, project_id):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="この操作にはプロジェクト管理者権限が必要です"
+            detail="この操作にはイベント管理者権限が必要です"
         )
     file_record = await update_file_kind(db=db, file_id=file_id, project_id=project_id, item_kind=data.item_kind)
     if not file_record:
@@ -369,7 +369,7 @@ async def update_project_file_cost(
     if not await is_project_owner(db, current_user.id, project_id):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="この操作にはプロジェクト管理者権限が必要です"
+            detail="この操作にはイベント管理者権限が必要です"
         )
     file_record = await update_file_cost(db=db, file_id=file_id, project_id=project_id, cost_yen=data.cost_yen)
     if not file_record:
@@ -390,7 +390,7 @@ async def delete_project_file(
     if not await is_project_owner(db, current_user.id, project_id):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="この操作にはプロジェクト管理者権限が必要です"
+            detail="この操作にはイベント管理者権限が必要です"
         )
 
     deleted = await delete_file(db, file_id, project_id)
@@ -402,8 +402,8 @@ async def delete_project_file(
         )
 
 
-# ---- 景品ライブラリ（配信者の全部の景品ファイル、プロジェクトを選ばない口、2026-11-22）
-# どのプロジェクトのガチャからでも同じファイルを使う。上の /projects/{id}/files も同じライブラリを見る。
+# ---- 景品ライブラリ（配信者の全部の景品ファイル、イベントを選ばない口、2026-11-22）
+# どのイベントのガチャからでも同じファイルを使う。上の /projects/{id}/files も同じライブラリを見る。
 
 @router.get("/files", response_model=FileListResponse)
 async def list_library_files(

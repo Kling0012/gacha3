@@ -1,7 +1,7 @@
-"""プロジェクトの書き出し・取り込み（利用者 2026-11-22 16:03）。
+"""イベントの書き出し・取り込み（利用者 2026-11-22 16:03）。
 
-1 つのプロジェクトを 1 つの JSON に書き出し、新しいプロジェクトとして取り込む。自分のアカウントの中で使い回す用。
-- 既定で入るのはひな形: プロジェクトの設定・レアリティ・ガチャの中身（確率・天井・まとめ買い・景品の割り当て）。
+1 つのイベントを 1 つの JSON に書き出し、新しいイベントとして取り込む。自分のアカウントの中で使い回す用。
+- 既定で入るのはひな形: イベントの設定・レアリティ・ガチャの中身（確率・天井・まとめ買い・景品の割り当て）。
 - 景品の画像は入れない。景品は file_id で、同じ配信者の景品ライブラリ（全体）を指すだけ。
 - 参加者・回した記録は、選んだときだけ入れる（include_participants・include_records）。
   同じ名前の人は共通の名簿にいる人として扱う（新しく作らない）。
@@ -121,17 +121,17 @@ async def export_project(db: AsyncSession, project: Project, include_participant
 
 
 async def import_project(db: AsyncSession, user_id: int, doc: dict, include_participants: bool, include_records: bool) -> dict:
-    """書き出したファイルを新しいプロジェクトとして取り込む。全部確かめてから書く（全部か無し）。"""
+    """書き出したファイルを新しいイベントとして取り込む。全部確かめてから書く（全部か無し）。"""
     from app.schemas.gacha import _validate_pity_rules
     from app.services.gacha_engine import _validate_bundles
     from app.services.listeners import get_or_add_listener, join_project
 
     if not isinstance(doc, dict) or doc.get("format") != FORMAT or doc.get("version") != VERSION:
-        _bad("ガチャボックスのプロジェクトのファイルではありません")
+        _bad("ガチャボックスのイベントのファイルではありません")
     proj = doc.get("project") or {}
     name = str(proj.get("name") or "").strip()
     if not name or len(name) > 255:
-        _bad("プロジェクトの名前がありません")
+        _bad("イベントの名前がありません")
     tags, gachas = doc.get("tags") or [], doc.get("gachas") or []
     if len(gachas) > settings.IMPORT_MAX_GACHAS:
         _bad("ガチャ数が上限を超えています")

@@ -186,7 +186,7 @@ async def create_new_gacha_set(
     if not await is_project_owner(db, current_user.id, project_id):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="この操作にはプロジェクトオーナー権限が必要です"
+            detail="この操作にはイベントオーナー権限が必要です"
         )
 
     gacha_set = await create_gacha_set(
@@ -257,7 +257,7 @@ async def list_gacha_sets(
     if not await is_project_owner(db, current_user.id, project_id):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="この操作にはプロジェクトオーナー権限が必要です"
+            detail="この操作にはイベントオーナー権限が必要です"
         )
 
     gacha_sets = await get_project_gacha_sets(db, project_id, exclude_distributed=not include_distributed)
@@ -280,7 +280,7 @@ async def get_gacha_set_detail(
     if not await is_project_owner(db, current_user.id, project_id):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="この操作にはプロジェクトオーナー権限が必要です"
+            detail="この操作にはイベントオーナー権限が必要です"
         )
 
     gacha_set = await get_gacha_set_by_id(db, gacha_set_id, project_id)
@@ -308,7 +308,7 @@ async def update_gacha_set_detail(
     if not await is_project_owner(db, current_user.id, project_id):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="この操作にはプロジェクトオーナー権限が必要です"
+            detail="この操作にはイベントオーナー権限が必要です"
         )
 
     # 見せ方だけの項目（排出率の表示・名前・説明）は抽選に関係しないので、回した後でも変えられる（D11）
@@ -368,7 +368,7 @@ async def copy_gacha_set_endpoint(
     if not await is_project_owner(db, current_user.id, project_id):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="この操作にはプロジェクトオーナー権限が必要です"
+            detail="この操作にはイベントオーナー権限が必要です"
         )
 
     new_name = (copy_data.get("name") or "").strip() or None
@@ -376,7 +376,7 @@ async def copy_gacha_set_endpoint(
     if draw_mode is not None and draw_mode not in ("exhaustible_set", "exhaustible_target", "exhaustible", "repeatable"):
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="引き方が正しくありません")
 
-    # 作るシート: 別のプロジェクト（同じ配信者）のガチャからも作れる
+    # 作るシート: 別のイベント（同じ配信者）のガチャからも作れる
     src_pid = await db.scalar(select(GachaSet.project_id).where(GachaSet.id == gacha_set_id))
     if src_pid is not None and src_pid != project_id:
         new_set = await copy_gacha_set_across(db=db, source_set_id=gacha_set_id, target_project_id=project_id,
@@ -395,7 +395,7 @@ async def copy_gacha_set_endpoint(
 
 
 async def _set_in_project(db: AsyncSession, project_id: int, gacha_set_id: int) -> None:
-    """ガチャがこのプロジェクトの物か確かめる（他のプロジェクトのガチャを操作させない）。"""
+    """ガチャがこのイベントの物か確かめる（他のイベントのガチャを操作させない）。"""
     pid = await db.scalar(select(GachaSet.project_id).where(GachaSet.id == gacha_set_id))
     if pid != project_id:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="ガチャセットが見つかりません")
@@ -414,7 +414,7 @@ async def activate_gacha_set(
     if not await is_project_owner(db, current_user.id, project_id):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="この操作にはプロジェクトオーナー権限が必要です"
+            detail="この操作にはイベントオーナー権限が必要です"
         )
 
     await _set_in_project(db, project_id, gacha_set_id)
@@ -440,7 +440,7 @@ async def archive_gacha_set(
     if not await is_project_owner(db, current_user.id, project_id):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="この操作にはプロジェクトオーナー権限が必要です"
+            detail="この操作にはイベントオーナー権限が必要です"
         )
 
     await _set_in_project(db, project_id, gacha_set_id)
@@ -462,12 +462,12 @@ async def fixed_to_weight(
 ):
     """固定確率のガチャを、今と同じ確率になる重みへ写して重み方式にする（D10・#133）。
 
-    固定確率はレアリティの確率（プロジェクト全体で共有）で決まるので、1 つのガチャの % を直すと
+    固定確率はレアリティの確率（イベント全体で共有）で決まるので、1 つのガチャの % を直すと
     他のガチャにも響く。直す前にこのガチャだけ重みへ写せば、写した直後は確率が変わらず、
     その後の直しは他のガチャに響かない。重み方式のガチャはそのまま返す。
     """
     if not await is_project_owner(db, current_user.id, project_id):
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="この操作にはプロジェクトオーナー権限が必要です")
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="この操作にはイベントオーナー権限が必要です")
     await _set_in_project(db, project_id, gacha_set_id)
     gs = await get_gacha_set_by_id(db, gacha_set_id, project_id)
     if not gs:
@@ -500,7 +500,7 @@ async def finish_project_sets(
 ):
     """企画を終える（D9）: まだ終えていないガチャを全部終える。回せなくなるだけで、受け取りリンクと記録はそのまま。"""
     if not await is_project_owner(db, current_user.id, project_id):
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="この操作にはプロジェクトオーナー権限が必要です")
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="この操作にはイベントオーナー権限が必要です")
     sets = list((await db.execute(select(GachaSet).where(
         GachaSet.project_id == project_id, GachaSet.status != GachaSetStatus.DISTRIBUTED.value))).scalars().all())
     now = datetime.now(timezone.utc)
@@ -523,7 +523,7 @@ async def get_gacha_history(
     if not await is_project_owner(db, current_user.id, project_id):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="この操作にはプロジェクトオーナー権限が必要です"
+            detail="この操作にはイベントオーナー権限が必要です"
         )
 
     all_sets = await get_project_gacha_sets(db, project_id)
@@ -580,7 +580,7 @@ async def remove_gacha_set(
     if not await is_project_owner(db, current_user.id, project_id):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="この操作にはプロジェクトオーナー権限が必要です"
+            detail="この操作にはイベントオーナー権限が必要です"
         )
 
     await delete_gacha_set(db, gacha_set_id, project_id)
@@ -602,7 +602,7 @@ async def add_prize(
     if not await is_project_owner(db, current_user.id, project_id):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="この操作にはプロジェクトオーナー権限が必要です"
+            detail="この操作にはイベントオーナー権限が必要です"
         )
 
     from app.services.prize_tag import tag_for_set
@@ -639,7 +639,7 @@ async def remove_prize(
     if not await is_project_owner(db, current_user.id, project_id):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="この操作にはプロジェクトオーナー権限が必要です"
+            detail="この操作にはイベントオーナー権限が必要です"
         )
 
     await delete_gacha_prize(db, gacha_set_id, prize_id)
@@ -662,7 +662,7 @@ async def update_prize(
     if not await is_project_owner(db, current_user.id, project_id):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="この操作にはプロジェクトオーナー権限が必要です"
+            detail="この操作にはイベントオーナー権限が必要です"
         )
 
     from app.models.gacha import GachaPrize
@@ -756,7 +756,7 @@ async def validate_probability_config(
     if not await is_project_owner(db, current_user.id, project_id):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="この操作にはプロジェクトオーナー権限が必要です"
+            detail="この操作にはイベントオーナー権限が必要です"
         )
 
     gacha_set = await get_gacha_set_by_id(db, gacha_set_id, project_id)
@@ -783,7 +783,7 @@ async def process_pending_deferred_pity_grants(
     if not await is_project_owner(db, current_user.id, project_id):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="この操作にはプロジェクトオーナー権限が必要です"
+            detail="この操作にはイベントオーナー権限が必要です"
         )
 
     gacha_set = await get_gacha_set_by_id(db, gacha_set_id, project_id)
@@ -827,7 +827,7 @@ async def _get_roll_target(
     gacha_set_id: int,
     target_id: int,
 ) -> Optional[Target]:
-    """ガチャセットと対象者が要求元プロジェクトの物であることを確かめる。"""
+    """ガチャセットと対象者が要求元イベントの物であることを確かめる。"""
     gacha_set_project_id = await db.scalar(
         select(GachaSet.project_id).where(GachaSet.id == gacha_set_id)
     )
@@ -921,7 +921,7 @@ async def roll_gacha_for_target(
     if not await is_project_owner(db, current_user.id, project_id):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="この操作にはプロジェクトオーナー権限が必要です"
+            detail="この操作にはイベントオーナー権限が必要です"
         )
 
     target = await _get_roll_target(db, project_id, gacha_set_id, roll_data.target_id)
@@ -968,7 +968,7 @@ async def roll_gacha_for_target(
     # Bot: リスナーを作るときに付けた個人チャンネルへ（#115）。試し引きは別の口なので送らない
     if target.listener_id and not target.is_archived and discord_bot.enabled():
         background.add_task(discord_bot.send_if_set, project_id, target.id, discord.roll_message(result, discord.full_url(result["share_url"])), discord.roll_message(result, None))
-    # プロジェクトで選んだチャンネルにも流す（A-2、既定はなし。リンクは付けない）
+    # イベントで選んだチャンネルにも流す（A-2、既定はなし。リンクは付けない）
     if discord_bot.enabled():
         background.add_task(discord_bot.send_feed, project_id, discord.roll_message(result, None))
     # ウォッチパーティー（C-9、既定はオフ）。試しの引きは別の口なので流さない
@@ -994,7 +994,7 @@ async def test_roll_gacha(
     if not await is_project_owner(db, current_user.id, project_id):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="この操作にはプロジェクトオーナー権限が必要です"
+            detail="この操作にはイベントオーナー権限が必要です"
         )
 
     if roll_data.target_id is None:
@@ -1038,7 +1038,7 @@ async def use_gacha_distribution_bonus(
     if not await is_project_owner(db, current_user.id, project_id):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="この操作にはプロジェクトオーナー権限が必要です",
+            detail="この操作にはイベントオーナー権限が必要です",
         )
 
     await use_distribution_bonus(
@@ -1064,7 +1064,7 @@ async def list_gacha_pity_grants(
     db: AsyncSession = Depends(get_db),
 ):
     if not await is_project_owner(db, current_user.id, project_id):
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="この操作にはプロジェクトオーナー権限が必要です")
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="この操作にはイベントオーナー権限が必要です")
 
     gacha_set = await get_gacha_set_by_id(db, gacha_set_id)
     if gacha_set is None or gacha_set.project_id != project_id:
@@ -1109,7 +1109,7 @@ async def choose_gacha_pity_grant(
     db: AsyncSession = Depends(get_db),
 ):
     if not await is_project_owner(db, current_user.id, project_id):
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="この操作にはプロジェクトオーナー権限が必要です")
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="この操作にはイベントオーナー権限が必要です")
 
     gacha_set = await get_gacha_set_by_id(db, gacha_set_id)
     if gacha_set is None or gacha_set.project_id != project_id:
@@ -1157,7 +1157,7 @@ async def get_target_summary(
     if not await is_project_owner(db, current_user.id, project_id):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="この操作にはプロジェクトオーナー権限が必要です"
+            detail="この操作にはイベントオーナー権限が必要です"
         )
 
     if gacha_set_id is None:
@@ -1186,7 +1186,7 @@ async def gacha_progress(
     from app.services import roll_store
 
     if not await is_project_owner(db, current_user.id, project_id):
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="この操作にはプロジェクトオーナー権限が必要です")
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="この操作にはイベントオーナー権限が必要です")
     gs = await db.scalar(select(GachaSet).options(selectinload(GachaSet.prizes)).where(GachaSet.id == gacha_set_id, GachaSet.project_id == project_id))
     if gs is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="ガチャセットが見つかりません")

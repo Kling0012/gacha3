@@ -26,7 +26,7 @@ class Project(Base):
     password = Column(String(255), nullable=True)  # Optional password protection
     allow_search = Column(Boolean, default=False, nullable=False)  # 公開一覧に出す。既定は出さない
     created_by = Column(Integer, ForeignKey("users.id"), nullable=False)
-    # 端末（ログイン無しのガチャ）から受け取りリンクを出すときの、その端末用のプロジェクトの目印（#107）
+    # 端末（ログイン無しのガチャ）から受け取りリンクを出すときの、その端末用のイベントの目印（#107）
     local_key = Column(String(64), nullable=True, index=True)
     # 結果を流す Discord のチャンネル（2026-11-22 A-2）。既定はなし。最後の失敗は設定の 1 行に出す
     discord_feed_channel_id = Column(String(32), nullable=True)

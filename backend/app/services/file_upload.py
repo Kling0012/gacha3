@@ -22,13 +22,13 @@ UPLOAD_CHUNK_SIZE = 1024 * 1024
 
 
 def in_library_of(project_id: int):
-    """そのプロジェクトの配信者の景品ライブラリにある File（景品ファイルは配信者の持ち物、2026-11-22）。"""
+    """そのイベントの配信者の景品ライブラリにある File（景品ファイルは配信者の持ち物、2026-11-22）。"""
     from app.models.project import Project
     return File.owner_id == select(Project.created_by).where(Project.id == project_id).scalar_subquery()
 
 
 def get_owner_upload_path(owner_id: int) -> Path:
-    """プロジェクトを選ばずに景品ライブラリへ上げたファイルの置き場。"""
+    """イベントを選ばずに景品ライブラリへ上げたファイルの置き場。"""
     upload_dir = Path(settings.UPLOAD_DIR) / "owners" / str(owner_id)
     upload_dir.mkdir(parents=True, exist_ok=True)
     return upload_dir
@@ -277,7 +277,7 @@ async def get_project_files(
 ) -> tuple[List[File], int, dict[str, int]]:
     """景品ライブラリ（配信者の全部の景品ファイル）を、絞り込み・並べ替え・まとめの数つきで返す。
 
-    project_id を渡すとそのプロジェクトの配信者のライブラリ、owner_id を渡すとその配信者のライブラリ。
+    project_id を渡すとそのイベントの配信者のライブラリ、owner_id を渡すとその配信者のライブラリ。
     """
     owned = in_library_of(project_id) if owner_id is None else File.owner_id == owner_id
     filters = [owned]
@@ -384,7 +384,7 @@ async def get_file_by_id(
 
 
 async def unlink_if_unshared(db: AsyncSession, path: str, exclude_ids: set) -> None:
-    """同じ実体（file_path）を指す File が他に無いときだけ消す。ガチャを別プロジェクトへコピーすると実体を共有する。"""
+    """同じ実体（file_path）を指す File が他に無いときだけ消す。ガチャを別イベントへコピーすると実体を共有する。"""
     if not path:
         return
     others = await db.scalar(select(func.count(File.id)).where(File.file_path == path, File.id.notin_(exclude_ids or {0})))
@@ -412,7 +412,7 @@ async def delete_file(
     if not file:
         return False
 
-    # Delete physical file（別プロジェクトへのコピーで同じ実体を使っていれば残す）
+    # Delete physical file（別イベントへのコピーで同じ実体を使っていれば残す）
     await unlink_if_unshared(db, file.file_path, exclude_ids={file.id})
 
     # このファイルを共通ファイルとして参照するターゲットから外す。

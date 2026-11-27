@@ -21,9 +21,9 @@ function onInput() { clearTimeout(timer); timer = window.setTimeout(load, 300) }
   <main id="main" class="page" tabindex="-1">
     <header class="bar">
       <BackLink to="/" label="トップへ" />
-      <h1>公開中のプロジェクト</h1>
+      <h1>公開中のイベント</h1>
     </header>
-    <label class="field"><span class="sr-only">プロジェクトを探す</span>
+    <label class="field"><span class="sr-only">イベントを探す</span>
       <input v-model="q" type="search" placeholder="名前で探す" autocomplete="off" @input="onInput" />
     </label>
     <LoadError v-if="loadErr" :error="loadErr" />

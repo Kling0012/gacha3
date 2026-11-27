@@ -1,4 +1,4 @@
-// 作るシート（設計案 6 章）: コピー元の一覧。このプロジェクトのガチャを先に、他のプロジェクトは後ろに名前つきで
+// 作るシート（設計案 6 章）: コピー元の一覧。このイベントのガチャを先に、他のイベントは後ろに名前つきで
 export type Src = { id: number; name: string; project_id: number; project: string | null; prizes: number; draw_mode: string }
 export function copySources(pid: number, lists: { project_id: number; project: string; sets: { id: number; name: string; prizes: unknown[]; draw_mode: string }[] }[], q = ''): Src[] {
   const s = q.trim().toLowerCase()

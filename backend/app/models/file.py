@@ -16,9 +16,9 @@ class File(Base):
     )
 
     id = Column(Integer, primary_key=True, index=True)
-    # 景品ファイルは配信者の持ち物（景品ライブラリ、2026-11-22）。どのプロジェクトのガチャからでも使う
+    # 景品ファイルは配信者の持ち物（景品ライブラリ、2026-11-22）。どのイベントのガチャからでも使う
     owner_id = Column(Integer, ForeignKey("users.id"), nullable=False, index=True)
-    # 最初に上げたプロジェクト（記録だけ）。プロジェクトを消しても景品は残り、ここが空になる
+    # 最初に上げたイベント（記録だけ）。イベントを消しても景品は残り、ここが空になる
     project_id = Column(Integer, ForeignKey("projects.id"), nullable=True, index=True)
     filename = Column(String(255), nullable=False)  # Stored filename (UUID) or 'text_entry'
     original_name = Column(String(255), nullable=False)  # Original user filename or label
@@ -48,7 +48,7 @@ from sqlalchemy import event, select as _select  # noqa: E402
 
 @event.listens_for(File, "before_insert")
 def _owner_from_project(mapper, connection, target):
-    """owner_id を渡さずに作った行は、プロジェクトの配信者を持ち主にする（プロジェクトも無ければ NOT NULL で止まる）。"""
+    """owner_id を渡さずに作った行は、イベントの配信者を持ち主にする（イベントも無ければ NOT NULL で止まる）。"""
     if target.owner_id is None and target.project_id is not None:
         from app.models.project import Project
         target.owner_id = connection.execute(_select(Project.created_by).where(Project.id == target.project_id)).scalar()

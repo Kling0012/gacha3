@@ -26,7 +26,7 @@ async function load() {
 }
 onMounted(load)
 
-// 足す（2026-11-22）: 名前だけで共通の名簿に。どのプロジェクトにも参加させない。同じ名前の人がいれば止めてその人を開けるようにする
+// 足す（2026-11-22）: 名前だけで共通の名簿に。どのイベントにも参加させない。同じ名前の人がいれば止めてその人を開けるようにする
 const newName = ref('')
 const addErr = ref('')
 const adding = ref(false)
@@ -72,7 +72,7 @@ const shown = computed(() => {
   else if (!nameKey(q.value)) hit.sort((a, b) => nameKey(a.name).localeCompare(nameKey(b.name), 'ja'))
   return hit
 })
-const where = (p: Person) => (p.project_ids.length > 1 ? `${p.project_ids.length} プロジェクト` : projects.value.get(p.project_ids[0]) ?? '参加なし')
+const where = (p: Person) => (p.project_ids.length > 1 ? `${p.project_ids.length} イベント` : projects.value.get(p.project_ids[0]) ?? '参加なし')
 async function restore(p: Person) {
   try { await api.restorePerson(p.id); toast(`${p.name} さんを戻しました`); await load() } catch (e) { toast(errText(e, '戻せませんでした')) }
 }

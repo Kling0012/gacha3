@@ -75,7 +75,7 @@ async def test_receive_page_theme_and_expiry(client, test_user, test_user_token,
     await client.put("/api/theme", headers=H(test_user_token), json={"tokens": {"accent": "#112233"}})
     await client.put("/api/theme", headers=H(test_user_token), json={"tokens": {"accent": "#445566"}, "project_id": test_project.id})
     th = (await client.get(f"/api/download/{test_target.dl_token}/info")).json()["theme"]
-    assert th["tokens"] == {"accent": "#445566"}  # プロジェクトの個別が先
+    assert th["tokens"] == {"accent": "#445566"}  # イベントの個別が先
     await client.put("/api/theme", headers=H(test_user_token), json={"tokens": None, "project_id": test_project.id})
     assert (await client.get(f"/api/download/{test_target.dl_token}/info")).json()["theme"]["tokens"] == {"accent": "#112233"}
     e.ends_at = datetime.now(timezone.utc) - timedelta(minutes=1)

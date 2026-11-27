@@ -20,7 +20,7 @@ export type PresetTag = { name: string; color: string; sort_order: number }
 export type PresetPrize = { name: string; tag: string | null; weight: number; is_lose: boolean; lose_message: string | null; text: boolean }
 export type PresetPlan = {
   name: string
-  /** プロジェクトに無いので作るレアリティ（上から順） */
+  /** イベントに無いので作るレアリティ（上から順） */
   createTags: PresetTag[]
   pt_per_roll: number | null
   bundles: { pt: number; rolls: number }[]
@@ -34,7 +34,7 @@ export type PresetPlan = {
 const norm = (s: string) => s.trim().normalize('NFKC').toLowerCase()
 export const findTag = (tags: Pick<PrizeTag, 'name'>[], name: string) => tags.find((t) => norm(t.name) === norm(name))
 
-/** 足りないレアリティの sort_order。プロジェクトにある同じ系列（SSR・SR・R・N）の間に入れ、上下の向きを保つ */
+/** 足りないレアリティの sort_order。イベントにある同じ系列（SSR・SR・R・N）の間に入れ、上下の向きを保つ */
 function placeMissing(need: string[], tags: Pick<PrizeTag, 'name' | 'sort_order'>[]): PresetTag[] {
   const def = DEFAULT_TAGS.filter((t) => t.local_id !== LOSE_TAG_ID)
   const order = def.map((t) => t.name) // 上から順

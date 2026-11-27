@@ -1,6 +1,6 @@
 """Listener（「人」）: 配信者ごとのリスナー（D1、2026-11-21 利用者決定）。
 
-targets は「その人がそのプロジェクトに参加した記録」（受け取りリンク・記録はそのまま）。
+targets は「その人がそのイベントに参加した記録」（受け取りリンク・記録はそのまま）。
 名前で勝手にまとめない。まとめるのは配信者が選んだときだけ（targets.listener_id を寄せる）。
 """
 import secrets
@@ -20,7 +20,7 @@ class Listener(Base):
     owner_id = Column(Integer, ForeignKey("users.id"), nullable=False, index=True)
     name = Column(String(255), nullable=False)
     name_key = Column(String(255), nullable=False, index=True)  # 比べ方（services/names.name_key）
-    # 全プロジェクト分を 1 本で見る受け取りリンク（D2）
+    # 全イベント分を 1 本で見る受け取りリンク（D2）
     dl_token = Column(String(64), unique=True, index=True, nullable=False)
     # 人に渡すときの短い別名（/s/{code}）
     short_code = Column(String(16), unique=True, index=True, nullable=False, default=new_short_code)

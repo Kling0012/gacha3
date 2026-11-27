@@ -73,7 +73,7 @@ async def create_target(
     name: str,
     listener_id: Optional[int] = None,
 ) -> Target:
-    """このプロジェクトにリスナーを足す。listener_id があれば既にいる人の参加、無ければ新しい人を作る。"""
+    """このイベントにリスナーを足す。listener_id があれば既にいる人の参加、無ければ新しい人を作る。"""
     from app.models.listener import Listener
     from app.services.listeners import get_or_add_listener, join_project, project_owner_id
     owner = await project_owner_id(db, project_id)
@@ -87,7 +87,7 @@ async def create_target(
         lis = await get_or_add_listener(db, owner, name)
         here = await db.scalar(select(Target).where(Target.project_id == project_id, Target.listener_id == lis.id, Target.is_archived.is_(False)))
         if here is not None:
-            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=f"「{lis.name}」はもうこのプロジェクトの参加者です")
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=f"「{lis.name}」はもうこのイベントの参加者です")
         target = await join_project(db, project_id, lis)
     await db.commit()
     await db.refresh(target)
@@ -100,7 +100,7 @@ async def update_target_name(
     new_name: str,
     project_id: Optional[int] = None
 ) -> Target:
-    """名前を変える。名前は人の物なので、その人の他のプロジェクトの名前もそろう。"""
+    """名前を変える。名前は人の物なので、その人の他のイベントの名前もそろう。"""
     from app.models.listener import Listener
     from app.services.listeners import rename_listener
     target = await get_target_by_id(db, target_id, project_id)
@@ -157,7 +157,7 @@ async def archive_target(
     # (old DL URL stops working; "invalidated_" prefix was causing VARCHAR(64) overflow)
     target.rotate_dl_token()  # 短い別名も一緒に変わる
 
-    # 人（D1）: 他のプロジェクトに有効な参加が残っていなければ、人もアーカイブ（名前が空き、検索に出なくなる）
+    # 人（D1）: 他のイベントに有効な参加が残っていなければ、人もアーカイブ（名前が空き、検索に出なくなる）
     if target.listener_id:
         from app.models.listener import Listener
         await db.flush()
@@ -445,7 +445,7 @@ async def add_common_file_to_target(
             detail="アーカイブされた対象者には追加できません"
         )
     
-    # 景品ファイルはこの配信者のライブラリの物（どのプロジェクトで上げた物でもよい）
+    # 景品ファイルはこの配信者のライブラリの物（どのイベントで上げた物でもよい）
     from app.services.file_upload import in_library_of
     file_result = await db.execute(
         select(File).where(File.id == file_id, in_library_of(project_id))

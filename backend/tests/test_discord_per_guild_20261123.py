@@ -1,4 +1,4 @@
-"""Discord の複数サーバー（2026-11-23 利用者 案 A）: メンバーはサーバーごとに送り先を持ち、結果を送るサーバーはプロジェクトが選ぶ。
+"""Discord の複数サーバー（2026-11-23 利用者 案 A）: メンバーはサーバーごとに送り先を持ち、結果を送るサーバーはイベントが選ぶ。
 選んでいなければ送らない。Discord の API は差し替える。"""
 from contextlib import asynccontextmanager
 
@@ -78,7 +78,7 @@ async def test_send_goes_to_the_project_guild_only(client, test_user_token, test
     await client.put(f"/api/projects/{pid}/discord/guild", json={"guild_id": G1}, headers=h)
     await bot.send_if_set(pid, t["id"], {"content": "x"})
     assert fake == ["71", "51"]
-    # 参加者の一覧の目印は、このプロジェクトが送るサーバーでの送り先
+    # 参加者の一覧の目印は、このイベントが送るサーバーでの送り先
     items = (await client.get(f"/api/projects/{pid}/targets", headers=h)).json()["items"]
     assert items[0]["discord_channel_id"] == "51"
     # 一覧で選べる・つないでいないサーバーは選べない
@@ -89,7 +89,7 @@ async def test_send_goes_to_the_project_guild_only(client, test_user_token, test
     await client.put(f"/api/discord/members/{lid}?guild_id={G1}", json={"discord": None}, headers=h)
     g2 = {i["id"]: i for i in (await client.get(f"/api/discord/members?guild_id={G2}", headers=h)).json()["items"]}
     assert g2[lid]["channel_id"] == "71"
-    # サーバーを外すと、そのサーバーに送っていたプロジェクトは送らない状態に戻る
+    # サーバーを外すと、そのサーバーに送っていたイベントは送らない状態に戻る
     await client.put(f"/api/projects/{pid}/discord/guild", json={"guild_id": G2}, headers=h)
     assert (await client.delete(f"/api/discord/guilds/{G2}", headers=h)).status_code == 204
     assert (await client.get(f"/api/projects/{pid}/discord/guild", headers=h)).json() == {"guild_id": None}

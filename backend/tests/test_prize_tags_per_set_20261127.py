@@ -54,7 +54,7 @@ async def test_prize_tag_from_other_set_is_mapped(client, test_user_token):
     assert r.status_code == 201, r.text
     tb = await _tags(client, h, pid, b)
     assert r.json()["tag_id"] == tb["SR"]["id"] != sr_a and tb["SR"]["color"] == "#7c3aed"
-    # ほかのプロジェクトのガチャには作れない
+    # ほかのイベントのガチャには作れない
     other = (await client.post("/api/projects", json={"name": "Q"}, headers=h)).json()["id"]
     assert (await client.post(f"/api/projects/{other}/tags", json={"name": "Z", "gacha_set_id": a}, headers=h)).status_code == 404
 
@@ -84,7 +84,7 @@ async def test_copy_set_gets_own_tags_and_rules(client, test_user_token):
 
 
 async def test_legacy_project_tags_seed_first_set(client, test_user_token):
-    """ガチャの無いプロジェクトのレアリティ（分ける前の残り）は、次に作るガチャに写る"""
+    """ガチャの無いイベントのレアリティ（分ける前の残り）は、次に作るガチャに写る"""
     h = H(test_user_token)
     pid = (await client.post("/api/projects", json={"name": "P"}, headers=h)).json()["id"]
     old = (await client.post(f"/api/projects/{pid}/tags", json={"name": "SSR", "color": "#f59e0b", "sort_order": 2}, headers=h)).json()
@@ -117,7 +117,7 @@ def test_migration_copies_project_tags_into_each_set_and_back():
                           "probability NUMERIC(5,2), sort_order INTEGER NOT NULL DEFAULT 0, created_at DATETIME, "
                           "CONSTRAINT uix_prize_tags_project_name UNIQUE (project_id, name))")
         c.exec_driver_sql("CREATE TABLE gacha_prizes (id INTEGER PRIMARY KEY, gacha_set_id INTEGER, tag_id INTEGER)")
-        # プロジェクト 1: ガチャ 2 つが SSR(1)・N(2) を共有。プロジェクト 2: ガチャ無し
+        # イベント 1: ガチャ 2 つが SSR(1)・N(2) を共有。イベント 2: ガチャ無し
         c.exec_driver_sql("INSERT INTO prize_tags (id, project_id, name, color, probability, sort_order) VALUES "
                           "(1, 1, 'SSR', '#f59e0b', 3.00, 2), (2, 1, 'N', '#64748b', NULL, 1), (3, 2, 'R', '#2563eb', NULL, 0)")
         rules = [{"type": "per_draw", "index": 0, "tag_ids": [1], "ui": {"kind": "tag_at_least", "tag_id": 1}}]
@@ -134,7 +134,7 @@ def test_migration_copies_project_tags_into_each_set_and_back():
         # 2 つ目のガチャには同じ名前・色・確率・並びの写し
         ssr11, n11 = by[(11, "SSR")], by[(11, "N")]
         assert (ssr11.color, float(ssr11.probability), ssr11.sort_order) == ("#f59e0b", 3.0, 2) and (n11.color, n11.sort_order) == ("#64748b", 1)
-        # ガチャの無いプロジェクトの物はそのまま
+        # ガチャの無いイベントの物はそのまま
         assert by[(None, "R")].id == 3
         prizes = dict(c.exec_driver_sql("SELECT id, tag_id FROM gacha_prizes").all())
         assert prizes == {100: 1, 101: 2, 102: ssr11.id, 103: None}
@@ -197,7 +197,7 @@ async def test_import_old_export_without_gacha_id_gives_each_set_all_tags(client
 
 
 async def test_delete_set_and_project_with_foreign_keys(client, test_user_token, db_session):
-    """レアリティはガチャを指すので、ガチャ・プロジェクトを消す時はレアリティを先に消す（Postgres と同じく外部キーを効かせて確かめる）"""
+    """レアリティはガチャを指すので、ガチャ・イベントを消す時はレアリティを先に消す（Postgres と同じく外部キーを効かせて確かめる）"""
     from sqlalchemy import text
     await db_session.execute(text("PRAGMA foreign_keys=ON"))
     h = H(test_user_token)

@@ -30,10 +30,10 @@ def _out(p: Project) -> dict:
 
 async def _owned(db: AsyncSession, user: User, pid: int) -> Project:
     if not await is_project_owner(db, user.id, pid):
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="この操作にはプロジェクトオーナー権限が必要です")
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="この操作にはイベントオーナー権限が必要です")
     p = await db.get(Project, pid)
     if p is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="プロジェクトが見つかりません")
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="イベントが見つかりません")
     return p
 
 

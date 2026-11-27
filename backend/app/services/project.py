@@ -196,7 +196,7 @@ async def import_local_payload(
     from app.services.listeners import get_or_add_listener, join_project, project_owner_id
     owner_id = await project_owner_id(db, project_id)
     for listener_data in payload.listeners:
-        # 同じ名前の人は共通の名簿の人（2026-11-22）。もうこのプロジェクトの参加者なら参加も増やさない
+        # 同じ名前の人は共通の名簿の人（2026-11-22）。もうこのイベントの参加者なら参加も増やさない
         lis = await get_or_add_listener(db, owner_id, listener_data.name)
         await join_project(db, project_id, lis)
 
@@ -289,7 +289,7 @@ async def import_local_project(
     await db.flush()
 
     # レアリティはガチャごと（2026-11-27）: 端末のレアリティを取り込むガチャそれぞれの物として写す。
-    # ガチャが 1 つも無ければ、次に作るガチャの雛形としてプロジェクトに残す
+    # ガチャが 1 つも無ければ、次に作るガチャの雛形としてイベントに残す
     from app.services.prize_tag import clone_tags_into_set
     tag_seeds = [dict(key=t.local_id, name=t.name, color=t.color, probability=t.probability, sort_order=t.sort_order) for t in payload.tags]
     tag_id_map = {}
@@ -528,13 +528,13 @@ async def verify_project_access(
     if not project:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="プロジェクトが見つかりません"
+            detail="イベントが見つかりません"
         )
 
     if not await is_project_owner(db, user_id, project_id):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="このプロジェクトへのアクセス権限がありません"
+            detail="このイベントへのアクセス権限がありません"
         )
 
     return project
@@ -591,7 +591,7 @@ async def delete_project(
     user_id: int
 ) -> None:
     """
-    企画（プロジェクト）の分だけを消す。全体の持ち物（景品ファイル・リスナーの人）は残す。
+    企画（イベント）の分だけを消す。全体の持ち物（景品ファイル・リスナーの人）は残す。
 
     Deletes in order: PityGrants → GachaRolls → GachaDraws → Distributions → GachaPrizes → GachaSets → Targets(参加) → PrizeTags → Project
     """
@@ -603,7 +603,7 @@ async def delete_project(
     )
     gacha_set_ids = [row[0] for row in gacha_set_ids_result.fetchall()]
 
-    # 履歴から直した記録（A-1）は引き・プロジェクトを指しているので、先に消す
+    # 履歴から直した記録（A-1）は引き・イベントを指しているので、先に消す
     from sqlalchemy import delete as _del
     from app.models.gacha import GachaDrawLog
     await db.execute(_del(GachaDrawLog).where(GachaDrawLog.project_id == project_id))
@@ -660,7 +660,7 @@ async def delete_project(
 
         # 6. Delete GachaSets
         # 1 つずつ db.delete すると、ガチャ同士の source_set（コピー元）を読みに行き lazy="raise" で 500 になっていた（2 つ以上で必ず）。
-        # まとめて消す。他のガチャ（他のプロジェクトにコピーした物を含む）のコピー元がここなら、コピー元の印だけ空にする
+        # まとめて消す。他のガチャ（他のイベントにコピーした物を含む）のコピー元がここなら、コピー元の印だけ空にする
         from sqlalchemy import delete as _del, update as _upd
         await db.flush()
         # レアリティはガチャごと（2026-11-27）でガチャを指すので、ガチャより先に消す
@@ -689,7 +689,7 @@ async def delete_project(
     for tag in prize_tags.scalars().all():
         await db.delete(tag)
 
-    # 9. 景品ファイルは配信者の持ち物（景品ライブラリ）なので消さない。上げたプロジェクトの記録だけ空にする。
+    # 9. 景品ファイルは配信者の持ち物（景品ライブラリ）なので消さない。上げたイベントの記録だけ空にする。
     #    リスナー（人、listeners）も全体の名簿なので消さない（消えるのはこの企画への参加 targets だけ）
     files = await db.execute(
         select(File).where(File.project_id == project_id)

@@ -120,7 +120,7 @@ async def put_theme(data: ThemeIn, user: User = Depends(get_current_user), db: A
     else:
         p = await db.get(Project, data.project_id)
         if p is None or p.created_by != user.id:
-            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="プロジェクトが見つかりません")
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="イベントが見つかりません")
         th = await db.get(Theme, p.theme_id) if p.theme_id else None
         if tokens is None:
             p.theme_id = None  # 既定に従う
@@ -156,7 +156,7 @@ async def put_index_design(data: IndexIn, user: User = Depends(get_current_user)
 
 
 async def _index_theme(db, user) -> Optional[dict]:
-    """参加者が登録した受け取りリンク（viewer_receive_links の id）の、配信者・プロジェクトのデザイン。"""
+    """参加者が登録した受け取りリンク（viewer_receive_links の id）の、配信者・イベントのデザイン。"""
     if not user.index_design_link_id:
         return None
     from app.models.receive_link import ViewerReceiveLink

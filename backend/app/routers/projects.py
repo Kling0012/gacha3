@@ -172,7 +172,7 @@ async def get_project(
     if not counts:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="プロジェクトが見つかりません"
+            detail="イベントが見つかりません"
         )
 
     project = counts["project"]
@@ -182,7 +182,7 @@ async def get_project(
     if not is_owner:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="このプロジェクトにアクセスする権限がありません"
+            detail="このイベントにアクセスする権限がありません"
         )
 
     return ProjectResponse(
@@ -258,7 +258,7 @@ async def archive_project_endpoint(
         user_id=current_user.id
     )
 
-    return {"message": "プロジェクトをアーカイブしました", "status": project.status}
+    return {"message": "イベントをアーカイブしました", "status": project.status}
 
 
 @router.get("/{project_id}/export")
@@ -269,7 +269,7 @@ async def export_project_document(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    """プロジェクトを 1 つの JSON に書き出す（既定はひな形だけ。参加者・回した記録は選んだときだけ）。"""
+    """イベントを 1 つの JSON に書き出す（既定はひな形だけ。参加者・回した記録は選んだときだけ）。"""
     from app.services.project_io import export_project
     project = await verify_project_access(db, current_user.id, project_id)
     return await export_project(db, project, participants, records)
@@ -287,7 +287,7 @@ async def import_project_document(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    """書き出したファイルを新しいプロジェクトとして取り込む。景品は自分の景品ライブラリを指すだけ。"""
+    """書き出したファイルを新しいイベントとして取り込む。景品は自分の景品ライブラリを指すだけ。"""
     from app.services.project_io import import_project
     return await import_project(db, current_user.id, body.document, body.include_participants, body.include_records)
 
@@ -354,12 +354,12 @@ async def get_project_gacha_history(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db)
 ):
-    """プロジェクトの引いた記録。配信者だけ。新しい順。"""
+    """イベントの引いた記録。配信者だけ。新しい順。"""
     counts = await get_project_with_counts(db, project_id)
     if not counts:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="プロジェクトが見つかりません")
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="イベントが見つかりません")
     if not await is_project_owner(db, current_user.id, project_id):
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="このプロジェクトの履歴にアクセスする権限がありません")
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="このイベントの履歴にアクセスする権限がありません")
 
     from app.models.gacha import GachaDrawItem
     from app.services import roll_store
@@ -502,9 +502,9 @@ async def get_project_gacha_history_draws(
     from app.services import roll_store
 
     if not await get_project_with_counts(db, project_id):
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="プロジェクトが見つかりません")
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="イベントが見つかりません")
     if not await is_project_owner(db, current_user.id, project_id):
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="このプロジェクトの履歴にアクセスする権限がありません")
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="このイベントの履歴にアクセスする権限がありません")
 
     L = roll_store.lines("hist_draws", include_voided=include_voided)
     c = L.c
@@ -627,14 +627,14 @@ async def get_project_gacha_sets_for_filter(
     if not counts:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="プロジェクトが見つかりません"
+            detail="イベントが見つかりません"
         )
 
     # SECURITY FIX: Enforce ownership check
     if not await is_project_owner(db, current_user.id, project_id):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="このプロジェクトにアクセスする権限がありません"
+            detail="このイベントにアクセスする権限がありません"
         )
 
     # Get all gacha sets for this project
@@ -675,14 +675,14 @@ async def get_project_targets_for_filter(
     if not counts:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="プロジェクトが見つかりません"
+            detail="イベントが見つかりません"
         )
 
     # SECURITY FIX: Enforce ownership check
     if not await is_project_owner(db, current_user.id, project_id):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="このプロジェクトにアクセスする権限がありません"
+            detail="このイベントにアクセスする権限がありません"
         )
 
     # Get targets that have rolls in this project

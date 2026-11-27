@@ -16,7 +16,7 @@ export const router = createRouter({
   // 本物はパス（受け取りリンクはサーバーが /dl/{token} で出す）。サーバー無しのデモ（VITE_API=mock）だけハッシュ。
   history: import.meta.env.VITE_API === 'mock' ? createWebHashHistory() : createWebHistory(),
   routes: [
-    // ログイン済みはホームを出さずにプロジェクト一覧へ（ロゴ・「トップへ」から来ても同じ）。状態が分かるまで待つのでホームは一瞬も出ない
+    // ログイン済みはホームを出さずにイベント一覧へ（ロゴ・「トップへ」から来ても同じ）。状態が分かるまで待つのでホームは一瞬も出ない
     { path: '/', component: Top, meta: { title: 'ガチャボックス' },
       beforeEnter: async () => { await Promise.all([sessionLoaded, featuresLoaded]); return user.value ? signedInHome(user.value, features.value.billing) : true } },
     // アカウント
@@ -36,19 +36,19 @@ export const router = createRouter({
     { path: '/local/g/:id', component: () => import('./views/GachaEdit.vue'), props: true, meta: { title: 'ガチャの中身' } },
     { path: '/local/g/:id/run', component: () => import('./views/GachaRun.vue'), props: true, meta: { title: '回す' } },
     // ログインした配信者（サーバー）
-    { path: '/p', component: () => import('./views/account/ProjectList.vue'), meta: { auth: true, title: 'プロジェクト', global: true } },
-    // プロジェクトの 8 ページ（設計案 6 章）。旧い ?tab= は新しいページへ
+    { path: '/p', component: () => import('./views/account/ProjectList.vue'), meta: { auth: true, title: 'イベント', global: true } },
+    // イベントの 8 ページ（設計案 6 章）。旧い ?tab= は新しいページへ
     { path: '/p/:pid(\\d+)', component: () => import('./views/project/Dashboard.vue'), props: num('pid'), meta: { auth: true, title: 'ダッシュボード', project: true },
       beforeEnter: (to) => { const m: Record<string, string> = { sets: 'sets', targets: 'targets', history: 'history' }; if (to.query.tab === 'files') return '/files'; const t = m[String(to.query.tab ?? '')]; return t ? `/p/${to.params.pid}/${t}` : true } },
-    // 景品ファイルは配信者全体の景品ライブラリ（2026-11-22）。前のプロジェクトの URL は全体へ
+    // 景品ファイルは配信者全体の景品ライブラリ（2026-11-22）。前のイベントの URL は全体へ
     { path: '/p/:pid(\\d+)/files', redirect: '/files' },
     // レアリティはガチャごとにガチャ設定の中で持つ（2026-11-27）。前のレアリティのページはガチャ設定へ
     { path: '/p/:pid(\\d+)/tags', redirect: (to) => `/p/${to.params.pid}/sets` },
     { path: '/p/:pid(\\d+)/:section(sets|run|targets|history|settings)', component: () => import('./views/project/ProjectSection.vue'),
-      props: (r) => ({ pid: Number(r.params.pid), section: r.params.section }), meta: { auth: true, title: 'プロジェクト', project: true } },
+      props: (r) => ({ pid: Number(r.params.pid), section: r.params.section }), meta: { auth: true, title: 'イベント', project: true } },
     { path: '/p/:pid/g/:sid', component: () => import('./views/account/SetEdit.vue'), props: nums('pid', 'sid'), meta: { auth: true, title: 'ガチャの中身' } },
     { path: '/p/:pid/g/:sid/run', component: () => import('./views/account/SetRun.vue'), props: nums('pid', 'sid'), meta: { auth: true, title: '回す' } },
-    // Discord は配信者全体の 1 ページ（2026-11-22）。古いプロジェクトの下の URL はそこへ
+    // Discord は配信者全体の 1 ページ（2026-11-22）。古いイベントの下の URL はそこへ
     // 設定（2026-11-25 利用者「セキュリティじゃなくて設定というタブを作って、その中に」）: アカウント・ログインのタブ
     { path: '/settings', redirect: '/settings/account' },
     { path: '/settings/account', component: () => import('./views/account/AccountSettings.vue'), meta: { auth: true, title: '設定', global: true } },
@@ -69,12 +69,12 @@ export const router = createRouter({
     { path: '/admin', component: () => import('./views/admin/SiteAdmin.vue'), meta: { auth: true, title: 'ユーザー', global: true } },
     { path: '/admin/invites', component: () => import('./views/admin/AdminInvites.vue'), meta: { auth: true, title: '招待', global: true } },
     { path: '/admin/discord', component: () => import('./views/admin/AdminDiscord.vue'), meta: { auth: true, title: 'Discord', global: true } },
-    { path: '/pp/:id(\\d+)', component: () => import('./views/PublicProject.vue'), props: (r) => ({ id: Number(r.params.id) }), meta: { title: '公開プロジェクト' } },
-    { path: '/projects', component: () => import('./views/Explore.vue'), meta: { title: '公開中のプロジェクト' } },
+    { path: '/pp/:id(\\d+)', component: () => import('./views/PublicProject.vue'), props: (r) => ({ id: Number(r.params.id) }), meta: { title: '公開イベント' } },
+    { path: '/projects', component: () => import('./views/Explore.vue'), meta: { title: '公開中のイベント' } },
     // 旧い URL
     { path: '/site-admin/:rest(.*)*', redirect: '/admin' },
     { path: '/invitations', redirect: '/admin/invites' },
-    // 旧いフロントのプロジェクトの URL（/projects/:id・/projects/:id/admin/…）
+    // 旧いフロントのイベントの URL（/projects/:id・/projects/:id/admin/…）
     { path: '/projects/:id(\\d+)/:rest(.*)*', redirect: (to) => `/p/${to.params.id}` },
     { path: '/my-projects', redirect: '/p' },
     { path: '/forgot-password', redirect: (to) => ({ path: '/forgot', query: to.query }) },

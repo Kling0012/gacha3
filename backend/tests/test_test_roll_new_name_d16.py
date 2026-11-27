@@ -29,6 +29,6 @@ async def test_test_roll_needs_target_or_name(client, test_user_token):
     h = {"Authorization": f"Bearer {test_user_token}"}
     pid, sid = await _set(client, h)
     assert (await client.post(f"/api/projects/{pid}/gacha-sets/{sid}/test-roll?detail=rolls", json={"count": 1}, headers=h)).status_code == 400
-    # 他のプロジェクトのガチャは 404
+    # 他のイベントのガチャは 404
     pid2, _ = await _set(client, h)
     assert (await client.post(f"/api/projects/{pid2}/gacha-sets/{sid}/test-roll?detail=rolls", json={"name": "x", "count": 1}, headers=h)).status_code == 404

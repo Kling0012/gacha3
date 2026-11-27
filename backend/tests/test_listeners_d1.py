@@ -11,7 +11,7 @@ async def test_create_makes_listener_and_join_reuses(client, test_user_token, db
     p2 = (await client.post("/api/projects", json={"name": "9月"}, headers=h)).json()["id"]
     a = (await client.post(f"/api/projects/{p1}/targets", json={"name": "ゆき"}, headers=h)).json()
     assert a["listener_id"]
-    # 別のプロジェクトで同じ名前を足すと、新しい人は作らず共通の名簿の人の参加になる（2026-11-22、配信者全体で比べる）
+    # 別のイベントで同じ名前を足すと、新しい人は作らず共通の名簿の人の参加になる（2026-11-22、配信者全体で比べる）
     r = await client.post(f"/api/projects/{p2}/targets", json={"name": "ゆき "}, headers=h)
     assert r.status_code == 201 and r.json()["listener_id"] == a["listener_id"]
     # 既にいる人を参加させる: 人は増えず、参加の記録（リンクは別）ができる
@@ -41,7 +41,7 @@ async def test_archive_frees_name_and_rename_follows_person(client, test_user_to
     p2 = (await client.post("/api/projects", json={"name": "B"}, headers=h)).json()["id"]
     a = (await client.post(f"/api/projects/{p1}/targets", json={"name": "あお"}, headers=h)).json()
     b = (await client.post(f"/api/projects/{p2}/targets", json={"name": "あお", "listener_id": a["listener_id"]}, headers=h)).json()
-    # 名前を変えると人の名前が変わり、他のプロジェクトの参加もそろう
+    # 名前を変えると人の名前が変わり、他のイベントの参加もそろう
     assert (await client.patch(f"/api/projects/{p1}/targets/{a['id']}", json={"name": "あおい"}, headers=h)).status_code == 200
     tb = await db_session.get(Target, b["id"])
     await db_session.refresh(tb)
