@@ -39,7 +39,7 @@ async function importFile(e: Event) {
 }
 
 function price(g: (typeof ws.gachas)[number]) {
-  if (g.pt.pt_per_roll == null) return '回数指定'
+  if (g.pt.pt_per_roll == null) return '値段未設定'
   const b = g.pt.bundles[0]
   return `1回 ${g.pt.pt_per_roll.toLocaleString('ja-JP')}pt${b ? ` · ${b.rolls}連 ${b.pt.toLocaleString('ja-JP')}pt` : ''}`
 }

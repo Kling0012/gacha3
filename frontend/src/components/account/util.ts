@@ -25,7 +25,7 @@ export function fileIcon(f: Pick<FileItem, 'file_type' | 'mime_type'>): string {
 }
 
 export function price(s: Pick<GachaSet, 'pt_per_roll' | 'bundles'>) {
-  if (s.pt_per_roll == null) return '回数指定'
+  if (s.pt_per_roll == null) return '値段未設定'
   const b = s.bundles[0]
   return `1回 ${num(s.pt_per_roll)}pt${b ? ` · ${b.rolls}連 ${num(b.pt)}pt` : ''}`
 }

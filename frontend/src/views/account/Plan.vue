@@ -117,7 +117,7 @@ async function use(id?: number) {
     <p v-if="loadErr" class="err" role="alert"><Icon name="alert" size="sm" />{{ loadErr }}</p>
 
     <div v-if="justGranted" class="granted" role="status">
-      <p class="grow">招待特典のチケットを受け取りました</p>
+      <p class="grow">招待特典のチケットを受け取り済み</p>
       <button class="btn primary" type="button" :disabled="busy" @click="use(justGranted)">今すぐ使用</button>
       <button class="btn" type="button" @click="justGranted = null">あとで</button>
     </div>
@@ -134,6 +134,7 @@ async function use(id?: number) {
         </ul>
         <div class="plan-foot">
           <p v-if="plan?.tier === p.tier && p.tier && until" class="small muted">{{ until }} まで</p>
+          <p v-if="plan?.tier === p.tier" class="small muted num">利用中 容量 {{ bytesLabel(plan.quota_bytes) }}<template v-if="plan.discord_slots != null"> · Discord {{ plan.discord_slots }} 件</template></p>
           <p v-if="sub?.pending_tier === p.tier" class="small"><span class="badge">次回の請求日から</span></p>
           <button v-if="features.checkout && p.tier && p.tier !== subTier && sub?.pending_tier !== p.tier" class="btn" :class="{ primary: !subTier }" type="button" :disabled="busy" @click="ask(p.tier as 300 | 500)">{{ actionLabel(p.tier) }}</button>
         </div>
@@ -143,7 +144,6 @@ async function use(id?: number) {
       <p class="small muted grow">{{ sub.cancel_at_period_end ? `${nextBill} に解約` : `次回の請求日 ${nextBill}` }}</p>
       <button class="btn" type="button" :disabled="busy" @click="manage">お支払いの管理</button>
     </div>
-    <p v-if="plan" class="small muted">容量 {{ bytesLabel(plan.quota_bytes) }}<template v-if="plan.discord_slots != null"> ・ Discord 連携サーバー {{ plan.discord_slots }} 件</template></p>
 
     <div class="cols">
       <section class="panel" aria-labelledby="h-invite">
@@ -177,7 +177,7 @@ async function use(id?: number) {
 
         <template v-if="invite && !invite.email_verified">
           <h3 class="sub-h">メールアドレスの確認</h3>
-          <p class="small muted">確認すると招待特典を受け取れる</p>
+          <p class="small muted">確認後に招待特典を受け取り</p>
           <button v-if="!sent" class="btn" type="button" :disabled="busy" @click="send"><Icon name="mail" size="sm" />確認コードを送信</button>
           <form v-else class="row wrap" @submit.prevent="verify">
             <label class="field grow">確認コード
@@ -189,17 +189,17 @@ async function use(id?: number) {
         </template>
       </section>
     </div>
-    <p v-if="!features.billing" class="small muted">この設置では有料プランを利用できない</p>
+    <p v-if="!features.billing" class="small muted">有料プランは利用不可</p>
     <dialog ref="dlg" class="confirm" aria-labelledby="cf-h" @close="confirmTier = null">
       <form v-if="confirmTier" method="dialog" class="stack" @submit.prevent="go">
         <h2 id="cf-h">お申し込みの確認</h2>
         <dl class="cf">
           <dt>プラン</dt><dd>{{ confirmTier }} 円プラン</dd>
           <dt>料金</dt><dd>月額 {{ confirmTier }} 円</dd>
-          <dt>更新</dt><dd>毎月自動で更新されます</dd>
-          <dt>解約</dt><dd>お支払いの管理からいつでも解約できます。解約しても期間の終わりまで利用できます</dd>
-          <template v-if="subTier && confirmTier > subTier"><dt>変更</dt><dd>すぐに切り替わり、差額は日割りで請求されます</dd></template>
-          <template v-else-if="subTier"><dt>変更</dt><dd>{{ nextBill }} の請求日から切り替わります</dd></template>
+          <dt>更新</dt><dd>毎月自動更新</dd>
+          <dt>解約</dt><dd>お支払いの管理からいつでも解約可能。解約後も期間の終わりまで利用可能</dd>
+          <template v-if="subTier && confirmTier > subTier"><dt>変更</dt><dd>即時に切り替え。差額は日割りで請求</dd></template>
+          <template v-else-if="subTier"><dt>変更</dt><dd>{{ nextBill }} の請求日から切り替え</dd></template>
         </dl>
         <div class="row end">
           <button class="btn" type="button" @click="dlg?.close()">取り消し</button>

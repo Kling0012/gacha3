@@ -67,16 +67,16 @@ const error = ref('')
 const busy = ref(false)
 async function rename() {
   error.value = ''; busy.value = true
-  try { project.value = await api.updateProject(props.pid, { name: newName.value }); toast('名前を変えました') } catch (e) { error.value = errText(e, '変えられませんでした') } finally { busy.value = false }
+  try { project.value = await api.updateProject(props.pid, { name: newName.value }); toast('名前を変更しました') } catch (e) { error.value = errText(e, '変更できませんでした') } finally { busy.value = false }
 }
 async function setPublic(v: boolean) {
   busy.value = true
-  try { await api.updateProject(props.pid, { allow_search: v }); if (project.value) project.value.allow_search = v; toast(v ? '公開一覧に出しました' : '公開一覧から外しました') } catch (e) { error.value = errText(e, '変えられませんでした') } finally { busy.value = false }
+  try { await api.updateProject(props.pid, { allow_search: v }); if (project.value) project.value.allow_search = v; toast(v ? '公開一覧に掲載しました' : '公開一覧への掲載を停止しました') } catch (e) { error.value = errText(e, '変更できませんでした') } finally { busy.value = false }
 }
 // 公開ページ（D8）と説明文（D11）
 async function setPage(v: boolean) {
   busy.value = true
-  try { await api.updateProject(props.pid, { is_public: v }); if (project.value) project.value.is_public = v; toast(v ? '公開ページを開きました' : '公開ページを閉じました') } catch (e) { error.value = errText(e, '変えられませんでした') } finally { busy.value = false }
+  try { await api.updateProject(props.pid, { is_public: v }); if (project.value) project.value.is_public = v; toast(v ? '公開しました' : '非公開にしました') } catch (e) { error.value = errText(e, '変更できませんでした') } finally { busy.value = false }
 }
 async function setDesc(v: string) {
   const d = v.trim() || null
@@ -84,15 +84,16 @@ async function setDesc(v: string) {
   try { await api.updateProject(props.pid, { description: d }); project.value.description = d; toast('説明を保存しました') } catch (e) { error.value = errText(e, '保存できませんでした') }
 }
 async function del() {
-  if (!project.value || !confirm(`「${project.value.name}」を消します。ガチャ・レアリティ・参加者・履歴が消えます。景品ファイルとメンバーは残ります`)) return
-  try { await api.deleteProject(props.pid); toast('消しました'); router.replace('/p') } catch (e) { error.value = errText(e, '消せませんでした') }
+  if (!project.value || !confirm(`「${project.value.name}」を削除します。ガチャ・レアリティ・参加者・履歴が消えます。景品ファイルとメンバーは残ります`)) return
+  try { await api.deleteProject(props.pid); toast('削除しました'); router.replace('/p') } catch (e) { error.value = errText(e, '削除できませんでした') }
 }
 </script>
 
 <template>
   <main id="main" class="page has-nav" :class="{ wide: section === 'sets' || section === 'history' || section === 'targets' }" tabindex="-1">
     <header class="bar">
-      <h1>{{ title }}<span v-if="project" class="pjname muted small">{{ project.name }}</span></h1>
+      <h1>{{ title }}<span v-if="project" class="sub">{{ project.name }}</span></h1>
+      <div id="bar-acts" class="acts" />
     </header>
     <LoadError v-if="loadErr" :error="loadErr" />
     <template v-else>
@@ -106,36 +107,43 @@ async function del() {
             <RouterLink class="item" :to="`/p/${pid}/g/${s.id}/run`"><span class="grow"><span class="title">{{ s.name }}</span><span class="sub num">景品 {{ num(s.prizes.length) }}<template v-if="s.pt_per_roll"> · 1回 {{ num(s.pt_per_roll) }}pt</template></span></span><Icon name="play" /></RouterLink>
           </li>
         </ul>
-        <div v-else class="empty"><Icon name="box" /><p>回せるガチャがありません</p><RouterLink class="btn primary" :to="`/p/${pid}/sets`">ガチャ設定へ</RouterLink></div>
+        <div v-else class="empty"><Icon name="box" /><p>有効なガチャなし</p><RouterLink class="btn primary" :to="`/p/${pid}/sets`">ガチャ一覧へ</RouterLink></div>
       </template>
-      <section v-else-if="section === 'settings' && project" class="stack" aria-label="プロジェクトの設定">
+      <section v-else-if="section === 'settings' && project" class="stack narrow" aria-label="プロジェクトの設定">
         <form class="row end" novalidate @submit.prevent="rename">
-          <label class="field grow">プロジェクトの名前
+          <label class="field grow">プロジェクト名
             <input v-model="newName" maxlength="60" autocomplete="off" :aria-invalid="!!error" aria-describedby="pj-err" />
           </label>
-          <button class="btn" type="submit" :disabled="busy || !newName.trim() || newName.trim() === project.name">変える</button>
+          <button class="btn" type="submit" :disabled="busy || !newName.trim() || newName.trim() === project.name">変更</button>
         </form>
         <details class="fold">
-          <summary>公開<span class="val">{{ project.is_public ? '公開ページあり' : '出さない' }}</span></summary>
+          <summary>公開<span class="val">{{ project.is_public ? '公開中' : '非公開' }}</span></summary>
           <div class="body stack">
-            <label class="check"><input type="checkbox" :checked="project.is_public === true" :disabled="busy" @change="setPage(($event.target as HTMLInputElement).checked)" />ガチャと引いた記録を公開ページで誰でも見られるようにする</label>
+            <label class="check"><input type="checkbox" :checked="project.is_public === true" :disabled="busy" @change="setPage(($event.target as HTMLInputElement).checked)" />公開ページでガチャと履歴を公開する</label>
             <a v-if="project.is_public" class="small" :href="`/pp/${pid}`" target="_blank" rel="noopener">公開ページを開く</a>
-            <label class="check"><input type="checkbox" :checked="project.allow_search === true" :disabled="busy" @change="setPublic(($event.target as HTMLInputElement).checked)" />公開一覧に出す</label>
+            <label class="check"><input type="checkbox" :checked="project.allow_search === true" :disabled="busy" @change="setPublic(($event.target as HTMLInputElement).checked)" />公開一覧に掲載する</label>
             <label class="field">説明<textarea :value="project.description ?? ''" rows="3" maxlength="1000" @change="setDesc(($event.target as HTMLTextAreaElement).value)" /></label>
           </div>
         </details>
         <DiscordFeed :key="`d${pid}`" :pid="pid" />
         <p id="pj-err" class="err" role="alert"><template v-if="error"><Icon name="alert" size="sm" />{{ error }}</template></p>
-        <button class="btn quiet start" type="button" :disabled="busy" @click="finishAll">企画を終える</button>
-        <button class="btn quiet danger start" type="button" @click="del"><Icon name="trash" size="sm" />このプロジェクトを消す</button>
+        <section class="ends" aria-labelledby="end-h">
+          <h2 id="end-h">終了と削除</h2>
+          <div class="row">
+            <button class="btn" type="button" :disabled="busy" @click="finishAll">企画を終了</button>
+            <button class="btn danger" type="button" @click="del"><Icon name="trash" size="sm" />このプロジェクトを削除</button>
+          </div>
+        </section>
       </section>
     </template>
   </main>
 </template>
 
 <style scoped>
-.pjname { display: block; font-weight: 400; overflow: hidden; text-overflow: ellipsis; }
 .end { align-items: flex-end; }
 .start { justify-self: start; }
 .check { display: flex; gap: var(--space-2); align-items: center; min-height: 44px; }
+.narrow { max-width: 720px; }
+.ends { display: grid; gap: var(--space-2); padding-top: var(--space-6); border-top: 1px solid var(--color-border); margin-top: var(--space-4); }
+.ends .row { flex-wrap: wrap; }
 </style>

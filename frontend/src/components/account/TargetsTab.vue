@@ -129,13 +129,31 @@ async function copy(t: Target) {
 <template>
   <section class="section" aria-labelledby="tg-h">
     <h2 id="tg-h" class="sr-only">参加者</h2>
+    <div class="addbox stack">
+      <form class="row end" novalidate @submit.prevent="add">
+        <label class="field grow">参加者を追加
+          <input v-model="name" type="search" maxlength="40" autocomplete="off" enterkeyhint="done" placeholder="名前を入力" :aria-invalid="!!error" aria-describedby="tg-err" @input="error = ''" />
+        </label>
+        <button class="btn primary" type="submit" :disabled="busy">{{ exactPerson ? '追加' : nameKey(name) ? '作成して追加' : '追加' }}</button>
+      </form>
+      <ul v-if="hits.length" class="hits" aria-label="名簿で見つかったメンバー">
+        <li v-for="p in hits" :key="p.id">
+          <button class="hit" type="button" :disabled="busy" @click="join(p)">
+            <span class="grow">{{ p.name }}<span class="hsub">{{ where(p) }}</span></span>
+            <span v-if="here.has(p.id)" class="small muted">参加中</span><span v-else class="small add"><Icon name="plus" size="sm" />追加</span>
+          </button>
+        </li>
+      </ul>
+      <DiscordPick v-if="bot" v-model="dpick" class="dp" :can-create="!!dstate?.can_create" :name="name" :current-guild="pguild" />
+      <p id="tg-err" class="err" role="alert"><template v-if="error"><Icon name="alert" size="sm" />{{ error }}</template></p>
+    </div>
     <div v-if="wide && active.length" class="tools">
-      <label class="field q">名前で探す<input v-model="q" type="search" autocomplete="off" /></label>
+      <label class="field q">名前で検索<input v-model="q" type="search" autocomplete="off" /></label>
       <div class="row sorts">
-        <label class="check"><input v-model="onlyUnopened" type="checkbox" />未開封だけ</label>
+        <label class="check"><input v-model="onlyUnopened" type="checkbox" />未開封のみ</label>
       </div>
     </div>
-    <label v-else-if="active.length > 8" class="field">探す<input v-model="q" type="search" autocomplete="off" /></label>
+    <label v-else-if="active.length > 8" class="field">名前で検索<input v-model="q" type="search" autocomplete="off" /></label>
     <details v-if="active.length" class="fold tfilter" :open="filterOpen">
       <summary>絞り込み<span v-if="nFilters" class="val num">{{ nFilters }}</span></summary>
       <div class="row tf-in">
@@ -154,10 +172,10 @@ async function copy(t: Target) {
               <td class="nm" :title="t.name"><RouterLink :to="`/p/${pid}/t/${t.id}`">{{ t.name }}</RouterLink><span v-if="t.discord_channel_id" class="badge dc">Discord</span></td>
               <td class="r num">{{ num(t.prize_count) }}</td>
               <td class="r num">{{ num(t.total_pt_spent) }}</td>
-              <td><span v-if="unopened(t)" class="badge">未開封</span><span v-else-if="t.prize_count" class="small muted">開いた</span></td>
+              <td><span v-if="unopened(t)" class="badge">未開封</span><span v-else-if="t.prize_count" class="small muted">開封済み</span></td>
               <td class="num">{{ dateText(t.created_at) }}</td>
               <td class="r">
-                <button v-if="bot" class="btn icon quiet" type="button" :aria-label="`${t.name} の Discord の送り先`" :aria-expanded="openId === t.id" :aria-controls="`dp-${t.id}`" @click="toggleRow(t)"><Icon name="mail" /></button>
+                <button v-if="bot" class="btn icon quiet" type="button" :aria-label="`${t.name} の Discord の送信先`" :aria-expanded="openId === t.id" :aria-controls="`dp-${t.id}`" @click="toggleRow(t)"><Icon name="mail" /></button>
                 <button class="btn icon quiet" type="button" :aria-label="`${t.name} の受け取りリンクをコピー`" @click="copy(t)"><Icon name="link" /></button>
               </td>
             </tr>
@@ -173,16 +191,16 @@ async function copy(t: Target) {
         </tbody>
       </table>
     </div>
-    <p v-else-if="wide && active.length" class="small muted">見つかりません</p>
+    <p v-else-if="wide && active.length" class="small muted">該当なし</p>
     <ul v-else-if="shown.length" class="list">
       <li v-for="t in shown" :key="t.id" class="tg">
         <RouterLink class="item grow" :to="`/p/${pid}/t/${t.id}`">
           <span class="grow"><span class="title">{{ t.name }}</span>
             <span class="sub num">景品 {{ num(t.prize_count) }} · {{ num(t.total_pt_spent) }}pt · {{ dateText(t.created_at) }}</span></span>
-          <span v-if="t.discord_channel_id" class="badge" title="Discord の送り先あり">Discord</span>
+          <span v-if="t.discord_channel_id" class="badge" title="Discord の送信先あり">Discord</span>
           <span v-if="unopened(t)" class="badge">未開封</span>
         </RouterLink>
-        <button v-if="bot" class="btn icon quiet" type="button" :aria-label="`${t.name} の Discord の送り先`" :aria-expanded="openId === t.id" :aria-controls="`dp-${t.id}`" @click="toggleRow(t)"><Icon name="mail" /></button>
+        <button v-if="bot" class="btn icon quiet" type="button" :aria-label="`${t.name} の Discord の送信先`" :aria-expanded="openId === t.id" :aria-controls="`dp-${t.id}`" @click="toggleRow(t)"><Icon name="mail" /></button>
         <button class="btn icon quiet" type="button" :aria-label="`${t.name} の受け取りリンクをコピー`" @click="copy(t)"><Icon name="link" /></button>
         <div v-if="bot && openId === t.id" :id="`dp-${t.id}`" class="rowpick stack">
           <DiscordPick v-model="rowPick" :can-create="!!dstate?.can_create" :name="t.name" :current="t.discord_channel_id ?? null" :current-guild="pguild" />
@@ -194,25 +212,9 @@ async function copy(t: Target) {
         </div>
       </li>
     </ul>
-    <div v-else-if="!q && !nFilters && !active.length" class="empty"><Icon name="users" /><p>参加者がいません</p></div>
-    <p v-else class="small muted">見つかりません</p>
+    <div v-else-if="!q && !nFilters && !active.length" class="empty"><Icon name="users" /><p>参加者なし</p></div>
+    <p v-else class="small muted">該当なし</p>
 
-    <form class="row end" novalidate @submit.prevent="add">
-      <label class="field grow">参加者を追加
-        <input v-model="name" type="search" maxlength="40" autocomplete="off" enterkeyhint="done" placeholder="名前で探す" :aria-invalid="!!error" aria-describedby="tg-err" @input="error = ''" />
-      </label>
-      <button class="btn" type="submit" :disabled="busy">{{ exactPerson ? '追加' : nameKey(name) ? '作って追加' : '追加' }}</button>
-    </form>
-    <ul v-if="hits.length" class="hits" aria-label="名簿で見つかったメンバー">
-      <li v-for="p in hits" :key="p.id">
-        <button class="hit" type="button" :disabled="busy" @click="join(p)">
-          <span class="grow">{{ p.name }}<span class="hsub">{{ where(p) }}</span></span>
-          <span v-if="here.has(p.id)" class="small muted">参加中</span><span v-else class="small add"><Icon name="plus" size="sm" />追加</span>
-        </button>
-      </li>
-    </ul>
-    <DiscordPick v-if="bot" v-model="dpick" class="dp" :can-create="!!dstate?.can_create" :name="name" :current-guild="pguild" />
-    <p id="tg-err" class="err" role="alert"><template v-if="error"><Icon name="alert" size="sm" />{{ error }}</template></p>
 
     <footer v-if="wide && active.length" class="statusbar num" aria-label="参加者の状態"><span>{{ num(active.length) }} 人</span><span :class="{ warn: unopenedCount }">未開封 {{ num(unopenedCount) }}</span><span>{{ num(ptTotal) }}pt</span><span>アーカイブ {{ num(archived.length) }}</span></footer>
     <details v-if="archived.length" class="fold arch">
@@ -246,4 +248,5 @@ async function copy(t: Target) {
 .tfilter { border-radius: var(--radius-lg); }
 .tf-in { flex-wrap: wrap; column-gap: var(--space-6); padding: 0 var(--space-4) var(--space-2); }
 .body-list { border-radius: 0; border-left: 0; border-right: 0; border-bottom: 0; }
+.addbox { gap: var(--space-2); max-width: 720px; padding-bottom: var(--space-4); border-bottom: 1px solid var(--color-border); margin-bottom: var(--space-2); }
 </style>
