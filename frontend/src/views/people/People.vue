@@ -81,30 +81,23 @@ async function restore(p: Person) {
 <template>
   <main id="main" class="page has-nav" tabindex="-1">
     <header class="bar">
-      <h1>メンバー</h1>
+      <h1>メンバー<span v-if="people" class="sub num">{{ num(people.length) }} 人</span></h1>
     </header>
     <LoadError v-if="loadErr" :error="loadErr" />
     <ul v-else-if="people == null" class="list" aria-busy="true" aria-label="読み込み中"><li v-for="i in 3" :key="i" class="item"><span class="sk row" /></li></ul>
     <template v-else>
-      <div class="tools">
-        <label class="field grow">名前で探す<span class="muted num small"> {{ num(people.length) }} 人</span>
-          <input v-model="q" type="search" autocomplete="off" enterkeyhint="search" />
-        </label>
-        <label class="field sort">並び
-          <select v-model="sort"><option value="name">名前</option><option value="pt">pt が多い</option><option value="new">新しい</option></select>
-        </label>
-      </div>
+      <div class="addbox">
       <form class="add" novalidate @submit.prevent="add">
         <label class="field grow">メンバーを追加
           <input v-model="newName" maxlength="40" autocomplete="off" enterkeyhint="done" :aria-invalid="!!addErr" aria-describedby="add-err" @input="addErr = ''" />
         </label>
-        <button class="btn" type="submit" :disabled="adding">追加</button>
+        <button class="btn primary" type="submit" :disabled="adding">追加</button>
       </form>
       <p id="add-err" class="err" role="alert"><template v-if="addErr"><Icon name="alert" size="sm" />{{ addErr }}<RouterLink v-if="samePerson" class="open" :to="`/listeners/${samePerson.id}`">{{ samePerson.name }} を開く</RouterLink></template></p>
       <details class="fold bulk">
-        <summary>pt をまとめて登録</summary>
+        <summary>pt の一括登録</summary>
         <form class="body" novalidate @submit.prevent="addBulk">
-          <label class="field">1 行に 名前 と pt<textarea v-model="bulkText" rows="5" autocomplete="off" spellcheck="false" /></label>
+          <label class="field">1 行に名前と pt<textarea v-model="bulkText" rows="5" autocomplete="off" spellcheck="false" /></label>
           <div class="row end">
             <label class="field at">日時<input v-model="bulkAt" type="datetime-local" required /></label>
             <label class="field grow">メモ<input v-model="bulkMemo" maxlength="200" autocomplete="off" /></label>
@@ -116,6 +109,15 @@ async function restore(p: Person) {
           </ul></div>
         </form>
       </details>
+      </div>
+      <div class="tools">
+        <label class="field grow">名前で検索
+          <input v-model="q" type="search" autocomplete="off" enterkeyhint="search" />
+        </label>
+        <label class="field sort">並べ替え
+          <select v-model="sort"><option value="name">名前</option><option value="pt">pt の多い順</option><option value="new">新しい順</option></select>
+        </label>
+      </div>
       <ul v-if="shown.length" class="list">
         <li v-for="p in shown" :key="p.id">
           <RouterLink class="item" :to="`/listeners/${p.id}`">
@@ -125,15 +127,15 @@ async function restore(p: Person) {
           </RouterLink>
         </li>
       </ul>
-      <div v-else-if="!q" class="empty"><Icon name="users" /><p>メンバーがいません</p></div>
-      <p v-else class="small muted">見つかりません</p>
+      <div v-else-if="!q" class="empty"><Icon name="users" /><p>メンバーなし</p></div>
+      <p v-else class="small muted">該当なし</p>
 
       <details v-if="archived.length" class="fold">
         <summary>アーカイブ<span class="val num">{{ archived.length }} 人</span></summary>
         <ul class="list body-list">
           <li v-for="p in archived" :key="p.id" class="item">
             <span class="grow"><RouterLink class="title" :to="`/listeners/${p.id}`">{{ p.name }}</RouterLink><span class="sub num">{{ num(p.total_pt_spent) }}pt</span></span>
-            <button class="btn quiet" type="button" @click="restore(p)">戻す</button>
+            <button class="btn quiet" type="button" @click="restore(p)">元に戻す</button>
           </li>
         </ul>
       </details>
@@ -142,10 +144,11 @@ async function restore(p: Person) {
 </template>
 
 <style scoped>
-.tools { display: flex; gap: var(--space-3); align-items: end; }
+.tools { display: flex; gap: var(--space-3); align-items: end; margin-bottom: var(--space-3); }
 .sort { flex: none; width: 128px; }
-.add { display: flex; gap: var(--space-2); align-items: flex-end; margin-top: var(--space-3); }
-.bulk { margin-bottom: var(--space-3); border-radius: var(--radius-lg); }
+.addbox { display: grid; gap: var(--space-2); max-width: 720px; padding-bottom: var(--space-4); margin-bottom: var(--space-4); border-bottom: 1px solid var(--color-border); }
+.add { display: flex; gap: var(--space-2); align-items: flex-end; }
+.bulk { border-radius: var(--radius-lg); }
 .bulk .at { flex: none; }
 .bulk-out { display: grid; gap: var(--space-1); margin: 0; padding: 0; list-style: none; overflow-wrap: anywhere; }
 .open { margin-left: var(--space-2); }

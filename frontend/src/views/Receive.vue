@@ -67,7 +67,7 @@ async function jump(key: string) {
   h?.focus({ preventScroll: true })
 }
 
-// 1 件の保存・コピーはボタン自身が状態を返す。まとめて保存は 1 つのトーストが「保存中…」→「保存しました」に変わる
+// 1 件の保存・コピーはボタン自身が状態を返す。一括保存は 1 つのトーストが「保存中…」→「保存しました」に変わる
 const { st, act } = useActState()
 async function save(key: string, fn: () => Promise<{ blob: Blob; filename: string }>) {
   try { await act(key, async () => saveBlob(await fn())) } catch (e) { toast(e instanceof ApiError ? e.message : '保存できませんでした') }
@@ -145,7 +145,7 @@ const histTotal = computed(() => hist.value?.reduce((a, s) => a + s.total_rolls,
       <div class="empty">
         <Icon name="alert" />
         <h1>{{ error || info?.message || 'このリンクは無効化されています' }}</h1>
-        <p class="muted small">配信者さんに新しいリンクをもらってください</p>
+        <p class="muted small">新しいリンクは配信者に依頼</p>
       </div>
       <AdSlot name="empty" :off="errorAdOff(info, errStatus)" />
     </template>
@@ -161,7 +161,7 @@ const histTotal = computed(() => hist.value?.reduce((a, s) => a + s.total_rolls,
       </header>
 
       <template v-if="!total">
-        <div class="empty"><Icon name="inbox" /><p class="muted">まだ景品がありません</p></div>
+        <div class="empty"><Icon name="inbox" /><p class="muted">景品なし</p></div>
         <AdSlot name="empty" :off="info?.ads === false" />
       </template>
 
@@ -170,10 +170,10 @@ const histTotal = computed(() => hist.value?.reduce((a, s) => a + s.total_rolls,
           <a v-for="g in groups" :key="g.key" class="toc-a" :href="`#${anchor(g.key)}`" @click.prevent="jump(g.key)">{{ g.name }}<span class="muted num aux-count">{{ g.rows.length }}</span></a>
         </nav>
 
-        <label v-if="total > 20" class="field search">景品を探す
+        <label v-if="total > 20" class="field search">景品を検索
           <input v-model="q" type="search" autocomplete="off" enterkeyhint="search" />
         </label>
-        <p v-if="!shown.length" class="muted small">見つかりません</p>
+        <p v-if="!shown.length" class="muted small">該当なし</p>
 
         <section v-for="g in shown" :key="g.key" class="section grp" :aria-labelledby="anchor(g.key)">
           <div class="row ghead">
@@ -210,14 +210,14 @@ const histTotal = computed(() => hist.value?.reduce((a, s) => a + s.total_rolls,
       </template>
 
       <details class="fold hist" @toggle="openHist">
-        <summary>引いた記録<span class="val num aux-count">{{ histTotal != null ? `${histTotal.toLocaleString('ja-JP')} 回` : '' }}</span></summary>
+        <summary>抽選履歴<span class="val num aux-count">{{ histTotal != null ? `${histTotal.toLocaleString('ja-JP')} 回` : '' }}</span></summary>
         <div class="body">
           <div v-if="!hist" class="sk sk-row" aria-busy="true"><span class="sr-only">読み込み中</span></div>
-          <p v-else-if="!hist.length" class="muted small">まだありません</p>
+          <p v-else-if="!hist.length" class="muted small">履歴なし</p>
           <template v-else>
             <fieldset class="seg">
-              <legend class="sr-only">表示する記録</legend>
-              <label><input v-model="histTab" type="radio" name="hist-tab" value="all" />全部</label>
+              <legend class="sr-only">表示</legend>
+              <label><input v-model="histTab" type="radio" name="hist-tab" value="all" />すべて</label>
               <label><input v-model="histTab" type="radio" name="hist-tab" value="win" />当たり</label>
               <label><input v-model="histTab" type="radio" name="hist-tab" value="lose" />ハズレ</label>
               <label><input v-model="histTab" type="radio" name="hist-tab" value="pity" />天井</label>
@@ -234,7 +234,7 @@ const histTotal = computed(() => hist.value?.reduce((a, s) => a + s.total_rolls,
                 </li>
               </ul>
               <div v-else-if="view(s).need || histBusy[slotKey(s.gacha_set_id, histTab as HistKind)] && !histRolls(s).length" class="sk sk-row" aria-busy="true"><span class="sr-only">読み込み中</span></div>
-              <p v-else class="muted small">ありません</p>
+              <p v-else class="muted small">該当なし</p>
               <button v-if="view(s).next != null" class="btn quiet more" type="button" :disabled="histBusy[slotKey(s.gacha_set_id, histTab as HistKind)]" @click="loadRolls(s, true)">もっと見る</button>
             </section>
           </template>
@@ -243,13 +243,13 @@ const histTotal = computed(() => hist.value?.reduce((a, s) => a + s.total_rolls,
 
       <div v-if="page.total_files" class="actionbar">
         <div class="inner">
-          <button class="btn primary big" type="button" @click="saveAll(() => api.downloadZip(token), page.total_files)"><Icon name="download" />まとめて保存<span class="num">{{ page.total_files.toLocaleString('ja-JP') }}</span></button>
+          <button class="btn primary big" type="button" @click="saveAll(() => api.downloadZip(token), page.total_files)"><Icon name="download" />一括保存<span class="num">{{ page.total_files.toLocaleString('ja-JP') }}</span></button>
         </div>
       </div>
     </template>
 
     <RingTry ref="ringTry" />
-    <footer class="foot small"><RouterLink to="/">ガチャボックスで作られています</RouterLink></footer>
+    <footer class="foot small"><RouterLink to="/">ガチャボックスで作成</RouterLink></footer>
   </main>
   </div>
 </template>

@@ -38,11 +38,12 @@ function create() { sheet.value?.open() }
 <template>
   <section class="section" aria-labelledby="sets-h">
     <h2 id="sets-h" class="sr-only">ガチャ</h2>
+    <Teleport v-if="sets?.length" defer to="#bar-acts"><button class="btn primary" type="button" :disabled="busy" @click="create"><Icon name="plus" size="sm" />ガチャを作成</button></Teleport>
     <div v-if="wide && sets?.length" class="tools sets-tools">
-      <label class="field q">ガチャを探す<input v-model="q" type="search" autocomplete="off" /></label>
+      <label class="field q">ガチャを検索<input v-model="q" type="search" autocomplete="off" /></label>
       <div class="row sorts">
-        <label class="field">状態<select v-model="st"><option value="">全部</option><option value="active">有効</option><option value="draft">下書き</option><option value="distributed">終了</option></select></label>
-        <label class="field">引き方<select v-model="mode"><option value="">全部</option><option value="repeatable">重複あり</option><option value="exhaustible_target">1 人ごとに引切</option><option value="exhaustible_set">全体で引切</option></select></label>
+        <label class="field">状態<select v-model="st"><option value="">すべて</option><option value="active">有効</option><option value="draft">下書き</option><option value="distributed">終了</option></select></label>
+        <label class="field">引き方<select v-model="mode"><option value="">すべて</option><option value="repeatable">重複あり</option><option value="exhaustible_target">1 人ごとに引切</option><option value="exhaustible_set">全体で引切</option></select></label>
       </div>
     </div>
     <ul v-if="sets == null" class="list" aria-busy="true" aria-label="読み込み中"><li v-for="i in 2" :key="i" class="item"><span class="sk" /></li></ul>
@@ -58,12 +59,12 @@ function create() { sheet.value?.open() }
             <td class="r num">{{ num(s.prizes.length) }}</td>
             <td class="num">{{ price(s) }}</td>
             <td class="r num">{{ num(s.roll_count) }}</td>
-            <td class="r"><RouterLink class="btn quiet" :to="`/p/${pid}/g/${s.id}/run`" :aria-label="`${s.name} を回す`"><Icon name="play" size="sm" />回す</RouterLink></td>
+            <td class="r"><RouterLink v-if="s.prizes.length" class="btn quiet" :to="`/p/${pid}/g/${s.id}/run`" :aria-label="`${s.name} を回す`"><Icon name="play" size="sm" />回す</RouterLink></td>
           </tr>
         </tbody>
       </table>
     </div>
-    <p v-else-if="wide && (live.length || st)" class="small muted">見つかりません</p>
+    <p v-else-if="wide && (live.length || st)" class="small muted">該当なし</p>
     <ul v-else-if="!wide && live.length" class="list">
       <li v-for="s in live" :key="s.id" class="gacha">
         <RouterLink class="item grow" :to="`/p/${pid}/g/${s.id}`">
@@ -72,20 +73,20 @@ function create() { sheet.value?.open() }
             <span class="sub num">{{ price(s) }} · 景品 {{ s.prizes.length }}<template v-if="s.roll_count"> · {{ num(s.roll_count) }}回</template></span>
           </span>
         </RouterLink>
-        <RouterLink class="btn primary run" :to="`/p/${pid}/g/${s.id}/run`" :aria-label="`${s.name} を回す`"><Icon name="play" size="sm" />回す</RouterLink>
+        <RouterLink v-if="s.prizes.length" class="btn run" :to="`/p/${pid}/g/${s.id}/run`" :aria-label="`${s.name} を回す`"><Icon name="play" size="sm" />回す</RouterLink>
+        <span v-else class="badge">{{ statusLabel(s.status) }}</span>
       </li>
     </ul>
-    <div v-else class="empty"><Icon name="box" /><p>{{ sets.length ? '回せるガチャがありません' : 'ガチャがありません' }}</p></div>
-    <button v-if="sets" class="btn block" :class="{ primary: !sets.length }" type="button" :disabled="busy" @click="create"><Icon name="plus" size="sm" />新しく作る</button>
+    <div v-else class="empty"><Icon name="box" /><p>{{ sets.length ? '有効なガチャなし' : 'ガチャなし' }}</p><button class="btn primary" type="button" :disabled="busy" @click="create"><Icon name="plus" size="sm" />ガチャを作成</button></div>
     <CreateSheet ref="sheet" :pid="pid" />
     <details v-if="ended.length && st !== 'distributed'" class="fold ended">
-      <summary>終えたガチャ<span class="val num">{{ ended.length }}</span></summary>
+      <summary>終了したガチャ<span class="val num">{{ ended.length }}</span></summary>
       <ul class="list body-list">
         <li v-for="s in ended" :key="s.id"><RouterLink class="item" :to="`/p/${pid}/g/${s.id}`"><span class="grow"><span class="title">{{ s.name }}</span><span class="sub num">景品 {{ s.prizes.length }}<template v-if="s.roll_count"> · {{ num(s.roll_count) }}回</template></span></span></RouterLink></li>
       </ul>
     </details>
     <footer v-if="wide && sets?.length" class="statusbar num" aria-label="ガチャの状態">
-      <span>有効 {{ count('active') }}</span><span>下書き {{ count('draft') }}</span><span>終了 {{ count('distributed') }}</span><span>全部で {{ num(rolls) }} 回</span>
+      <span>有効 {{ count('active') }}</span><span>下書き {{ count('draft') }}</span><span>終了 {{ count('distributed') }}</span><span>累計 {{ num(rolls) }} 回</span>
     </footer>
   </section>
 </template>

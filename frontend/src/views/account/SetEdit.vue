@@ -35,7 +35,7 @@ const wide = useWide()
 const selId = ref<number | null>(null)
 const sel = computed(() => g.value?.prizes.find((p) => p.id === selId.value) ?? null)
 const fileStock = (fid: number | null) => { if (!fid) return null; const f = files.value.find((x) => x.id === fid); return f ? f.stock_quantity : null }
-const stockText = (fid: number | null) => { if (!fid) return '—'; const v = fileStock(fid); return v == null ? '無限' : v === 0 ? '在庫切れ' : String(v) }
+const stockText = (fid: number | null) => { if (!fid) return '—'; const v = fileStock(fid); return v == null ? '無制限' : v === 0 ? '在庫切れ' : String(v) }
 const simSet = computed(() => (g.value ? fromServerSet(g.value, tags.value, fileStock) : null))
 const outCount = computed(() => (g.value?.prizes ?? []).filter((p) => p.file_id && fileStock(p.file_id) === 0).length)
 const weightSum = computed(() => (g.value?.prizes ?? []).reduce((a, p) => a + p.weight, 0))
@@ -76,9 +76,9 @@ async function updatePrize(p: GachaPrize, body: Parameters<typeof api.updatePriz
   try { await api.updatePrize(props.pid, props.sid, p.id, body); if (reloadAfter) await reload() } catch (e) { toast(errText(e, '保存できませんでした')); await reload() }
 }
 function setTag(p: GachaPrize, v: string) {
-  if (v === LOSE && p.file_id && !confirm(`ハズレにすると、付いているファイル「${fileName(p.file_id)}」が外れます。`)) { void reload(); return }
+  if (v === LOSE && p.file_id && !confirm(`ハズレにすると、付いているファイル「${fileName(p.file_id)}」が解除される。`)) { void reload(); return }
   void updatePrize(p, v === LOSE ? { is_lose: true, tag_id: null, file_id: null, lose_message: p.lose_message ?? loseMessage.value ?? null } : { is_lose: false, tag_id: v ? Number(v) : null })
-  if (v === LOSE && p.file_id) toast('ハズレにして、ファイルを外しました')
+  if (v === LOSE && p.file_id) toast('ハズレにして、ファイルを解除しました')
 }
 function rename(p: GachaPrize, v: string) {
   if (v.trim() && v.trim() !== p.name) void updatePrize(p, { name: v.trim() })
@@ -102,8 +102,8 @@ async function removePrize(p: GachaPrize) {
         await patch({ pity_rules: now })
       } else await reload()
     }
-    toast(`「${p.name}」を消しました`, { label: '元に戻す', run: () => void undo().catch((e) => toast(errText(e, '戻せませんでした'))) })
-  } catch (e) { toast(errText(e, '消せませんでした')) }
+    toast(`「${p.name}」を削除しました`, { label: '元に戻す', run: () => void undo().catch((e) => toast(errText(e, '戻せませんでした'))) })
+  } catch (e) { toast(errText(e, '削除できませんでした')) }
 }
 
 const fileName = (id: number | null) => (id ? fileMap.value.get(id)?.original_name ?? 'ファイル' : null)
@@ -112,7 +112,7 @@ async function attach(p: GachaPrize, f: FileItem | null) {
   if (f) remember(f)
   picking.value = null
   await updatePrize(p, { file_id: f?.id ?? null })
-  toast(f ? `「${f.original_name}」を設定しました` : 'ファイルを外しました')
+  toast(f ? `「${f.original_name}」を設定しました` : 'ファイルを解除しました')
 }
 
 // 追加
@@ -303,7 +303,7 @@ const pitySummary = computed(() => (rules.value.length ? `${rules.value.length} 
 
 // ---- 在庫（ファイルごと）
 async function setStock(fid: number, v: string) {
-  try { const f = await api.updateFileStock(props.pid, fid, v.trim() === '0' ? 0 : optInt(v)); files.value = files.value.map((x) => (x.id === f.id ? f : x)) } catch (e) { toast(errText(e, '在庫を変えられませんでした')) }
+  try { const f = await api.updateFileStock(props.pid, fid, v.trim() === '0' ? 0 : optInt(v)); files.value = files.value.map((x) => (x.id === f.id ? f : x)) } catch (e) { toast(errText(e, '在庫を変更できませんでした')) }
 }
 const withFile = computed(() => {
   const seen = new Set<number>()
@@ -329,18 +329,18 @@ async function finish() {
   } catch (e) { toast(errText(e, '終えられませんでした')) }
 }
 async function reopen() {
-  try { await api.reopenSet(props.pid, props.sid); await reload(); toast('回せるように戻しました') } catch (e) { toast(errText(e, '戻せませんでした')) }
+  try { await api.reopenSet(props.pid, props.sid); await reload(); toast('再開しました') } catch (e) { toast(errText(e, '戻せませんでした')) }
 }
 async function del() {
-  if (!g.value || !confirm(`「${g.value.name}」と引いた記録を消します`)) return
-  try { await api.deleteSet(props.pid, props.sid); toast('消しました'); router.replace(`/p/${props.pid}/sets`) } catch (e) { toast(errText(e, '消せませんでした')) }
+  if (!g.value || !confirm(`「${g.value.name}」と引いた記録を削除します`)) return
+  try { await api.deleteSet(props.pid, props.sid); toast('削除しました'); router.replace(`/p/${props.pid}/sets`) } catch (e) { toast(errText(e, '削除できませんでした')) }
 }
 </script>
 
 <template>
   <main id="main" class="page" :class="{ wide }" tabindex="-1">
     <header class="bar">
-      <BackLink :to="`/p/${pid}/sets`" label="ガチャ設定へ" />
+      <BackLink :to="`/p/${pid}/sets`" label="ガチャ一覧へ" />
       <h1>{{ g?.name || 'ガチャ' }}</h1>
       <span v-if="g?.status === 'distributed'" class="badge">終了</span>
       <RouterLink v-else-if="g" class="btn primary" :to="`/p/${pid}/g/${sid}/run`"><Icon name="play" size="sm" />回す</RouterLink>
@@ -396,14 +396,14 @@ async function del() {
               </div>
               <div v-if="picking === sel.id" :id="`pkd-${sel.id}`" class="stack">
                 <FilePicker :pid="pid" :label="`${sel.name} のファイル`" @pick="attach(sel, $event)" />
-                <button v-if="sel.file_id" class="btn quiet danger" type="button" @click="attach(sel, null)">ファイルを外す</button>
+                <button v-if="sel.file_id" class="btn quiet danger" type="button" @click="attach(sel, null)">ファイルを解除</button>
               </div>
               <label class="field">重み<input :value="sel.weight" inputmode="numeric" @change="setWeight(sel, val($event))" /></label>
-              <label v-if="sel.file_id" class="field">ファイルの在庫<input :value="fileStock(sel.file_id) ?? ''" inputmode="numeric" placeholder="無限" @change="setStock(sel.file_id!, val($event))" /></label>
+              <label v-if="sel.file_id" class="field">ファイルの在庫<input :value="fileStock(sel.file_id) ?? ''" inputmode="numeric" placeholder="無制限" @change="setStock(sel.file_id!, val($event))" /></label>
               <p class="small muted num">確率 {{ fmtRate(sel.calculated_probability ?? 0) }}%</p>
-              <button class="btn quiet danger start" type="button" @click="removePrize(sel); selId = null"><Icon name="trash" size="sm" />消す</button>
+              <button class="btn quiet danger start" type="button" @click="removePrize(sel); selId = null"><Icon name="trash" size="sm" />削除</button>
             </template>
-            <p v-else id="dt-h" class="small muted">景品を選ぶと、ここで直せます</p>
+            <p v-else id="dt-h" class="small muted">景品を選択して編集</p>
           </aside>
         </div>
         <ul class="list">
@@ -417,7 +417,7 @@ async function del() {
                 </select>
                 <input :value="p.name" class="inline grow" maxlength="80" :aria-label="`景品の名前（${p.name}）`" @change="rename(p, val($event))" />
                 <span class="rate muted num small">{{ fmtRate(p.calculated_probability ?? 0) }}%</span>
-                <button class="btn icon quiet" type="button" :aria-label="`${p.name} を消す`" @click="removePrize(p)"><Icon name="x" /></button>
+                <button class="btn icon quiet" type="button" :aria-label="`${p.name} を削除`" @click="removePrize(p)"><Icon name="x" /></button>
               </div>
               <button v-if="!p.is_lose" class="btn quiet attach" :class="{ none: !p.file_id }" type="button" :aria-expanded="picking === p.id" :aria-controls="`pk-${p.id}`"
                 :aria-label="`${p.name} のファイル: ${fileName(p.file_id) ?? (p.is_pending ? '未設定' : 'なし')}`" @click="picking = picking === p.id ? null : p.id">
@@ -426,11 +426,11 @@ async function del() {
             </li>
             <li v-if="picking === p.id" :id="`pk-${p.id}`" class="pick-row">
               <FilePicker :pid="pid" :label="`${p.name} のファイル`" @pick="attach(p, $event)" />
-              <button v-if="p.file_id" class="btn quiet danger" type="button" @click="attach(p, null)">ファイルを外す</button>
+              <button v-if="p.file_id" class="btn quiet danger" type="button" @click="attach(p, null)">ファイルを解除</button>
             </li>
           </template>
           <li v-if="!canAdd" class="locked item">
-            <span class="grow small muted">回したガチャには景品を追加できません</span>
+            <span class="grow small muted">回したガチャは景品の追加不可</span>
             <button class="btn" type="button" @click="copy"><Icon name="copy" size="sm" />複製して追加</button>
           </li>
           <li v-else>
@@ -514,7 +514,7 @@ async function del() {
                   @change="b.rolls = Math.floor(Number(val($event)) || 0); saveBundles()" /><span>連</span></span>
                 <span class="unit grow"><input class="pt" inputmode="numeric" :value="b.pt" :aria-label="`まとめ買い ${i + 1} の pt`" :aria-invalid="!!bundleProblem(b, g.pt_per_roll)" :aria-describedby="`bd-${i}`"
                   @change="b.pt = Math.floor(Number(val($event)) || 0); saveBundles()" /><span>pt</span></span>
-                <button class="btn icon quiet" type="button" :aria-label="`まとめ買い ${i + 1} を消す`" @click="bundles.splice(i, 1); saveBundles()"><Icon name="x" /></button>
+                <button class="btn icon quiet" type="button" :aria-label="`まとめ買い ${i + 1} を削除`" @click="bundles.splice(i, 1); saveBundles()"><Icon name="x" /></button>
               </div>
               <p :id="`bd-${i}`" class="err">{{ bundleProblem(b, g.pt_per_roll) ?? '' }}</p>
             </div>
@@ -525,7 +525,7 @@ async function del() {
         <details class="fold">
           <summary>配ポス特典<span class="val num">{{ g.haipos_free_rolls ? `${g.haipos_free_rolls}回無料` : 'なし' }}</span></summary>
           <div class="body">
-            <label class="field">1 人 1 回だけ無料で引ける回数
+            <label class="field">1 人 1 回の無料回数
               <span class="unit"><input class="pt" inputmode="numeric" :value="g.haipos_free_rolls ?? ''" placeholder="なし" @change="patch({ haipos_free_rolls: optInt(val($event)) })" /><span>回</span></span>
             </label>
           </div>
@@ -534,7 +534,7 @@ async function del() {
         <details class="fold">
           <summary>コンプ<span class="val num">{{ g.comp_pt != null ? `${num(g.comp_pt)}pt` : 'なし' }}</span></summary>
           <div class="body">
-            <label class="field">当たりを全部 1 個ずつ
+            <label class="field">全種類の当たりを 1 個ずつ
               <span class="unit"><input class="pt" inputmode="numeric" :value="g.comp_pt ?? ''" placeholder="なし" @change="patch({ comp_pt: optInt(val($event)) })" /><span>pt</span></span>
             </label>
           </div>
@@ -545,29 +545,29 @@ async function del() {
           <div class="body">
             <fieldset v-for="(r, i) in rules" :key="i" class="pity">
               <legend class="sr-only">天井 {{ i + 1 }}</legend>
-              <select v-model="r.type" :aria-label="`天井 ${i + 1} の形`" @change="saveRules">
+              <select v-model="r.type" :aria-label="`天井 ${i + 1} の種類`" @change="saveRules">
                 <option v-for="t in PITY_TYPES" :key="t.v" :value="t.v" :disabled="t.v === 'all' && hasAll && r.type !== 'all'">{{ t.label }}</option>
               </select>
               <div class="row">
-                <span class="unit grow"><input class="pt" inputmode="numeric" :value="r.n" :aria-label="`天井 ${i + 1} の n`" :aria-invalid="!!pityProblem(r)" :aria-describedby="`pt-${i}`"
+                <span class="unit grow"><input class="pt" inputmode="numeric" :value="r.n" :aria-label="`天井 ${i + 1} の値`" :aria-invalid="!!pityProblem(r)" :aria-describedby="`pt-${i}`"
                   @change="r.n = Math.floor(Number(val($event)) || 0); saveRules()" /><span>{{ r.type === 'total_pt' ? 'pt' : '連' }}</span></span>
                 <template v-if="r.type !== 'all'">
-                  <select v-model="r.reward" class="grow" :aria-label="`天井 ${i + 1} で出す物`" @change="saveRules">
+                  <select v-model="r.reward" class="grow" :aria-label="`天井 ${i + 1} の景品`" @change="saveRules">
                     <option v-for="t in sortedTags" :key="t.id" :value="`t:${t.id}`">{{ t.name }} 以上</option>
                     <option v-for="p in g.prizes.filter((p) => !p.is_lose)" :key="p.id" :value="`p:${p.id}`">{{ p.name }}</option>
-                    <option value="choice" :disabled="r.type === 'per_draw'">好きな物と交換</option>
+                    <option value="choice" :disabled="r.type === 'per_draw'">任意の景品と交換</option>
                   </select>
                   <select v-model.number="r.quantity" class="qty" :aria-label="`天井 ${i + 1} の個数`" @change="saveRules">
                     <option v-for="q in 10" :key="q" :value="q">×{{ q }}</option>
                   </select>
                 </template>
-                <span v-else class="grow small muted">まだ出ていない当たりを全部</span>
-                <button class="btn icon quiet" type="button" :aria-label="`天井 ${i + 1} を消す`" @click="rules.splice(i, 1); saveRules()"><Icon name="x" /></button>
+                <span v-else class="grow small muted">未排出の当たりをすべて</span>
+                <button class="btn icon quiet" type="button" :aria-label="`天井 ${i + 1} を削除`" @click="rules.splice(i, 1); saveRules()"><Icon name="x" /></button>
               </div>
               <p :id="`pt-${i}`" class="err">{{ pityProblem(r) ?? '' }}</p>
               <details v-if="r.type === 'per_draw' && g.haipos_free_rolls" class="ropt">
-                <summary>細かい設定<span class="val">{{ r.include_haipos ? '配ポスも数える' : '' }}</span></summary>
-                <label class="check"><input v-model="r.include_haipos" type="checkbox" @change="saveRules" /><span class="grow">配ポスの無料分も連数に入れる</span></label>
+                <summary>詳細設定<span class="val">{{ r.include_haipos ? '配ポスを含む' : '' }}</span></summary>
+                <label class="check"><input v-model="r.include_haipos" type="checkbox" @change="saveRules" /><span class="grow">配ポスの無料分を連数に含める</span></label>
               </details>
             </fieldset>
             <button class="btn quiet add-btn" type="button" :disabled="rules.length >= 6" @click="addPity">天井を追加</button>
@@ -589,14 +589,14 @@ async function del() {
                   @change="setStock(p.file_id!, val($event))" /><span>個</span></span>
               </li>
             </ul>
-            <p v-else class="small muted">在庫はファイルを設定した景品ごとに決められます</p>
+            <p v-else class="small muted">在庫はファイルを設定した景品ごとに設定する</p>
           </div>
         </details>
 
         <details class="fold">
-          <summary>排出率の公開<span class="val">{{ g.show_rates ? '受け取りページに出す' : '出さない' }}</span></summary>
+          <summary>排出率の公開<span class="val">{{ g.show_rates ? '表示' : '非表示' }}</span></summary>
           <div class="body">
-            <label class="check"><input type="checkbox" :checked="g.show_rates" @change="patch({ show_rates: ($event.target as HTMLInputElement).checked })" /><span class="grow">受け取りページに排出率を出す</span></label>
+            <label class="check"><input type="checkbox" :checked="g.show_rates" @change="patch({ show_rates: ($event.target as HTMLInputElement).checked })" /><span class="grow">受け取りページに排出率を表示</span></label>
           </div>
         </details>
 
@@ -605,7 +605,7 @@ async function del() {
         <details class="fold">
           <summary>説明<span class="val">{{ g.description ? '' : 'なし' }}</span></summary>
           <div class="body">
-            <label class="field">公開ページに出す説明
+            <label class="field">公開ページの説明
               <textarea :value="g.description ?? ''" rows="3" maxlength="1000" @change="patch({ description: (($event.target as HTMLTextAreaElement).value).trim() || null })" />
             </label>
           </div>
@@ -614,7 +614,7 @@ async function del() {
         <details v-if="losePrizes.length" class="fold">
           <summary>ハズレ<span class="val">{{ loseMessage ?? 'なし' }}</span></summary>
           <div class="body">
-            <label class="field">ハズレの時の言葉
+            <label class="field">ハズレの文言
               <input :value="loseMessage ?? ''" maxlength="80" autocomplete="off" @change="setLoseMessage(val($event))" />
             </label>
           </div>
@@ -625,9 +625,9 @@ async function del() {
 
       <div class="grid2 foot">
         <button class="btn quiet" type="button" @click="copy"><Icon name="copy" size="sm" />複製</button>
-        <button v-if="g.status === 'distributed'" class="btn quiet" type="button" @click="reopen">回せるように戻す</button>
-        <button v-else class="btn quiet" type="button" @click="finish">このガチャを終える</button>
-        <button class="btn quiet danger" type="button" @click="del"><Icon name="trash" size="sm" />このガチャを消す</button>
+        <button v-if="g.status === 'distributed'" class="btn quiet" type="button" @click="reopen">再開</button>
+        <button v-else class="btn quiet" type="button" @click="finish">このガチャを終了</button>
+        <button class="btn quiet danger" type="button" @click="del"><Icon name="trash" size="sm" />このガチャを削除</button>
       </div>
     </div>
   </main>

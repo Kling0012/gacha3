@@ -54,8 +54,8 @@ const from = computed(() => (total.value ? (page.value - 1) * size.value + 1 : 0
 const to = computed(() => Math.min(total.value, page.value * size.value))
 const stockText = (f: FileItem) => (f.stock_quantity == null ? '無制限' : f.stock_quantity === 0 ? '在庫切れ' : `残り ${num(f.stock_quantity)}`) + (f.cost_yen == null ? '' : ` · 原価 ${num(f.cost_yen)}円`)
 const int0 = (v: string) => (v.trim() === '0' ? 0 : optInt(v))
-const KINDS = [{ v: '', l: '全部' }, { v: 'file', l: 'ファイル' }, { v: 'text', l: 'テキスト' }] as const
-const STOCKS = [{ v: 'all', l: '全部' }, { v: 'unlimited', l: '無制限' }, { v: 'finite', l: '有限' }, { v: 'out_of_stock', l: '切れ' }] as const
+const KINDS = [{ v: '', l: 'すべて' }, { v: 'file', l: 'ファイル' }, { v: 'text', l: 'テキスト' }] as const
+const STOCKS = [{ v: 'all', l: 'すべて' }, { v: 'unlimited', l: '無制限' }, { v: 'finite', l: '有限' }, { v: 'out_of_stock', l: '在庫切れ' }] as const
 
 function toggle(f: FileItem) {
   rowErr.value = ''
@@ -86,9 +86,9 @@ async function setKind(f: FileItem, v: string) {
 }
 const typeText = (f: FileItem) => (f.item_kind ? KIND_LABEL[f.item_kind] : f.mime_type?.split('/')[0] ?? 'ファイル')
 async function del(f: FileItem) {
-  if (!confirm(`「${f.original_name}」を消します`)) return
+  if (!confirm(`「${f.original_name}」を削除します`)) return
   rowErr.value = ''
-  try { await api.deleteFile(props.pid ?? null, f.id); open.value = null; toast('消しました'); await load() } catch (e) { rowErr.value = errText(e, '消せませんでした') }
+  try { await api.deleteFile(props.pid ?? null, f.id); open.value = null; toast('削除しました'); await load() } catch (e) { rowErr.value = errText(e, '削除できませんでした') }
 }
 
 async function upload(e: Event) {
@@ -118,22 +118,37 @@ async function createText() {
 <template>
   <section class="section" aria-labelledby="fl-h">
     <h2 id="fl-h" class="sr-only">景品ファイル</h2>
-    <div class="tools" role="search" aria-label="景品を絞る">
-      <label class="field q">ファイル名・ラベル・中身で探す<input v-model="q" type="search" autocomplete="off" enterkeyhint="search" /></label>
+    <div class="grid2 add">
+      <label class="btn file primary" :aria-disabled="!!uploading">
+        <Icon name="upload" size="sm" /><span aria-live="polite">{{ uploading ? `アップロード中 ${uploading.done}/${uploading.total}` : 'ファイルを追加' }}</span>
+        <input class="sr-only" type="file" multiple :disabled="!!uploading" @change="upload" />
+      </label>
+      <button class="btn" type="button" :aria-expanded="textOpen" aria-controls="fl-text" @click="textOpen = !textOpen"><Icon name="text" size="sm" />テキスト・リンクを追加</button>
+    </div>
+    <form v-if="textOpen" id="fl-text" class="stack tform" novalidate @submit.prevent="createText">
+      <label class="field">名前<input v-model="tLabel" maxlength="80" autocomplete="off" /></label>
+      <label class="field">内容<input v-model="tContent" maxlength="2000" autocomplete="off" placeholder="URL または文章" /></label>
+      <button class="btn primary" type="submit">追加</button>
+    </form>
+    <p class="err" role="alert"><template v-if="addErr"><Icon name="alert" size="sm" />{{ addErr }}</template></p>
+    <div class="tools fl-tools" role="search" aria-label="景品の絞り込み">
+      <label class="field q">名前・内容で検索<input v-model="q" type="search" autocomplete="off" enterkeyhint="search" /></label>
+      <div class="row chiprow">
       <fieldset class="chips"><legend class="small muted">種類</legend>
         <label v-for="k in KINDS" :key="k.v" class="fchip"><input v-model="kind" type="radio" name="fl-kind" :value="k.v" />{{ k.l }}<template v-if="summary && k.v"><span class="num"> {{ k.v === 'file' ? summary.uploaded_file_count : summary.text_entry_count }}</span></template></label>
       </fieldset>
       <fieldset class="chips"><legend class="small muted">在庫</legend>
         <label v-for="k in STOCKS" :key="k.v" class="fchip"><input v-model="stockSt" type="radio" name="fl-stock" :value="k.v" />{{ k.l }}</label>
       </fieldset>
+      </div>
       <div class="row sorts">
         <label v-if="!wide" class="field">並べ替え<select v-model="sort">
           <option value="created_at:desc">登録日 新しい順</option><option value="created_at:asc">登録日 古い順</option>
-          <option value="original_name:asc">名前 あ→ん</option><option value="original_name:desc">名前 ん→あ</option>
-          <option value="file_size:desc">大きい順</option><option value="file_size:asc">小さい順</option>
+          <option value="original_name:asc">名前 昇順</option><option value="original_name:desc">名前 降順</option>
+          <option value="file_size:desc">サイズ 大きい順</option><option value="file_size:asc">サイズ 小さい順</option>
           <option value="stock_quantity:asc">在庫 少ない順</option>
         </select></label>
-        <label class="field">表示<select v-model.number="size"><option :value="20">20 件</option><option :value="50">50 件</option><option :value="100">100 件</option><option :value="200">200 件</option></select></label>
+        <label class="field">表示件数<select v-model.number="size"><option :value="20">20 件</option><option :value="50">50 件</option><option :value="100">100 件</option><option :value="200">200 件</option></select></label>
       </div>
     </div>
     <p class="small muted num" aria-live="polite">{{ num(total) }} 件中 {{ num(from) }}–{{ num(to) }}</p>
@@ -154,11 +169,11 @@ async function createText() {
               <td class="r"><button class="btn icon quiet" type="button" :aria-label="`${f.original_name} の操作`" :aria-expanded="open === f.id" :aria-controls="`fl-${f.id}`" @click="toggle(f)"><Icon name="more" /></button></td>
             </tr>
             <tr v-if="open === f.id" :id="`fl-${f.id}`"><td colspan="6"><div class="ops row">
-              <form class="row end" novalidate @submit.prevent="rename(f)"><label class="field">名前<input v-model="editName" maxlength="120" autocomplete="off" /></label><button class="btn" type="submit" :disabled="!editName.trim() || editName.trim() === f.original_name">変える</button></form>
-              <form class="row end" novalidate @submit.prevent="stock(f)"><label class="field">在庫<span class="unit"><input v-model="editStock" class="pt" inputmode="numeric" placeholder="無制限" /><span>個</span></span></label><button class="btn" type="submit">決める</button></form>
-              <form class="row end" novalidate @submit.prevent="cost(f)"><label class="field">原価<span class="unit"><input v-model="editCost" class="pt" inputmode="numeric" autocomplete="off" /><span>円</span></span></label><button class="btn" type="submit">決める</button></form>
+              <form class="row end" novalidate @submit.prevent="rename(f)"><label class="field">名前<input v-model="editName" maxlength="120" autocomplete="off" /></label><button class="btn" type="submit" :disabled="!editName.trim() || editName.trim() === f.original_name">変更</button></form>
+              <form class="row end" novalidate @submit.prevent="stock(f)"><label class="field">在庫<span class="unit"><input v-model="editStock" class="pt" inputmode="numeric" placeholder="無制限" /><span>個</span></span></label><button class="btn" type="submit">保存</button></form>
+              <form class="row end" novalidate @submit.prevent="cost(f)"><label class="field">原価<span class="unit"><input v-model="editCost" class="pt" inputmode="numeric" autocomplete="off" /><span>円</span></span></label><button class="btn" type="submit">保存</button></form>
               <label v-if="f.file_type === 'file'" class="field">種類<select :value="f.item_kind ?? ''" @change="setKind(f, ($event.target as HTMLSelectElement).value)"><option value="">未設定</option><option v-for="k in ITEM_KINDS" :key="k" :value="k">{{ KIND_LABEL[k] }}</option></select></label>
-              <button class="btn quiet danger" type="button" @click="del(f)"><Icon name="trash" size="sm" />消す</button>
+              <button class="btn quiet danger" type="button" @click="del(f)"><Icon name="trash" size="sm" />削除</button>
               <p class="err" role="alert"><template v-if="rowErr"><Icon name="alert" size="sm" />{{ rowErr }}</template></p>
             </div></td></tr>
           </template>
@@ -179,43 +194,30 @@ async function createText() {
         <div v-if="open === f.id" :id="`fl-${f.id}`" class="ops stack">
           <form class="row end" novalidate @submit.prevent="rename(f)">
             <label class="field grow">名前<input v-model="editName" maxlength="120" autocomplete="off" /></label>
-            <button class="btn" type="submit" :disabled="!editName.trim() || editName.trim() === f.original_name">変える</button>
+            <button class="btn" type="submit" :disabled="!editName.trim() || editName.trim() === f.original_name">変更</button>
           </form>
           <form class="row end" novalidate @submit.prevent="stock(f)">
             <label class="field grow">在庫<span class="unit"><input v-model="editStock" class="pt" inputmode="numeric" placeholder="無制限" /><span>個</span></span></label>
-            <button class="btn" type="submit">決める</button>
+            <button class="btn" type="submit">保存</button>
           </form>
           <form class="row end" novalidate @submit.prevent="cost(f)">
             <label class="field grow">原価<span class="unit"><input v-model="editCost" class="pt" inputmode="numeric" autocomplete="off" /><span>円</span></span></label>
-            <button class="btn" type="submit">決める</button>
+            <button class="btn" type="submit">保存</button>
           </form>
           <label v-if="f.file_type === 'file'" class="field grow">種類<select :value="f.item_kind ?? ''" @change="setKind(f, ($event.target as HTMLSelectElement).value)"><option value="">未設定</option><option v-for="k in ITEM_KINDS" :key="k" :value="k">{{ KIND_LABEL[k] }}</option></select></label>
           <p class="err" role="alert"><template v-if="rowErr"><Icon name="alert" size="sm" />{{ rowErr }}</template></p>
-          <button class="btn quiet danger del" type="button" @click="del(f)"><Icon name="trash" size="sm" />消す</button>
+          <button class="btn quiet danger del" type="button" @click="del(f)"><Icon name="trash" size="sm" />削除</button>
         </div>
       </li>
     </ul>
-    <div v-else-if="!filtered" class="empty"><Icon name="gift" /><p>景品のファイルがありません</p></div>
-    <p v-else class="small muted">見つかりません</p>
+    <div v-else-if="!filtered" class="empty"><Icon name="gift" /><p>景品ファイルなし</p></div>
+    <p v-else class="small muted">該当なし</p>
     <nav v-if="pages > 1" class="pager row" aria-label="ページ">
       <button class="btn quiet" type="button" :disabled="page <= 1 || loading" @click="go(page - 1)"><Icon name="back" size="sm" />前</button>
       <span class="num small">{{ page }} / {{ pages }}</span>
       <button class="btn quiet" type="button" :disabled="page >= pages || loading" @click="go(page + 1)">次<Icon name="chevron" size="sm" /></button>
     </nav>
 
-    <div class="grid2 add">
-      <label class="btn file" :class="{ primary: files != null && !files.length }" :aria-disabled="!!uploading">
-        <Icon name="upload" size="sm" /><span aria-live="polite">{{ uploading ? `上げています ${uploading.done}/${uploading.total}` : 'ファイルを追加' }}</span>
-        <input class="sr-only" type="file" multiple :disabled="!!uploading" @change="upload" />
-      </label>
-      <button class="btn" type="button" :aria-expanded="textOpen" aria-controls="fl-text" @click="textOpen = !textOpen"><Icon name="text" size="sm" />テキスト・リンクを追加</button>
-    </div>
-    <form v-if="textOpen" id="fl-text" class="stack" novalidate @submit.prevent="createText">
-      <label class="field">名前<input v-model="tLabel" maxlength="80" autocomplete="off" /></label>
-      <label class="field">中身<input v-model="tContent" maxlength="2000" autocomplete="off" placeholder="URL か文章" /></label>
-      <button class="btn primary" type="submit">追加</button>
-    </form>
-    <p class="err" role="alert"><template v-if="addErr"><Icon name="alert" size="sm" />{{ addErr }}</template></p>
     <footer v-if="wide && summary" class="statusbar num" aria-label="景品ファイルの状態">
       <span>{{ num(summary.total_files) }} 件</span><span>{{ fmtBytes(summary.total_bytes) }}</span><span>無制限 {{ num(summary.unlimited_stock_count) }}</span>
       <span :class="{ warn: summary.out_of_stock_count }">在庫切れ {{ num(summary.out_of_stock_count) }}</span>
@@ -231,4 +233,13 @@ async function createText() {
 .add { margin-top: var(--space-2); }
 .add .btn { white-space: normal; text-align: center; }
 .file:focus-within { outline: 3px solid var(--color-ring); outline-offset: 2px; }
+.add { margin-bottom: var(--space-2); }
+@media (min-width: 720px) { .add { display: flex; gap: var(--space-2); } .tform { max-width: 560px; } }
+.chiprow { flex-wrap: wrap; gap: var(--space-2) var(--space-6); }
+@media (min-width: 1024px) {
+  .fl-tools { grid-template-columns: minmax(240px, 1fr) auto; }
+  .fl-tools .q { grid-column: 1; grid-row: 1; }
+  .fl-tools .sorts { grid-column: 2; grid-row: 1; }
+  .fl-tools .chiprow { grid-column: 1 / -1; }
+}
 </style>
