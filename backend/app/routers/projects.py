@@ -14,6 +14,7 @@ from pydantic import BaseModel
 from app.database import get_db
 from app.models.user import User
 from app.models.gacha import GachaSet, GachaRoll, GachaPrize
+from app.models.project import Project, ProjectStatus
 from app.models.target import Target
 from app.routers.auth import get_current_user
 from app.schemas.project import (
@@ -41,6 +42,7 @@ from app.services.project import (
 
 
 router = APIRouter()
+history_router = APIRouter()
 
 
 # ============== Project CRUD ==============
@@ -474,9 +476,14 @@ def _draw_key_conds(draw_key: Optional[str], R, at) -> list:
     return [false()]
 
 
-@router.get("/{project_id}/gacha-history/draws")
-async def get_project_gacha_history_draws(
-    project_id: int,
+async def _get_gacha_history_draws(
+    db: AsyncSession,
+    project_ids: List[int],
+    project_names: Optional[dict[int, str]] = None,
+    include_project_fields: bool = False,
+    listener_id: Optional[int] = None,
+    voided_only: bool = False,
+    include_summary: bool = False,
     target_id: Optional[int] = Query(None),
     gacha_set_id: Optional[int] = Query(None),
     target_name: Optional[str] = Query(None),
@@ -490,8 +497,6 @@ async def get_project_gacha_history_draws(
     include_voided: bool = Query(False),
     page: int = Query(1, ge=1),
     page_size: int = Query(50, ge=1, le=100),
-    current_user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db)
 ):
     """引いた記録を 1 回の引き 1 行で（#274）。新しい順。絞り込みは /gacha-history と同じで、連数と景品ごとの個数は絞り込んだ後の数。
     引きのある物は key=d<引き>、引きの無い古い 1 連 1 行は同じガチャ・メンバー・時刻の束を 1 回とし key=r<最初の行>。"""
@@ -501,14 +506,13 @@ async def get_project_gacha_history_draws(
     from app.models.listener import ListenerPtEntry
     from app.services import roll_store
 
-    if not await get_project_with_counts(db, project_id):
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="プロジェクトが見つかりません")
-    if not await is_project_owner(db, current_user.id, project_id):
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="このプロジェクトの履歴にアクセスする権限がありません")
-
     L = roll_store.lines("hist_draws", include_voided=include_voided)
     c = L.c
-    conds = [GachaSet.project_id == project_id]
+    conds = [GachaSet.project_id.in_(project_ids)]
+    if listener_id is not None:
+        conds.append(Target.listener_id == listener_id)
+    if voided_only:
+        conds.append(c.voided == True)  # noqa: E712
     if target_id:
         conds.append(c.target_id == target_id)
     sids = _ids(gacha_set_ids) + ([gacha_set_id] if gacha_set_id else [])
@@ -608,8 +612,113 @@ async def get_project_gacha_history_draws(
             "voided": bool(r.voided),
             "items": items,
         })
-    return {"items": out, "total": total, "page": page, "page_size": page_size,
-            "pages": math.ceil(total / page_size) if total > 0 else 0}
+        if include_project_fields and project_names is not None:
+            project = smap.get(r.gacha_set_id)
+            out[-1]["project_id"] = project.project_id if project else None
+            out[-1]["project_name"] = project_names.get(project.project_id) if project else None
+    result = {"items": out, "total": total, "page": page, "page_size": page_size,
+              "pages": math.ceil(total / page_size) if total > 0 else 0}
+    if include_summary:
+        grouped = grp.subquery()
+        summary = (await db.execute(select(
+            func.count().label("draw_count"),
+            func.coalesce(func.sum(grouped.c.n), 0).label("roll_count"),
+            func.coalesce(func.sum(grouped.c.pt), 0).label("pt_total"),
+        ).select_from(grouped))).one()
+        result["summary"] = {
+            "draw_count": int(summary.draw_count),
+            "roll_count": int(summary.roll_count),
+            "pt_total": int(summary.pt_total),
+        }
+    return result
+
+
+@router.get("/{project_id}/gacha-history/draws")
+async def get_project_gacha_history_draws(
+    project_id: int,
+    target_id: Optional[int] = Query(None),
+    gacha_set_id: Optional[int] = Query(None),
+    target_name: Optional[str] = Query(None),
+    gacha_set_ids: Optional[str] = Query(None),
+    tag_ids: Optional[str] = Query(None),
+    q: Optional[str] = Query(None),
+    draw_mode: Optional[str] = Query(None),
+    date_from: Optional[datetime] = Query(None),
+    date_to: Optional[datetime] = Query(None),
+    exclude_lose: bool = Query(False),
+    include_voided: bool = Query(False),
+    page: int = Query(1, ge=1),
+    page_size: int = Query(50, ge=1, le=100),
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db)
+):
+    """引いた記録を 1 回の引き 1 行で（#274）。新しい順。絞り込みは /gacha-history と同じで、連数と景品ごとの個数は絞り込んだ後の数。
+    引きのある物は key=d<引き>、引きの無い古い 1 連 1 行は同じガチャ・メンバー・時刻の束を 1 回とし key=r<最初の行>。"""
+    if not await get_project_with_counts(db, project_id):
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="プロジェクトが見つかりません")
+    if not await is_project_owner(db, current_user.id, project_id):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="このプロジェクトの履歴にアクセスする権限がありません")
+    return await _get_gacha_history_draws(
+        db, [project_id], target_id=target_id, gacha_set_id=gacha_set_id,
+        target_name=target_name, gacha_set_ids=gacha_set_ids, tag_ids=tag_ids, q=q,
+        draw_mode=draw_mode, date_from=date_from, date_to=date_to,
+        exclude_lose=exclude_lose, include_voided=include_voided,
+        page=page, page_size=page_size,
+    )
+
+
+@history_router.get("/gacha-history/draws")
+async def get_global_gacha_history_draws(
+    project_id: Optional[int] = Query(None),
+    listener_id: Optional[int] = Query(None),
+    state: Optional[str] = Query(None, pattern="^(all|live|voided)$"),
+    target_id: Optional[int] = Query(None),
+    gacha_set_id: Optional[int] = Query(None),
+    target_name: Optional[str] = Query(None),
+    gacha_set_ids: Optional[str] = Query(None),
+    tag_ids: Optional[str] = Query(None),
+    q: Optional[str] = Query(None),
+    draw_mode: Optional[str] = Query(None),
+    date_from: Optional[datetime] = Query(None),
+    date_to: Optional[datetime] = Query(None),
+    exclude_lose: bool = Query(False),
+    include_voided: bool = Query(False),
+    page: int = Query(1, ge=1),
+    page_size: int = Query(50, ge=1, le=100),
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db)
+):
+    """ログイン中の配信者の、アーカイブしていない全イベントの抽選履歴を 1 回の引き 1 行で返す。
+
+    state を指定した場合は include_voided より優先される（live=取り消し以外、voided=取り消しのみ、all=全件）。
+    """
+    project_rows = (await db.execute(select(Project.id, Project.name).where(
+        Project.created_by == current_user.id,
+        Project.status == ProjectStatus.ACTIVE.value,
+    ).order_by(Project.id))).all()
+    project_names = {row.id: row.name for row in project_rows}
+    if project_id is not None and project_id not in project_names:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="プロジェクトが見つかりません")
+    effective_project_ids = [project_id] if project_id is not None else list(project_names)
+    if state == "voided":
+        include_voided = True
+        voided_only = True
+    elif state == "live":
+        include_voided = False
+        voided_only = False
+    elif state == "all":
+        include_voided = True
+        voided_only = False
+    else:
+        voided_only = False
+    return await _get_gacha_history_draws(
+        db, effective_project_ids, project_names, include_project_fields=True,
+        listener_id=listener_id, voided_only=voided_only, include_summary=True,
+        target_id=target_id, gacha_set_id=gacha_set_id, target_name=target_name,
+        gacha_set_ids=gacha_set_ids, tag_ids=tag_ids, q=q, draw_mode=draw_mode,
+        date_from=date_from, date_to=date_to, exclude_lose=exclude_lose,
+        include_voided=include_voided, page=page, page_size=page_size,
+    )
 
 
 @router.get("/{project_id}/gacha-history/gacha-sets")
