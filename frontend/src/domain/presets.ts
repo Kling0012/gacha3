@@ -1,5 +1,5 @@
 // ログインして使うガチャのプリセット。中身は端末のガチャの雛形（templates.ts）と同じ物を、サーバーの形に直して使う。
-// レアリティはプロジェクトにある同じ名前の物を使い、無い物だけを作る。景品はファイル無しの仮置き（役職ガチャだけは肩書きのテキスト）。
+// レアリティはガチャごと（2026-11-27）: 作るガチャの物として、雛形のレアリティをそのガチャと一緒に作る。景品はファイル無しの仮置き（役職ガチャだけは肩書きのテキスト）。
 import type { PrizeTag, ServerPityRule } from '../api/types.ts'
 import { DEFAULT_TAGS, fromTemplate, TEMPLATES, type TemplateId } from './templates.ts'
 import { LOSE_TAG_ID } from './tags.ts'
@@ -85,20 +85,19 @@ export function rulesFor(plan: PresetPlan, tags: Pick<PrizeTag, 'id' | 'name'>[]
   })
 }
 
-type PresetApi = Pick<import('../api/types.ts').Api, 'listTags' | 'createTag' | 'createSet' | 'addPrize' | 'deleteSet' | 'getSet'>
+type PresetApi = Pick<import('../api/types.ts').Api, 'listTags' | 'createSet' | 'updateSet' | 'addPrize' | 'deleteSet' | 'getSet'>
 
-/** プリセットからガチャを作る。景品の途中で失敗したら作りかけのガチャを消す（レアリティは残す） */
+/** プリセットからガチャを作る。レアリティはそのガチャの物として一緒に作る。途中で失敗したら作りかけのガチャを消す（レアリティも一緒に消える） */
 export async function createFromPreset(api: PresetApi, pid: number, id: PresetId, opt: { name?: string; draw_mode?: import('../api/types.ts').GachaSet['draw_mode'] } = {}) {
-  const before = await api.listTags(pid)
-  const plan = presetPlan(id, before)
-  for (const t of plan.createTags) await api.createTag(pid, t)
-  const tags = plan.createTags.length ? await api.listTags(pid) : before
+  const plan = presetPlan(id, [])
   const s = await api.createSet(pid, {
     name: opt.name?.trim() || plan.name, draw_mode: opt.draw_mode ?? 'repeatable',
     pt_per_roll: plan.pt_per_roll, bundles: plan.bundles, comp_pt: plan.comp_pt, haipos_free_rolls: plan.haipos_free_rolls,
-    ...(plan.pity.length ? { pity_rules: rulesFor(plan, tags) } : {}),
+    tags: plan.createTags,
   })
   try {
+    const tags = await api.listTags(pid, s.id)
+    if (plan.pity.length) await api.updateSet(pid, s.id, { pity_rules: rulesFor(plan, tags) })
     for (const p of plan.prizes) {
       const t = p.tag ? (findTag(tags, p.tag) as Pick<PrizeTag, 'id'> | undefined) : undefined
       await api.addPrize(pid, s.id, { name: p.name, weight: p.weight, is_lose: p.is_lose, lose_message: p.lose_message, tag_id: t?.id ?? null, file_id: null, placeholder: !p.text })

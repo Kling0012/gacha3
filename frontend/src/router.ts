@@ -40,7 +40,9 @@ export const router = createRouter({
       beforeEnter: (to) => { const m: Record<string, string> = { sets: 'sets', targets: 'targets', history: 'history' }; if (to.query.tab === 'files') return '/files'; const t = m[String(to.query.tab ?? '')]; return t ? `/p/${to.params.pid}/${t}` : true } },
     // 景品ファイルは配信者全体の景品ライブラリ（2026-11-22）。前のプロジェクトの URL は全体へ
     { path: '/p/:pid(\\d+)/files', redirect: '/files' },
-    { path: '/p/:pid(\\d+)/:section(sets|run|tags|targets|history|settings)', component: () => import('./views/project/ProjectSection.vue'),
+    // レアリティはガチャごとにガチャ設定の中で持つ（2026-11-27）。前のレアリティのページはガチャ設定へ
+    { path: '/p/:pid(\\d+)/tags', redirect: (to) => `/p/${to.params.pid}/sets` },
+    { path: '/p/:pid(\\d+)/:section(sets|run|targets|history|settings)', component: () => import('./views/project/ProjectSection.vue'),
       props: (r) => ({ pid: Number(r.params.pid), section: r.params.section }), meta: { auth: true, title: 'プロジェクト', project: true } },
     { path: '/p/:pid/g/:sid', component: () => import('./views/account/SetEdit.vue'), props: nums('pid', 'sid'), meta: { auth: true, title: 'ガチャの中身' } },
     { path: '/p/:pid/g/:sid/run', component: () => import('./views/account/SetRun.vue'), props: nums('pid', 'sid'), meta: { auth: true, title: '回す' } },

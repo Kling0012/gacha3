@@ -80,7 +80,8 @@ async def publish_local_draws(data: LocalLinkRequest, current_user: User = Depen
         await db.flush()
         await db.refresh(gacha_set, attribute_names=["prizes"])
 
-    tags = {t.name: t for t in (await db.scalars(select(PrizeTag).where(PrizeTag.project_id == project.id))).all()}
+    # レアリティはガチャごと（2026-11-27）: このガチャのレアリティだけを名前で使い、無ければこのガチャの物として作る
+    tags = {t.name: t for t in (await db.scalars(select(PrizeTag).where(PrizeTag.gacha_set_id == gacha_set.id))).all()}
     prizes = {(p.name, p.is_lose): p for p in gacha_set.prizes}
 
     async def prize_for(r: LocalResult) -> GachaPrize:
@@ -91,7 +92,7 @@ async def publish_local_draws(data: LocalLinkRequest, current_user: User = Depen
         if r.tag and not r.is_lose:
             t = tags.get(r.tag.name)
             if t is None:
-                t = PrizeTag(project_id=project.id, name=r.tag.name, color=r.tag.color, sort_order=r.tag.sort_order)
+                t = PrizeTag(project_id=project.id, gacha_set_id=gacha_set.id, name=r.tag.name, color=r.tag.color, sort_order=r.tag.sort_order)
                 db.add(t)
                 await db.flush()
                 tags[t.name] = t

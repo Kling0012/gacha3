@@ -7,16 +7,15 @@ import LoadError from '../../components/account/LoadError.vue'
 import SetsTab from '../../components/account/SetsTab.vue'
 import TargetsTab from '../../components/account/TargetsTab.vue'
 import HistoryTab from '../../components/account/HistoryTab.vue'
-import RarityManager from '../../components/account/RarityManager.vue'
 import DiscordFeed from '../../components/account/DiscordFeed.vue'
 import { api, type GachaSet, type Project } from '../../api/index.ts'
 import { toast } from '../../toast.ts'
 import { errText, num } from '../../components/account/util.ts'
 
-type Section = 'sets' | 'run' | 'tags' | 'targets' | 'history' | 'settings'
+type Section = 'sets' | 'run' | 'targets' | 'history' | 'settings'
 const props = defineProps<{ pid: number; section: Section }>()
 const router = useRouter()
-const TITLES: Record<Section, string> = { sets: 'ガチャ設定', run: 'ガチャ実行', tags: 'レアリティ', targets: '参加者', history: '履歴', settings: 'プロジェクトの設定' }
+const TITLES: Record<Section, string> = { sets: 'ガチャ設定', run: 'ガチャ実行', targets: '参加者', history: '履歴', settings: 'プロジェクトの設定' }
 const title = computed(() => TITLES[props.section])
 
 const project = ref<Project | null>(null)
@@ -100,7 +99,6 @@ async function del() {
       <SetsTab v-if="section === 'sets'" :key="`s${pid}`" :pid="pid" />
       <TargetsTab v-else-if="section === 'targets'" :key="`t${pid}`" :pid="pid" />
       <HistoryTab v-else-if="section === 'history'" :key="`h${pid}`" :pid="pid" :project-name="project?.name ?? 'プロジェクト'" />
-      <RarityManager v-else-if="section === 'tags'" :key="`r${pid}`" :pid="pid" />
       <template v-else-if="section === 'run'">
         <ul v-if="runSets == null" class="list" aria-busy="true" aria-label="読み込み中"><li class="item"><span class="sk" style="height: 20px; width: 50%" /></li></ul>
         <ul v-else-if="runSets.length" class="list">

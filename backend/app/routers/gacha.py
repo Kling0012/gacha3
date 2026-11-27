@@ -207,6 +207,7 @@ async def create_new_gacha_set(
         completion_pt=gacha_data.completion_pt,
         free_roll_count=gacha_data.free_roll_count,
         bundles=gacha_data.bundles,
+        tags=[t.model_dump() for t in gacha_data.tags] if gacha_data.tags is not None else None,
     )
     if gacha_data.show_rates:
         gacha_set.show_rates = True
@@ -604,6 +605,9 @@ async def add_prize(
             detail="この操作にはプロジェクトオーナー権限が必要です"
         )
 
+    from app.services.prize_tag import tag_for_set
+    await _set_in_project(db, project_id, gacha_set_id)
+    tag_id = await tag_for_set(db, project_id, gacha_set_id, prize_data.tag_id)
     # ファイル無しの当たり景品は「仮置き」として作る（受け取りページでは名前と「準備中」。後からファイルを設定する）
     prize = await add_gacha_prize(
         db=db,
@@ -614,7 +618,7 @@ async def add_prize(
         description=prize_data.description,
         is_lose=prize_data.is_lose,
         lose_message=prize_data.lose_message,
-        tag_id=prize_data.tag_id,
+        tag_id=tag_id,
         point_value=prize_data.point_value,
     )
 
@@ -721,7 +725,8 @@ async def update_prize(
         prize.file_id = None
         prize.is_placeholder = True
     if prize_data.tag_id is not None:
-        prize.tag_id = prize_data.tag_id
+        from app.services.prize_tag import tag_for_set
+        prize.tag_id = await tag_for_set(db, project_id, prize.gacha_set_id, prize_data.tag_id)
     elif 'tag_id' in prize_data.model_fields_set:
         prize.tag_id = None
 

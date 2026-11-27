@@ -36,13 +36,16 @@ test('プリセット: 天井の決まりを作った後のレアリティの id
 })
 
 function fake(failAt = -1) {
-  const tags: { id: number; name: string; sort_order: number; color: string | null }[] = [{ id: 1, name: 'SSR', sort_order: 3, color: null }]
+  const tags: { id: number; name: string; sort_order: number; color: string | null; sid: number }[] = [{ id: 1, name: 'SSR', sort_order: 3, color: null, sid: 9 }]
   const calls: string[] = []
   let n = 100, added = 0
   const api = {
-    listTags: async () => tags.map((t) => ({ ...t, project_id: 1, probability: null, created_at: '' })),
-    createTag: async (_pid: number, b: { name: string; sort_order: number; color?: string | null }) => { tags.push({ id: ++n, name: b.name, sort_order: b.sort_order, color: b.color ?? null }); calls.push(`tag:${b.name}`); return {} as never },
-    createSet: async (_pid: number, b: Record<string, unknown>) => { calls.push(`set:${b.name}:${b.pt_per_roll}:${(b.pity_rules as unknown[] | undefined)?.length ?? 0}`); return { id: 50 } as never },
+    listTags: async (_pid: number, sid?: number) => tags.filter((t) => sid == null || t.sid === sid).map((t) => ({ ...t, project_id: 1, gacha_set_id: t.sid, probability: null, created_at: '' })),
+    createSet: async (_pid: number, b: Record<string, unknown>) => {
+      for (const t of (b.tags as { name: string; sort_order: number; color?: string | null }[]) ?? []) tags.push({ id: ++n, name: t.name, sort_order: t.sort_order, color: t.color ?? null, sid: 50 })
+      calls.push(`set:${b.name}:${b.pt_per_roll}:${((b.tags as { name: string }[]) ?? []).map((t) => t.name).join('/')}`); return { id: 50 } as never
+    },
+    updateSet: async (_pid: number, _sid: number, b: Record<string, unknown>) => { calls.push(`pity:${JSON.stringify(b.pity_rules)}`); return {} as never },
     addPrize: async (_pid: number, _sid: number, b: { name?: string; placeholder?: boolean; tag_id?: number | null }) => {
       if (added++ === failAt) throw new Error('x')
       calls.push(`prize:${b.name}:${b.placeholder ? 'p' : 't'}:${b.tag_id ?? '-'}`); return {} as never
@@ -53,17 +56,20 @@ function fake(failAt = -1) {
   return { api, calls }
 }
 
-test('プリセットから作る: レアリティ→ガチャ→景品の仮置き', async () => {
+test('プリセットから作る: レアリティはそのガチャの物として一緒に作り、ほかのガチャの物は使わない', async () => {
   const { api, calls } = fake()
   await createFromPreset(api as never, 1, 'digital', { name: ' ' })
-  assert.deepEqual(calls.slice(0, 4), ['tag:SR', 'tag:R', 'tag:N', 'set:デジタルガチャ:300:1'])
-  assert.equal(calls[4], 'prize:ボイス「ただいま」:p:1')
-  assert.equal(calls.length, 4 + 6)
+  assert.equal(calls[0], 'set:デジタルガチャ:300:SSR/SR/R/N')
+  // 天井はこのガチャの SR（id 102）を指す。ほかのガチャの SSR（id 1）は指さない
+  assert.equal(calls[1], 'pity:[{"type":"per_draw","n":11,"quantity":1,"reward":{"kind":"tag_at_least","tag_id":102}}]')
+  assert.equal(calls[2], 'prize:ボイス「ただいま」:p:101')
+  assert.ok(!calls.some((c) => c.endsWith(':1')))
+  assert.equal(calls.length, 2 + 6)
 })
 
 test('プリセットから作る: 景品の途中で失敗したら作りかけのガチャを消す', async () => {
   const { api, calls } = fake(2)
   await assert.rejects(createFromPreset(api as never, 1, 'role', { name: '肩書き' }))
   assert.equal(calls.at(-1), 'delete')
-  assert.ok(calls.includes('set:肩書き:100:0'))
+  assert.ok(calls.some((c) => c.startsWith('set:肩書き:100:')))
 })

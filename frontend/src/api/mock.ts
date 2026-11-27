@@ -485,11 +485,11 @@ export const api: Api = {
   },
 
   // ---- レアリティ
-  async listTags(pid) { await wait(60); owned(pid); return db.tags.filter((t) => t.project_id === pid).sort((a, b) => b.sort_order - a.sort_order) },
+  async listTags(pid, sid) { await wait(60); owned(pid); return db.tags.filter((t) => t.project_id === pid && (sid == null || t.gacha_set_id === sid)).sort((a, b) => b.sort_order - a.sort_order) },
   async createTag(pid, body) {
     await wait(); owned(pid)
     if (!body.name.trim()) throw new ApiError(422, '名前を入れてください')
-    const t: PrizeTag = { id: nid(), project_id: pid, name: body.name.trim(), color: body.color ?? null, probability: body.probability ?? null, sort_order: Math.max(0, body.sort_order), created_at: now() }
+    const t: PrizeTag = { id: nid(), project_id: pid, gacha_set_id: body.gacha_set_id ?? null, name: body.name.trim(), color: body.color ?? null, probability: body.probability ?? null, sort_order: Math.max(0, body.sort_order), created_at: now() }
     db.tags.push(t); save(); return t
   },
   async updateTag(pid, tid, body) {
@@ -512,7 +512,13 @@ export const api: Api = {
     await wait(); owned(pid)
     const s: DBSet = { id: nid(), project_id: pid, description: null, draw_mode: 'repeatable', probability_mode: 'weight', status: 'draft', source_set_id: null,
       pity_enabled: false, pity_count: null, created_at: now(), pt_per_roll: 300, bundles: [], comp_pt: null, haipos_free_rolls: null, pity_rules: [], ...body, show_rates: body.show_rates ?? false, name: body.name || '新しいガチャ' }
-    db.sets.push(s); save(); return setOut(s)
+    delete (s as Partial<typeof s> & { tags?: unknown }).tags
+    db.sets.push(s)
+    // レアリティはガチャごと: 渡された物か、いちばん新しいガチャの物を写す
+    const last = db.sets.filter((x) => x.project_id === pid && x.id !== s.id && db.tags.some((t) => t.gacha_set_id === x.id)).sort((a, b) => b.id - a.id)[0]
+    const seeds = body.tags ?? db.tags.filter((t) => (last ? t.gacha_set_id === last.id : t.project_id === pid && t.gacha_set_id == null))
+    for (const t of seeds) db.tags.push({ id: nid(), project_id: pid, gacha_set_id: s.id, name: t.name, color: t.color ?? null, probability: null, sort_order: t.sort_order, created_at: now() })
+    save(); return setOut(s)
   },
   async updateSet(pid, sid, body) {
     await wait(80)
@@ -534,7 +540,9 @@ export const api: Api = {
     const s = setOf(from ? from.project_id : pid, sid)
     const c: DBSet = { ...structuredClone(s), id: nid(), project_id: pid, name: body.name?.trim() || `${s.name} のコピー`, draw_mode: body.draw_mode ?? s.draw_mode, status: 'draft', source_set_id: s.id, created_at: now() }
     db.sets.push(c)
-    for (const p of db.prizes.filter((x) => x.gacha_set_id === s.id)) db.prizes.push({ ...p, id: nid(), gacha_set_id: c.id, created_at: now() })
+    const tm = new Map<number, number>()
+    for (const t of db.tags.filter((x) => x.gacha_set_id === s.id)) { const id = nid(); tm.set(t.id, id); db.tags.push({ ...t, id, project_id: pid, gacha_set_id: c.id, created_at: now() }) }
+    for (const p of db.prizes.filter((x) => x.gacha_set_id === s.id)) db.prizes.push({ ...p, id: nid(), gacha_set_id: c.id, tag_id: p.tag_id != null ? tm.get(p.tag_id) ?? p.tag_id : null, created_at: now() })
     save(); return setOut(c)
   },
   async finishSet(pid, sid) { await wait(); const s = setOf(pid, sid); s.status = 'distributed'; save() },
@@ -548,7 +556,7 @@ export const api: Api = {
   },
   async deleteSet(pid, sid) {
     await wait(); setOf(pid, sid)
-    db.sets = db.sets.filter((s) => s.id !== sid); db.prizes = db.prizes.filter((p) => p.gacha_set_id !== sid); db.draws = db.draws.filter((d) => d.gacha_set_id !== sid)
+    db.sets = db.sets.filter((s) => s.id !== sid); db.prizes = db.prizes.filter((p) => p.gacha_set_id !== sid); db.tags = db.tags.filter((t) => t.gacha_set_id !== sid); db.draws = db.draws.filter((d) => d.gacha_set_id !== sid)
     save()
   },
   async addPrize(pid, sid, body) {

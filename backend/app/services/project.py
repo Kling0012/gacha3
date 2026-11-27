@@ -288,18 +288,17 @@ async def import_local_project(
     db.add(project)
     await db.flush()
 
+    # レアリティはガチャごと（2026-11-27）: 端末のレアリティを取り込むガチャそれぞれの物として写す。
+    # ガチャが 1 つも無ければ、次に作るガチャの雛形としてプロジェクトに残す
+    from app.services.prize_tag import clone_tags_into_set
+    tag_seeds = [dict(key=t.local_id, name=t.name, color=t.color, probability=t.probability, sort_order=t.sort_order) for t in payload.tags]
     tag_id_map = {}
-    for tag_data in payload.tags:
-        tag = PrizeTag(
-            project_id=project.id,
-            name=tag_data.name,
-            color=tag_data.color,
-            probability=tag_data.probability,
-            sort_order=tag_data.sort_order,
-        )
-        db.add(tag)
-        await db.flush()
-        tag_id_map[tag_data.local_id] = tag.id
+    if not payload.gachas:
+        for seed in tag_seeds:
+            tag = PrizeTag(project_id=project.id, name=seed["name"], color=seed["color"], probability=seed["probability"], sort_order=seed["sort_order"])
+            db.add(tag)
+            await db.flush()
+            tag_id_map[seed["key"]] = tag.id
 
     # 端末で出した受け取りリンク（#123-4）: 同じ端末の「端末のガチャ」に同じ名前のリスナーがいれば、
     # そのリンク（dl_token）と人を取り込んだリスナーへ移す。配信中に渡したリンクに、取り込んだ後の引きも届く。
@@ -366,12 +365,15 @@ async def import_local_project(
         db.add(gacha_set)
         await db.flush()
         gacha_id_map[gacha_data.local_id] = gacha_set.id
+        set_tag_map = await clone_tags_into_set(db, project.id, gacha_set.id, tag_seeds)
+        for k, v in set_tag_map.items():
+            tag_id_map.setdefault(k, v)
 
         for prize_data in gacha_data.prizes:
             prize = GachaPrize(
                 gacha_set_id=gacha_set.id,
                 tag_id=(
-                    tag_id_map[prize_data.tag_local_id]
+                    set_tag_map[prize_data.tag_local_id]
                     if prize_data.tag_local_id is not None
                     else None
                 ),
@@ -409,7 +411,7 @@ async def import_local_project(
                 tag_refs = rule.pop("tag_local_ids", None)
                 prize_refs = rule.pop("prize_local_ids", None)
                 if tag_refs is not None:
-                    rule["tag_ids"] = [tag_id_map[t] for t in tag_refs]
+                    rule["tag_ids"] = [set_tag_map[t] for t in tag_refs]
                 if prize_refs is not None:
                     rule["prize_ids"] = [prize_id_map[p] for p in prize_refs]
                 rule.setdefault("index", index)

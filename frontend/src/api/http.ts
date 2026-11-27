@@ -116,7 +116,7 @@ export function setFromServer(s: Json, tags: PrizeTag[]): GachaSet {
     pity_rules: ((s.pity_rules as BackRule[]) ?? []).map((r) => ruleFromServer(r, tags)),
   }
 }
-async function setToServer(pid: number, b: GachaSetPatch, current?: GachaSet): Promise<Json> {
+async function setToServer(pid: number, b: GachaSetPatch, current?: Pick<GachaSet, 'id' | 'pity_count' | 'pity_rules'>): Promise<Json> {
   const out: Json = {}
   for (const k of ['name', 'description', 'draw_mode', 'probability_mode', 'pt_per_roll', 'bundles', 'show_rates'] as const) if (k in b) out[k] = b[k]
   if ('comp_pt' in b) out.completion_pt = b.comp_pt
@@ -129,7 +129,8 @@ async function setToServer(pid: number, b: GachaSetPatch, current?: GachaSet): P
     out.pity_enabled = pityCount != null || rules.length > 0
   }
   if ('pity_rules' in b) {
-    const tags = await http.listTags(pid)
+    // レアリティはガチャごと。そのガチャのレアリティの中で「〜以上」を数える
+    const tags = current ? await http.listTags(pid, current.id) : []
     out.pity_rules = rules.map((r, i) => ruleToServer(r, i, tags))
   }
   return out
@@ -292,7 +293,7 @@ export const http: Api = {
   deleteFile: (pid, fid) => del(`${fbase(pid)}/${fid}`),
 
   // レアリティ（上から順）
-  async listTags(pid) { const r = await get<{ items: PrizeTag[] }>(`/api/projects/${pid}/tags`); return [...r.items].sort((a, b) => b.sort_order - a.sort_order) },
+  async listTags(pid, sid) { const r = await get<{ items: PrizeTag[] }>(`/api/projects/${pid}/tags${sid != null ? `?gacha_set_id=${sid}` : ''}`); return [...r.items].sort((a, b) => b.sort_order - a.sort_order) },
   createTag: (pid, body) => post(`/api/projects/${pid}/tags`, body),
   updateTag: (pid, tid, body) => patch(`/api/projects/${pid}/tags/${tid}`, body),
   deleteTag: (pid, tid) => del(`/api/projects/${pid}/tags/${tid}`),
@@ -303,12 +304,15 @@ export const http: Api = {
     return r.items.map((s) => setFromServer(s, tags)).sort((a, b) => b.created_at.localeCompare(a.created_at))
   },
   async getSet(pid, sid) {
-    const [s, tags] = await Promise.all([get<Json>(`/api/projects/${pid}/gacha-sets/${sid}`), http.listTags(pid)])
+    const [s, tags] = await Promise.all([get<Json>(`/api/projects/${pid}/gacha-sets/${sid}`), http.listTags(pid, sid)])
     return setFromServer(s, tags)
   },
   async createSet(pid, body) {
-    const b = await setToServer(pid, { pt_per_roll: 300, ...body })
-    const s = await post<Json>(`/api/projects/${pid}/gacha-sets`, { name: body.name || '新しいガチャ', draw_mode: body.draw_mode ?? 'repeatable', probability_mode: 'weight', ...b })
+    // レアリティはガチャと一緒に作られるので、天井の決まりは作った後にそのガチャのレアリティで入れる
+    const { tags, pity_rules, ...rest } = body
+    const b = await setToServer(pid, { pt_per_roll: 300, ...rest })
+    const s = await post<Json>(`/api/projects/${pid}/gacha-sets`, { name: body.name || '新しいガチャ', draw_mode: body.draw_mode ?? 'repeatable', probability_mode: 'weight', ...b, ...(tags ? { tags } : {}) })
+    if (pity_rules?.length) return http.updateSet(pid, s.id as number, { pity_rules })
     return http.getSet(pid, s.id as number)
   },
   async updateSet(pid, sid, body) {

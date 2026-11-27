@@ -45,7 +45,8 @@ export interface FileList { items: FileItem[]; total: number; page: number; page
 export interface FileQuery { search?: string; file_type?: 'file' | 'text'; stock_status?: 'all' | 'unlimited' | 'finite' | 'out_of_stock'; sort_by?: 'created_at' | 'original_name' | 'file_size' | 'stock_quantity'; sort_order?: 'asc' | 'desc'; page?: number; page_size?: number }
 
 // ---- レアリティ（PrizeTagResponse）。sort_order は大きいほど上（既定 N=0…LR=5）
-export interface PrizeTag { id: number; project_id: number; name: string; color: string | null; probability: number | null; sort_order: number; created_at: Iso }
+/** レアリティ。gacha_set_id はそれを持つガチャ（ガチャごと、2026-11-27）。空はガチャに分ける前の残り */
+export interface PrizeTag { id: number; project_id: number; gacha_set_id?: number | null; name: string; color: string | null; probability: number | null; sort_order: number; created_at: Iso }
 
 // ---- ガチャ（GachaSetResponse ＋ 仕様 3 章の pt 設定と 3.1 の天井）
 export type ServerPityReward = { kind: 'tag_at_least'; tag_id: number } | { kind: 'prize'; prize_id: number } | { kind: 'choice' }
@@ -222,15 +223,15 @@ export interface Api {
   /** GET /api/files/{fid}/content（自分のライブラリの中身。お品書きの画像に使う） */ fileContent(fid: number): Promise<Blob>
 
   // レアリティ
-  /** GET /api/projects/{pid}/tags */ listTags(pid: number): Promise<PrizeTag[]>
-  /** POST /api/projects/{pid}/tags */ createTag(pid: number, body: { name: string; color?: string | null; probability?: number | null; sort_order: number }): Promise<PrizeTag>
+  /** GET /api/projects/{pid}/tags（sid でそのガチャの分だけ） */ listTags(pid: number, sid?: number): Promise<PrizeTag[]>
+  /** POST /api/projects/{pid}/tags */ createTag(pid: number, body: { name: string; color?: string | null; probability?: number | null; sort_order: number; gacha_set_id?: number }): Promise<PrizeTag>
   /** PATCH /api/projects/{pid}/tags/{tid} */ updateTag(pid: number, tid: number, body: Partial<Pick<PrizeTag, 'name' | 'color' | 'probability' | 'sort_order'>>): Promise<PrizeTag>
   /** DELETE /api/projects/{pid}/tags/{tid} */ deleteTag(pid: number, tid: number): Promise<void>
 
   // ガチャ
   /** GET /api/projects/{pid}/gacha-sets */ listSets(pid: number): Promise<GachaSet[]>
   /** GET /api/projects/{pid}/gacha-sets/{sid} */ getSet(pid: number, sid: number): Promise<GachaSet>
-  /** POST /api/projects/{pid}/gacha-sets */ createSet(pid: number, body: { name: string; draw_mode?: DrawMode } & GachaSetPatch): Promise<GachaSet>
+  /** POST /api/projects/{pid}/gacha-sets（tags を渡さなければ、いちばん新しいガチャのレアリティを写す） */ createSet(pid: number, body: { name: string; draw_mode?: DrawMode; tags?: { name: string; color?: string | null; sort_order: number }[] } & GachaSetPatch): Promise<GachaSet>
   /** PATCH /api/projects/{pid}/gacha-sets/{sid} */ updateSet(pid: number, sid: number, body: GachaSetPatch): Promise<GachaSet>
   /** POST /api/projects/{pid}/gacha-sets/{sid}/copy */ copySet(pid: number, sid: number, body?: { name?: string; draw_mode?: DrawMode }): Promise<GachaSet>
   /** DELETE /api/projects/{pid}/gacha-sets/{sid} */ deleteSet(pid: number, sid: number): Promise<void>
