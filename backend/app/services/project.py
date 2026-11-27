@@ -663,6 +663,8 @@ async def delete_project(
         # まとめて消す。他のガチャ（他のプロジェクトにコピーした物を含む）のコピー元がここなら、コピー元の印だけ空にする
         from sqlalchemy import delete as _del, update as _upd
         await db.flush()
+        # レアリティはガチャごと（2026-11-27）でガチャを指すので、ガチャより先に消す
+        await db.execute(_del(PrizeTag).where(PrizeTag.project_id == project_id))
         await db.execute(_upd(GachaSet).where(GachaSet.source_set_id.in_(gacha_set_ids)).values(source_set_id=None))
         await db.execute(_del(GachaSet).where(GachaSet.id.in_(gacha_set_ids)))
     else:
