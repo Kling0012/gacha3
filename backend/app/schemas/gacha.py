@@ -210,6 +210,7 @@ class GachaSetResponse(GachaSetBase):
     total_weight: Optional[int] = None
     roll_count: Optional[int] = None
     has_rolls: bool = False  # Whether this set has any rolls (for edit permission)
+    last_rolled_at: Optional[datetime] = None
     can_edit: bool = True  # Whether this set can be edited
     probability_validation: Optional[dict] = None  # 確率バリデーション結果
     prizes_copied: Optional[int] = None  # コピー時にコピーした景品数
@@ -222,6 +223,22 @@ class GachaSetListResponse(BaseModel):
     """Gacha set list response."""
     items: List[GachaSetResponse]
     total: int
+    status_counts: Dict[str, int] = {}
+
+
+class GachaSetBulkRequest(BaseModel):
+    """Schema for bulk gacha set operations."""
+    ids: List[int] = Field(..., min_length=1)
+    action: str = Field(..., pattern="^(activate|deactivate|delete|move)$")
+    to_project_id: Optional[int] = None
+
+
+class GachaPrizeBulkRequest(BaseModel):
+    """Schema for bulk prize operations."""
+    ids: List[int] = Field(..., min_length=1)
+    rate: Optional[int] = Field(None, ge=0)
+    tag_id: Optional[int] = None
+    delete: bool = False
 
 
 class GachaSetCopyResponse(BaseModel):

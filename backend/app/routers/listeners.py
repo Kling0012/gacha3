@@ -4,17 +4,17 @@
 - まとめる: 配信者が選んだときだけ（名前で勝手にまとめない）。参加の記録とリンクはそのまま。
 - 人ごとの受け取りリンク（D2）: /dl/all/{token}。有効な参加のリンクをまとめて見せる（各プロジェクトのリンクは変えない）。
 """
-from datetime import datetime, timezone
+from datetime import date, datetime, time, timedelta, timezone
 from typing import Optional
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, Field, field_validator
-from sqlalchemy import func, select
+from pydantic import BaseModel, Field, field_validator, model_validator
+from sqlalchemy import case, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import get_db
-from app.models.gacha import GachaDraw
+from app.models.gacha import GachaDraw, GachaSet
 from app.services import pt_balance, roll_store
 from app.models.listener import Listener, ListenerPtEntry
 from app.models.project import Project
@@ -50,12 +50,75 @@ def _person_url(lis: Listener) -> str:
 
 
 @router.get("/listeners")
-async def list_listeners(include_archived: bool = False, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+async def list_listeners(
+    include_archived: bool = False,
+    q: Optional[str] = None,
+    sort: str = "id",
+    project_id: Optional[int] = None,
+    page: Optional[int] = Query(None, ge=1),
+    page_size: int = Query(50, ge=1, le=100),
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
     """配信者の人の一覧。project_ids は有効な参加のプロジェクト、total_pt_spent は全部のプロジェクトの合計。"""
-    q = select(Listener).where(Listener.owner_id == user.id)
+    listener_query = select(Listener).where(Listener.owner_id == user.id)
     if not include_archived:
-        q = q.where(Listener.is_archived == False)  # noqa: E712
-    people = (await db.scalars(q.order_by(Listener.id))).all()
+        listener_query = listener_query.where(Listener.is_archived == False)  # noqa: E712
+    if q and q.strip():
+        listener_query = listener_query.where(Listener.name.ilike(f"%{q.strip()}%"))
+    if project_id is not None:
+        joined_target = select(Target.id).where(
+            Target.listener_id == Listener.id,
+            Target.project_id == project_id,
+            Target.is_archived == False,  # noqa: E712
+        )
+        listener_query = listener_query.where(joined_target.exists())
+
+    roll_lines = roll_store.lines(cols=("gacha_set_id", "target_id", "rolled_at"))
+    last_drawn_stats = (
+        select(
+            Target.listener_id.label("listener_id"),
+            func.max(roll_lines.c.rolled_at).label("last_drawn_at"),
+        )
+        .select_from(Target)
+        .join(roll_lines, roll_lines.c.target_id == Target.id)
+        .join(GachaSet, GachaSet.id == roll_lines.c.gacha_set_id)
+        .where(Target.listener_id.in_(select(Listener.id).where(Listener.owner_id == user.id)))
+        .group_by(Target.listener_id)
+        .subquery()
+    )
+    last_drawn_rows = (await db.execute(
+        select(last_drawn_stats.c.listener_id, last_drawn_stats.c.last_drawn_at)
+    )).all()
+    last_drawn_by = {listener_id: last_drawn_at for listener_id, last_drawn_at in last_drawn_rows}
+    listener_query = listener_query.outerjoin(
+        last_drawn_stats, last_drawn_stats.c.listener_id == Listener.id
+    )
+    if sort == "last_drawn":
+        listener_query = listener_query.order_by(last_drawn_stats.c.last_drawn_at.desc().nulls_last())
+    elif sort == "pt_balance":
+        balance_stats = (
+            select(
+                ListenerPtEntry.listener_id.label("listener_id"),
+                func.coalesce(func.sum(ListenerPtEntry.pt), 0).label("balance"),
+            )
+            .outerjoin(GachaDraw, GachaDraw.id == ListenerPtEntry.draw_id)
+            .where(or_(ListenerPtEntry.draw_id.is_(None), GachaDraw.voided_at.is_(None)))
+            .group_by(ListenerPtEntry.listener_id)
+            .subquery()
+        )
+        listener_query = listener_query.outerjoin(
+            balance_stats, balance_stats.c.listener_id == Listener.id
+        ).order_by(balance_stats.c.balance.desc(), Listener.id.asc())
+    elif sort == "name":
+        listener_query = listener_query.order_by(Listener.name_key, Listener.id)
+    else:
+        listener_query = listener_query.order_by(Listener.id)
+
+    total = int(await db.scalar(select(func.count()).select_from(listener_query.subquery())) or 0)
+    if page is not None:
+        listener_query = listener_query.offset((page - 1) * page_size).limit(page_size)
+    people = (await db.scalars(listener_query)).all()
     joined: dict = {}
     tids_by: dict = {}
     if people:
@@ -69,11 +132,34 @@ async def list_listeners(include_archived: bool = False, user: User = Depends(ge
     bal = await pt_balance.balances(db, [p.id for p in people])
     from app.services.discord_guilds import channels_of
     chans = await channels_of(db, [p.id for p in people])
-    return {"items": [{
+    items = [{
         "id": p.id, "name": p.name, "is_archived": p.is_archived, "discord_channel_id": _first_channel(chans.get(p.id)),
         "project_ids": sorted(joined.get(p.id, [])), "total_pt_spent": sum(pt.get(t, 0) for t in tids_by.get(p.id, [])),
         "pt_balance": bal.get(p.id, 0),
-    } for p in people]}
+        "last_drawn_at": last_drawn_by.get(p.id),
+    } for p in people]
+    return {"items": items, "total": total}
+
+
+class ListenerIdsBody(BaseModel):
+    ids: list[int] = Field(..., min_length=1)
+
+
+@router.post("/listeners/bulk-archive")
+async def bulk_archive_listeners(
+    data: ListenerIdsBody,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    now = datetime.now(timezone.utc)
+    people = (await db.scalars(
+        select(Listener).where(Listener.owner_id == user.id, Listener.id.in_(data.ids))
+    )).all()
+    for listener in people:
+        listener.is_archived = True
+        listener.archived_at = now
+    await db.commit()
+    return {"processed": [listener.id for listener in people]}
 
 
 def _first_channel(by_guild) -> Optional[str]:
@@ -251,13 +337,65 @@ async def delete_pt_entry(lid: int, eid: int, user: User = Depends(get_current_u
 
 
 class PtBulkBody(BaseModel):
-    text: str = Field(..., max_length=50_000)
+    text: Optional[str] = Field(None, max_length=50_000)
+    listener_ids: Optional[list[int]] = Field(None, min_length=1)
+    pt: Optional[int] = Field(None, ge=-10_000_000, le=10_000_000)
     occurred_at: Optional[datetime] = None  # 無ければ今
     memo: Optional[str] = Field(None, max_length=200)  # 全部の行に同じ物
+
+    @model_validator(mode="after")
+    def _one_source(self):
+        if (self.text is None) == (self.listener_ids is None):
+            raise ValueError("text か listener_ids のどちらか一方を指定してください")
+        return self
+
+
+    @field_validator("pt")
+    @classmethod
+    def _not_zero(cls, value: Optional[int]) -> Optional[int]:
+        if value == 0:
+            raise ValueError("0 pt は登録できません")
+        return value
 
 
 @router.post("/listeners/pt-bulk")
 async def add_pt_bulk(data: PtBulkBody, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    """まとめて登録（A-3 (2)）: 1 行「名前 pt」。名前は検索と同じ比べ方で今のメンバーに当てる（作らない）。
+    「名前 -pt」は消費（残高を 0 にする所まで）。当たらない行は登録せず、行ごとに返す。"""
+    at, memo = _at(data.occurred_at), (data.memo or "").strip() or None
+    added, short, errors = [], [], []
+    if data.listener_ids is not None:
+        if data.pt is None:
+            raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="pt を指定してください")
+        people = (await db.scalars(select(Listener).where(
+            Listener.owner_id == user.id, Listener.id.in_(data.listener_ids), Listener.is_archived == False  # noqa: E712
+        ))).all()
+        people_by_id = {person.id: person for person in people}
+        added = []
+        for listener_id in data.listener_ids:
+            person = people_by_id.get(listener_id)
+            if person is None:
+                errors.append({"listener_id": listener_id, "reason": "メンバーが見つかりません"})
+            elif data.pt >= 0:
+                entry = ListenerPtEntry(
+                    listener_id=person.id, owner_id=user.id, occurred_at=at,
+                    pt=data.pt, memo=memo,
+                )
+                db.add(entry)
+                await db.flush()
+                added.append({"listener_id": person.id, "name": person.name, "pt": entry.pt})
+            else:
+                entry, short_line = await pt_balance.consume(
+                    db, person.id, user.id, -data.pt, at=at, memo=memo
+                )
+                if entry is not None:
+                    added.append({"listener_id": person.id, "name": person.name, "pt": entry.pt})
+                if short_line:
+                    short.append({"listener_id": person.id, "name": person.name, "short": short_line})
+        await db.commit()
+        return {"added": added, "short": short, "errors": errors}
+
+
     """まとめて登録（A-3 (2)）: 1 行「名前 pt」。名前は検索と同じ比べ方で今のメンバーに当てる（作らない）。
     「名前 -pt」は消費（残高を 0 にする所まで）。当たらない行は登録せず、行ごとに返す。"""
     people = (await db.scalars(select(Listener).where(Listener.owner_id == user.id, Listener.is_archived == False))).all()  # noqa: E712
@@ -287,6 +425,48 @@ async def add_pt_bulk(data: PtBulkBody, user: User = Depends(get_current_user), 
                 short.append({"listener_id": hit[0].id, "name": hit[0].name, "short": s})
     await db.commit()
     return {"added": added, "short": short, "errors": errors}
+
+
+@router.get("/pt-entries")
+async def list_all_pt_entries(
+    listener_id: Optional[int] = None,
+    project_id: Optional[int] = None,
+    date_from: Optional[date] = None,
+    date_to: Optional[date] = None,
+    page: int = Query(1, ge=1),
+    page_size: int = Query(50, ge=1, le=100),
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    filters = [ListenerPtEntry.owner_id == user.id]
+    if listener_id is not None:
+        filters.append(ListenerPtEntry.listener_id == listener_id)
+    if project_id is not None:
+        filters.append(select(Target.id).where(
+            Target.listener_id == ListenerPtEntry.listener_id,
+            Target.project_id == project_id,
+        ).exists())
+    if date_from is not None:
+        filters.append(ListenerPtEntry.occurred_at >= datetime.combine(date_from, time.min, timezone.utc))
+    if date_to is not None:
+        end = datetime.combine(date_to + timedelta(days=1), time.min, timezone.utc)
+        filters.append(ListenerPtEntry.occurred_at < end)
+
+    query = (select(ListenerPtEntry, GachaDraw.voided_at.isnot(None))
+             .outerjoin(GachaDraw, GachaDraw.id == ListenerPtEntry.draw_id)
+             .where(*filters)
+             .order_by(ListenerPtEntry.occurred_at.desc(), ListenerPtEntry.id.desc()))
+    rows = (await db.execute(query.offset((page - 1) * page_size).limit(page_size))).all()
+    totals = (await db.execute(select(
+        func.coalesce(func.sum(case((ListenerPtEntry.pt > 0, ListenerPtEntry.pt), else_=0)), 0),
+        func.coalesce(func.sum(case((ListenerPtEntry.pt < 0, ListenerPtEntry.pt), else_=0)), 0),
+    ).select_from(ListenerPtEntry).where(*filters))).one()
+    return {
+        "items": [_entry(entry, bool(voided)) for entry, voided in rows],
+        "total": int(totals[0] or 0) + int(totals[1] or 0),
+        "total_added": int(totals[0] or 0),
+        "total_used": abs(int(totals[1] or 0)),
+    }
 
 
 @router.get("/dl-all/{token}")
