@@ -10,6 +10,7 @@ from datetime import datetime, timezone, timedelta
 from app.models.user import User
 from app.utils.security import hash_password, verify_password, create_access_token
 from app.config import settings
+from app.schemas.ui_tour import new_account_tour
 
 
 async def get_user_by_email(db: AsyncSession, email: str) -> Optional[User]:
@@ -61,7 +62,8 @@ async def create_user(
         password_hash=hashed_password,
         username=username,
         site_role="normal",
-        storage_quota_bytes=settings.DEFAULT_STORAGE_QUOTA_BYTES
+        storage_quota_bytes=settings.DEFAULT_STORAGE_QUOTA_BYTES,
+        ui_tour=new_account_tour(),  # 新しいアカウントだけ案内の申し出を出す（#350）
     )
 
     db.add(user)
