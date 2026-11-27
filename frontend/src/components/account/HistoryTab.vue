@@ -18,7 +18,7 @@ const tags = ref<PrizeTag[]>([])
 // 絞り込み（今の本番と同じ項目、畳まずに上に並べる。設計案 見本 2d・P5、D13）
 const wide = useWide()
 const setIds = ref<number[]>([])
-const tagMin = ref<number | ''>('') // このレアリティ以上
+const tagMin = ref('') // このレアリティ以上（名前。レアリティはガチャごとなので、各ガチャの同じ名前から数える）
 const word = ref('')
 const mode = ref('')
 const from = ref('')
@@ -53,10 +53,17 @@ const tagRank = (name: string | null) => tags.value.find((t) => t.name === name)
 const tagOf = (h: HistoryItem) => (h.prize_id && !h.is_lose ? tagOfPrize.value.get(h.prize_id) : undefined)
 
 const sortedTags = computed(() => byRank(tags.value))
+const tagNames = computed(() => [...new Set(sortedTags.value.map((t) => t.name))])
 const tagIds = computed(() => {
   if (tagMin.value === '') return undefined
-  const min = tags.value.find((t) => t.id === tagMin.value)
-  return min ? sortedTags.value.filter((t) => t.sort_order >= min.sort_order).map((t) => t.id).join(',') : undefined
+  const bySet = new Map<number | null, PrizeTag[]>()
+  for (const t of tags.value) bySet.set(t.gacha_set_id ?? null, [...(bySet.get(t.gacha_set_id ?? null) ?? []), t])
+  const ids: number[] = []
+  for (const ts of bySet.values()) {
+    const min = ts.find((t) => t.name === tagMin.value)
+    if (min) ids.push(...ts.filter((t) => t.sort_order >= min.sort_order).map((t) => t.id))
+  }
+  return ids.length ? ids.join(',') : '0'
 })
 const day = (d: string, plus = 0) => { const x = new Date(`${d}T00:00:00`); x.setDate(x.getDate() + plus); return x.toISOString() }
 const query = (): HistoryQuery => ({
@@ -121,7 +128,7 @@ const csv = (kind: 'listener' | 'rows') => downloadText(`${props.projectName}-${
         <fieldset class="field period"><legend>期間</legend>
           <span class="dates"><input v-model="from" type="date" aria-label="期間の始め" /><span aria-hidden="true">〜</span><input v-model="to" type="date" aria-label="期間の終わり" /></span>
         </fieldset>
-        <label v-if="tags.length" class="field">レアリティ<select v-model="tagMin"><option value="">全部</option><option v-for="t in sortedTags" :key="t.id" :value="t.id">{{ t.name }} 以上</option></select></label>
+        <label v-if="tags.length" class="field">レアリティ<select v-model="tagMin"><option value="">全部</option><option v-for="n in tagNames" :key="n" :value="n">{{ n }} 以上</option></select></label>
         <label class="field">引き方<select v-model="mode"><option value="">全部</option><option value="repeatable">重複あり</option><option value="exhaustible_target">1 人ごとに引切</option><option value="exhaustible_set">全体で引切</option></select></label>
         <label class="field">メンバー<input v-model="who" type="search" autocomplete="off" /></label>
       </div>

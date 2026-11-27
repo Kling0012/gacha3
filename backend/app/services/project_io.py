@@ -75,8 +75,9 @@ async def export_project(db: AsyncSession, project: Project, include_participant
     doc: dict[str, Any] = {
         "format": FORMAT, "version": VERSION, "exported_at": _iso(datetime.now().astimezone()),
         "project": {"name": project.name, "description": project.description, "is_public": project.is_public, "allow_search": project.allow_search},
+        # gacha_id: そのレアリティを持つガチャ（ガチャごと、2026-11-27）。空はガチャに分ける前の残り
         "tags": [{"id": str(t.id), "name": t.name, "color": t.color, "probability": float(t.probability) if t.probability is not None else None,
-                  "sort_order": t.sort_order} for t in tags],
+                  "sort_order": t.sort_order, "gacha_id": str(t.gacha_set_id) if t.gacha_set_id is not None else None} for t in tags],
         "gachas": [{
             "id": str(s.id), **{k: getattr(s, k) for k in SET_FIELDS}, "pity_rules": rules(s.pity_rules), "distributed_at": _iso(s.distributed_at),
             "prizes": [{"id": str(p.id), **{k: getattr(p, k) for k in PRIZE_FIELDS},
@@ -194,12 +195,16 @@ async def import_project(db: AsyncSession, user_id: int, doc: dict, include_part
     db.add(project)
     await db.flush()
 
-    tag_map = {}
+    # レアリティはガチャごと（2026-11-27）。gacha_id の無い古いファイルは、全部のレアリティを各ガチャへ写す
+    # （分ける前はどのガチャも同じ一覧を見ていたので、その見え方を保つ）
+    from app.services.prize_tag import clone_tags_into_set
+    legacy_doc = not any("gacha_id" in t for t in tags)
+    tag_by_id = {str(t["id"]): t for t in tags}
+    seed = lambda t: dict(key=str(t["id"]), name=t["name"], color=t.get("color"), probability=t.get("probability"), sort_order=t.get("sort_order") or 0)
     for t in tags:
-        nt = PrizeTag(project_id=project.id, name=t["name"], color=t.get("color"), probability=t.get("probability"), sort_order=t.get("sort_order") or 0)
-        db.add(nt)
-        await db.flush()
-        tag_map[str(t["id"])] = nt.id
+        if (legacy_doc and not gachas) or (not legacy_doc and t.get("gacha_id") is None):
+            db.add(PrizeTag(project_id=project.id, name=t["name"], color=t.get("color"), probability=t.get("probability"), sort_order=t.get("sort_order") or 0))
+    await db.flush()
 
     set_map, prize_map = {}, {}
     for g in gachas:
@@ -218,6 +223,11 @@ async def import_project(db: AsyncSession, user_id: int, doc: dict, include_part
         db.add(s)
         await db.flush()
         set_map[str(g["id"])] = s.id
+        own = tags if legacy_doc else [t for t in tags if str(t.get("gacha_id")) == str(g["id"])]
+        used = {str(p["tag_id"]) for p in g.get("prizes") or [] if p.get("tag_id") is not None}
+        used |= {str(x) for r in g.get("pity_rules") or [] for x in (r.get("tag_ids") or [])}
+        own_ids = {str(t["id"]) for t in own}
+        tag_map = await clone_tags_into_set(db, project.id, s.id, [seed(t) for t in own] + [seed(tag_by_id[x]) for x in sorted(used - own_ids) if x in tag_by_id])
         for p in g.get("prizes") or []:
             np = GachaPrize(gacha_set_id=s.id, file_id=p.get("file_id"), tag_id=tag_map.get(str(p["tag_id"])) if p.get("tag_id") is not None else None,
                             **{k: p.get(k) for k in PRIZE_FIELDS if p.get(k) is not None})
@@ -231,6 +241,11 @@ async def import_project(db: AsyncSession, user_id: int, doc: dict, include_part
                     rule["tag_ids"] = [tag_map[str(x)] for x in rule["tag_ids"] or []]
                 if "prize_ids" in rule:
                     rule["prize_ids"] = [prize_map[str(x)] for x in rule["prize_ids"] or []]
+                ui = rule.get("ui")
+                if isinstance(ui, dict) and ui.get("tag_id") is not None and str(ui["tag_id"]) in tag_map:
+                    ui["tag_id"] = tag_map[str(ui["tag_id"])]
+                if isinstance(ui, dict) and ui.get("prize_id") is not None and str(ui["prize_id"]) in prize_map:
+                    ui["prize_id"] = prize_map[str(ui["prize_id"])]
                 rules.append(rule)
             try:
                 _validate_pity_rules(rules)
@@ -302,5 +317,5 @@ async def import_project(db: AsyncSession, user_id: int, doc: dict, include_part
                                 is_downloaded=bool(d.get("is_downloaded")), downloaded_at=_dt(d.get("downloaded_at"))))
 
     await db.commit()
-    return {"project_id": project.id, "gachas": len(set_map), "prizes": len(prize_map), "tags": len(tag_map),
+    return {"project_id": project.id, "gachas": len(set_map), "prizes": len(prize_map), "tags": len(tags),
             "participants": len(part_map), "rolls": len(records.get("rolls", [])) if include_records else 0}

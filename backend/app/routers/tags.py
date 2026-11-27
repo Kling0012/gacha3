@@ -1,7 +1,8 @@
 """
 Prize tag router for managing prize tags.
 """
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from typing import List, Optional
 from pydantic import BaseModel, Field
@@ -26,6 +27,7 @@ router = APIRouter()
 
 class PrizeTagCreate(BaseModel):
     name: str = Field(..., min_length=1, max_length=100)
+    gacha_set_id: Optional[int] = Field(None, description="このガチャのレアリティとして作る（2026-11-27 からはガチャごと）")
     color: Optional[str] = Field(None, max_length=7)
     probability: Optional[float] = Field(None, ge=0, le=100, description="タグ確率（％） - 固定確率モード用")
     sort_order: int = Field(default=0)
@@ -41,6 +43,7 @@ class PrizeTagUpdate(BaseModel):
 class PrizeTagResponse(BaseModel):
     id: int
     project_id: int
+    gacha_set_id: Optional[int] = None
     name: str
     color: Optional[str] = None
     probability: Optional[float] = None
@@ -61,6 +64,7 @@ class PrizeTagListResponse(BaseModel):
 @router.get("/projects/{project_id}/tags", response_model=PrizeTagListResponse)
 async def list_tags(
     project_id: int,
+    gacha_set_id: Optional[int] = Query(None, description="このガチャのレアリティだけ"),
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db)
 ):
@@ -71,11 +75,12 @@ async def list_tags(
             detail="この操作にはプロジェクトオーナー権限が必要です"
         )
 
-    tags = await get_project_tags(db, project_id)
+    tags = await get_project_tags(db, project_id, gacha_set_id)
     items = [
         PrizeTagResponse(
             id=t.id,
             project_id=t.project_id,
+            gacha_set_id=t.gacha_set_id,
             name=t.name,
             color=t.color,
             probability=float(t.probability) if t.probability is not None else None,
@@ -101,9 +106,16 @@ async def create_new_tag(
             detail="この操作にはプロジェクトオーナー権限が必要です"
         )
 
+    if tag_data.gacha_set_id is not None:
+        from app.models.gacha import GachaSet
+        owner = await db.scalar(select(GachaSet.project_id).where(GachaSet.id == tag_data.gacha_set_id))
+        if owner != project_id:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="ガチャが見つかりません")
+
     tag = await create_tag(
         db=db,
         project_id=project_id,
+        gacha_set_id=tag_data.gacha_set_id,
         name=tag_data.name,
         color=tag_data.color,
         probability=tag_data.probability,
@@ -112,6 +124,7 @@ async def create_new_tag(
     return PrizeTagResponse(
         id=tag.id,
         project_id=tag.project_id,
+        gacha_set_id=tag.gacha_set_id,
         name=tag.name,
         color=tag.color,
         probability=float(tag.probability) if tag.probability is not None else None,
@@ -147,6 +160,7 @@ async def update_existing_tag(
     return PrizeTagResponse(
         id=tag.id,
         project_id=tag.project_id,
+        gacha_set_id=tag.gacha_set_id,
         name=tag.name,
         color=tag.color,
         probability=float(tag.probability) if tag.probability is not None else None,
@@ -190,6 +204,7 @@ async def initialize_default_tags(
         PrizeTagResponse(
             id=t.id,
             project_id=t.project_id,
+            gacha_set_id=t.gacha_set_id,
             name=t.name,
             color=t.color,
             probability=float(t.probability) if t.probability is not None else None,

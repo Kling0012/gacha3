@@ -132,7 +132,7 @@ watch(() => props.sid, async () => {
   localStorage.setItem(`gacha3-last-run-${props.pid}`, String(props.sid))
   g.value = null; loadErr.value = null; shown.value = null; last.value = null; error.value = ''
   try {
-    const [s, ts, tags] = await Promise.all([api.getSet(props.pid, props.sid), api.listTargets(props.pid), api.listTags(props.pid)])
+    const [s, ts, tags] = await Promise.all([api.getSet(props.pid, props.sid), api.listTargets(props.pid), api.listTags(props.pid, props.sid)])
     api.listPeople().then((ps) => (people.value = ps)).catch(() => (people.value = []))
     api.myProjects().then((ps) => (projectNames.value = new Map(ps.map((p) => [p.id, p.name])))).catch(() => {})
     g.value = s; targets.value = ts; tagList.value = tags; tagOrder.value = new Map(tags.map((t) => [t.id, t.sort_order]))

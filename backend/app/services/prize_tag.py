@@ -3,7 +3,8 @@ PrizeTag service for managing prize tags.
 """
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
-from typing import Optional, List
+from typing import Optional, List, Dict, Iterable
+import copy
 from fastapi import HTTPException, status
 
 from app.models.prize_tag import PrizeTag
@@ -22,15 +23,117 @@ DEFAULT_TAGS = [
 
 async def get_project_tags(
     db: AsyncSession,
-    project_id: int
+    project_id: int,
+    gacha_set_id: Optional[int] = None,
 ) -> List[PrizeTag]:
-    """Get all tags for a project, ordered by sort_order."""
+    """Get tags for a project, ordered by sort_order.
+
+    gacha_set_id を渡すとそのガチャのレアリティだけ。渡さなければプロジェクトの全部（全部のガチャの分と、
+    分ける前の残り）。id で引く古い読み手のために全部も返せるようにしておく。
+    """
+    q = select(PrizeTag).where(PrizeTag.project_id == project_id)
+    if gacha_set_id is not None:
+        q = q.where(PrizeTag.gacha_set_id == gacha_set_id)
+    result = await db.execute(q.order_by(PrizeTag.sort_order, PrizeTag.id))
+    return list(result.scalars().all())
+
+
+def _same_scope(project_id: int, gacha_set_id: Optional[int]):
+    """名前が重なってはいけない範囲: ガチャのレアリティはそのガチャの中、残りはプロジェクトの残りの中"""
+    if gacha_set_id is not None:
+        return (PrizeTag.gacha_set_id == gacha_set_id,)
+    return (PrizeTag.project_id == project_id, PrizeTag.gacha_set_id.is_(None))
+
+
+async def template_tags_for_new_set(db: AsyncSession, project_id: int) -> List[PrizeTag]:
+    """新しいガチャに最初から入れるレアリティの元。
+
+    ガチャごとに分ける前は、新しいガチャもプロジェクトの同じレアリティを見ていた。その見え方を保つため、
+    このプロジェクトでいちばん新しい、レアリティを持つガチャの物を写す。無ければ分ける前の残り。どちらも無ければ空。
+    """
+    from app.models.gacha import GachaSet
+    sid = await db.scalar(
+        select(PrizeTag.gacha_set_id)
+        .join(GachaSet, GachaSet.id == PrizeTag.gacha_set_id)
+        .where(PrizeTag.project_id == project_id, GachaSet.project_id == project_id)
+        .order_by(PrizeTag.gacha_set_id.desc())
+        .limit(1)
+    )
+    if sid is not None:
+        return await get_project_tags(db, project_id, sid)
+    return await legacy_project_tags(db, project_id)
+
+
+async def legacy_project_tags(db: AsyncSession, project_id: int) -> List[PrizeTag]:
+    """ガチャに分ける前の残り（gacha_set_id が空）"""
     result = await db.execute(
         select(PrizeTag)
-        .where(PrizeTag.project_id == project_id)
+        .where(PrizeTag.project_id == project_id, PrizeTag.gacha_set_id.is_(None))
         .order_by(PrizeTag.sort_order, PrizeTag.id)
     )
     return list(result.scalars().all())
+
+
+async def seed_new_set_tags(db: AsyncSession, project_id: int, gacha_set_id: int) -> Dict:
+    """新しいガチャのレアリティを用意する。戻り値は 元の id → このガチャの id。
+
+    ガチャに分ける前の残りがあれば、migration と同じく最初のガチャがその行をそのまま受け持つ（id は変わらない）。
+    無ければ、いちばん新しいガチャの物を写す。
+    """
+    from app.models.gacha import GachaSet
+    has_set = await db.scalar(
+        select(PrizeTag.id).join(GachaSet, GachaSet.id == PrizeTag.gacha_set_id)
+        .where(PrizeTag.project_id == project_id, PrizeTag.gacha_set_id != gacha_set_id).limit(1)
+    )
+    legacy = await legacy_project_tags(db, project_id)
+    if legacy and has_set is None:
+        for t in legacy:
+            t.gacha_set_id = gacha_set_id
+        await db.flush()
+        return {t.id: t.id for t in legacy}
+    return await clone_tags_into_set(db, project_id, gacha_set_id, await template_tags_for_new_set(db, project_id))
+
+
+async def clone_tags_into_set(
+    db: AsyncSession,
+    project_id: int,
+    gacha_set_id: int,
+    sources: Iterable,
+) -> Dict:
+    """sources（PrizeTag か name/color/probability/sort_order を持つ dict、dict なら key も）を、このガチャの
+    レアリティとして写す。戻り値は 元の id（dict は key）→ 新しい id。同じ名前は 1 つにまとめる。"""
+    out: Dict = {}
+    by_name: Dict[str, PrizeTag] = {t.name: t for t in await get_project_tags(db, project_id, gacha_set_id)}
+    for src in sources:
+        get = (lambda k: src.get(k)) if isinstance(src, dict) else (lambda k: getattr(src, k))
+        key = get("key") if isinstance(src, dict) else src.id
+        name = get("name")
+        t = by_name.get(name)
+        if t is None:
+            t = PrizeTag(project_id=project_id, gacha_set_id=gacha_set_id, name=name, color=get("color"),
+                         probability=get("probability"), sort_order=get("sort_order") or 0)
+            db.add(t)
+            await db.flush()
+            by_name[name] = t
+        out[key] = t.id
+    return out
+
+
+def remap_rule_tags(rules, tag_map: Dict):
+    """天井の決まりの中のレアリティの参照（tag_ids と画面用の ui.tag_id）を写した先の id に直す。
+    写した先の無い参照はそのまま残す（意味を変えない）。"""
+    if not rules:
+        return rules
+    out = copy.deepcopy(rules)
+    for r in out:
+        if not isinstance(r, dict):
+            continue
+        if r.get("tag_ids"):
+            r["tag_ids"] = list(dict.fromkeys(tag_map.get(x, x) for x in r["tag_ids"]))
+        ui = r.get("ui")
+        if isinstance(ui, dict) and ui.get("tag_id") is not None:
+            ui["tag_id"] = tag_map.get(ui["tag_id"], ui["tag_id"])
+    return out
 
 
 async def create_tag(
@@ -39,15 +142,13 @@ async def create_tag(
     name: str,
     color: Optional[str] = None,
     probability: Optional[float] = None,
-    sort_order: int = 0
+    sort_order: int = 0,
+    gacha_set_id: Optional[int] = None,
 ) -> PrizeTag:
-    """Create a new prize tag."""
+    """Create a new prize tag (gacha_set_id があればそのガチャのレアリティ)."""
     # Check for duplicate name
     existing = await db.execute(
-        select(PrizeTag).where(
-            PrizeTag.project_id == project_id,
-            PrizeTag.name == name
-        )
+        select(PrizeTag).where(*_same_scope(project_id, gacha_set_id), PrizeTag.name == name)
     )
     if existing.scalar_one_or_none():
         raise HTTPException(
@@ -57,6 +158,7 @@ async def create_tag(
 
     tag = PrizeTag(
         project_id=project_id,
+        gacha_set_id=gacha_set_id,
         name=name,
         color=color,
         probability=probability,
@@ -95,7 +197,7 @@ async def update_tag(
         # Check for duplicate name
         dup = await db.execute(
             select(PrizeTag).where(
-                PrizeTag.project_id == project_id,
+                *_same_scope(project_id, tag.gacha_set_id),
                 PrizeTag.name == name,
                 PrizeTag.id != tag_id
             )
@@ -173,3 +275,31 @@ async def ensure_default_tags(
     for tag in tags:
         await db.refresh(tag)
     return tags
+
+
+async def tag_for_set(db: AsyncSession, project_id: int, gacha_set_id: int, tag_id: Optional[int]) -> Optional[int]:
+    """景品に付けるレアリティを、このガチャの物に合わせる。
+
+    ほかのガチャのレアリティや分ける前の残りを指されたら（古い画面から送られた時など）、同じ名前の
+    このガチャのレアリティを使い、無ければ同じ色・並び・確率で作る。ほかのガチャのレアリティは変えない。
+    """
+    if tag_id is None:
+        return None
+    tag = await db.get(PrizeTag, tag_id)
+    if tag is None or tag.gacha_set_id == gacha_set_id or tag.project_id != project_id:
+        return tag_id
+    return (await clone_tags_into_set(db, project_id, gacha_set_id, [tag]))[tag.id]
+
+
+async def rules_for_set(db: AsyncSession, project_id: int, gacha_set_id: int, rules):
+    """天井の決まりの中のレアリティを、このガチャの物に合わせる（古い画面から別のガチャの id が来た時のため）"""
+    if not rules:
+        return rules
+    ids = {x for r in rules if isinstance(r, dict) for x in (r.get("tag_ids") or [])}
+    ids |= {r["ui"]["tag_id"] for r in rules if isinstance(r, dict) and isinstance(r.get("ui"), dict) and r["ui"].get("tag_id") is not None}
+    m = {}
+    for tid in ids:
+        new = await tag_for_set(db, project_id, gacha_set_id, tid)
+        if new != tid:
+            m[tid] = new
+    return remap_rule_tags(rules, m) if m else rules

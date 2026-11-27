@@ -30,7 +30,11 @@ async def test_history_filters(client, test_user_token):
     get = lambda q: client.get(url + q, headers=h)  # noqa: E731
     assert (await get("")).json()["total"] == 6
     assert (await get(f"?gacha_set_ids={sets['通常']},{sets['引切']}")).json()["total"] == 3
-    assert (await get(f"?tag_ids={ssr}")).json()["total"] == 3
+    # レアリティはガチャごと（2026-11-27）: 各ガチャの SSR を渡すと全部、1 つのガチャの SSR だけならそのガチャの分だけ
+    all_ssr = [t["id"] for t in (await client.get(f"/api/projects/{pid}/tags", headers=h)).json()["items"] if t["name"] == "SSR"]
+    assert len(all_ssr) == 3 and ssr in all_ssr
+    assert (await get(f"?tag_ids={','.join(map(str, all_ssr))}")).json()["total"] == 3
+    assert (await get(f"?tag_ids={ssr}")).json()["total"] == 2
     assert (await get("?exclude_lose=true")).json()["total"] == 3
     assert (await get("?draw_mode=exhaustible_set")).json()["total"] == 1
     assert (await get("?q=通常の当")).json()["total"] == 2

@@ -22,6 +22,7 @@ from app.models.distribution import Distribution
 from app.models.distribution import DistributionBonusUse
 from app.models.file import File
 from app.models.prize_tag import PrizeTag
+from app.services.prize_tag import remap_rule_tags
 from app.models.project import Project
 from app.services import roll_store
 from app.services.probability_service import (
@@ -167,8 +168,15 @@ async def create_gacha_set(
     free_roll_count: Optional[int] = None,
     pity_rules: Optional[List[Dict]] = None,
     bundles=None,
+    tags: Optional[List[Dict]] = None,
 ) -> GachaSet:
-    """Create a new gacha set with draw mode and probability mode."""
+    """Create a new gacha set with draw mode and probability mode.
+
+    レアリティはこのガチャの物として作る。tags が None なら、プロジェクトのいちばん新しいガチャの物を写す
+    （分ける前は新しいガチャも同じレアリティを見ていたので、その見え方を保つ）。天井の決まりがその元の id を
+    指していれば、写した先の id に直す。
+    """
+    from app.services.prize_tag import clone_tags_into_set, remap_rule_tags, rules_for_set, seed_new_set_tags
     _validate_bundle_settings(pt_per_roll, bundle_count, bundle_price)
     bundles = _validate_bundles(pt_per_roll, bundles)
     gacha_set = GachaSet(
@@ -192,10 +200,28 @@ async def create_gacha_set(
     )
 
     db.add(gacha_set)
+    await db.flush()
+    if tags is None:
+        tag_map = await seed_new_set_tags(db, project_id, gacha_set.id)
+        if pity_rules:
+            gacha_set.pity_rules = await rules_for_set(db, project_id, gacha_set.id, remap_rule_tags(pity_rules, tag_map))
+    else:
+        await clone_tags_into_set(db, project_id, gacha_set.id, [dict(t, key=i) for i, t in enumerate(tags)])
     await db.commit()
     await db.refresh(gacha_set, attribute_names=["prizes", "rolls"])
 
     return gacha_set
+
+
+async def _clone_set_tags(db: AsyncSession, src: GachaSet, dest: GachaSet) -> Dict[int, int]:
+    """元のガチャのレアリティを写した先のガチャの物として作る。元の id → 新しい id。
+    元の景品が分ける前の残り（gacha_set_id が空）を指していれば、それも写す。"""
+    from app.models.prize_tag import PrizeTag
+    from app.services.prize_tag import clone_tags_into_set
+    own = (await db.execute(select(PrizeTag).where(PrizeTag.gacha_set_id == src.id).order_by(PrizeTag.sort_order, PrizeTag.id))).scalars().all()
+    used = {p.tag_id for p in src.prizes if p.tag_id is not None} - {t.id for t in own}
+    extra = (await db.execute(select(PrizeTag).where(PrizeTag.id.in_(used)))).scalars().all() if used else []
+    return await clone_tags_into_set(db, dest.project_id, dest.id, [*own, *extra])
 
 
 async def copy_gacha_set(
@@ -240,12 +266,16 @@ async def copy_gacha_set(
     db.add(new_set)
     await db.flush()  # Get ID
 
+    # レアリティはガチャごと: 元のガチャのレアリティを全部写す（使っていない物も、並び・色・確率ごと）
+    tag_map = await _clone_set_tags(db, source_set, new_set)
+    new_set.pity_rules = remap_rule_tags(new_set.pity_rules, tag_map)
+
     # Copy all prizes
     for prize in source_set.prizes:
         new_prize = GachaPrize(
             gacha_set_id=new_set.id,
             file_id=prize.file_id,
-            tag_id=prize.tag_id,
+            tag_id=tag_map.get(prize.tag_id, prize.tag_id) if prize.tag_id is not None else None,
             name=prize.name,
             description=prize.description,
             weight=prize.weight,
@@ -273,7 +303,7 @@ async def copy_gacha_set_across(
     """別のプロジェクト（同じ配信者）のガチャを、このプロジェクトへコピーする（作るシート）。
 
     - ファイルはこのプロジェクトの File として写す（実体は共有、在庫は元の値から始める）。同じ元は 1 回だけ写す。
-    - レアリティは名前で合わせ、無ければ元の色・並び・確率で作る。
+    - レアリティは元のガチャの物を全部、写したガチャの物として作る（ガチャごと、2026-11-27）。
     - 固定確率は元のプロジェクトのレアリティの確率で決まるので、元と同じ確率の重みに写して重み方式にする（D10 と同じ）。
     """
     from app.models.file import File
@@ -296,16 +326,6 @@ async def copy_gacha_set_across(
         if probs and sum(probs.values()) > 0:
             weights = {p.id: int(round(float(probs.get(p.id, 0)) * 10000)) for p in prizes}
 
-    # レアリティ: 名前で合わせる
-    mine = {t.name: t for t in (await db.execute(select(PrizeTag).where(PrizeTag.project_id == target_project_id))).scalars().all()}
-    tag_map = {}
-    for tid, t in src_tags.items():
-        if t.name not in mine:
-            nt = PrizeTag(project_id=target_project_id, name=t.name, color=t.color, probability=t.probability, sort_order=t.sort_order)
-            db.add(nt)
-            await db.flush()
-            mine[t.name] = nt
-        tag_map[tid] = mine[t.name].id
 
     # ファイル: 同じ配信者なら景品ライブラリの同じ File をそのまま使う（景品は全体の持ち物、2026-11-22）。
     # 別の配信者のガチャからのときだけ、実体を共有する File をこちらのライブラリに作る
@@ -347,6 +367,9 @@ async def copy_gacha_set_across(
     )
     db.add(new_set)
     await db.flush()
+    # レアリティはガチャごと: 元のガチャのレアリティを写したガチャの物として作る（2026-11-27）
+    tag_map = await _clone_set_tags(db, src, new_set)
+    new_set.pity_rules = remap_rule_tags(new_set.pity_rules, tag_map)
     for p in prizes:
         db.add(GachaPrize(gacha_set_id=new_set.id, file_id=file_map.get(p.file_id), tag_id=tag_map.get(p.tag_id),
                           name=p.name, description=p.description, weight=weights.get(p.id, p.weight), is_lose=p.is_lose,
@@ -414,7 +437,9 @@ async def update_gacha_set(
     if pity_count is not None:
         gacha_set.pity_count = pity_count
     if pity_rules is not None:
-        gacha_set.pity_rules = pity_rules
+        # レアリティはガチャごと: ほかのガチャのレアリティを指されたら、このガチャの同じ名前の物に合わせる
+        from app.services.prize_tag import rules_for_set
+        gacha_set.pity_rules = await rules_for_set(db, gacha_set.project_id, gacha_set.id, pity_rules)
     if pity_enabled is False:
         gacha_set.pity_count = None
     if probability_mode is not None:
@@ -613,6 +638,11 @@ async def delete_gacha_set(
     # Delete prizes before the set
     for prize in gacha_set.prizes:
         await db.delete(prize)
+    await db.flush()
+
+    # このガチャのレアリティも一緒に消す（ほかのガチャの景品は指していない）
+    from app.models.prize_tag import PrizeTag
+    await db.execute(sa_delete(PrizeTag).where(PrizeTag.gacha_set_id == gacha_set_id))
 
     await db.delete(gacha_set)
     await db.commit()

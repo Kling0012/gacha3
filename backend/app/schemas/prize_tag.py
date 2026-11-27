@@ -33,6 +33,7 @@ class PrizeTagResponse(PrizeTagBase):
     """Schema for prize tag response."""
     id: int
     project_id: int
+    gacha_set_id: Optional[int] = None
     created_at: datetime
 
     class Config:

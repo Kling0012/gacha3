@@ -54,7 +54,7 @@ async function reload() {
 watch(() => props.sid, async () => {
   g.value = null; picking.value = null; loadErr.value = null
   try {
-    ;[g.value, tags.value, files.value] = await Promise.all([api.getSet(props.pid, props.sid), api.listTags(props.pid), allFiles((q) => api.listFiles(props.pid, q))])
+    ;[g.value, tags.value, files.value] = await Promise.all([api.getSet(props.pid, props.sid), api.listTags(props.pid, props.sid), allFiles((q) => api.listFiles(props.pid, q))])
   } catch (e) { loadErr.value = e }
 }, { immediate: true })
 
@@ -225,14 +225,14 @@ const customColor = ref('#64748b')
 const tagErr = ref('')
 async function tagCall<T>(f: () => Promise<T>) {
   tagErr.value = ''
-  try { await f(); tags.value = await api.listTags(props.pid); await reload() } catch (e) { tagErr.value = errText(e, 'レアリティを変えられませんでした') }
+  try { await f(); tags.value = await api.listTags(props.pid, props.sid); await reload() } catch (e) { tagErr.value = errText(e, 'レアリティを変えられませんでした') }
 }
 const topOrder = () => Math.max(-1, ...tags.value.map((t) => t.sort_order)) + 1
 function addRarity() {
   const preset = RARITY_PRESETS.find((r) => r.name === newRarity.value)
   const name = preset ? preset.name : customName.value.trim()
   if (!name) { tagErr.value = '名前を入れてください'; return }
-  void tagCall(async () => { await api.createTag(props.pid, { name, color: preset?.color ?? customColor.value, sort_order: topOrder() }); newRarity.value = ''; customName.value = '' })
+  void tagCall(async () => { await api.createTag(props.pid, { name, color: preset?.color ?? customColor.value, sort_order: topOrder(), gacha_set_id: props.sid }); newRarity.value = ''; customName.value = '' })
 }
 function moveTag(i: number, d: -1 | 1) {
   const a = sortedTags.value[i], b = sortedTags.value[i + d]

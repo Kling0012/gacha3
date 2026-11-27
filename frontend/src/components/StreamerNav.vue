@@ -26,7 +26,6 @@ const items = computed<NavItem[]>(() => {
     { to: b, label: 'ダッシュボード', icon: 'home', match: (p: string) => p === b },
     { to: `${b}/sets`, label: 'ガチャ設定', icon: 'box', match: (p: string) => p === `${b}/sets` || (p.startsWith(`${b}/g/`) && !p.endsWith('/run')) },
     { to: `${b}/run`, label: 'ガチャ実行', icon: 'play', match: (p: string) => p === `${b}/run` || p.endsWith('/run') },
-    { to: `${b}/tags`, label: 'レアリティ', icon: 'tag', match: (p: string) => p === `${b}/tags` },
     { to: `${b}/targets`, label: '参加者', icon: 'users', match: (p: string) => p === `${b}/targets` || p.startsWith(`${b}/t/`) },
     { to: `${b}/history`, label: '履歴', icon: 'history', match: (p: string) => p === `${b}/history` },
     { to: `${b}/settings`, label: 'プロジェクトの設定', icon: 'settings', match: (p: string) => p === `${b}/settings` },
@@ -35,7 +34,7 @@ const items = computed<NavItem[]>(() => {
 const inProject = computed(() => props.pid != null)
 const cur = (i: { match: (p: string) => boolean }) => (i.match(route.path) ? 'page' : undefined)
 const short: Record<string, string> = { 'ガチャ実行': '回す', 'ダッシュボード': 'ホーム', 'プロジェクト一覧': 'プロジェクト' }
-const tabItems = computed(() => (inProject.value ? [items.value[0], items.value[2], items.value[4]] : items.value.slice(0, 4)))
+const tabItems = computed(() => (inProject.value ? [items.value[0], items.value[2], items.value[3]] : items.value.slice(0, 4)))
 const moreOn = computed(() => !tabItems.value.some((i) => i.match(route.path)))
 
 const sheet = ref<HTMLDialogElement>()

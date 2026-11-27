@@ -121,8 +121,19 @@ class GachaSetBase(BaseModel):
     )
 
 
+class TagSeed(BaseModel):
+    """新しいガチャに最初から入れるレアリティ"""
+    name: str = Field(..., min_length=1, max_length=100)
+    color: Optional[str] = Field(None, max_length=7)
+    probability: Optional[float] = Field(None, ge=0, le=100)
+    sort_order: int = 0
+
+
 class GachaSetCreate(GachaSetBase):
     """Schema for creating a gacha set."""
+    # レアリティはガチャごと（2026-11-27）。渡さなければ、このプロジェクトのいちばん新しいガチャの物を写す。
+    # 渡せばその通りに作る（空の配列ならレアリティ無し）
+    tags: Optional[List[TagSeed]] = Field(None, max_length=50)
     pity_enabled: bool = False
     pity_count: Optional[int] = Field(None, ge=1, description="天井回数")
     pity_rules: Optional[List[Dict[str, Any]]] = None
