@@ -3,10 +3,10 @@ Gacha router for gacha set management and rolling.
 """
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query as FastAPIQuery, status
 from fastapi.responses import JSONResponse
-from app.services import discord
+from app.services import discord, roll_store
 from app.services import discord_bot
 from app.services import watch
-from sqlalchemy import select
+from sqlalchemy import func, select
 from datetime import datetime, timezone
 from sqlalchemy.ext.asyncio import AsyncSession
 from typing import List, Optional
@@ -21,6 +21,8 @@ from app.schemas.gacha import (
     GachaSetUpdate,
     GachaSetResponse,
     GachaSetListResponse,
+    GachaSetBulkRequest,
+    GachaPrizeBulkRequest,
     GachaSetCopyResponse,
     GachaPrizeCreate,
     GachaPrizeResponse,
@@ -59,7 +61,7 @@ from app.services.probability_service import calculate_prize_probabilities, vali
 from app.services.pt import convert_pt_to_rolls, cost_for_rolls
 from app.services.gacha_engine import effective_bundles
 from app.services.project import is_project_owner, touch_project_used
-from app.models.gacha import DeferredPityGrant, GachaDraw, GachaPityGrant, GachaSet, GachaSetStatus
+from app.models.gacha import DeferredPityGrant, GachaDraw, GachaPityGrant, GachaPrize, GachaSet, GachaSetStatus
 from app.models.target import Target
 from app.models.project import Project
 from app.models.prize_tag import PrizeTag
@@ -248,6 +250,11 @@ async def create_new_gacha_set(
 async def list_gacha_sets(
     project_id: int,
     include_distributed: bool = FastAPIQuery(False, description="終えたガチャも返す（D9）"),
+    q: Optional[str] = FastAPIQuery(None),
+    status_filter: str = FastAPIQuery("all", alias="status", pattern="^(all|active|draft)$"),
+    sort: str = FastAPIQuery("created", pattern="^(last_rolled|created|name)$"),
+    page: Optional[int] = FastAPIQuery(None, ge=1),
+    page_size: int = FastAPIQuery(50, ge=1, le=100),
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db)
 ):
@@ -261,11 +268,161 @@ async def list_gacha_sets(
         )
 
     await touch_project_used(db, project_id)
-    gacha_sets = await get_project_gacha_sets(db, project_id, exclude_distributed=not include_distributed)
+    filters = [GachaSet.project_id == project_id]
+    if not include_distributed:
+        filters.append(GachaSet.status != GachaSetStatus.DISTRIBUTED.value)
+    if status_filter != "all":
+        filters.append(GachaSet.status == status_filter)
+    if q and q.strip():
+        filters.append(GachaSet.name.ilike(f"%{q.strip()}%"))
 
-    items = [_build_set_response(gs) for gs in gacha_sets]
+    roll_lines = roll_store.lines(cols=("gacha_set_id", "rolled_at"))
+    roll_stats = (
+        select(
+            roll_lines.c.gacha_set_id,
+            roll_store.total(roll_lines).label("roll_count"),
+            func.max(roll_lines.c.rolled_at).label("last_rolled_at"),
+        )
+        .group_by(roll_lines.c.gacha_set_id)
+        .subquery()
+    )
+    filtered = (
+        select(GachaSet, func.coalesce(roll_stats.c.roll_count, 0).label("roll_count"), roll_stats.c.last_rolled_at)
+        .outerjoin(roll_stats, roll_stats.c.gacha_set_id == GachaSet.id)
+        .where(*filters)
+    )
+    status_counts_rows = (await db.execute(
+        select(GachaSet.status, func.count(GachaSet.id)).where(*filters).group_by(GachaSet.status)
+    )).all()
+    status_counts = {row[0]: int(row[1]) for row in status_counts_rows}
+    total = sum(status_counts.values())
 
-    return GachaSetListResponse(items=items, total=len(items))
+    if page is None and not include_distributed and sort == "created" and q is None and status_filter == "all":
+        filtered = filtered.order_by(GachaSet.id.asc())
+    elif sort == "last_rolled":
+        filtered = filtered.order_by(
+            roll_stats.c.last_rolled_at.desc().nulls_last(),
+            GachaSet.created_at.desc(),
+            GachaSet.id.desc(),
+        )
+    elif sort == "name":
+        filtered = filtered.order_by(func.lower(GachaSet.name).asc(), GachaSet.id.asc())
+    else:
+        filtered = filtered.order_by(GachaSet.created_at.desc(), GachaSet.id.desc())
+
+    if page is not None:
+        rows = (await db.execute(filtered.offset((page - 1) * page_size).limit(page_size))).all()
+    else:
+        rows = (await db.execute(filtered)).all()
+    sets = [row[0] for row in rows]
+    stats = {row[0].id: (int(row[1] or 0), row[2]) for row in rows}
+    for gacha_set in sets:
+        gacha_set._roll_count, gacha_set._last_rolled_at = stats[gacha_set.id]
+
+    items = []
+    for gacha_set in sets:
+        response = _build_set_response(gacha_set)
+        response.last_rolled_at = getattr(gacha_set, "_last_rolled_at", None)
+        items.append(response)
+
+    return GachaSetListResponse(items=items, total=total, status_counts=status_counts)
+
+
+@router.post("/projects/{project_id}/gacha-sets/bulk")
+async def bulk_gacha_sets(
+    project_id: int,
+    data: GachaSetBulkRequest,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    if not await is_project_owner(db, current_user.id, project_id):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="この操作にはプロジェクトオーナー権限が必要です")
+
+    sets = (await db.scalars(
+        select(GachaSet).where(GachaSet.project_id == project_id, GachaSet.id.in_(data.ids))
+    )).all()
+    sets_by_id = {gacha_set.id: gacha_set for gacha_set in sets}
+    roll_counts = await roll_store.set_roll_counts(db, list(sets_by_id))
+    skipped = [set_id for set_id in data.ids
+               if set_id not in sets_by_id or (data.action in {"delete", "move"} and roll_counts.get(set_id, 0) > 0)]
+    processed = [set_id for set_id in data.ids if set_id in sets_by_id and set_id not in skipped]
+
+    if data.action == "activate":
+        for set_id in processed:
+            sets_by_id[set_id].status = GachaSetStatus.ACTIVE.value
+    elif data.action == "deactivate":
+        for set_id in processed:
+            sets_by_id[set_id].status = GachaSetStatus.DRAFT.value
+    elif data.action == "move":
+        if data.to_project_id is None:
+            raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="移動先のプロジェクトが必要です")
+        if not await is_project_owner(db, current_user.id, data.to_project_id):
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="この操作にはプロジェクトオーナー権限が必要です")
+        for set_id in processed:
+            sets_by_id[set_id].project_id = data.to_project_id
+
+    if data.action == "delete":
+        for set_id in processed:
+            await delete_gacha_set(db, set_id, project_id)
+    elif processed:
+        await db.commit()
+
+    return {"processed": processed, "skipped": skipped}
+
+
+@router.patch("/projects/{project_id}/gacha-sets/{gacha_set_id}/prizes/bulk")
+async def bulk_gacha_prizes(
+    project_id: int,
+    gacha_set_id: int,
+    data: GachaPrizeBulkRequest,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    if not await is_project_owner(db, current_user.id, project_id):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="この操作にはプロジェクトオーナー権限が必要です")
+    await _set_in_project(db, project_id, gacha_set_id)
+
+    prizes = (await db.scalars(
+        select(GachaPrize).where(GachaPrize.gacha_set_id == gacha_set_id, GachaPrize.id.in_(data.ids))
+    )).all()
+    prizes_by_id = {prize.id: prize for prize in prizes}
+    skipped: list[int] = []
+    processed: list[int] = []
+    if data.delete:
+        prize_lines = roll_store.lines(cols=("gacha_prize_id",))
+        drawn_ids = set((await db.scalars(
+            select(prize_lines.c.gacha_prize_id)
+            .where(prize_lines.c.gacha_prize_id.in_(list(prizes_by_id)), prize_lines.c.n > 0)
+            .group_by(prize_lines.c.gacha_prize_id)
+        )).all())
+        for prize_id in data.ids:
+            if prize_id not in prizes_by_id or prize_id in drawn_ids:
+                skipped.append(prize_id)
+            else:
+                await db.delete(prizes_by_id[prize_id])
+                processed.append(prize_id)
+        await db.flush()
+        hit_prizes_left = await db.scalar(select(func.count(GachaPrize.id)).where(
+            GachaPrize.gacha_set_id == gacha_set_id, GachaPrize.is_lose == False  # noqa: E712
+        ))
+        if not hit_prizes_left:
+            gacha_set = await db.get(GachaSet, gacha_set_id)
+            gacha_set.status = GachaSetStatus.DRAFT.value
+    else:
+        for prize_id in data.ids:
+            prize = prizes_by_id.get(prize_id)
+            if prize is None:
+                skipped.append(prize_id)
+                continue
+            if data.rate is not None:
+                prize.weight = data.rate
+            if data.tag_id is not None:
+                from app.services.prize_tag import tag_for_set
+                prize.tag_id = await tag_for_set(db, project_id, gacha_set_id, data.tag_id)
+            processed.append(prize_id)
+
+    await db.commit()
+    return {"processed": processed, "skipped": skipped}
 
 
 @router.get("/projects/{project_id}/gacha-sets/{gacha_set_id}", response_model=GachaSetResponse)

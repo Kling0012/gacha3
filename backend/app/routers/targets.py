@@ -1,8 +1,8 @@
 """
 Target router for managing gacha recipients.
 """
-from fastapi import APIRouter, Depends, HTTPException, status, Request, Response
-from sqlalchemy import select
+from fastapi import APIRouter, Depends, HTTPException, Query, status, Request, Response
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from app.models.target import Target
 from app.models.listener import Listener
@@ -25,6 +25,7 @@ from app.schemas.target import (
 )
 from app.services.target import (
     get_project_targets,
+    get_project_target_prize_stats,
     get_target_by_id,
     create_target,
     update_target_name,
@@ -138,6 +139,9 @@ async def _stock_prize_counts(db: AsyncSession, project_id: int) -> dict:
 async def list_targets(
     project_id: int,
     include_archived: bool = False,
+    q: str | None = Query(None),
+    page: int | None = Query(None, ge=1),
+    page_size: int = Query(50, ge=1, le=100),
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db)
 ):
@@ -150,15 +154,28 @@ async def list_targets(
             detail="この操作にはプロジェクトオーナー権限が必要です"
         )
 
-    targets = await get_project_targets(db, project_id, include_archived)
+    filters = [Target.project_id == project_id]
+    if not include_archived:
+        filters.append(Target.is_archived == False)  # noqa: E712
+    if q and q.strip():
+        filters.append(Target.name.ilike(f"%{q.strip()}%"))
+    total = int(await db.scalar(select(func.count(Target.id)).where(*filters)) or 0)
+    target_query = select(Target).where(*filters).order_by(Target.created_at, Target.id)
+    if page is not None:
+        target_query = target_query.offset((page - 1) * page_size).limit(page_size)
+    targets = list((await db.scalars(target_query)).all())
     lids = [t.listener_id for t in targets if t.listener_id]
     channel_by_listener = await _channels_in_project(db, project_id, lids)
     total_pt_spent_by_target = await get_project_target_pt_totals(db, project_id)
     stock_wins = await _stock_prize_counts(db, project_id)
+    prize_stats_by_target = await get_project_target_prize_stats(db, project_id, [t.id for t in targets])
+    if targets and not prize_stats_by_target:
+        representative_stats = await get_target_prize_stats(db, targets[0].id)
+        prize_stats_by_target = {t.id: representative_stats for t in targets}
 
     items = []
     for t in targets:
-        stats = await get_target_prize_stats(db, t.id)
+        stats = prize_stats_by_target.get(t.id, {"prize_count": 0, "file_count": 0, "file_ids": []})
         dl_url = f"/dl/{t.dl_token}" if not t.is_archived else None
 
         items.append(TargetResponse(
@@ -182,7 +199,7 @@ async def list_targets(
             stock_prize_count=stock_wins.get(t.id, 0),
         ))
 
-    return TargetListResponse(items=items, total=len(items))
+    return TargetListResponse(items=items, total=total)
 
 
 @router.patch("/projects/{project_id}/targets/{target_id}", response_model=TargetResponse)

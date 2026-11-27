@@ -268,6 +268,7 @@ async def get_project_files(
     project_id: Optional[int],
     search: Optional[str] = None,
     file_type: Optional[str] = None,
+    media: Optional[str] = None,
     stock_status: str = "all",
     sort_by: str = "created_at",
     sort_order: str = "desc",
@@ -294,6 +295,16 @@ async def get_project_files(
 
     if file_type in {"file", "text"}:
         filters.append(File.file_type == file_type)
+    if media == "image":
+        filters.append(File.mime_type.ilike("image/%"))
+    elif media == "video":
+        filters.append(File.mime_type.ilike("video/%"))
+    elif media == "audio":
+        filters.append(File.mime_type.ilike("audio/%"))
+    elif media == "other":
+        filters.append(File.mime_type.notlike("image/%"))
+        filters.append(File.mime_type.notlike("video/%"))
+        filters.append(File.mime_type.notlike("audio/%"))
 
     if stock_status == "unlimited":
         filters.append(File.stock_quantity.is_(None))

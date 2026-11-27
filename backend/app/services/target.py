@@ -201,22 +201,94 @@ async def rotate_target_dl_token(
 
 async def get_target_prize_stats(
     db: AsyncSession,
-    target_id: int
+    target_ids,
+    project_id: Optional[int] = None,
 ) -> dict:
-    """Get prize statistics for a target."""
-    # 数は SQL で（古い形と新しい形を roll_store.lines で同じに数える）
-    L = roll_store.lines(cols=("target_id", "gacha_prize_id"))
-    prize_count = int(await db.scalar(select(roll_store.total(L)).where(L.c.target_id == target_id)) or 0)
-    file_ids = set((await db.execute(
-        select(GachaPrize.file_id).join(L, L.c.gacha_prize_id == GachaPrize.id)
-        .where(L.c.target_id == target_id, GachaPrize.is_lose == False, GachaPrize.file_id.isnot(None))  # noqa: E712
-        .distinct()
-    )).scalars().all())
+    """対象者 1 人分、または対象者 ID の一覧の当たり数を返す。"""
+    if isinstance(target_ids, int):
+        target_id = target_ids
+        L = roll_store.lines(cols=("target_id", "gacha_prize_id"))
+        prize_count = int(await db.scalar(select(roll_store.total(L)).where(L.c.target_id == target_id)) or 0)
+        file_ids = set((await db.execute(
+            select(GachaPrize.file_id).join(L, L.c.gacha_prize_id == GachaPrize.id)
+            .where(L.c.target_id == target_id, GachaPrize.is_lose == False, GachaPrize.file_id.isnot(None))  # noqa: E712
+            .distinct()
+        )).scalars().all())
+        return {"prize_count": prize_count, "file_count": len(file_ids), "file_ids": list(file_ids)}
 
+    ids = list(target_ids)
+    if not ids:
+        return {}
+    L = roll_store.lines(cols=("target_id", "gacha_prize_id"))
+    filters = [L.c.target_id.in_(ids)]
+    if project_id is not None:
+        filters.append(Target.project_id == project_id)
+    counts = (await db.execute(
+        select(L.c.target_id, roll_store.total(L))
+        .join(Target, Target.id == L.c.target_id)
+        .where(*filters)
+        .group_by(L.c.target_id)
+    )).all()
+    file_filters = [L.c.target_id.in_(ids), GachaPrize.is_lose == False, GachaPrize.file_id.isnot(None)]  # noqa: E712
+    if project_id is not None:
+        file_filters.append(Target.project_id == project_id)
+    file_rows = (await db.execute(
+        select(L.c.target_id, GachaPrize.file_id)
+        .join(Target, Target.id == L.c.target_id)
+        .join(GachaPrize, GachaPrize.id == L.c.gacha_prize_id)
+        .where(*file_filters)
+        .distinct()
+    )).all()
+    files_by_target: dict[int, set[int]] = {}
+    for target_id, file_id in file_rows:
+        files_by_target.setdefault(target_id, set()).add(file_id)
     return {
-        "prize_count": prize_count,
-        "file_count": len(file_ids),
-        "file_ids": list(file_ids)
+        target_id: {
+            "prize_count": int(count or 0),
+            "file_count": len(files_by_target.get(target_id, set())),
+            "file_ids": sorted(files_by_target.get(target_id, set())),
+        }
+        for target_id, count in counts
+    }
+
+async def get_project_target_prize_stats(
+    db: AsyncSession,
+    project_id: int,
+    target_ids: Optional[List[int]] = None,
+) -> dict[int, dict]:
+    """対象者ごとの当たり数をまとめて数える（一覧の N+1 を避ける）。"""
+    if target_ids is False or (isinstance(target_ids, list) and not target_ids):
+        return {}
+    L = roll_store.lines(cols=("target_id", "gacha_prize_id"))
+    prize_filters = [Target.project_id == project_id]
+    if target_ids is not None:
+        prize_filters.append(L.c.target_id.in_(target_ids))
+    prize_counts = (await db.execute(
+        select(L.c.target_id, roll_store.total(L).label("prize_count"))
+        .join(Target, Target.id == L.c.target_id)
+        .where(*prize_filters)
+        .group_by(L.c.target_id)
+    )).all()
+    file_filters = [Target.project_id == project_id, GachaPrize.is_lose == False, GachaPrize.file_id.isnot(None)]  # noqa: E712
+    if target_ids is not None:
+        file_filters.append(L.c.target_id.in_(target_ids))
+    file_rows = (await db.execute(
+        select(L.c.target_id, GachaPrize.file_id)
+        .join(Target, Target.id == L.c.target_id)
+        .join(GachaPrize, GachaPrize.id == L.c.gacha_prize_id)
+        .where(*file_filters)
+        .distinct()
+    )).all()
+    files_by_target: dict[int, set[int]] = {}
+    for target_id, file_id in file_rows:
+        files_by_target.setdefault(target_id, set()).add(file_id)
+    return {
+        target_id: {
+            "prize_count": int(prize_count or 0),
+            "file_count": len(files_by_target.get(target_id, set())),
+            "file_ids": sorted(files_by_target.get(target_id, set())),
+        }
+        for target_id, prize_count in prize_counts
     }
 
 

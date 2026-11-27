@@ -205,6 +205,7 @@ async def list_project_files(
     project_id: int,
     search: str | None = Query(None),
     file_type: Literal["file", "text"] | None = Query(None),
+    media: Literal["image", "video", "audio", "other"] | None = Query(None),
     stock_status: Literal["all", "unlimited", "finite", "out_of_stock"] = Query("all"),
     sort_by: Literal["created_at", "original_name", "file_size", "stock_quantity"] = Query("created_at"),
     sort_order: Literal["asc", "desc"] = Query("desc"),
@@ -227,6 +228,7 @@ async def list_project_files(
         project_id,
         search=search,
         file_type=file_type,
+        media=media,
         stock_status=stock_status,
         sort_by=sort_by,
         sort_order=sort_order,
@@ -402,6 +404,8 @@ async def delete_project_file(
         )
 
 
+
+
 # ---- 景品ライブラリ（配信者の全部の景品ファイル、プロジェクトを選ばない口、2026-11-22）
 # どのプロジェクトのガチャからでも同じファイルを使う。上の /projects/{id}/files も同じライブラリを見る。
 
@@ -409,6 +413,7 @@ async def delete_project_file(
 async def list_library_files(
     search: str | None = Query(None),
     file_type: Literal["file", "text"] | None = Query(None),
+    media: Literal["image", "video", "audio", "other"] | None = Query(None),
     stock_status: Literal["all", "unlimited", "finite", "out_of_stock"] = Query("all"),
     sort_by: Literal["created_at", "original_name", "file_size", "stock_quantity"] = Query("created_at"),
     sort_order: Literal["asc", "desc"] = Query("desc"),
@@ -418,7 +423,7 @@ async def list_library_files(
     db: AsyncSession = Depends(get_db)
 ):
     files, total, summary = await get_project_files(
-        db, None, search=search, file_type=file_type, stock_status=stock_status,
+        db, None, search=search, file_type=file_type, media=media, stock_status=stock_status,
         sort_by=sort_by, sort_order=sort_order, page=page, page_size=page_size, owner_id=current_user.id,
     )
     return FileListResponse(
