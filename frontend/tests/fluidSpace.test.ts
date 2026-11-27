@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs'
 
 const read = (p: string) => readFileSync(new URL(p, import.meta.url), 'utf8')
 const root = read('../src/style.css')
-const views = { Top: read('../src/views/Top.vue'), Guide: read('../src/views/Guide.vue') }
+const views = { Top: read('../src/views/Top.vue') }
 const MAX: Record<string, number> = { 1: 4, 2: 8, 3: 12, 4: 16, 6: 24, 8: 32, 12: 48, 16: 64 }
 const G_MAX: Record<string, number> = { 1: 8, 2: 16, 3: 24, 4: 40, 5: 64 }
 
@@ -54,4 +54,11 @@ for (const [name, src] of Object.entries(views)) {
 test('.page の左右の余白は @media でなく --gutter で変える', () => {
   assert.match(root, /--gutter: clamp\(16px, [^;]*vw[^;]*, 24px\);/)
   for (const b of mediaBlocks(root)) assert.doesNotMatch(b, /\.page \{[^}]*padding-(left|right)/)
+})
+
+// 使い方ガイド（2026-11-27 サイドバー型）は自前の --g を持たず、画面に比例する全体の --space-* だけを使う
+test('Guide: 余白は全体の --space-* だけ、px の決め打ちの余白を増やさない', () => {
+  const css = read('../src/views/Guide.vue').slice(read('../src/views/Guide.vue').indexOf('<style'))
+  assert.doesNotMatch(css, /--g\d/)
+  assert.doesNotMatch(css, /(padding|gap|margin)[a-z-]*: \d+px/)
 })

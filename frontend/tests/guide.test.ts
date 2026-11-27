@@ -3,6 +3,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { FILE_MAX_MB, QUOTA_MB, features, shots } from '../src/domain/guide.ts'
+import { chapters, type Block } from '../src/domain/guideDoc.ts'
 
 const cfg = readFileSync(new URL('../../backend/app/config.py', import.meta.url), 'utf8')
 const mb = (name: string) => {
@@ -28,4 +29,33 @@ test('文言に口語の「足す・付ける」と括弧の補足を使わな�
 })
 test('見本の画像はすべて明暗の 2 枚がある', () => {
   for (const s of shots) for (const th of ['light', 'dark']) readFileSync(new URL(`../public/img/guide/${s.key}-${th}.png`, import.meta.url))
+})
+
+// ---- 使い方ガイドの本文（2026-11-27 サイドバーと詳しい説明）
+const texts = (b: Block): string[] => 'p' in b ? [b.p] : 'steps' in b ? b.steps : 'list' in b ? b.list : 'tips' in b ? b.tips : 'fields' in b ? b.fields.flat() : []
+const all = chapters.flatMap((c) => [c.title, c.lead, ...c.todo, ...c.parts.flatMap((p) => [p.h, ...p.blocks.flatMap(texts)])])
+
+test('ガイドの本文に口語の「足す・付ける・つなぐ」、括弧の補足、です・ます体を使わない', () => {
+  for (const t of all) assert.doesNotMatch(t, /足す|足し|付ける|付けて|つなぐ|（|です。|ます。/, t)
+})
+test('各章の頭のやることは 1〜3 個、章の id は重ならない', () => {
+  for (const c of chapters) assert.ok(c.todo.length >= 1 && c.todo.length <= 3, c.id)
+  assert.equal(new Set(chapters.map((c) => c.id)).size, chapters.length)
+})
+test('見出しとやることは句読点なしの短い形', () => {
+  for (const c of chapters) for (const t of [c.title, ...c.parts.map((p) => p.h), ...c.todo]) assert.doesNotMatch(t, /[。、]$/, t)
+})
+test('各 part の形はそろえる: p → steps → fields → list → shot → tips の順、注意は最後', () => {
+  const order = ['p', 'steps', 'fields', 'list', 'shot', 'tips']
+  for (const c of chapters) for (const p of c.parts) {
+    const ks = p.blocks.map((b) => order.findIndex((k) => k in b))
+    assert.deepEqual(ks, [...ks].sort((a, b) => a - b), `${c.id} ${p.h}`)
+  }
+})
+test('強調の ** は対になっている', () => {
+  for (const t of all) assert.equal((t.match(/\*\*/g) ?? []).length % 2, 0, t)
+})
+test('流れの章はアカウント作成から結果の確認まで', () => {
+  const ids = chapters.map((c) => c.id)
+  for (const [a, b] of [['signup', 'prizes'], ['prizes', 'make'], ['make', 'publish'], ['publish', 'stream'], ['stream', 'results']]) assert.ok(ids.indexOf(a) < ids.indexOf(b), `${a} < ${b}`)
 })
