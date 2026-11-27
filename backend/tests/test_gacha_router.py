@@ -349,6 +349,26 @@ async def test_copy_gacha_set_api(
     assert data["source_set_id"] == test_gacha_set_with_prizes.id
 
 
+@pytest.mark.asyncio
+async def test_copy_gacha_set_default_name_has_no_brackets(
+    client: AsyncClient,
+    test_user_token: str,
+    test_project: Project,
+    test_gacha_set_with_prizes: GachaSet
+):
+    """名前を渡さずに複製すると「元の名前 のコピー」になり、括弧を付けない（#341）。"""
+    response = await client.post(
+        f"/api/projects/{test_project.id}/gacha-sets/{test_gacha_set_with_prizes.id}/copy",
+        json={},
+        headers={"Authorization": f"Bearer {test_user_token}"},
+    )
+
+    assert response.status_code == 201
+    name = response.json()["name"]
+    assert name == f"{test_gacha_set_with_prizes.name} のコピー"
+    assert "(" not in name and "（" not in name
+
+
 # ============== Gacha Set Get Router Tests ==============
 
 @pytest.mark.asyncio
