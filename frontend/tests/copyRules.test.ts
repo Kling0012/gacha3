@@ -2,7 +2,9 @@
 // 長文でなく短文で分かりやすく。すぐ見るべき所・やるべきことが分かるように」）。
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
+import { readFileSync, readdirSync, statSync } from 'node:fs'
+import { join, sep } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { dashTodos } from '../src/domain/dashTodos.ts'
 
 const read = (p: string) => readFileSync(new URL(`../src/${p}`, import.meta.url), 'utf8')
@@ -25,18 +27,45 @@ test('主な画面のボタン・見出しに話し言葉の動詞を使わな�
   assert.deepEqual(bad, [])
 })
 
-// サーバーの文（無効なリンクの info.message）とそろえる行は除く
-test('主な画面の文に です・ます を使わない', () => {
+// 文体（利用者 2026-11-28 19:59「A で」: 画面の文体はモックに合わせる）。説明の文は です・ます、見出し・ボタン・ラベルは体言止め（句読点なし）。
+// 括弧の補足を使わないのは noParens.test.ts。2026-11-27 の「主な画面に です・ます を使わない」はこれで置き換え。
+const SRC = fileURLToPath(new URL('../src/', import.meta.url))
+const allFiles = (d: string, ext: RegExp): string[] => readdirSync(d).flatMap((n) => { const p = join(d, n); return statSync(p).isDirectory() ? allFiles(p, ext) : ext.test(n) ? [p] : [] })
+const rel = (f: string) => f.slice(SRC.length).split(sep).join('/')
+const POLITE = /(ます|ません|ください|です|でした|ました|ましょう)$/
+// 「。」で区切った文のうち、です・ます で終わらない物
+const plainSentences = (text: string) => text.split('。').slice(0, -1).map((x) => x.trim()).filter((x) => x && /[ぁ-ん]/.test(x) && !POLITE.test(x))
+const templateText = (f: string) => (readFileSync(f, 'utf8').match(/<template>([\s\S]*)<\/template>/)?.[1] ?? '').replace(/<!--[\s\S]*?-->/g, '')
+const scriptLiterals = (code: string) => (code.replace(/\/\*[\s\S]*?\*\//g, '').split('\n').map((l) => l.replace(/(^|\s)\/\/.*$/, '')).join('\n').match(/'[^'\n]*'|`[^`\n]*`/g) ?? []).map((l) => l.slice(1, -1))
+// ホームの大きな見出しの一言（モックの .hero の h1）はモックの文のまま
+const HERO = 'views/Top.vue'
+
+test('説明の文は です・ます: 「。」で終わる文は です・ます で終える（画面の文・ガイド・ホーム）', () => {
   const bad: string[] = []
-  // 新しいデザインのモック（2026-11-28）の文に合わせる: ガチャ一覧
-  // 新しいデザインのモック（2026-11-28）の文に合わせる: 参加者
-  const PEOPLE = ['views/people/People.vue']
-  // 新しいデザインのモック（2026-11-28）の文に合わせる: ファイル
-  const ACCOUNT = ['components/account/FilesTab.vue']
-  // 新しいデザインのモック（2026-11-28）の文に合わせる: イベント一覧・ダッシュボード・イベントの設定
-  const EVENTS = ['views/account/ProjectList.vue', 'views/project/Dashboard.vue', 'views/project/ProjectSection.vue']
-  for (const f of MAIN.filter((x) => x !== 'components/account/SetsTab.vue' && !PEOPLE.includes(x) && !ACCOUNT.includes(x) && !EVENTS.includes(x))) {
-    for (const l of tpl(f).split('\n')) if (!l.includes('info?.message') && /(ます|ません|ください)[<'"`。]/.test(l.replace(/<[^>]*>/g, (m) => (m.startsWith('</') ? '<' : '')))) bad.push(`${f}: ${l.trim().slice(0, 80)}`)
+  for (const f of allFiles(SRC, /\.vue$/)) {
+    let t = templateText(f)
+    if (rel(f) === HERO) t = t.replace(/<h1[\s\S]*?<\/h1>/, '')
+    const text = t.replace(/<[^>]*>/g, '\n').replace(/\{\{[\s\S]*?\}\}/g, '…')
+    for (const seg of text.split('\n')) for (const x of plainSentences(seg)) bad.push(`${rel(f)}: ${x.slice(-40)}。`)
+  }
+  for (const f of allFiles(SRC, /\.(ts|vue)$/)) {
+    if (rel(f) === 'api/mock.ts') continue
+    let code = readFileSync(f, 'utf8')
+    if (f.endsWith('.vue')) code = code.match(/<script[^>]*>([\s\S]*?)<\/script>/)?.[1] ?? ''
+    for (const lit of scriptLiterals(code)) for (const x of plainSentences(lit)) bad.push(`${rel(f)}: ${x.slice(-40)}。`)
+  }
+  assert.deepEqual(bad, [])
+})
+
+test('見出し・ボタン・ラベルは体言止め: 句点と です・ます を使わない', () => {
+  const bad: string[] = []
+  for (const f of allFiles(SRC, /\.vue$/)) {
+    let t = templateText(f)
+    if (rel(f) === HERO) t = t.replace(/<h1[\s\S]*?<\/h1>/, '')
+    for (const m of t.matchAll(/<(h[1-4]|button|label|th|legend)\b[^>]*>([\s\S]*?)<\/\1>/g)) {
+      const x = m[2].replace(/<[^>]*>/g, ' ').replace(/\{\{[\s\S]*?\}\}/g, '…').replace(/\s+/g, ' ').trim()
+      if (/。|(です|ます|ません|ください)$/.test(x)) bad.push(`${rel(f)} <${m[1]}>: ${x.slice(0, 60)}`)
+    }
   }
   assert.deepEqual(bad, [])
 })
