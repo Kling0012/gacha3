@@ -1,8 +1,8 @@
 """配信者全体のリスナー（人、D1・D2）。利用者 2026-11-21 20:03 の設計案どおり。
 
-- 一覧・詳細（参加したプロジェクト・pt は全部とプロジェクトごと）・名前を変える・アーカイブ／戻す。
+- 一覧・詳細（参加したイベント・pt は全部とイベントごと）・名前を変える・アーカイブ／戻す。
 - まとめる: 配信者が選んだときだけ（名前で勝手にまとめない）。参加の記録とリンクはそのまま。
-- 人ごとの受け取りリンク（D2）: /dl/all/{token}。有効な参加のリンクをまとめて見せる（各プロジェクトのリンクは変えない）。
+- 人ごとの受け取りリンク（D2）: /dl/all/{token}。有効な参加のリンクをまとめて見せる（各イベントのリンクは変えない）。
 """
 from datetime import date, datetime, time, timedelta, timezone
 from typing import Optional
@@ -60,7 +60,7 @@ async def list_listeners(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    """配信者の人の一覧。project_ids は有効な参加のプロジェクト、total_pt_spent は全部のプロジェクトの合計。"""
+    """配信者の人の一覧。project_ids は有効な参加のイベント、total_pt_spent は全部のイベントの合計。"""
     listener_query = select(Listener).where(Listener.owner_id == user.id)
     if not include_archived:
         listener_query = listener_query.where(Listener.is_archived == False)  # noqa: E712
@@ -174,7 +174,7 @@ class ListenerCreate(BaseModel):
 
 @router.post("/listeners", status_code=status.HTTP_201_CREATED)
 async def create_listener(data: ListenerCreate, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
-    """共通の名簿に人を足す（利用者 2026-11-22 16:29）。どのプロジェクトにも参加させない。同じ名前の人がいれば止める。"""
+    """共通の名簿に人を足す（利用者 2026-11-22 16:29）。どのイベントにも参加させない。同じ名前の人がいれば止める。"""
     await ensure_listener_name_free(db, user.id, data.name)  # チャンネルを作る前に確かめる
     channel_id = guild_id = None
     if data.discord is not None:
@@ -239,7 +239,7 @@ async def merge(lid: int, data: MergeBody, user: User = Depends(get_current_user
 
 @router.post("/listeners/{lid}/archive")
 async def archive(lid: int, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
-    """人をアーカイブ: 名前欄の検索に出なくなり、名前が空く。各プロジェクトの参加（リンク）はそのまま（設計案 4 章）。"""
+    """人をアーカイブ: 名前欄の検索に出なくなり、名前が空く。各イベントの参加（リンク）はそのまま（設計案 4 章）。"""
     lis = await _mine(db, user, lid)
     lis.is_archived, lis.archived_at = True, datetime.now(timezone.utc)
     await db.commit()

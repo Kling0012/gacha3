@@ -30,7 +30,7 @@ async def test_device_link_moves_to_imported_listener(client, test_user_token):
     r = await client.post("/api/projects/import/local", json=_doc(device_key=DEV), headers=h)
     assert r.status_code == 201, r.text
     pid, tid = r.json()["project_id"], r.json()["id_mappings"]["listeners"]["l1"]
-    # 同じリンクが、取り込んだプロジェクトのリスナーを指す
+    # 同じリンクが、取り込んだイベントのリスナーを指す
     d = (await client.get(f"/api/dl/{tok}")).json()
     assert d.get("is_archived") is False, d
     ts = (await client.get(f"/api/projects/{pid}/targets", headers=h)).json()

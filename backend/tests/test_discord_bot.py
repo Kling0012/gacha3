@@ -137,7 +137,7 @@ async def test_create_target_with_discord(client, test_user_token, test_project,
     # 招待前は付けられない
     assert (await client.post(url, json={"name": "a", "discord": {"channel_id": "51"}}, headers=h)).status_code == 409
     (await _owner(db_session, test_project)).discord_guild_id = GUILD
-    test_project.discord_send_guild_id = GUILD  # 移行後と同じ: そのサーバーに送るプロジェクト（2026-11-23 案 A）
+    test_project.discord_send_guild_id = GUILD  # 移行後と同じ: そのサーバーに送るイベント（2026-11-23 案 A）
     await db_session.commit()
     # どちらか片方だけ
     assert (await client.post(url, json={"name": "a", "discord": {}}, headers=h)).status_code == 422
@@ -179,7 +179,7 @@ async def test_create_full_categories(client, test_user_token, test_project, db_
         return await orig(method, path, **kw)
     monkeypatch.setattr(bot, "_request", req)
     (await _owner(db_session, test_project)).discord_guild_id = GUILD
-    test_project.discord_send_guild_id = GUILD  # 移行後と同じ: そのサーバーに送るプロジェクト（2026-11-23 案 A）
+    test_project.discord_send_guild_id = GUILD  # 移行後と同じ: そのサーバーに送るイベント（2026-11-23 案 A）
     (await _owner(db_session, test_project)).discord_category_ids = ["50"]
     await db_session.commit()
     h = {"Authorization": f"Bearer {test_user_token}"}
@@ -204,7 +204,7 @@ async def test_roll_sends_to_linked_only(client, test_user_token, test_project, 
     h = {"Authorization": f"Bearer {test_user_token}"}
     pid = test_project.id
     (await _owner(db_session, test_project)).discord_guild_id = GUILD
-    test_project.discord_send_guild_id = GUILD  # 移行後と同じ: そのサーバーに送るプロジェクト（2026-11-23 案 A）
+    test_project.discord_send_guild_id = GUILD  # 移行後と同じ: そのサーバーに送るイベント（2026-11-23 案 A）
     await db_session.commit()
     url = f"/api/projects/{pid}/targets"
     linked = (await client.post(url, json={"name": "みるく", "discord": {"channel_id": "51"}}, headers=h)).json()
@@ -231,7 +231,7 @@ async def test_roll_sends_to_linked_only(client, test_user_token, test_project, 
     t = await channel_of(db_session, broken["listener_id"], GUILD)
     await db_session.refresh(t)
     assert t.last_error and t.last_sent_at is None
-    # 送るサーバーを外したプロジェクトは送らない
+    # 送るサーバーを外したイベントは送らない
     test_project.discord_send_guild_id = None
     await db_session.commit()
     n = len(posts())
@@ -248,7 +248,7 @@ async def test_link_existing_target(client, test_user_token, test_other_user_tok
     # 招待前は結べない（外すのはできる）
     assert (await client.put(url, json={"discord": {"channel_id": "51"}}, headers=h)).status_code == 409
     (await _owner(db_session, test_project)).discord_guild_id = GUILD
-    test_project.discord_send_guild_id = GUILD  # 移行後と同じ: そのサーバーに送るプロジェクト（2026-11-23 案 A）
+    test_project.discord_send_guild_id = GUILD  # 移行後と同じ: そのサーバーに送るイベント（2026-11-23 案 A）
     await db_session.commit()
     assert (await client.put(url, json={"discord": {"channel_id": "51"}}, headers={"Authorization": f"Bearer {test_other_user_token}"})).status_code == 403
     assert (await client.put(url, json={"discord": {"channel_id": "54"}}, headers=h)).status_code == 422  # ボイスは不可

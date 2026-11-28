@@ -55,7 +55,7 @@ const qs = (q: object) => {
 }
 const abs = (u: string | null | undefined) => (u ? new URL(u, location.origin).href : null)
 const user = (u: Json): AuthUser => ({ id: u.id as number, email: u.email as string, username: (u.username as string | null) ?? null, site_role: (u.site_role as string) ?? 'normal', last_mode: (u.last_mode as string | null) ?? null, ui_tour: (u.ui_tour as UiTour | undefined) ?? { offer: false, done: {}, cur: null } })
-// この端末の目印（端末のガチャから出す受け取りリンクを、端末ごとに 1 つのプロジェクトにまとめる）
+// この端末の目印（端末のガチャから出す受け取りリンクを、端末ごとに 1 つのイベントにまとめる）
 function deviceKey(): string {
   const k = 'gacha3-device'
   let v = localStorage.getItem(k)
@@ -213,7 +213,7 @@ export const http: Api = {
   inviteValidate: (token) => get(`/api/auth/invite/validate${qs({ token })}`),
   async inviteRegister(body) { const r = await post<Json>('/api/auth/invite/register', body); return user(r.user as Json) },
 
-  // プロジェクト
+  // イベント
   async myProjects() { const r = await get<{ projects: Project[] }>('/api/projects/user/my-projects'); return r.projects },
   myProjectsPage: (q) => get(`/api/projects/user/my-projects${qs(q)}`),
   async archiveProject(pid) { await post(`/api/projects/${pid}/archive`) },
@@ -389,6 +389,7 @@ export const http: Api = {
   // 履歴
   history: (pid, q = {}) => get(`/api/projects/${pid}/gacha-history${qs(q)}`),
   historyDraws: (pid, q = {}) => get(`/api/projects/${pid}/gacha-history/draws${qs(q)}`),
+  allHistoryDraws: (q = {}) => get(`/api/gacha-history/draws${qs(q)}`),
   getDraw: (pid, ref) => get(`/api/projects/${pid}/draws/${encodeURIComponent(ref)}`),
   editDraw: (pid, ref, action, body) => post(`/api/projects/${pid}/draws/${encodeURIComponent(ref)}/${action}`, body),
   resendDraw: (pid, ref) => post(`/api/projects/${pid}/draws/${encodeURIComponent(ref)}/resend`),

@@ -1,7 +1,7 @@
 """配信者がつないだ Discord のサーバー（複数、2026-11-22）。前の形（users の列に 1 つ）からの移しもここ。
 
 メンバーの送り先はサーバーごとに 1 つ（listener_discord_channels、2026-11-23 案 A）。
-どのサーバーに送るかはプロジェクトが選ぶ（projects.discord_send_guild_id、null = 送らない）。
+どのサーバーに送るかはイベントが選ぶ（projects.discord_send_guild_id、null = 送らない）。
 """
 from typing import Optional
 
@@ -58,7 +58,7 @@ async def find(db: AsyncSession, u: User, guild_id: Optional[str]) -> Optional[D
 
 async def remove(db: AsyncSession, u: User, g: DiscordGuild, only_one: bool = True) -> None:
     """外す: その行と、そのサーバーのチャンネルへの送り先（チャンネル自体は消さない）。
-    そのサーバーに送っていたプロジェクトは送らない状態に戻す（つなぎ直しても勝手に送り始めない）。"""
+    そのサーバーに送っていたイベントは送らない状態に戻す（つなぎ直しても勝手に送り始めない）。"""
     from app.models.listener import Listener
     lids = select(Listener.id).where(Listener.owner_id == u.id)
     await db.execute(delete(ListenerDiscordChannel).where(ListenerDiscordChannel.guild_id == g.guild_id, ListenerDiscordChannel.listener_id.in_(lids)))
@@ -106,7 +106,7 @@ async def set_channel(db: AsyncSession, listener_id: int, guild_id: str, channel
 
 
 async def send_guild(db: AsyncSession, p: Project, u: User) -> Optional[str]:
-    """プロジェクトが結果を送るサーバー。選んでいない・もう外したサーバーなら None。"""
+    """イベントが結果を送るサーバー。選んでいない・もう外したサーバーなら None。"""
     if not p.discord_send_guild_id:
         return None
     return p.discord_send_guild_id if p.discord_send_guild_id in await active_ids(db, u) else None

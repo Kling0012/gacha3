@@ -27,8 +27,8 @@ test('選んだ絞り込みを覚える', () => {
   saveFilters(s, { pt: true, real: false }); assert.deepEqual(loadFilters(s), { pt: true, real: false }); assert.equal(activeCount(loadFilters(s)), 1)
   m.set('gacha3-targets-filter', '壊れた値'); assert.deepEqual(loadFilters(s), { pt: false, real: false })
 })
-test('参加者の画面: 畳んだ欄に 2 つの絞り込み', () => {
+test('参加者の画面: 絞り込みの札に 2 つの絞り込み（モック 2026-11-28 では畳まずに名簿のカードの上に並べる）', () => {
   const t = readFileSync(new URL('../src/components/account/TargetsTab.vue', import.meta.url), 'utf8')
-  assert.match(t, /<details[^>]*class="fold tfilter"/)
+  assert.match(t, /<fieldset class="pe-tbfit"><legend>絞り込み/)
   assert.ok(t.includes('pt の残高がある人') && t.includes('リアグが当たった人') && t.includes('filterTargets('))
 })

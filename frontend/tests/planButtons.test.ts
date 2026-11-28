@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs'
 
 const src = readFileSync(new URL('../src/views/account/Plan.vue', import.meta.url), 'utf8')
 const tpl = src.slice(src.indexOf('<template>'), src.indexOf('<style'))
-const css = src.slice(src.indexOf('<style'))
+const css = readFileSync(new URL('../src/styles/account.css', import.meta.url), 'utf8')
 
 test('プランのボタンはカードの下の部分に入る', () => {
   const card = tpl.slice(tpl.indexOf('<article v-for="p in PLANS"'), tpl.indexOf('</article>'))

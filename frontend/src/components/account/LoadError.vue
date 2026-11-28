@@ -15,6 +15,6 @@ const login = computed(() => (props.error as { status?: number })?.status === 40
     <Icon :name="login ? 'lock' : 'alert'" />
     <p>{{ login ? 'ログインが必要です' : errText(error, '読み込めませんでした') }}</p>
     <RouterLink v-if="login" class="btn primary" :to="{ path: '/login', query: { next: route.fullPath } }">ログイン</RouterLink>
-    <RouterLink v-else class="btn" to="/p">プロジェクト一覧へ</RouterLink>
+    <RouterLink v-else class="btn" to="/p">イベント一覧へ</RouterLink>
   </div>
 </template>

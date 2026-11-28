@@ -27,7 +27,7 @@ class DiscordGuild(Base):
 
 class ListenerDiscordChannel(Base):
     """メンバーの送り先をサーバーごとに 1 つ（2026-11-23 利用者 案 A）。メンバー × サーバーで 1 行。
-    どのサーバーに送るかはプロジェクトが選ぶ（projects.discord_send_guild_id）。
+    どのサーバーに送るかはイベントが選ぶ（projects.discord_send_guild_id）。
     listeners.discord_channel_id・discord_guild_id は前の形（1 つだけ）。消さずに残し、down で書き戻す。"""
     __tablename__ = "listener_discord_channels"
     __table_args__ = (UniqueConstraint("listener_id", "guild_id", name="uq_listener_discord_channels_listener_guild"),)

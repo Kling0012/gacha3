@@ -2,7 +2,7 @@
 import TermsBox from '../components/TermsBox.vue'
 import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import BackLink from '../components/BackLink.vue'
+import PubShell from '../components/PubShell.vue'
 import Icon from '../components/Icon.vue'
 import { api, ApiError } from '../api/index.ts'
 import { registrationOpen, user } from '../store/session.ts'
@@ -92,74 +92,70 @@ async function doImport() {
 </script>
 
 <template>
-  <main id="main" class="page" tabindex="-1">
-    <header class="bar">
-      <BackLink to="/" label="トップへ" />
-      <h1>{{ mode === 'signup' ? 'アカウント作成' : 'ログイン' }}</h1>
-    </header>
-
-    <form v-if="step === 'form'" class="stack" novalidate @submit.prevent="submit">
-      <label v-if="mode === 'signup'" class="field">ユーザー名
-        <input v-model="username" name="username" autocomplete="nickname" maxlength="40" />
-      </label>
-      <label class="field">メールアドレス
-        <input v-model="email" name="email" type="email" inputmode="email" autocomplete="email" spellcheck="false" required />
-      </label>
-      <label class="field">パスワード
-        <span class="pw">
-          <input v-model="password" name="password" :type="showPw ? 'text' : 'password'" minlength="8" maxlength="100" required
-            :autocomplete="mode === 'signup' ? 'new-password' : 'current-password'"
-            :aria-describedby="mode === 'signup' ? 'pw-rule' : undefined" />
-          <button class="btn icon quiet eye" type="button" :aria-label="showPw ? 'パスワードを隠す' : 'パスワードを表示'" :aria-pressed="showPw" @click="showPw = !showPw"><Icon :name="showPw ? 'eyeOff' : 'eye'" /></button>
-        </span>
-        <span v-if="mode === 'signup'" id="pw-rule" class="hint">8 文字以上</span>
-      </label>
-      <RouterLink v-if="mode === 'login'" class="btn quiet forgot" :to="{ path: '/forgot', query: email ? { email } : {} }">パスワードを忘れた</RouterLink>
-      <p v-if="error" class="err" role="alert"><Icon name="alert" size="sm" />{{ error }}</p>
-      <details v-if="mode === 'signup' && features.billing" class="fold invite" :open="!!inviteCode">
-        <summary>招待コード</summary>
-        <div class="body">
-          <label class="field">招待コード
-            <input v-model="inviteCode" name="invite" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="12" placeholder="K7PM-Q4XA" />
-          </label>
+  <PubShell narrow>
+    <form v-if="step === 'form'" class="card auth-card" novalidate @submit.prevent="submit">
+      <div class="card-b">
+        <RouterLink v-if="mode === 'signup'" class="linkish up" to="/"><Icon name="back" size="sm" />トップへ</RouterLink>
+        <h1>{{ mode === 'signup' ? 'アカウント作成' : 'ログイン' }}</h1>
+        <p v-if="mode === 'login' && nextQ" class="small muted">この画面を表示するには、ログインしてください。</p>
+        <div class="field">
+          <label for="au-email">メールアドレス<span class="req">必須</span></label>
+          <input id="au-email" v-model="email" name="email" type="email" inputmode="email" autocomplete="email" spellcheck="false" required />
         </div>
-      </details>
-      <TermsBox v-if="mode === 'signup'" v-model="agreed" :invalid="!!error && !agreed" />
-      <div class="go" :class="{ two: mode === 'login' && features.passkey }">
-        <button class="btn primary big" type="submit" :disabled="busy">{{ mode === 'signup' ? 'アカウント作成' : 'ログイン' }}</button>
-        <button v-if="mode === 'login' && features.passkey" class="btn big" type="button" :disabled="busy" @click="passkey"><Icon name="lock" size="sm" />パスキーでログイン</button>
+        <div v-if="mode === 'signup' && features.billing" class="field">
+          <label for="au-invite">招待コード</label>
+          <input id="au-invite" v-model="inviteCode" class="num" name="invite" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="12" placeholder="K7PM-Q4XA" aria-describedby="au-invite-h" />
+          <span id="au-invite-h" class="hint">招待コードがない場合は、空欄のまま作成できます。</span>
+        </div>
+        <div v-if="mode === 'signup'" class="field">
+          <label for="au-name">ユーザー名</label>
+          <input id="au-name" v-model="username" name="username" autocomplete="nickname" maxlength="40" aria-describedby="au-name-h" />
+          <span id="au-name-h" class="hint">参加者には表示されません。後で変更できます。</span>
+        </div>
+        <div class="field">
+          <label for="au-pass">パスワード<span class="req">必須</span></label>
+          <span class="pw">
+            <input id="au-pass" v-model="password" name="password" :type="showPw ? 'text' : 'password'" minlength="8" maxlength="100" required
+              :autocomplete="mode === 'signup' ? 'new-password' : 'current-password'"
+              :aria-describedby="mode === 'signup' ? 'pw-rule' : undefined" />
+            <button class="btn icon" type="button" :aria-label="showPw ? 'パスワードを隠す' : 'パスワードを表示'" :aria-pressed="showPw" @click="showPw = !showPw"><Icon :name="showPw ? 'eyeOff' : 'eye'" /></button>
+          </span>
+          <span v-if="mode === 'signup'" id="pw-rule" class="hint">8 文字以上</span>
+        </div>
+        <TermsBox v-if="mode === 'signup'" v-model="agreed" :invalid="!!error && !agreed" />
+        <p v-if="error" class="err" role="alert"><Icon name="alert" size="sm" />{{ error }}</p>
+        <button class="btn primary big block" type="submit" :disabled="busy" :aria-busy="busy">{{ mode === 'signup' ? 'アカウント作成' : 'ログイン' }}</button>
+        <button v-if="mode === 'login' && features.passkey" class="btn block" type="button" :disabled="busy" @click="passkey"><Icon name="lock" size="sm" />パスキーでログイン</button>
+        <OAuthButtons :invite="mode === 'signup' && features.billing ? inviteCode : undefined" :next="typeof route.query.next === 'string' ? route.query.next : undefined"
+          :signup="mode === 'signup'" :agreed="agreed" @need-agree="error = TERMS_REQUIRED" />
+        <template v-if="mode === 'login'">
+          <RouterLink class="linkish" :to="{ path: '/forgot', query: email ? { email } : {} }">パスワードを忘れた</RouterLink>
+          <div class="auth-alt">
+            <p class="small muted">アカウントがまだない場合</p>
+            <div class="od-cluster">
+              <RouterLink v-if="registrationOpen" class="btn" :to="{ path: '/signup', query: route.query }">アカウント作成</RouterLink>
+              <RouterLink class="btn quiet" to="/local">登録せずに試用</RouterLink>
+            </div>
+          </div>
+        </template>
+        <template v-else>
+          <p class="small muted">アカウントを作成すると、参加者に受け取りリンクを送れるようになります。</p>
+          <RouterLink class="linkish end" :to="{ path: '/login', query: route.query }">ログインはこちら</RouterLink>
+        </template>
       </div>
-      <OAuthButtons :invite="mode === 'signup' && features.billing ? inviteCode : undefined" :next="typeof route.query.next === 'string' ? route.query.next : undefined"
-        :signup="mode === 'signup'" :agreed="agreed" @need-agree="error = TERMS_REQUIRED" />
-      <p class="small muted center">
-        <RouterLink v-if="mode === 'signup'" class="btn" :to="{ path: '/login', query: route.query }">ログイン</RouterLink>
-        <RouterLink v-else-if="registrationOpen" class="btn" :to="{ path: '/signup', query: route.query }">アカウント作成</RouterLink>
-      </p>
     </form>
 
-    <section v-else class="stack import" aria-labelledby="imp">
-      <h2 id="imp" class="q">この端末のガチャ {{ ws.gachas.length }} 個を取り込みますか</h2>
-      <ul class="list">
-        <li v-for="g in ws.gachas" :key="g.local_id" class="item"><span class="grow title">{{ g.name }}</span><span class="sub num">景品 {{ g.prizes.length }}</span></li>
-      </ul>
-      <p class="small muted">引いた記録は取り込まれません</p>
-      <p v-if="error" class="err" role="alert"><Icon name="alert" size="sm" />{{ error }}</p>
-      <button class="btn primary big" type="button" :disabled="busy" @click="doImport">取り込む</button>
-      <RouterLink class="btn block" to="/p" replace>あとで</RouterLink>
+    <section v-else class="card auth-card" aria-labelledby="imp">
+      <div class="card-b">
+        <h1 id="imp">この端末のガチャ {{ ws.gachas.length }} 個を取り込みますか</h1>
+        <ul class="rows bordered">
+          <li v-for="g in ws.gachas" :key="g.local_id"><span class="row-main"><span class="row-title">{{ g.name }}</span><span class="row-sub num">景品 {{ g.prizes.length }}</span></span></li>
+        </ul>
+        <p class="small muted">引いた記録は取り込まれません。</p>
+        <p v-if="error" class="err" role="alert"><Icon name="alert" size="sm" />{{ error }}</p>
+        <button class="btn primary big block" type="button" :disabled="busy" @click="doImport">取り込む</button>
+        <RouterLink class="btn block" to="/p" replace>あとで</RouterLink>
+      </div>
     </section>
-  </main>
+  </PubShell>
 </template>
-
-<style scoped>
-.center { text-align: center; }
-.q { font-size: var(--text-lg); color: var(--color-foreground); }
-.pw { position: relative; display: block; }
-.pw input { padding-right: 52px; }
-.eye { position: absolute; right: 0; top: 0; color: var(--color-muted-foreground); }
-.import { padding-top: 8px; }
-.go { display: grid; gap: var(--space-2); }
-.go.two { grid-template-columns: 1fr 1fr; }
-@media (max-width: 380px) { .go.two { grid-template-columns: 1fr; } }
-.invite { border-radius: var(--radius-lg); }
-.forgot { justify-self: end; margin-top: calc(-1 * var(--space-2)); }
-</style>

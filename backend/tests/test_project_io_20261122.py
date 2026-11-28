@@ -1,4 +1,4 @@
-"""プロジェクトの書き出し・取り込み（利用者 2026-11-22 16:03）: ひな形が既定、参加者・記録は選んだときだけ、
+"""イベントの書き出し・取り込み（利用者 2026-11-22 16:03）: ひな形が既定、参加者・記録は選んだときだけ、
 景品は同じ配信者の景品ライブラリを指すだけ、同じ名前の人は共通の名簿の人。"""
 from sqlalchemy import select
 
@@ -38,7 +38,7 @@ async def test_export_template_then_import_recreates_it(client, test_user_token,
     new_s = (await client.get(f"/api/projects/{new}/gacha-sets", headers=h)).json()["items"][0]
     for k in ("name", "draw_mode", "probability_mode", "pt_per_roll", "bundles", "pity_enabled", "status"):
         assert new_s[k] == old_s[k], k
-    # 景品は同じ景品ライブラリのファイル、レアリティは新しいプロジェクトの物
+    # 景品は同じ景品ライブラリのファイル、レアリティは新しいイベントの物
     assert sorted(p["file_id"] for p in new_s["prizes"]) == sorted(p["file_id"] for p in old_s["prizes"])
     new_tags = {x["id"]: x["name"] for x in (await client.get(f"/api/projects/{new}/tags", headers=h)).json()["items"]}
     assert sorted(new_tags.values()) == ["N", "SSR"]

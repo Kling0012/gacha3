@@ -21,14 +21,14 @@ export type DiscordSecrets = Record<DiscordSecretKey, { configured: boolean; sav
 export interface AdminStats { users: { total: number; active: number; super_admins: number }; projects: { total: number } }
 export interface Invitation { id: number; token: string; site_role: string; invite_email: string | null; created_by_email: string; expires_at: Iso; used_at: Iso | null; used_by_email: string | null; created_at: Iso; is_used: boolean; is_expired: boolean }
 export interface PublicProject { id: number; name: string; description: string | null; target_count: number; gacha_set_count: number; created_at: Iso; is_public?: boolean }
-// 公開プロジェクトのページ（D8、ログイン不要）
+// 公開イベントのページ（D8、ログイン不要）
 export interface PublicPage { id: number; name: string; description: string | null; streamer_name: string | null
   sets: { id: number; name: string; description: string | null; status: GachaSet['status']; draw_mode: DrawMode; roll_count: number }[] }
 export interface PublicRoll { id: number; target_name: string | null; gacha_set_name: string; prize_name: string | null; is_lose: boolean; is_pity: boolean; tag: { name: string; color: string } | null; rolled_at: Iso }
 export interface PublicHistory { items: PublicRoll[]; total: number; page: number; page_size: number; pages: number }
 export interface InviteValidate { valid: boolean; site_role: string; expires_at: Iso; invite_email: string | null; has_email: boolean; message: string | null }
 
-// ---- プロジェクト（GET /api/projects/user/my-projects の 1 行、ProjectResponse）
+// ---- イベント（GET /api/projects/user/my-projects の 1 行、ProjectResponse）
 export interface Project {
   id: number; name: string; description: string | null; status: string; created_at: Iso; is_public?: boolean; allow_search?: boolean
   target_count: number; file_count: number; gacha_set_count: number
@@ -40,7 +40,7 @@ export interface MyProjectQuery { q?: string; status?: 'active' | 'archived' | '
 export interface MyProjectPage { projects: Project[]; total: number; status_counts: { active: number; archived: number } }
 
 // ---- 景品のファイル（FileResponse）。file_type 'text' はテキスト／リンクの景品（容量に数えない）
-/** プロジェクトの書き出しファイル（format gacha3-project）。中身はサーバーが決める */
+/** イベントの書き出しファイル（format gacha3-project）。中身はサーバーが決める */
 export interface ProjectDoc { format: 'gacha3-project'; version: number; project: { name: string }; gachas: unknown[]; participants?: unknown[]; records?: { rolls: unknown[] } }
 export interface FileItem {
   id: number; project_id: number | null; owner_id?: number | null; filename: string; original_name: string; file_size: number; mime_type: string | null
@@ -102,14 +102,14 @@ export interface Target {
   listener_id?: number | null // 「人」（D1）
   stock_prize_count?: number // 在庫を数える景品（リアグ）の当たりの個数（#276、一覧だけ）
 }
-/** 配信者全体のリスナー（人、D1）。project_ids は参加しているプロジェクト */
+/** 配信者全体のリスナー（人、D1）。project_ids は参加しているイベント */
 /** ダッシュボードの数（設計案 6 章） */
 export interface Dashboard { sets: Record<string, number>; listeners: number; unopened: number; files: number; file_bytes: number; out_of_stock: number; rolls_total: number; rolls_today: number; pt_total: number; cost: DashboardCost | null }
 /** 発注原価と利益（B-6）。原価を 1 つも入れていなければ Dashboard.cost は null、率が空なら sales 以下が null */
 export interface DashboardCost { cost_yen: number; pt_yen_rate: number | null; sales_yen: number | null; profit_yen: number | null; margin: number | null }
 export interface Person { id: number; name: string; is_archived: boolean; discord_channel_id: string | null; project_ids: number[]; total_pt_spent: number; pt_balance: number }
 export interface Participation { target_id: number; project_id: number; project_name: string; is_archived: boolean; dl_url: string | null; share_url?: string | null; prize_count: number; total_pt_spent: number; created_at: Iso }
-/** 人の詳細（D1）。dl_url は人ごとの受け取りリンク（D2、全部のプロジェクト分） */
+/** 人の詳細（D1）。dl_url は人ごとの受け取りリンク（D2、全部のイベント分） */
 export interface PersonDetail { id: number; name: string; is_archived: boolean; discord_channel_id: string | null; dl_url: string; share_url?: string | null; total_pt_spent: number; pt_balance: number; participations: Participation[] }
 /** メンバーに登録した pt（引いた分とは別、2026-11-22） */
 /** draw_id は回したときの自動の消費。voided はその回を取り消した印（残高に数えない） */
@@ -129,13 +129,13 @@ export interface DiscordState { enabled: boolean; guild: { id: string; name: str
 /** Discord のページの送り先の一覧の 1 行 */
 export interface DiscordMember { id: number; name: string; channel_id: string | null; channel_name: string | null; guild_id: string | null; guild_name: string | null
   last_sent_at: string | null; last_error: string | null }
-/** Discord のページのプロジェクトの 1 行: 引いた結果を送るサーバー（null = 送らない、2026-11-23 案 A） */
+/** Discord のページのイベントの 1 行: 引いた結果を送るサーバー（null = 送らない、2026-11-23 案 A） */
 export interface DiscordProjectGuild { id: number; name: string; guild_id: string | null }
 export interface DiscordChannel { id: string; name: string; parent_id: string | null; category: string | null }
 export interface DiscordChannels { guild: { id: string; name: string | null }; missing_permissions: string[] | null; channels: DiscordChannel[]; categories: { id: string; name: string; count: number }[]
   total: number; limit: number; per_category: number; category_ids: string[]; categories_full: boolean
   /** チャンネルを選ぶときに表示するカテゴリ。null = 全部、'none' = カテゴリなし */ visible_category_ids?: string[] | null }
-/** プロジェクトの結果を流すチャンネル（A-2）。channel_id が null = 流さない */
+/** イベントの結果を流すチャンネル（A-2）。channel_id が null = 流さない */
 export interface DiscordFeed { channel_id: string | null; guild_id: string | null; last_error: string | null }
 /** ウォッチパーティー（C-9）。code は止めても残り、次に始めた時に使い回す */
 export interface WatchState { on: boolean; code: string | null }
@@ -174,6 +174,12 @@ export interface DrawDetail {
   can_resend: boolean
 }
 export interface HistoryQuery { include_voided?: boolean; draw_key?: string; target_id?: number; gacha_set_id?: number; target_name?: string; gacha_set_ids?: string; tag_ids?: string; q?: string; draw_mode?: string; date_from?: string; date_to?: string; exclude_lose?: boolean; page?: number; page_size?: number }
+/** 全部のイベントの履歴（GET /api/gacha-history/draws）。アーカイブしていない自分のイベントだけ。行にイベントが付き、絞り込んだ後の合計も返る */
+export interface GlobalDrawRow extends DrawRow { project_id: number | null; project_name: string | null }
+export interface DrawSummary { draw_count: number; roll_count: number; pt_total: number }
+export interface GlobalDrawPage { items: GlobalDrawRow[]; total: number; page: number; page_size: number; pages: number; summary: DrawSummary }
+/** state は include_voided より優先（live=取り消し以外、voided=取り消しだけ、all=全部） */
+export interface GlobalHistoryQuery extends Omit<HistoryQuery, 'draw_key'> { project_id?: number; listener_id?: number; state?: 'all' | 'live' | 'voided' }
 
 // ---- 受け取り（GET /api/dl/{token} の TargetDLPageResponse、GET /api/download/{token}/info・gacha-history）
 export interface DLFile { id: number; original_name: string; file_size: number; mime_type: string | null; item_kind?: ItemKind | null; won_at: Iso | null; gacha_set_name: string | null; gacha_set_id: number | null; tag_id: number | null; tag_name: string | null; is_common: boolean; added_at: Iso | null }
@@ -204,7 +210,7 @@ export interface Api {
   /** GET /api/auth/invite/validate?token= */ inviteValidate(token: string): Promise<InviteValidate>
   /** POST /api/auth/invite/register */ inviteRegister(body: { token: string; password: string; email?: string; username?: string; agree_terms?: boolean }): Promise<AuthUser>
 
-  // プロジェクト
+  // イベント
   /** GET /api/projects/user/my-projects → {projects} */ myProjects(): Promise<Project[]>
   /** GET /api/projects/user/my-projects?q&status&sort&page&page_size（#352） */ myProjectsPage(q: MyProjectQuery): Promise<MyProjectPage>
   /** POST /api/projects/{pid}/archive */ archiveProject(pid: number): Promise<void>
@@ -214,14 +220,14 @@ export interface Api {
   /** PATCH /api/projects/{pid} */ updateProject(pid: number, body: { name?: string; description?: string | null; is_public?: boolean; allow_search?: boolean; pinned?: boolean }): Promise<Project>
   /** DELETE /api/projects/{pid} */ deleteProject(pid: number): Promise<void>
   /** GET /api/projects/{pid}/export（既定はひな形だけ） */ exportProject(pid: number, opt?: { participants?: boolean; records?: boolean }): Promise<ProjectDoc>
-  /** POST /api/projects/import（新しいプロジェクトとして） */ importProject(doc: ProjectDoc, opt?: { participants?: boolean; records?: boolean }): Promise<{ project_id: number; gachas: number; participants: number; rolls: number }>
+  /** POST /api/projects/import（新しいイベントとして） */ importProject(doc: ProjectDoc, opt?: { participants?: boolean; records?: boolean }): Promise<{ project_id: number; gachas: number; participants: number; rolls: number }>
   /** GET /api/projects（公開・検索） */ publicProjects(search?: string): Promise<PublicProject[]>
   /** GET /api/public/projects/{pid} */ publicPage(pid: number): Promise<PublicPage>
   /** GET /api/public/projects/{pid}/history */ publicHistory(pid: number, q?: { gacha_set_id?: number; page?: number; page_size?: number }): Promise<PublicHistory>
   /** POST /api/projects/import-local（#31・#32） */ importLocal(ws: Workspace): Promise<{ project_id: number; gacha_set_ids: Record<string, number>; target_ids: Record<string, number> }>
 
   // 景品のファイル
-  // 景品ファイルは配信者の景品ライブラリ（2026-11-22）。pid が null なら /api/files、あればそのプロジェクトから（上げた所の記録が残る）。どちらも同じライブラリを見る
+  // 景品ファイルは配信者の景品ライブラリ（2026-11-22）。pid が null なら /api/files、あればそのイベントから（上げた所の記録が残る）。どちらも同じライブラリを見る
   /** GET /api/files・/api/projects/{pid}/files */ listFiles(pid: number | null, q?: FileQuery): Promise<FileList>
   /** POST …/files/uploads（分割） */ uploadFile(pid: number | null, file: File, stock_quantity?: number | null, item_kind?: ItemKind | null): Promise<FileItem>
   /** POST …/files/text */ createTextFile(pid: number | null, body: { label: string; content: string; stock_quantity?: number | null }): Promise<FileItem>
@@ -258,10 +264,10 @@ export interface Api {
 
   // リスナー
   /** GET /api/projects/{pid}/targets?include_archived= */ listTargets(pid: number, include_archived?: boolean): Promise<Target[]>
-  /** POST /api/projects/{pid}/targets（listenerId: 既にいる人をこのプロジェクトに参加させる） */ createTarget(pid: number, name: string, discord?: DiscordForTarget | null, listenerId?: number): Promise<Target>
+  /** POST /api/projects/{pid}/targets（listenerId: 既にいる人をこのイベントに参加させる） */ createTarget(pid: number, name: string, discord?: DiscordForTarget | null, listenerId?: number): Promise<Target>
   /** GET /api/projects/{pid}/dashboard */ dashboard(pid: number): Promise<Dashboard>
   /** GET /api/listeners */ listPeople(includeArchived?: boolean): Promise<Person[]>
-  /** POST /api/listeners（共通の名簿に足すだけ。どのプロジェクトにも参加させない） */ createPerson(name: string, discord?: DiscordForTarget | null): Promise<Person>
+  /** POST /api/listeners（共通の名簿に足すだけ。どのイベントにも参加させない） */ createPerson(name: string, discord?: DiscordForTarget | null): Promise<Person>
   getPerson(id: number): Promise<PersonDetail>
   renamePerson(id: number, name: string): Promise<void>
   /** other を keep にまとめる（配信者が選んだときだけ） */ mergePeople(keep: number, other: number): Promise<void>
@@ -305,6 +311,7 @@ export interface Api {
   // 履歴
   /** GET /api/projects/{pid}/gacha-history */ history(pid: number, q?: HistoryQuery): Promise<HistoryPage>
   /** GET /api/projects/{pid}/gacha-history/draws（1 回の引き 1 行、#274） */ historyDraws(pid: number, q?: HistoryQuery): Promise<DrawPage>
+  /** GET /api/gacha-history/draws（全部のイベントの 1 回の引き 1 行、新しい順） */ allHistoryDraws(q?: GlobalHistoryQuery): Promise<GlobalDrawPage>
   /** GET /api/projects/{pid}/draws/{ref}（A-1） */ getDraw(pid: number, ref: string): Promise<DrawDetail>
   /** POST /api/projects/{pid}/draws/{ref}/{void|restore|adjust|transfer|convert}（A-1）。直した後の中身を返す */
   editDraw(pid: number, ref: string, action: 'void' | 'restore' | 'adjust' | 'transfer' | 'convert', body?: Record<string, unknown>): Promise<DrawDetail>

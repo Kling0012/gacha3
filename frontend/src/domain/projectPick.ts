@@ -1,4 +1,4 @@
-// プロジェクトを選ぶ所（上の切り替え）の並び（#352）。数が多くても選びやすいように:
+// イベントを選ぶ所（上の切り替え）の並び（#352）。数が多くても選びやすいように:
 // ピン留め → 最近使った 5 件 → ほか（名前順で 40 件まで、あとは一覧で探す）。
 // アーカイブは出さない（いま開いている物だけは、選べなくならないように出す）。
 export interface Pickable { id: number; name: string; status: string; pinned?: boolean; last_used_at?: string | null }

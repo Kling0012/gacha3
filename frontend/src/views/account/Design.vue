@@ -1,6 +1,6 @@
 <script setup lang="ts">
-// デザイン（2026-11-24 段 9）: 受け取りページの色・フォント・背景。全体の既定とプロジェクトごと。
-// PC は左に設定・右にプレビュー。300 円プランから（無料の人には案内とプランのボタン）。
+// 受け取りページのデザイン（docs/design/mock の viewDesign）: 色・フォント・背景。全体の既定とイベントごと。
+// 1024px 以上は左に設定・右にプレビュー。300 円プランから（無料の人には案内とプランのボタン）。下に結果のカードの設定。
 import { computed, onMounted, ref, watch } from 'vue'
 import Icon from '../../components/Icon.vue'
 import { api, ApiError, type Project } from '../../api/index.ts'
@@ -8,6 +8,8 @@ import { paid, type DesignImage, type ThemeState } from '../../api/paid.ts'
 import { DEFAULT_TOKENS, FONTS, PRESETS, themeStyle, type ThemeTokens } from '../../domain/theme.ts'
 import { toast } from '../../toast.ts'
 import CardSettings from '../../components/account/CardSettings.vue'
+import SettingsTabs from '../../components/SettingsTabs.vue'
+import { user } from '../../store/session.ts'
 
 const state = ref<ThemeState | null>(null)
 const projects = ref<Project[]>([])
@@ -61,85 +63,73 @@ async function removeImage(id: number) {
 </script>
 
 <template>
-  <main id="main" class="page wide" tabindex="-1">
-    <header class="bar"><h1>デザイン</h1></header>
-    <p v-if="err" class="err" role="alert"><Icon name="alert" size="sm" />{{ err }}</p>
-    <div v-else-if="state && !state.can_theme" class="empty">
-      <Icon name="star" />
-      <p>受け取りページのデザインは 300 円プランから設定できます</p>
-      <RouterLink class="btn primary" to="/plan">プランを見る</RouterLink>
-    </div>
-    <div v-else-if="state" class="split">
-      <form class="panel stack" @submit.prevent="save()">
-        <label class="field">対象
-          <select v-model="scope">
-            <option value="default">すべてのプロジェクト</option>
-            <option v-for="p in projects" :key="p.id" :value="p.id">{{ p.name }}</option>
-          </select>
-        </label>
-        <fieldset class="colors">
-          <legend>色</legend>
-          <label v-for="c in COLORS" :key="c.key" class="color"><input v-model="t[c.key]" type="color" />{{ c.label }}</label>
-        </fieldset>
-        <label class="field">フォント
-          <select v-model="t.font"><option v-for="f in FONTS" :key="f.id" :value="f.id">{{ f.label }}</option></select>
-        </label>
-        <fieldset class="seg" aria-label="背景の模様">
-          <label v-for="p in PRESETS" :key="p.id"><input v-model="t.preset" type="radio" name="preset" :value="p.id" />{{ p.label }}</label>
-        </fieldset>
-        <fieldset class="imgs">
-          <legend>背景の画像 <span class="small muted num">{{ images.length }} / {{ maxImages }}</span></legend>
-          <div class="thumbs">
-            <label class="thumb none"><input v-model="t.bg_image_id" type="radio" name="bgimg" :value="null" />なし</label>
-            <div v-for="i in images" :key="i.id" class="thumb-w">
-              <label class="thumb" :style="{ backgroundImage: `url(${i.url})` }"><input v-model="t.bg_image_id" type="radio" name="bgimg" :value="i.id" /><span class="sr-only">画像 {{ i.id }}</span></label>
-              <button class="btn icon quiet del" type="button" :aria-label="`画像 ${i.id} を削除`" @click="removeImage(i.id)"><Icon name="x" size="sm" /></button>
-            </div>
+  <main id="main" class="page" tabindex="-1">
+    <SettingsTabs>
+      <header class="ph">
+        <div class="ph-t">
+          <h1>受け取りページのデザイン</h1>
+          <p class="ph-lead">参加者が開く受け取りページの見た目です。</p>
+        </div>
+      </header>
+      <p v-if="err" class="err" role="alert"><Icon name="alert" size="sm" />{{ err }}</p>
+      <div v-else-if="state" class="acct-stack">
+        <section class="card" aria-labelledby="h-th">
+          <div class="card-h">
+            <h2 id="h-th">デザイン</h2>
+            <span class="badge" :class="{ ok: state.can_theme }">{{ state.can_theme ? '利用可能' : '300 円プランから' }}</span>
           </div>
-          <label class="btn up" :class="{ disabled: busy || images.length >= maxImages }"><Icon name="upload" size="sm" />画像をアップロード
-            <input ref="file" class="sr-only" type="file" accept="image/png,image/jpeg,image/webp,image/gif" :disabled="busy || images.length >= maxImages" @change="upload" /></label>
-        </fieldset>
-        <div class="row end">
-          <button v-if="saved" class="btn" type="button" :disabled="busy" @click="save(true)">{{ scope === 'default' ? '標準に戻す' : '全体の設定に戻す' }}</button>
-          <button class="btn primary" type="submit" :disabled="busy">保存</button>
-        </div>
-      </form>
-      <section class="preview" aria-label="プレビュー" :style="preview">
-        <div class="pv-card">
-          <p class="small pv-sub">配信者の名前</p>
-          <h2 class="pv-title">景品の受け取り</h2>
-          <ul class="pv-list"><li>限定ボイス</li><li>壁紙セット</li><li>サイン入りカード</li></ul>
-          <span class="btn primary pv-btn">まとめて受け取る</span>
-        </div>
-      </section>
-    </div>
-    <CardSettings v-if="state" />
+          <div v-if="!state.can_theme" class="card-b stack">
+            <p class="small muted">受け取りページのデザインは 300 円プランから設定できます。</p>
+            <RouterLink class="btn primary start" to="/plan">プランを見る</RouterLink>
+          </div>
+          <div v-else class="card-b ac-design">
+            <form class="stack" @submit.prevent="save()">
+              <label class="field">対象
+                <select v-model="scope">
+                  <option value="default">すべてのイベント</option>
+                  <option v-for="p in projects" :key="p.id" :value="p.id">{{ p.name }}</option>
+                </select>
+              </label>
+              <fieldset class="ac-colors">
+                <legend>色</legend>
+                <label v-for="c in COLORS" :key="c.key" class="ac-color"><input v-model="t[c.key]" type="color" />{{ c.label }}</label>
+              </fieldset>
+              <label class="field">フォント
+                <select v-model="t.font"><option v-for="f in FONTS" :key="f.id" :value="f.id">{{ f.label }}</option></select>
+              </label>
+              <fieldset class="seg">
+                <legend class="ac-lbl">背景の模様</legend>
+                <label v-for="p in PRESETS" :key="p.id"><input v-model="t.preset" type="radio" name="preset" :value="p.id" />{{ p.label }}</label>
+              </fieldset>
+              <fieldset>
+                <legend>背景の画像 <span class="small muted num">{{ images.length }} / {{ maxImages }}</span></legend>
+                <div class="ac-thumbs">
+                  <label class="ac-thumb"><input v-model="t.bg_image_id" type="radio" name="bgimg" :value="null" />なし</label>
+                  <div v-for="i in images" :key="i.id" class="ac-thumb-w">
+                    <label class="ac-thumb" :style="{ backgroundImage: `url(${i.url})` }"><input v-model="t.bg_image_id" type="radio" name="bgimg" :value="i.id" /><span class="sr-only">画像 {{ i.id }}</span></label>
+                    <button class="btn icon quiet ac-thumb-del" type="button" :aria-label="`画像 ${i.id} を削除`" @click="removeImage(i.id)"><Icon name="x" size="sm" /></button>
+                  </div>
+                </div>
+                <label class="btn ac-up" :class="{ disabled: busy || images.length >= maxImages }"><Icon name="upload" size="sm" />画像をアップロード
+                  <input ref="file" class="sr-only" type="file" accept="image/png,image/jpeg,image/webp,image/gif" :disabled="busy || images.length >= maxImages" @change="upload" /></label>
+              </fieldset>
+              <div class="ac-acts">
+                <button class="btn primary" type="submit" :disabled="busy">保存</button>
+                <button v-if="saved" class="btn" type="button" :disabled="busy" @click="save(true)">{{ scope === 'default' ? '標準に戻す' : '全体の設定に戻す' }}</button>
+              </div>
+            </form>
+            <section class="ac-pv" aria-label="プレビュー" :style="preview">
+              <div class="ac-pv-card">
+                <p class="small ac-pv-sub">{{ user?.username || '配信者の名前' }}</p>
+                <p class="ac-pv-title">景品の受け取り</p>
+                <ul class="ac-pv-list"><li>限定ボイス</li><li>壁紙セット</li><li>サイン入りカード</li></ul>
+                <span class="btn primary block ac-pv-btn"><Icon name="download" size="sm" />まとめて受け取る</span>
+              </div>
+            </section>
+          </div>
+        </section>
+        <CardSettings />
+      </div>
+    </SettingsTabs>
   </main>
 </template>
-
-<style scoped>
-.split { display: grid; gap: var(--space-4); }
-@media (min-width: 900px) { .split { grid-template-columns: minmax(320px, 2fr) 3fr; align-items: start; } .preview { position: sticky; top: 72px; } }
-.panel { padding: var(--space-4); background: var(--color-card); border: 1px solid var(--color-border); border-radius: var(--radius-lg); }
-fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
-legend { font-size: var(--text-sm); font-weight: 600; margin-bottom: var(--space-2); }
-.colors { display: grid; grid-template-columns: repeat(2, 1fr); gap: var(--space-2); }
-.color { display: flex; align-items: center; gap: var(--space-2); min-height: 44px; font-size: var(--text-sm); font-weight: 600; }
-.color input { width: 44px; height: 36px; padding: 0; border: 1px solid var(--color-input); border-radius: var(--radius-sm); background: none; }
-.thumbs { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-bottom: var(--space-2); }
-.thumb-w { position: relative; }
-.thumb { position: relative; display: flex; align-items: center; justify-content: center; width: 72px; height: 54px; border: 2px solid var(--color-border); border-radius: var(--radius-md); background: center / cover no-repeat var(--color-muted); font-size: var(--text-xs); font-weight: 600; cursor: pointer; }
-.thumb input { position: absolute; inset: 0; opacity: 0; margin: 0; cursor: pointer; }
-.thumb:has(input:checked) { border-color: var(--color-primary); box-shadow: 0 0 0 2px var(--color-primary); }
-.thumb:has(input:focus-visible) { outline: 3px solid var(--color-ring); outline-offset: 2px; }
-.del { position: absolute; top: -10px; right: -10px; width: 28px; min-height: 28px; height: 28px; border-radius: 50%; background: var(--color-card); border: 1px solid var(--color-border); }
-.up { position: relative; }
-.up.disabled { opacity: 0.5; }
-.end { justify-content: flex-end; }
-.preview { min-height: 360px; padding: var(--space-6); border: 1px solid var(--color-border); border-radius: var(--radius-lg); background: var(--color-background); color: var(--color-foreground); display: grid; place-items: center; }
-.pv-card { width: min(420px, 100%); color: var(--color-foreground); display: grid; gap: var(--space-2); padding: var(--space-5); background: var(--color-card); border-radius: var(--radius-lg); box-shadow: var(--shadow-sheet); }
-.pv-title { font-size: var(--text-lg); color: inherit; }
-.pv-sub { opacity: 0.75; }
-.pv-list { margin: 0; padding-left: 1.2em; }
-.pv-btn { justify-self: start; pointer-events: none; }
-</style>

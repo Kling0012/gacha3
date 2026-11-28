@@ -1,4 +1,4 @@
-"""作るシート: 別のプロジェクトのガチャからコピーする（設計案 6 章）。"""
+"""作るシート: 別のイベントのガチャからコピーする（設計案 6 章）。"""
 
 
 async def _src(client, h, mode="weight"):
@@ -32,7 +32,7 @@ async def test_copy_from_other_project(client, test_user_token):
     assert pz["しおり"]["file_id"] == items[0]["id"]
     # 元は変わらない
     assert (await client.get(f"/api/projects/{src_pid}/gacha-sets/{sid}", headers=h)).json()["project_id"] == src_pid
-    # 元のプロジェクトを消しても、景品ファイルは残りコピー先のガチャで使える
+    # 元のイベントを消しても、景品ファイルは残りコピー先のガチャで使える
     assert (await client.delete(f"/api/projects/{src_pid}", headers=h)).status_code in (200, 204)
     left = ((await client.get(f"/api/projects/{dst}/files", headers=h)).json()).get("items", [])
     assert [f["id"] for f in left] == [fid] and left[0]["project_id"] is None

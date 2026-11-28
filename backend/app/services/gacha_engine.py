@@ -172,7 +172,7 @@ async def create_gacha_set(
 ) -> GachaSet:
     """Create a new gacha set with draw mode and probability mode.
 
-    レアリティはこのガチャの物として作る。tags が None なら、プロジェクトのいちばん新しいガチャの物を写す
+    レアリティはこのガチャの物として作る。tags が None なら、イベントのいちばん新しいガチャの物を写す
     （分ける前は新しいガチャも同じレアリティを見ていたので、その見え方を保つ）。天井の決まりがその元の id を
     指していれば、写した先の id に直す。
     """
@@ -301,11 +301,11 @@ async def copy_gacha_set_across(
     new_name: Optional[str] = None,
     draw_mode: Optional[str] = None,
 ) -> GachaSet:
-    """別のプロジェクト（同じ配信者）のガチャを、このプロジェクトへコピーする（作るシート）。
+    """別のイベント（同じ配信者）のガチャを、このイベントへコピーする（作るシート）。
 
-    - ファイルはこのプロジェクトの File として写す（実体は共有、在庫は元の値から始める）。同じ元は 1 回だけ写す。
+    - ファイルはこのイベントの File として写す（実体は共有、在庫は元の値から始める）。同じ元は 1 回だけ写す。
     - レアリティは元のガチャの物を全部、写したガチャの物として作る（ガチャごと、2026-11-27）。
-    - 固定確率は元のプロジェクトのレアリティの確率で決まるので、元と同じ確率の重みに写して重み方式にする（D10 と同じ）。
+    - 固定確率は元のイベントのレアリティの確率で決まるので、元と同じ確率の重みに写して重み方式にする（D10 と同じ）。
     """
     from app.models.file import File
     from app.models.prize_tag import PrizeTag
@@ -1026,7 +1026,7 @@ async def _load_stock_files_for_roll(
 
 
 async def _set_owner(db: AsyncSession, gacha_set: GachaSet) -> Optional[int]:
-    """ガチャのプロジェクトの配信者（景品ライブラリの持ち主）。"""
+    """ガチャのイベントの配信者（景品ライブラリの持ち主）。"""
     return await db.scalar(select(Project.created_by).where(Project.id == gacha_set.project_id))
 
 

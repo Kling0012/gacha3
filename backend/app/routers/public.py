@@ -1,6 +1,6 @@
-"""公開プロジェクトのページ（D8・D11、2026-11-21 設計案）。ログイン不要。
+"""公開イベントのページ（D8・D11、2026-11-21 設計案）。ログイン不要。
 
-配信者が「公開ページ」（is_public）にしたプロジェクトだけ。今の本番の /projects/:id と同じく、
+配信者が「公開ページ」（is_public）にしたイベントだけ。今の本番の /projects/:id と同じく、
 ガチャと説明・引いた記録を出す。下書きのガチャは出さない。
 """
 import math
@@ -23,7 +23,7 @@ SHOWN = (GachaSetStatus.ACTIVE.value, GachaSetStatus.DISTRIBUTED.value)
 async def _public(db: AsyncSession, project_id: int) -> Project:
     p = await db.get(Project, project_id)
     if p is None or not p.is_public:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="公開されたプロジェクトが見つかりません")
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="公開されたイベントが見つかりません")
     return p
 
 

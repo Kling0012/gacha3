@@ -72,7 +72,7 @@ async def list_tags(
     if not await is_project_owner(db, current_user.id, project_id):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="この操作にはプロジェクトオーナー権限が必要です"
+            detail="この操作にはイベントオーナー権限が必要です"
         )
 
     tags = await get_project_tags(db, project_id, gacha_set_id)
@@ -103,7 +103,7 @@ async def create_new_tag(
     if not await is_project_owner(db, current_user.id, project_id):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="この操作にはプロジェクトオーナー権限が必要です"
+            detail="この操作にはイベントオーナー権限が必要です"
         )
 
     if tag_data.gacha_set_id is not None:
@@ -145,7 +145,7 @@ async def update_existing_tag(
     if not await is_project_owner(db, current_user.id, project_id):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="この操作にはプロジェクトオーナー権限が必要です"
+            detail="この操作にはイベントオーナー権限が必要です"
         )
 
     tag = await update_tag(
@@ -180,7 +180,7 @@ async def remove_tag(
     if not await is_project_owner(db, current_user.id, project_id):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="この操作にはプロジェクトオーナー権限が必要です"
+            detail="この操作にはイベントオーナー権限が必要です"
         )
 
     await delete_tag(db, tag_id, project_id)
@@ -196,7 +196,7 @@ async def initialize_default_tags(
     if not await is_project_owner(db, current_user.id, project_id):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="この操作にはプロジェクトオーナー権限が必要です"
+            detail="この操作にはイベントオーナー権限が必要です"
         )
 
     tags = await ensure_default_tags(db, project_id)

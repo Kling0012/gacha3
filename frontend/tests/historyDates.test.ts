@@ -4,12 +4,12 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 
-const src = readFileSync(new URL('../src/components/account/HistoryTab.vue', import.meta.url), 'utf8')
+const src = readFileSync(new URL('../src/components/account/DrawLog.vue', import.meta.url), 'utf8')
 const css = src.slice(src.indexOf('<style'))
 
 test('期間の日付を並べる入れ物は縮める', () => {
-  assert.match(css, /\.dates \{[^}]*display: flex;[^}]*min-width: 0;/)
+  assert.match(css, /\.pe-dates \{[^}]*display: flex;[^}]*min-width: 0;/)
 })
 test('日付の欄は等分で縮む', () => {
-  assert.match(css, /\.dates input \{[^}]*flex: 1 1 0;[^}]*min-width: 0;/)
+  assert.match(css, /\.pe-dates input \{[^}]*flex: 1 1 0;[^}]*min-width: 0;/)
 })

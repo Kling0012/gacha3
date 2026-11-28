@@ -1,4 +1,4 @@
-"""公開プロジェクトのページ（D8）。"""
+"""公開イベントのページ（D8）。"""
 
 
 async def _setup(client, h, is_public):

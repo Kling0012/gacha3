@@ -11,7 +11,7 @@ class PrizeTag(Base):
     """Tag for categorizing gacha prizes (e.g. N, R, SR, SSR, UR, LR).
 
     レアリティはガチャごとの持ち物（2026-11-27）。gacha_set_id が入っている物はそのガチャだけのレアリティ。
-    gacha_set_id が空の物は、ガチャごとに分ける前のプロジェクト単位の残り（ガチャの無いプロジェクトで、
+    gacha_set_id が空の物は、ガチャごとに分ける前のイベント単位の残り（ガチャの無いイベントで、
     次に作るガチャの雛形になる）。古い記録が指す行は消さない。
     """
 
@@ -31,7 +31,7 @@ class PrizeTag(Base):
     prizes = relationship("GachaPrize", back_populates="tag", lazy="raise")
 
     __table_args__ = (
-        # 名前はガチャの中で 1 つ。プロジェクト単位の残りはプロジェクトの中で 1 つ
+        # 名前はガチャの中で 1 つ。イベント単位の残りはイベントの中で 1 つ
         Index("uix_prize_tags_set_name", "gacha_set_id", "name", unique=True,
               postgresql_where=text("gacha_set_id IS NOT NULL"), sqlite_where=text("gacha_set_id IS NOT NULL")),
         Index("uix_prize_tags_project_name_legacy", "project_id", "name", unique=True,

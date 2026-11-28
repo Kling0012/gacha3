@@ -3,16 +3,16 @@ import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import Icon from '../../components/Icon.vue'
 import LoadError from '../../components/account/LoadError.vue'
-import AccountMenu from '../../components/AccountMenu.vue'
 import { api, type Project, type ProjectDoc } from '../../api/index.ts'
 import { ready, snapshot, ws } from '../../store/workspace.ts'
 import { user } from '../../store/session.ts'
 import { toast } from '../../toast.ts'
-import { errText, num } from '../../components/account/util.ts'
+import { dateText, errText, num } from '../../components/account/util.ts'
 import { importedProject, rememberImport } from '../../domain/imported.ts'
 
 const router = useRouter()
-// 多いときの一覧（#352）: 探す・並べ替え・開催中／アーカイブ・ピン留めを先に・30 件ずつ
+// 多いときの一覧（#352）: 探す・並べ替え・開催中／終了・ピン留めを先に・30 件ずつ。
+// 新しいデザインのモック（2026-11-28）: 道具は 1 件目から出し、カードを並べる。「終了」はサーバーのアーカイブ
 type Sort = 'used' | 'created' | 'name'
 const SORTS: { v: Sort; label: string }[] = [{ v: 'used', label: '最近使った順' }, { v: 'created', label: '作成順' }, { v: 'name', label: '名前順' }]
 const SORT_KEY = 'gacha3-project-sort'
@@ -37,8 +37,7 @@ async function load(reset = true) {
     if (my !== seq) return
     projects.value = reset ? r.projects : [...(projects.value ?? []), ...r.projects]
     total.value = r.total; counts.value = r.status_counts
-    // アーカイブが無くなったら開催中に戻す
-    if (view.value === 'archived' && !r.status_counts.archived) view.value = 'active'
+    // 「終了」の札は 0 件でも押せる（押した札が勝手に戻らないように、開催中へは戻さない）
   } catch (e) { if (my === seq) { if (reset) loadErr.value = e; else toast(errText(e, '読み込めませんでした')) } } finally { if (my === seq) more.value = false }
 }
 watch(sort, (v) => { localStorage.setItem(SORT_KEY, v); void load() })
@@ -80,7 +79,7 @@ async function create() {
     router.push(`/p/${p.id}`)
   } catch (e) { error.value = errText(e, '作成できませんでした') } finally { busy.value = false }
 }
-// 書き出したファイルを新しいプロジェクトとして取り込む（参加者・記録は入っていて、選んだときだけ）
+// 書き出したファイルを新しいイベントとして取り込む（参加者・記録は入っていて、選んだときだけ）
 const doc = ref<ProjectDoc | null>(null)
 const docName = ref('')
 const imPeople = ref(false)
@@ -118,57 +117,73 @@ async function importLocal() {
 
 <template>
   <main id="main" class="page has-nav" tabindex="-1">
-    <header class="bar">
-      <h1>プロジェクト</h1>
-      <div v-if="all" class="acts"><button class="btn primary" type="button" @click="openCreate"><Icon name="plus" size="sm" />プロジェクトを作成</button></div>
-      <AccountMenu />
-    </header>
+    <div class="ph">
+      <div class="ph-t">
+        <h1>イベント</h1>
+        <p class="ph-lead">配信のイベントごとに、ガチャと pt の記録をまとめます。参加者とファイルはすべてのイベントで共通です。</p>
+      </div>
+      <div class="ph-acts"><button class="btn primary" type="button" :aria-expanded="creating" @click="openCreate"><Icon name="plus" size="sm" />新しいイベント</button></div>
+    </div>
 
     <LoadError v-if="loadErr" :error="loadErr" />
 
     <template v-else>
-      <form v-if="creating" class="stack create" novalidate @submit.prevent="create">
-        <label class="field">プロジェクト名
-          <input ref="nameEl" v-model="name" maxlength="60" autocomplete="off" enterkeyhint="done" :aria-invalid="!!error" aria-describedby="pj-err" @input="error = ''" />
-          <span id="pj-err" class="err" role="alert"><template v-if="error"><Icon name="alert" size="sm" />{{ error }}</template></span>
-        </label>
-        <div class="grid2">
-          <button class="btn quiet" type="button" @click="creating = false">キャンセル</button>
-          <button class="btn primary" type="submit" :disabled="busy">作成</button>
+      <form v-if="creating" class="card ev-create" novalidate aria-labelledby="pj-new-h" @submit.prevent="create">
+        <div class="card-h"><h2 id="pj-new-h">新しいイベント</h2></div>
+        <div class="card-b stack">
+          <label class="field">イベント名
+            <input ref="nameEl" v-model="name" maxlength="60" autocomplete="off" enterkeyhint="done" :aria-invalid="!!error" aria-describedby="pj-err" @input="error = ''" />
+            <span id="pj-err" class="err" role="alert"><template v-if="error"><Icon name="alert" size="sm" />{{ error }}</template></span>
+          </label>
+          <div class="grid2">
+            <button class="btn quiet" type="button" @click="creating = false">キャンセル</button>
+            <button class="btn primary" type="submit" :disabled="busy">作成</button>
+          </div>
         </div>
       </form>
-      <div v-if="all > 1" class="tools">
-        <fieldset v-if="counts.archived || view === 'archived'" class="seg">
-          <legend class="sr-only">表示</legend>
-          <label><input v-model="view" type="radio" name="pv" value="active" />開催中 {{ num(counts.active) }}</label>
-          <label><input v-model="view" type="radio" name="pv" value="archived" />アーカイブ {{ num(counts.archived) }}</label>
-        </fieldset>
-        <label v-if="all > 5 || pq" class="field q">プロジェクトを検索<input v-model="pq" type="search" autocomplete="off" enterkeyhint="search" /></label>
-        <label class="field">並べ替え
+
+      <!-- 道具は 1 件目から・件数で出し分けない（利用者 2026-11-27「最初から出しておく」） -->
+      <section class="card toolbar ev-tools" aria-label="イベントを検索・並べ替える">
+        <label class="field ev-q">検索<input v-model="pq" type="search" autocomplete="off" enterkeyhint="search" placeholder="イベント名" /></label>
+        <label class="field ev-sort">並べ替え
           <select v-model="sort"><option v-for="x in SORTS" :key="x.v" :value="x.v">{{ x.label }}</option></select>
         </label>
-      </div>
-      <ul v-if="projects == null" class="list" aria-busy="true" aria-label="読み込み中">
-        <li v-for="i in 2" :key="i" class="item"><span class="grow"><span class="sk l1" /><span class="sk l2" /></span></li>
+        <div class="chips ev-chips" role="group" aria-label="表示するイベント">
+          <button class="fchip" type="button" :aria-pressed="view === 'active'" @click="view = 'active'">開催中<span class="num">{{ num(counts.active) }}</span></button>
+          <button class="fchip" type="button" :aria-pressed="view === 'archived'" @click="view = 'archived'">終了<span class="num">{{ num(counts.archived) }}</span></button>
+        </div>
+      </section>
+
+      <ul v-if="projects == null" class="ev-grid" aria-busy="true" aria-label="読み込み中">
+        <li v-for="i in 2" :key="i" class="card ev-card"><span class="sk l1" /><span class="sk l2" /></li>
       </ul>
-      <p v-else-if="all && !projects.length" class="small muted" role="status">{{ pq.trim() ? '該当なし' : view === 'archived' ? 'アーカイブなし' : '開催中のプロジェクトなし' }}</p>
-      <template v-else-if="projects.length">
-        <ul class="list">
-          <li v-for="p in projects" :key="p.id" class="prow">
-            <RouterLink class="item" :to="`/p/${p.id}`">
-              <span class="grow"><span class="title">{{ p.name }}</span>
-                <span class="sub num">ガチャ {{ num(p.gacha_set_count) }} · 参加者 {{ num(p.target_count) }}</span></span>
-              <Icon name="chevron" class="chev" />
+      <div v-else-if="!all" class="card empty ev-empty" role="status">
+        <Icon name="folder" />
+        <p class="ev-empty-t">イベントがありません</p>
+        <p class="small muted">配信の企画ごとにイベントを作成すると、ガチャと抽選の記録を一括管理できます。</p>
+      </div>
+      <div v-else-if="!projects.length" class="card empty ev-empty" role="status">
+        <Icon name="search" />
+        <p class="ev-empty-t">{{ pq.trim() ? `「${pq.trim()}」に合うイベントはありません` : view === 'archived' ? '終了したイベントはありません' : '開催中のイベントはありません' }}</p>
+        <p v-if="pq.trim()" class="small muted">イベント名の一部でも検索できます。</p>
+      </div>
+      <template v-else>
+        <ul class="ev-grid">
+          <li v-for="p in projects" :key="p.id" class="ev-card-li">
+            <RouterLink class="card ev-card" :to="`/p/${p.id}`">
+              <span class="ev-card-name">{{ p.name }}</span>
+              <span v-if="p.status === 'archived'"><span class="ev-tag">終了</span></span>
+              <span class="small num">ガチャ {{ num(p.gacha_set_count) }} · 参加者 {{ num(p.target_count) }}</span>
+              <span class="small muted num">{{ p.last_used_at ? `最後に使った日 ${dateText(p.last_used_at)}` : '未使用' }}</span>
             </RouterLink>
-            <button class="btn icon quiet pin" type="button" :aria-pressed="!!p.pinned" :aria-label="`${p.name}をピン留め`" @click="togglePin(p)"><Icon name="star" /></button>
+            <button class="btn icon quiet ev-pin" type="button" :aria-pressed="!!p.pinned" :aria-label="`「${p.name}」をピン留め`" :title="p.pinned ? 'ピン留めを外す' : 'ピン留めする'" @click="togglePin(p)"><Icon name="star" /></button>
           </li>
         </ul>
-        <div v-if="projects.length < total" class="more">
-          <span class="small muted num" role="status">{{ num(projects.length) }} / {{ num(total) }} 件</span>
-          <button class="btn" type="button" :disabled="more" @click="load(false)">さらに表示</button>
+        <div class="ev-more">
+          <span class="small muted num" role="status">{{ projects.length < total ? `${num(projects.length)} / ${num(total)} 件` : `${num(total)} 件` }}</span>
+          <button v-if="projects.length < total" class="btn" type="button" :disabled="more" @click="load(false)">さらに表示</button>
         </div>
       </template>
-      <div v-else-if="!creating" class="empty"><Icon name="folder" /><p>プロジェクトなし</p><button class="btn primary" type="button" @click="openCreate"><Icon name="plus" size="sm" />プロジェクトを作成</button></div>
 
       <div v-if="projects" class="section">
         <RouterLink v-if="imported" class="btn quiet block" :to="`/p/${imported.id}`"><Icon name="chevron" size="sm" />取り込んだ「{{ imported.name }}」を開く</RouterLink>
@@ -195,23 +210,9 @@ async function importLocal() {
 
 <style scoped>
 .sk { display: block; height: 14px; }
-.l1 { width: 50%; margin-bottom: 6px; }
+.l1 { width: 50%; height: 20px; }
 .l2 { width: 75%; }
 .check { display: flex; gap: var(--space-2); align-items: center; min-height: 44px; }
 .start { justify-self: start; }
-.create { max-width: 560px; margin-bottom: var(--space-4); }
 .fold { border-radius: var(--radius-lg); }
-.tools { display: grid; gap: var(--space-2); margin-bottom: var(--space-3); }
-@media (min-width: 720px) {
-  .tools { grid-template-columns: auto minmax(200px, 1fr) minmax(160px, 200px); align-items: end; }
-  .tools .seg { min-width: 240px; }
-  .tools .q { grid-column: 2; }
-  .tools > .field:last-child { grid-column: 3; }
-}
-.prow { display: flex; align-items: center; min-width: 0; }
-.prow .item { flex: 1; min-width: 0; }
-.pin { flex: none; margin-right: var(--space-2); color: var(--color-muted-foreground); }
-.pin[aria-pressed="true"] { color: var(--color-primary-text); }
-.pin[aria-pressed="true"] :deep(svg) { fill: currentColor; }
-.more { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2); margin-top: var(--space-3); }
 </style>

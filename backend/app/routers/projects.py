@@ -137,7 +137,7 @@ async def list_projects(
 
 @router.get("/user/my-projects", response_model=dict)
 async def get_my_projects(
-    q: Optional[str] = Query(None, max_length=100, description="プロジェクト名・説明で探す"),
+    q: Optional[str] = Query(None, max_length=100, description="イベント名・説明で探す"),
     status_filter: Optional[Literal["active", "archived", "all"]] = Query(None, alias="status"),
     sort: Optional[Literal["used", "created", "name"]] = Query(None, description="どれもピン留めを先に"),
     page: int = Query(1, ge=1),
@@ -146,7 +146,7 @@ async def get_my_projects(
     db: AsyncSession = Depends(get_db)
 ):
     """
-    自分のプロジェクトの一覧。引数が無ければ今と同じ全件（作った順の新しい順）。
+    自分のイベントの一覧。引数が無ければ今と同じ全件（作った順の新しい順）。
     #352: q・status・sort・page/page_size で絞り込み・並べ替え・ページ分け。件数はまとめて数える。
     """
     projects, total = await list_my_projects(
@@ -200,7 +200,7 @@ async def get_project(
     if not counts:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="プロジェクトが見つかりません"
+            detail="イベントが見つかりません"
         )
 
     project = counts["project"]
@@ -210,7 +210,7 @@ async def get_project(
     if not is_owner:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="このプロジェクトにアクセスする権限がありません"
+            detail="このイベントにアクセスする権限がありません"
         )
 
     return ProjectResponse(
@@ -291,7 +291,7 @@ async def archive_project_endpoint(
         user_id=current_user.id
     )
 
-    return {"message": "プロジェクトをアーカイブしました", "status": project.status}
+    return {"message": "イベントをアーカイブしました", "status": project.status}
 
 
 @router.post("/{project_id}/unarchive")
@@ -313,7 +313,7 @@ async def export_project_document(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    """プロジェクトを 1 つの JSON に書き出す（既定はひな形だけ。参加者・回した記録は選んだときだけ）。"""
+    """イベントを 1 つの JSON に書き出す（既定はひな形だけ。参加者・回した記録は選んだときだけ）。"""
     from app.services.project_io import export_project
     project = await verify_project_access(db, current_user.id, project_id)
     return await export_project(db, project, participants, records)
@@ -331,7 +331,7 @@ async def import_project_document(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    """書き出したファイルを新しいプロジェクトとして取り込む。景品は自分の景品ライブラリを指すだけ。"""
+    """書き出したファイルを新しいイベントとして取り込む。景品は自分の景品ライブラリを指すだけ。"""
     from app.services.project_io import import_project
     return await import_project(db, current_user.id, body.document, body.include_participants, body.include_records)
 
@@ -398,12 +398,12 @@ async def get_project_gacha_history(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db)
 ):
-    """プロジェクトの引いた記録。配信者だけ。新しい順。"""
+    """イベントの引いた記録。配信者だけ。新しい順。"""
     counts = await get_project_with_counts(db, project_id)
     if not counts:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="プロジェクトが見つかりません")
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="イベントが見つかりません")
     if not await is_project_owner(db, current_user.id, project_id):
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="このプロジェクトの履歴にアクセスする権限がありません")
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="このイベントの履歴にアクセスする権限がありません")
 
     from app.models.gacha import GachaDrawItem
     from app.services import roll_store
@@ -697,9 +697,9 @@ async def get_project_gacha_history_draws(
     """引いた記録を 1 回の引き 1 行で（#274）。新しい順。絞り込みは /gacha-history と同じで、連数と景品ごとの個数は絞り込んだ後の数。
     引きのある物は key=d<引き>、引きの無い古い 1 連 1 行は同じガチャ・メンバー・時刻の束を 1 回とし key=r<最初の行>。"""
     if not await get_project_with_counts(db, project_id):
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="プロジェクトが見つかりません")
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="イベントが見つかりません")
     if not await is_project_owner(db, current_user.id, project_id):
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="このプロジェクトの履歴にアクセスする権限がありません")
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="このイベントの履歴にアクセスする権限がありません")
     return await _get_gacha_history_draws(
         db, [project_id], target_id=target_id, gacha_set_id=gacha_set_id,
         target_name=target_name, gacha_set_ids=gacha_set_ids, tag_ids=tag_ids, q=q,
@@ -740,7 +740,7 @@ async def get_global_gacha_history_draws(
     ).order_by(Project.id))).all()
     project_names = {row.id: row.name for row in project_rows}
     if project_id is not None and project_id not in project_names:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="プロジェクトが見つかりません")
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="イベントが見つかりません")
     effective_project_ids = [project_id] if project_id is not None else list(project_names)
     if state == "voided":
         include_voided = True
@@ -778,14 +778,14 @@ async def get_project_gacha_sets_for_filter(
     if not counts:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="プロジェクトが見つかりません"
+            detail="イベントが見つかりません"
         )
 
     # SECURITY FIX: Enforce ownership check
     if not await is_project_owner(db, current_user.id, project_id):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="このプロジェクトにアクセスする権限がありません"
+            detail="このイベントにアクセスする権限がありません"
         )
 
     # Get all gacha sets for this project
@@ -826,14 +826,14 @@ async def get_project_targets_for_filter(
     if not counts:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="プロジェクトが見つかりません"
+            detail="イベントが見つかりません"
         )
 
     # SECURITY FIX: Enforce ownership check
     if not await is_project_owner(db, current_user.id, project_id):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="このプロジェクトにアクセスする権限がありません"
+            detail="このイベントにアクセスする権限がありません"
         )
 
     # Get targets that have rolls in this project

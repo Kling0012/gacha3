@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
-import BackLink from '../components/BackLink.vue'
+import PubShell from '../components/PubShell.vue'
 import Icon from '../components/Icon.vue'
 import LoadError from '../components/account/LoadError.vue'
 import { api, type PublicProject } from '../api/index.ts'
@@ -18,24 +18,29 @@ function onInput() { clearTimeout(timer); timer = window.setTimeout(load, 300) }
 </script>
 
 <template>
-  <main id="main" class="page" tabindex="-1">
-    <header class="bar">
-      <BackLink to="/" label="トップへ" />
-      <h1>公開中のプロジェクト</h1>
+  <PubShell>
+    <header class="ph">
+      <div class="ph-t">
+        <RouterLink class="linkish up" to="/"><Icon name="back" size="sm" />トップへ</RouterLink>
+        <h1>公開中のイベント</h1>
+        <p class="ph-lead">配信者が公開しているガチャと抽選の記録を確認できます。</p>
+      </div>
     </header>
-    <label class="field"><span class="sr-only">プロジェクトを探す</span>
-      <input v-model="q" type="search" placeholder="名前で探す" autocomplete="off" @input="onInput" />
-    </label>
-    <LoadError v-if="loadErr" :error="loadErr" />
-    <ul v-else-if="items?.length" class="list section">
-      <li v-for="p in items" :key="p.id">
-        <component :is="p.is_public ? 'RouterLink' : 'div'" class="item" :to="p.is_public ? `/pp/${p.id}` : undefined">
-          <span class="grow"><span class="title">{{ p.name }}</span>
-            <span class="sub num">ガチャ {{ num(p.gacha_set_count) }} · メンバー {{ num(p.target_count) }}<template v-if="p.description"> · {{ p.description }}</template></span></span>
-          <Icon v-if="p.is_public" name="chevron" />
-        </component>
-      </li>
-    </ul>
-    <div v-else-if="items" class="empty section"><Icon name="folder" /><p>見つかりません</p></div>
-  </main>
+    <div class="stack">
+      <label class="field pub-q">イベントを検索
+        <input v-model="q" type="search" placeholder="名前で検索" autocomplete="off" enterkeyhint="search" @input="onInput" />
+      </label>
+      <LoadError v-if="loadErr" :error="loadErr" />
+      <ul v-else-if="items?.length" class="grid-cards">
+        <li v-for="p in items" :key="p.id">
+          <component :is="p.is_public ? 'RouterLink' : 'div'" class="card pcard" :to="p.is_public ? `/pp/${p.id}` : undefined">
+            <span class="pcard-name">{{ p.name }}</span>
+            <span class="small num">ガチャ {{ num(p.gacha_set_count) }} · 参加者 {{ num(p.target_count) }}</span>
+            <span v-if="p.description" class="small muted desc">{{ p.description }}</span>
+          </component>
+        </li>
+      </ul>
+      <div v-else-if="items" class="card empty"><Icon name="search" /><p class="small muted">{{ q.trim() ? `「${q.trim()}」に当てはまるイベントはありません。` : '公開中のイベントはありません。' }}</p></div>
+    </div>
+  </PubShell>
 </template>

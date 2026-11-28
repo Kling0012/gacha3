@@ -99,7 +99,7 @@ def image_url(image_id: Optional[int]) -> Optional[str]:
 
 
 async def theme_for(db: AsyncSession, owner: User, project: Optional[Project]) -> Optional[dict]:
-    """受け取りページに出すデザイン。プロジェクトの個別 → 配信者の既定。プランが 300 未満なら None（データは消さない）。"""
+    """受け取りページに出すデザイン。イベントの個別 → 配信者の既定。プランが 300 未満なら None（データは消さない）。"""
     from app.services.entitlements import can_theme, tier_of
     if owner is None or not can_theme(await tier_of(db, owner)):
         return None

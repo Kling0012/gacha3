@@ -1,6 +1,6 @@
-"""全体（配信者の持ち物）とプロジェクト（企画）の切り分け（利用者 2026-11-22 16:03）。
+"""全体（配信者の持ち物）とイベント（企画）の切り分け（利用者 2026-11-22 16:03）。
 
-全体: リスナー（人）・景品ファイル。プロジェクト: 参加者・ガチャ・レアリティ・記録。
+全体: リスナー（人）・景品ファイル。イベント: 参加者・ガチャ・レアリティ・記録。
 """
 from sqlalchemy import select
 
@@ -42,7 +42,7 @@ async def test_library_endpoints_and_other_owner_blocked(client, test_user_token
     lib = (await client.get("/api/files", headers=h)).json()
     assert lib["total"] == 1 and lib["summary"]["text_entry_count"] == 1
     assert (await client.get("/api/files", headers=h2)).json()["total"] == 0
-    # 別の配信者のプロジェクトのガチャには入らない
+    # 別の配信者のイベントのガチャには入らない
     p = (await client.post("/api/projects", json={"name": "他"}, headers=h2)).json()["id"]
     s = (await client.post(f"/api/projects/{p}/gacha-sets", json={"name": "g"}, headers=h2)).json()
     r = await client.post(f"/api/projects/{p}/gacha-sets/{s['id']}/prizes", json={"file_id": f["id"], "weight": 1}, headers=h2)
@@ -70,7 +70,7 @@ async def test_delete_project_keeps_files_and_listeners(client, test_user_token,
     assert (await db_session.scalars(select(Target).where(Target.project_id == p1))).all() == []
     # 残った景品は B のガチャでそのまま使え、ライブラリにも出る
     assert [i["id"] for i in (await client.get("/api/files", headers=h)).json()["items"]] == [f["id"]]
-    # 人も名簿に残り、別のプロジェクトに同じ名前で足すとその人の参加になる
+    # 人も名簿に残り、別のイベントに同じ名前で足すとその人の参加になる
     again = (await client.post(f"/api/projects/{p2}/targets", json={"name": "ゆず"}, headers=h)).json()
     assert again["listener_id"] == t["listener_id"]
 
@@ -105,7 +105,7 @@ async def test_add_listener_from_listener_page(client, test_user_token, test_oth
     assert (await client.post("/api/listeners", json={"name": "  "}, headers=h)).status_code == 422
     # 別の配信者には関係ない
     assert (await client.post("/api/listeners", json={"name": "ほのか"}, headers=H(test_other_user_token))).status_code == 201
-    # 足した人をプロジェクトの参加者にできる
+    # 足した人をイベントの参加者にできる
     pid = (await client.post("/api/projects", json={"name": "A"}, headers=h)).json()["id"]
     t = (await client.post(f"/api/projects/{pid}/targets", json={"name": "ほのか"}, headers=h)).json()
     assert t["listener_id"] == p["id"]

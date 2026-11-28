@@ -28,7 +28,7 @@ async def get_project_tags(
 ) -> List[PrizeTag]:
     """Get tags for a project, ordered by sort_order.
 
-    gacha_set_id を渡すとそのガチャのレアリティだけ。渡さなければプロジェクトの全部（全部のガチャの分と、
+    gacha_set_id を渡すとそのガチャのレアリティだけ。渡さなければイベントの全部（全部のガチャの分と、
     分ける前の残り）。id で引く古い読み手のために全部も返せるようにしておく。
     """
     q = select(PrizeTag).where(PrizeTag.project_id == project_id)
@@ -39,7 +39,7 @@ async def get_project_tags(
 
 
 def _same_scope(project_id: int, gacha_set_id: Optional[int]):
-    """名前が重なってはいけない範囲: ガチャのレアリティはそのガチャの中、残りはプロジェクトの残りの中"""
+    """名前が重なってはいけない範囲: ガチャのレアリティはそのガチャの中、残りはイベントの残りの中"""
     if gacha_set_id is not None:
         return (PrizeTag.gacha_set_id == gacha_set_id,)
     return (PrizeTag.project_id == project_id, PrizeTag.gacha_set_id.is_(None))
@@ -48,8 +48,8 @@ def _same_scope(project_id: int, gacha_set_id: Optional[int]):
 async def template_tags_for_new_set(db: AsyncSession, project_id: int) -> List[PrizeTag]:
     """新しいガチャに最初から入れるレアリティの元。
 
-    ガチャごとに分ける前は、新しいガチャもプロジェクトの同じレアリティを見ていた。その見え方を保つため、
-    このプロジェクトでいちばん新しい、レアリティを持つガチャの物を写す。無ければ分ける前の残り。どちらも無ければ空。
+    ガチャごとに分ける前は、新しいガチャもイベントの同じレアリティを見ていた。その見え方を保つため、
+    このイベントでいちばん新しい、レアリティを持つガチャの物を写す。無ければ分ける前の残り。どちらも無ければ空。
     """
     from app.models.gacha import GachaSet
     sid = await db.scalar(

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// プロジェクトの景品ファイルから 1 つ選ぶ（その場で上げる・テキストを作るもここ）。景品の添付と、リスナーへの個別の景品で使う。
+// イベントの景品ファイルから 1 つ選ぶ（その場で上げる・テキストを作るもここ）。景品の添付と、リスナーへの個別の景品で使う。
 import { computed, onMounted, ref, watch } from 'vue'
 import Icon from '../Icon.vue'
 import { allFiles } from '../../domain/files.ts'

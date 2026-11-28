@@ -1,7 +1,7 @@
 <script setup lang="ts">
+// イベントの中の参加者 1 人。新しいデザインのモック（members.js の viewMember、2026-11-28）の形: 見出し・数字のカード・受け取りリンク・当たった景品・個別の景品・名前の変更・アーカイブ
 import { computed, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
-import BackLink from '../../components/BackLink.vue'
 import Icon from '../../components/Icon.vue'
 import Rarity from '../../components/Rarity.vue'
 import FilePicker from '../../components/account/FilePicker.vue'
@@ -31,7 +31,7 @@ watch(() => props.tid, async () => {
   t.value = null; page.value = null; loadErr.value = null; picking.value = false
   try {
     const found = (await api.listTargets(props.pid)).find((x) => x.id === props.tid)
-    if (!found) throw Object.assign(new Error('メンバーが見つかりません'), { status: 404 })
+    if (!found) throw Object.assign(new Error('参加者が見つかりません'), { status: 404 })
     t.value = found; newName.value = found.name
     await loadPage()
   } catch (e) { loadErr.value = e }
@@ -41,12 +41,12 @@ const shareUrl = computed(() => t.value?.share_url ?? t.value?.dl_url ?? null)
 async function copy() { toast(shareUrl.value && (await copyText(shareUrl.value)) ? '受け取りリンクをコピーしました' : 'コピーできませんでした') }
 async function rename() {
   error.value = ''
-  try { t.value = await api.renameTarget(props.pid, props.tid, newName.value); toast('名前を変えました') } catch (e) { error.value = errText(e, '変えられませんでした') }
+  try { t.value = await api.renameTarget(props.pid, props.tid, newName.value); toast('名前を変更しました') } catch (e) { error.value = errText(e, '変更できませんでした') }
 }
 async function rotate() {
-  if (!confirm('リンクを作り直します。前のリンクは使えなくなります')) return
+  if (!confirm('リンクを再発行します。前のリンクは使えなくなります')) return
   error.value = ''
-  try { t.value = await api.rotateToken(props.pid, props.tid); await loadPage(); toast('新しいリンクを作りました', { label: 'コピー', run: () => void copy() }) } catch (e) { error.value = errText(e, '作り直せませんでした') }
+  try { t.value = await api.rotateToken(props.pid, props.tid); await loadPage(); toast('新しいリンクを発行しました', { label: 'コピー', run: () => void copy() }) } catch (e) { toast(errText(e, '再発行できませんでした')) }
 }
 async function archive() {
   if (!t.value || !confirm(`「${t.value.name}」をアーカイブします。受け取りリンクは使えなくなります`)) return
@@ -88,93 +88,92 @@ const won = computed(() => {
 
 <template>
   <main id="main" class="page" tabindex="-1">
-    <header class="bar">
-      <BackLink :to="back" label="メンバー一覧へ" />
-      <h1>{{ t?.name ?? 'メンバー' }}</h1>
+    <header class="ph">
+      <div class="ph-t">
+        <RouterLink class="linkish pe-up" :to="back"><Icon name="back" size="sm" />参加者</RouterLink>
+        <h1>{{ t ? `${t.name} さん` : '参加者' }}</h1>
+        <p class="ph-lead small">このイベントでの景品と受け取りリンクです。</p>
+      </div>
+      <div v-if="t?.listener_id" class="ph-acts"><RouterLink class="btn" :to="`/listeners/${t.listener_id}`"><Icon name="users" size="sm" />すべてのイベントの記録</RouterLink></div>
     </header>
 
     <LoadError v-if="loadErr" :error="loadErr" />
-    <div v-else-if="!t" class="stack" aria-busy="true" aria-label="読み込み中"><span class="sk a" /><span class="sk b" /></div>
+    <div v-else-if="!t" class="pe-stack" aria-busy="true" aria-label="読み込み中"><span class="pe-sk pe-sk-a" /><span class="pe-sk pe-sk-b" /></div>
 
-    <div v-else class="stack">
-      <div class="linkrow">
-        <p class="small muted url">{{ shareUrl }}</p>
-        <div class="grid2">
-          <button class="btn primary" type="button" @click="copy"><Icon name="copy" size="sm" />リンクをコピー</button>
-          <a class="btn" :href="shareUrl ?? undefined" target="_blank" rel="noopener"><Icon name="external" size="sm" />開く</a>
-        </div>
-      </div>
-      <dl class="stats">
-        <div><dt class="small muted">景品</dt><dd class="num">{{ num(t.prize_count) }}</dd></div>
-        <div><dt class="small muted">使った pt</dt><dd class="num">{{ num(t.total_pt_spent) }}</dd></div>
-      </dl>
-      <RouterLink v-if="t.listener_id" class="btn quiet start" :to="`/listeners/${t.listener_id}`"><Icon name="users" size="sm" />この人の全部のプロジェクト</RouterLink>
+    <div v-else class="pe-stack">
+      <section class="pe-stats two" aria-label="数字の要約、このイベント">
+        <div class="card pe-stat"><span class="pe-stat-l">受け取る景品</span><span class="pe-stat-n">{{ num(t.prize_count) }}<small>件</small></span></div>
+        <div class="card pe-stat"><span class="pe-stat-l">使った pt</span><span class="pe-stat-n">{{ num(t.total_pt_spent) }}<small>pt</small></span></div>
+      </section>
 
-      <details class="fold manage">
-        <summary>管理</summary>
-        <div class="body">
-          <form class="row end" novalidate @submit.prevent="rename">
-            <label class="field grow">名前<input v-model="newName" maxlength="40" autocomplete="off" :aria-invalid="!!error" aria-describedby="tg-err" /></label>
-            <button class="btn" type="submit" :disabled="!newName.trim() || newName.trim() === t.name">変える</button>
-          </form>
-          <p id="tg-err" class="err" role="alert"><template v-if="error"><Icon name="alert" size="sm" />{{ error }}</template></p>
-          <button class="btn quiet start" type="button" @click="rotate"><Icon name="refresh" size="sm" />リンクを作り直す</button>
-          <button class="btn quiet danger start" type="button" @click="archive"><Icon name="archive" size="sm" />アーカイブ</button>
-        </div>
-      </details>
-
-
-      <section class="section" aria-labelledby="cm-h">
-        <h2 id="cm-h">個別の景品</h2>
-        <ul v-if="common.length" class="list">
-          <li v-for="c in common" :key="c.id" class="item">
-            <Icon :name="c.text != null ? 'text' : fileIcon({ file_type: 'file', mime_type: c.mime_type })" class="muted" />
-            <span class="grow"><span class="title">{{ c.original_name }}</span>
-              <span class="sub"><a v-if="isUrl(c.text)" :href="c.text!" target="_blank" rel="noopener">{{ c.text }}</a><template v-else>{{ c.text ?? fmtBytes(c.file_size) }}</template></span></span>
-            <button class="btn icon quiet" type="button" :aria-label="`${c.original_name} を外す`" @click="removeCommon(c.id, c.original_name)"><Icon name="x" /></button>
-          </li>
-        </ul>
-        <button class="btn" type="button" :aria-expanded="picking" aria-controls="cm-pick" @click="picking = !picking"><Icon name="plus" size="sm" />個別に景品を追加</button>
-        <div v-if="picking" id="cm-pick" class="pick">
-          <FilePicker :pid="pid" label="個別に追加する景品" multiple :exclude="common.map((c) => c.id)" @pick="addCommon" @pick-many="addCommonMany" />
+      <section class="card" aria-labelledby="lk-h">
+        <div class="card-h"><h2 id="lk-h">受け取りリンク</h2><span class="pe-tag ok">使える</span></div>
+        <div class="card-b pe-stack-md">
+          <p class="small pe-url">{{ shareUrl }}</p>
+          <div class="pe-act">
+            <button class="btn primary" type="button" @click="copy"><Icon name="link" size="sm" />リンクをコピー</button>
+            <a class="btn" :href="shareUrl ?? undefined" target="_blank" rel="noopener"><Icon name="eye" size="sm" />参加者向けの表示を確認</a>
+            <button class="btn" type="button" @click="rotate"><Icon name="refresh" size="sm" />新しいリンクを発行</button>
+          </div>
+          <p class="hint">間違った人に送った場合は、新しいリンクを発行します。前のリンクは使えなくなり、当たった景品は新しいリンクで受け取れます。</p>
         </div>
       </section>
 
-      <section class="section" aria-labelledby="won-h">
-        <h2 id="won-h">獲得した景品</h2>
-        <ul v-if="page == null" class="list" aria-hidden="true"><li v-for="i in 3" :key="i" class="item"><span class="sk l" /></li></ul>
-        <div v-else-if="!won.length" class="empty"><Icon name="inbox" /><p>まだありません</p></div>
-        <section v-for="g in won" :key="g.set" class="group" :aria-label="g.set">
-          <h3 class="h3">{{ g.set }}</h3>
-          <ul class="list">
-            <li v-for="it in g.items" :key="it.key" class="item">
-              <span class="rar"><Rarity :name="it.tag" :color="it.tag ? colors[it.tag] : null" /></span>
-              <span class="grow"><span class="title">{{ it.name }}</span>
-                <span class="sub"><a v-if="isUrl(it.text)" :href="it.text!" target="_blank" rel="noopener">{{ it.text }}</a><template v-else>{{ it.text ?? it.sub }}</template></span></span>
+      <section class="card" aria-labelledby="won-h" :aria-busy="page == null">
+        <div class="card-h"><h2 id="won-h">当たった景品</h2><span v-if="page" class="pe-count">{{ num(won.reduce((a, g) => a + g.items.length, 0)) }} 件</span></div>
+        <ul v-if="page == null" class="pe-rows" aria-hidden="true"><li v-for="i in 3" :key="i"><span class="pe-sk pe-w60" /></li></ul>
+        <div v-else-if="!won.length" class="pe-empty"><Icon name="gift" /><p class="small muted">まだ当たった景品はありません。</p></div>
+        <ul v-else class="pe-rows">
+          <template v-for="g in won" :key="g.set">
+            <li class="pe-grp"><span class="grow">{{ g.set }}</span><span class="small muted num">{{ num(g.items.length) }} 件</span></li>
+            <li v-for="it in g.items" :key="it.key">
+              <Rarity box :name="it.tag" :color="it.tag ? colors[it.tag] : null" />
+              <span class="pe-main"><span class="pe-title">{{ it.name }}</span>
+                <span class="pe-sub"><a v-if="isUrl(it.text)" :href="it.text!" target="_blank" rel="noopener">{{ it.text }}</a><template v-else>{{ it.text ?? it.sub }}</template></span></span>
             </li>
-          </ul>
-        </section>
+          </template>
+        </ul>
+      </section>
+
+      <section class="card" aria-labelledby="cm-h">
+        <div class="card-h"><h2 id="cm-h">個別の景品</h2><span class="pe-count">{{ num(common.length) }} 件</span></div>
+        <ul v-if="common.length" class="pe-rows">
+          <li v-for="c in common" :key="c.id">
+            <Icon :name="c.text != null ? 'text' : fileIcon({ file_type: 'file', mime_type: c.mime_type })" class="muted" />
+            <span class="pe-main"><span class="pe-title">{{ c.original_name }}</span>
+              <span class="pe-sub"><a v-if="isUrl(c.text)" :href="c.text!" target="_blank" rel="noopener">{{ c.text }}</a><template v-else>{{ c.text ?? fmtBytes(c.file_size) }}</template></span></span>
+            <button class="btn icon quiet" type="button" :aria-label="`${c.original_name} を外す`" @click="removeCommon(c.id, c.original_name)"><Icon name="x" /></button>
+          </li>
+        </ul>
+        <div class="card-b pe-stack-md">
+          <div class="pe-act">
+            <p class="grow small muted">抽選とは別に、この人だけに渡す景品です。受け取りページに並びます。</p>
+            <button class="btn" type="button" :aria-expanded="picking" aria-controls="cm-pick" @click="picking = !picking"><Icon name="plus" size="sm" />個別に景品を追加</button>
+          </div>
+          <div v-if="picking" id="cm-pick" class="pe-pickbox">
+            <FilePicker :pid="pid" label="個別に追加する景品" multiple :exclude="common.map((c) => c.id)" @pick="addCommon" @pick-many="addCommonMany" />
+          </div>
+        </div>
+      </section>
+
+      <details class="card pe-fold">
+        <summary class="card-h"><h2>名前の変更</h2><Icon name="chevron" size="sm" class="pe-chev" /></summary>
+        <div class="card-b pe-stack-md">
+          <form class="pe-addrow" novalidate @submit.prevent="rename">
+            <label class="field grow">名前<input v-model="newName" maxlength="40" autocomplete="off" :aria-invalid="!!error" aria-describedby="tg-err" /></label>
+            <button class="btn" type="submit" :disabled="!newName.trim() || newName.trim() === t.name">変更</button>
+          </form>
+          <p id="tg-err" class="err" role="alert"><template v-if="error"><Icon name="alert" size="sm" />{{ error }}</template></p>
+        </div>
+      </details>
+
+      <section class="card" aria-labelledby="mx-h">
+        <div class="card-h"><h2 id="mx-h">参加者をアーカイブ</h2></div>
+        <div class="card-b pe-act">
+          <p class="grow small muted">このイベントの参加者から外します。受け取りリンクは使えなくなります。</p>
+          <button class="btn danger" type="button" @click="archive"><Icon name="archive" size="sm" />{{ t.name }} さんをアーカイブ</button>
+        </div>
       </section>
     </div>
   </main>
 </template>
-
-<style scoped>
-.sk.a { display: block; height: 100px; }
-.sk.b { display: block; height: 240px; }
-.sk.l { display: block; height: 16px; width: 60%; }
-.linkrow { display: grid; gap: var(--space-2); }
-.url { overflow-wrap: anywhere; }
-.stats { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-2); margin: 0; }
-.stats > div { padding: var(--space-3) var(--space-4); background: var(--color-card); border: 1px solid var(--color-border); border-radius: var(--radius-lg); }
-.stats dd { margin: 0; font-size: var(--text-xl); font-weight: 700; }
-.manage { border-radius: var(--radius-lg); }
-.end { align-items: flex-end; }
-.start { justify-self: start; }
-.pick { padding: var(--space-3); background: var(--color-muted); border-radius: var(--radius-lg); }
-.group { display: grid; gap: var(--space-2); }
-.group + .group { margin-top: var(--space-2); }
-.h3 { margin: 0; padding: 0 var(--space-1); font-size: var(--text-sm); font-weight: 600; color: var(--color-foreground); }
-.rar { width: 56px; flex: none; }
-.sub a { overflow-wrap: anywhere; }
-</style>

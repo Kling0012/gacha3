@@ -1,4 +1,4 @@
-"""「人」の層（D1）。名前の重複は配信者（プロジェクトの持ち主）の中で止める。名前で勝手にまとめない。"""
+"""「人」の層（D1）。名前の重複は配信者（イベントの持ち主）の中で止める。名前で勝手にまとめない。"""
 from datetime import datetime, timezone
 from typing import Optional
 
@@ -15,7 +15,7 @@ from app.services.names import name_key
 async def project_owner_id(db: AsyncSession, project_id: int) -> int:
     owner = await db.scalar(select(Project.created_by).where(Project.id == project_id))
     if owner is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="プロジェクトが見つかりません")
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="イベントが見つかりません")
     return owner
 
 
@@ -71,7 +71,7 @@ async def rename_listener(db: AsyncSession, lis: Listener, name: str) -> Listene
 
 async def merge_listeners(db: AsyncSession, keep: Listener, other: Listener) -> Listener:
     """配信者が選んだときだけ: other の参加の記録を keep に寄せ、other はアーカイブ（消さない）。
-    各プロジェクトの記録・受け取りリンクはそのまま。送り先はサーバーごとに、keep に無ければ other の物を引き継ぐ。"""
+    各イベントの記録・受け取りリンクはそのまま。送り先はサーバーごとに、keep に無ければ other の物を引き継ぐ。"""
     if keep.id == other.id or keep.owner_id != other.owner_id:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="同じ配信者の別の人を選んでください")
     await db.execute(update(Target).where(Target.listener_id == other.id).values(listener_id=keep.id))
@@ -83,7 +83,7 @@ async def merge_listeners(db: AsyncSession, keep: Listener, other: Listener) -> 
 
 
 async def join_project(db: AsyncSession, project_id: int, lis: Listener) -> Target:
-    """その人がこのプロジェクトに初めて出るとき、参加の記録を作る（人は作らない）。既にあればそれを返す。"""
+    """その人がこのイベントに初めて出るとき、参加の記録を作る（人は作らない）。既にあればそれを返す。"""
     t = await db.scalar(select(Target).where(Target.project_id == project_id, Target.listener_id == lis.id, Target.is_archived.is_(False)))
     if t is not None:
         return t

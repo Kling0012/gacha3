@@ -154,7 +154,7 @@ async def test_other_project_and_resend(client, db_session, test_user_token, tes
     from app.models.target import Target
     t = await db_session.get(Target, tid)
     lis = await db_session.get(Listener, t.listener_id)
-    # 送り先はメンバー × サーバー、送るサーバーはプロジェクトが選ぶ（2026-11-23 案 A）
+    # 送り先はメンバー × サーバー、送るサーバーはイベントが選ぶ（2026-11-23 案 A）
     from app.models.discord_guild import DiscordGuild, ListenerDiscordChannel
     from app.models.project import Project
     db_session.add(DiscordGuild(owner_id=lis.owner_id, guild_id="9"))
@@ -174,7 +174,7 @@ async def test_other_project_and_resend(client, db_session, test_user_token, tes
 
 
 async def test_delete_set_and_project_after_edits(client, db_session, test_user_token, test_project, test_target):
-    """直した記録（gacha_draw_logs）があってもガチャ・プロジェクトを消せる（外部キーで止まらない）。"""
+    """直した記録（gacha_draw_logs）があってもガチャ・イベントを消せる（外部キーで止まらない）。"""
     h = {"Authorization": f"Bearer {test_user_token}"}
     pid, tid = test_project.id, test_target.id
     sid, base, ids = await _setup(client, h, pid)
