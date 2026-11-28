@@ -98,7 +98,7 @@ class Referral(Base):
     inviter_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
     invitee_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, unique=True)
     code_id = Column(Integer, ForeignKey("referral_codes.id", ondelete="SET NULL"), nullable=True)
-    status = Column(String(20), nullable=False, default="pending")  # pending | granted | inviter_capped
+    status = Column(String(20), nullable=False, default="pending")  # pending | granted | blocked（招待した側の上限は無い、q-inviter-cap=B）
     created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
     granted_at = Column(DateTime(timezone=True), nullable=True)
 

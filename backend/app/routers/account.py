@@ -130,6 +130,9 @@ class TicketUse(BaseModel):
 async def use_ticket(data: TicketUse, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
     require_billing()
     r = await referrals.use_ticket(db, user, data.id)
+    if r.get("reason") == "extend_failed":
+        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY,
+                            detail="次回の請求日を変更できませんでした。チケットは使用していません。しばらく待ってから再度お試しください")
     if not r["used"]:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="使用できるチケットがありません")
     return r

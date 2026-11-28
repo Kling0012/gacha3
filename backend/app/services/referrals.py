@@ -169,7 +169,10 @@ async def use_ticket(db: AsyncSession, user: User, ticket_id: Optional[int] = No
     days = settings.INVITE_TICKET_DAYS
     now = _now()
     ents = await active_entitlements(db, user.id, now)
-    if any(e.tier == 500 and e.source == "subscription" for e in ents) and await billing_hooks.extend_subscription(db, user, days):
+    if any(e.tier == 500 and e.source == "subscription" for e in ents):
+        # 500 のサブスク中は次の請求日を後ろへ。延ばせなかった時は使わずに残す（権利の行で重ねると 2 週間が無駄になる）
+        if not await billing_hooks.extend_subscription(db, user, days):
+            return {"used": False, "reason": "extend_failed"}
         t.used_at = now
         await db.commit()
         return {"used": True, "mode": "extend_subscription"}
