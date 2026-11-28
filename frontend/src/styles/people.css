@@ -113,3 +113,12 @@
 .pe-fold[open] > summary .pe-chev { transform: rotate(-90deg); }
 .pe-sk-a { height: 120px; border-radius: var(--radius-lg); }
 .pe-sk-b { height: 320px; border-radius: var(--radius-lg); }
+
+/* イベントの中の参加者（TargetsTab.vue）: 追加の欄と並べ替え */
+.pe-addrow { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--space-2); }
+.pe-addrow > .grow { flex: 1 1 240px; min-width: 0; }
+.field.pe-sort { flex: 0 1 220px; }
+.pe-tbfit { flex: 0 1 auto; max-width: 100%; min-width: 0; margin: 0; padding: 0; border: 0; }
+.pe-tbfit > legend { padding: 0; margin-bottom: var(--space-1); font-size: var(--text-sm); font-weight: 600; }
+.pe-stats.two { --pe-cols: 2; }
+.pe-pickbox { padding: var(--space-3); border-radius: var(--radius-lg); background: var(--color-muted); }
