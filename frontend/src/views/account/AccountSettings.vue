@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// 設定のアカウントのタブ（/settings/account、2026-11-25）: ユーザー名の変更とメールアドレス。
+// 設定のアカウント（/settings/account、docs/design/mock の viewAcct）: ユーザー名の変更とメールアドレス。
 // ユーザー名は作成の時の欄と同じで、受け取りページなどの配信者名にも使われる。空白は打ったまま残す。
 import { computed, ref, watch } from 'vue'
 import Icon from '../../components/Icon.vue'
@@ -44,15 +44,9 @@ async function save() {
         </section>
         <section class="card" aria-labelledby="h-mail">
           <div class="card-h"><h2 id="h-mail">メールアドレス</h2></div>
-          <p class="card-b row mail"><Icon name="mail" size="sm" class="lead-i" /><span class="grow">{{ user.email }}</span></p>
+          <p class="card-b row"><span class="ac-kind" aria-hidden="true"><Icon name="mail" size="sm" /></span><span class="grow ac-link">{{ user.email }}</span></p>
         </section>
       </div>
     </SettingsTabs>
   </main>
 </template>
-
-<style scoped>
-.mail { overflow-wrap: anywhere; }
-.lead-i { color: var(--color-muted-foreground); }
-.field input { max-width: 480px; }
-</style>

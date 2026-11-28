@@ -38,8 +38,10 @@ test('設定のページは左のメニュー（.acct-grid・.acct-nav）の中�
   const nav = readFileSync(new URL('../src/components/SettingsTabs.vue', import.meta.url), 'utf8')
   assert.match(nav, /<div class="acct-grid">\s*<nav class="card acct-nav" aria-label="アカウントの設定">/)
   assert.match(nav, /<div class="acct-main"><slot \/><\/div>/)
-  for (const f of ['AccountSettings', 'Security']) {
-    const v = readFileSync(new URL(`../src/views/account/${f}.vue`, import.meta.url), 'utf8')
+  for (const f of ['account/AccountSettings', 'account/Security', 'account/Plan', 'account/Invite', 'account/Design', 'account/DiscordSettings', 'admin/SiteAdmin', 'admin/AdminInvites', 'admin/AdminDiscord']) {
+    const v = readFileSync(new URL(`../src/views/${f}.vue`, import.meta.url), 'utf8')
     assert.match(v, /<SettingsTabs>\s*<header class="ph">/, f)
   }
+  // Discord の招待から戻る所も左のメニューの中（見出しの代わりに待ちのカード）
+  assert.match(readFileSync(new URL('../src/views/account/DiscordCallback.vue', import.meta.url), 'utf8'), /<SettingsTabs>\s*<div class="card empty/)
 })
