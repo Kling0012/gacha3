@@ -9,7 +9,7 @@ import { visibleChannels } from '../../domain/discordVisible.ts'
 
 // compact: 1 行に畳む（回す画面、D16）。開くと今と同じ 3 択
 // サーバーが 2 つ以上あれば、先にどのサーバーかを選ぶ（2026-11-22）。1 つなら今まで通り何も増えない
-// currentGuild: 最初に選んでおくサーバー（プロジェクトが送るサーバー・一覧で選んだサーバー）。lockGuild: サーバーを選ばせない
+// currentGuild: 最初に選んでおくサーバー（イベントが送るサーバー・一覧で選んだサーバー）。lockGuild: サーバーを選ばせない
 const props = defineProps<{ canCreate: boolean; name: string; current?: string | null; currentGuild?: string | null; lockGuild?: boolean; compact?: boolean }>()
 const model = defineModel<DiscordForTarget | null>({ default: null })
 const uid = `dp${Math.random().toString(36).slice(2, 8)}`

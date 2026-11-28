@@ -3,7 +3,7 @@
 // 並び: 最初の画面 → できること → 困りごと → 主な機能 → すぐに試せる → 料金 → 締め。節の高さは中身に合わせ、1 節が 1 画面に収まる。白と灰の帯を交互に。
 // 流れは ホーム → 使い方ガイド → お試し・ログイン（利用者 17:03）。だから主なボタンは使い方ガイドへ。
 // 料金は BILLING_ENABLED の設置（GET /api/features の billing）だけ 3 つのプランを出す。それ以外は今と同じ「すべて無料」。
-// ログイン済みの人はルートの振り分けでプロジェクト一覧へ移る（router.ts）。ここに来るのは未ログインか、開いたままログインした時
+// ログイン済みの人はルートの振り分けでイベント一覧へ移る（router.ts）。ここに来るのは未ログインか、開いたままログインした時
 import HomeImg from '../components/home/HomeImg.vue'
 import Shot from '../components/home/Shot.vue'
 import Icon from '../components/Icon.vue'
@@ -162,7 +162,7 @@ const altLocal = '登録なしで使う画面 闇・デジタル・リアグ・�
     <footer class="foot small">
       <RouterLink to="/guide">使い方ガイド</RouterLink>
       <template v-if="!isSite">
-        <RouterLink to="/projects">公開中のプロジェクト</RouterLink>
+        <RouterLink to="/projects">公開中のイベント</RouterLink>
         <RouterLink to="/terms">利用規約</RouterLink>
         <RouterLink to="/privacy">プライバシーポリシー</RouterLink>
       </template>

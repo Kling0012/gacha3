@@ -24,9 +24,9 @@ class DiscordForTarget(BaseModel):
 class TargetCreate(BaseModel):
     """Schema for creating a target."""
     name: str = Field(..., min_length=1, max_length=255, description="対象者名")
-    # Bot をつないだプロジェクトだけ: 送り先の Discord チャンネル（#114）。無ければ付けない
+    # Bot をつないだイベントだけ: 送り先の Discord チャンネル（#114）。無ければ付けない
     discord: Optional[DiscordForTarget] = None
-    # 既にいる人（D1）をこのプロジェクトに参加させるとき。無ければ新しい人を作る
+    # 既にいる人（D1）をこのイベントに参加させるとき。無ければ新しい人を作る
     listener_id: Optional[int] = None
 
 

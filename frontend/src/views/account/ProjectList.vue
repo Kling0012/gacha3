@@ -80,7 +80,7 @@ async function create() {
     router.push(`/p/${p.id}`)
   } catch (e) { error.value = errText(e, '作成できませんでした') } finally { busy.value = false }
 }
-// 書き出したファイルを新しいプロジェクトとして取り込む（参加者・記録は入っていて、選んだときだけ）
+// 書き出したファイルを新しいイベントとして取り込む（参加者・記録は入っていて、選んだときだけ）
 const doc = ref<ProjectDoc | null>(null)
 const docName = ref('')
 const imPeople = ref(false)
@@ -119,8 +119,8 @@ async function importLocal() {
 <template>
   <main id="main" class="page has-nav" tabindex="-1">
     <header class="bar">
-      <h1>プロジェクト</h1>
-      <div v-if="all" class="acts"><button class="btn primary" type="button" @click="openCreate"><Icon name="plus" size="sm" />プロジェクトを作成</button></div>
+      <h1>イベント</h1>
+      <div v-if="all" class="acts"><button class="btn primary" type="button" @click="openCreate"><Icon name="plus" size="sm" />イベントを作成</button></div>
       <AccountMenu />
     </header>
 
@@ -128,7 +128,7 @@ async function importLocal() {
 
     <template v-else>
       <form v-if="creating" class="stack create" novalidate @submit.prevent="create">
-        <label class="field">プロジェクト名
+        <label class="field">イベント名
           <input ref="nameEl" v-model="name" maxlength="60" autocomplete="off" enterkeyhint="done" :aria-invalid="!!error" aria-describedby="pj-err" @input="error = ''" />
           <span id="pj-err" class="err" role="alert"><template v-if="error"><Icon name="alert" size="sm" />{{ error }}</template></span>
         </label>
@@ -143,7 +143,7 @@ async function importLocal() {
           <label><input v-model="view" type="radio" name="pv" value="active" />開催中 {{ num(counts.active) }}</label>
           <label><input v-model="view" type="radio" name="pv" value="archived" />アーカイブ {{ num(counts.archived) }}</label>
         </fieldset>
-        <label v-if="all > 5 || pq" class="field q">プロジェクトを検索<input v-model="pq" type="search" autocomplete="off" enterkeyhint="search" /></label>
+        <label v-if="all > 5 || pq" class="field q">イベントを検索<input v-model="pq" type="search" autocomplete="off" enterkeyhint="search" /></label>
         <label class="field">並べ替え
           <select v-model="sort"><option v-for="x in SORTS" :key="x.v" :value="x.v">{{ x.label }}</option></select>
         </label>
@@ -151,7 +151,7 @@ async function importLocal() {
       <ul v-if="projects == null" class="list" aria-busy="true" aria-label="読み込み中">
         <li v-for="i in 2" :key="i" class="item"><span class="grow"><span class="sk l1" /><span class="sk l2" /></span></li>
       </ul>
-      <p v-else-if="all && !projects.length" class="small muted" role="status">{{ pq.trim() ? '該当なし' : view === 'archived' ? 'アーカイブなし' : '開催中のプロジェクトなし' }}</p>
+      <p v-else-if="all && !projects.length" class="small muted" role="status">{{ pq.trim() ? '該当なし' : view === 'archived' ? 'アーカイブなし' : '開催中のイベントなし' }}</p>
       <template v-else-if="projects.length">
         <ul class="list">
           <li v-for="p in projects" :key="p.id" class="prow">
@@ -168,7 +168,7 @@ async function importLocal() {
           <button class="btn" type="button" :disabled="more" @click="load(false)">さらに表示</button>
         </div>
       </template>
-      <div v-else-if="!creating" class="empty"><Icon name="folder" /><p>プロジェクトなし</p><button class="btn primary" type="button" @click="openCreate"><Icon name="plus" size="sm" />プロジェクトを作成</button></div>
+      <div v-else-if="!creating" class="empty"><Icon name="folder" /><p>イベントなし</p><button class="btn primary" type="button" @click="openCreate"><Icon name="plus" size="sm" />イベントを作成</button></div>
 
       <div v-if="projects" class="section">
         <RouterLink v-if="imported" class="btn quiet block" :to="`/p/${imported.id}`"><Icon name="chevron" size="sm" />取り込んだ「{{ imported.name }}」を開く</RouterLink>

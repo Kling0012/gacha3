@@ -14,7 +14,7 @@ async def test_global_invite_settings_unlink(client, test_user_token, test_other
     r = (await client.get("/api/discord", headers=h)).json()
     assert r["enabled"] and r["guild"] is None and r["can_create"] is False
     st = unquote(r["invite_url"].split("state=")[1].split("&")[0])
-    assert "p" not in bot.read_state(st)  # プロジェクトに縛られない招待
+    assert "p" not in bot.read_state(st)  # イベントに縛られない招待
     assert (await client.post("/api/discord/link", json={"code": "good", "state": st}, headers=_h(test_other_user_token))).status_code == 400
     r = (await client.post("/api/discord/link", json={"code": "good", "state": st}, headers=h)).json()
     assert r == {"project_id": None, "guild": {"id": GUILD, "name": "特典サーバー"}}

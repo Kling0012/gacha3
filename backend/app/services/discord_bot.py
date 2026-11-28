@@ -45,7 +45,7 @@ def _sign(raw: bytes) -> str:
 
 
 def make_state(project_id: Optional[int], user_id: int, ttl: int = 1800) -> str:
-    # p は古いプロジェクトの画面からの招待だけ（配信者の画面からは付けない）
+    # p は古いイベントの画面からの招待だけ（配信者の画面からは付けない）
     body = {"u": user_id, "e": int(time.time()) + ttl} | ({"p": project_id} if project_id else {})
     raw = base64.urlsafe_b64encode(json.dumps(body).encode()).decode().rstrip("=")
     return f"{raw}.{_sign(raw.encode())}"
@@ -289,8 +289,8 @@ async def create_personal_channel(guild_id: str, category_ids: list, listener_na
 
 
 async def send_if_set(project_id: int, target_id: int, payload: dict, payload_no_link: Optional[dict] = None) -> None:
-    """回した後（応答の後）: プロジェクトが選んだサーバーに、そのメンバーの送り先があれば送る。結果は送り先に記録。
-    チャンネルは作らない。サーバーを選んでいない・外したプロジェクトは送らない。
+    """回した後（応答の後）: イベントが選んだサーバーに、そのメンバーの送り先があれば送る。結果は送り先に記録。
+    チャンネルは作らない。サーバーを選んでいない・外したイベントは送らない。
     配信者がリンクを付けない設定なら payload_no_link を送る。"""
     from app.database import async_session_maker
     from app.models.project import Project
@@ -317,7 +317,7 @@ async def send_if_set(project_id: int, target_id: int, payload: dict, payload_no
 
 
 async def send_feed(project_id: int, payload: dict) -> None:
-    """回した後（応答の後）: プロジェクトに結果を流すチャンネルがあれば送る。失敗はプロジェクトに記録（抽選は取り消さない）。
+    """回した後（応答の後）: イベントに結果を流すチャンネルがあれば送る。失敗はイベントに記録（抽選は取り消さない）。
     受け取りリンクは付けない（誰でも見るチャンネルに個人の受け取りページを出さない）。そのサーバーを外していたら送らない。"""
     from app.database import async_session_maker
     from app.models.project import Project

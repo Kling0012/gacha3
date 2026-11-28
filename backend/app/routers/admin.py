@@ -184,7 +184,7 @@ async def delete_user(
 ):
     """
     ユーザーとその関連データをすべて削除する。
-    関連データ: プロジェクト（配下のガチャ・ファイル・ターゲット等含む）、招待トークン
+    関連データ: イベント（配下のガチャ・ファイル・ターゲット等含む）、招待トークン
     """
     from app.models.file import File as FileModel
     from app.models.project import Project
@@ -203,14 +203,14 @@ async def delete_user(
             detail="ユーザーが見つかりません"
         )
 
-    # ユーザーが所有するプロジェクトIDを取得
+    # ユーザーが所有するイベントIDを取得
     proj_result = await db.execute(
         select(Project.id).where(Project.created_by == user_id)
     )
     project_ids = [row[0] for row in proj_result.fetchall()]
 
     if project_ids:
-        # プロジェクト配下のガチャセットIDを取得
+        # イベント配下のガチャセットIDを取得
         gs_result = await db.execute(
             select(GachaSet.id).where(GachaSet.project_id.in_(project_ids))
         )
@@ -245,7 +245,7 @@ async def delete_user(
         await db.execute(sa_delete(PrizeTag).where(PrizeTag.project_id.in_(project_ids)))
         await db.execute(sa_delete(Project).where(Project.id.in_(project_ids)))
 
-    # 他ユーザーのプロジェクトにアップロードしたファイルも削除
+    # 他ユーザーのイベントにアップロードしたファイルも削除
     other_files_result = await db.execute(
         select(FileModel).where(FileModel.uploaded_by == user_id)
     )

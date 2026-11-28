@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// 公開プロジェクトのページ（D8・D11）。ログイン不要。今の本番の /projects/:id と同じ物（説明・ガチャ・引いた記録）。
+// 公開イベントのページ（D8・D11）。ログイン不要。今の本番の /projects/:id と同じ物（説明・ガチャ・引いた記録）。
 import { computed, ref, watch } from 'vue'
 import BackLink from '../components/BackLink.vue'
 import Icon from '../components/Icon.vue'
@@ -31,8 +31,8 @@ const range = computed(() => hist.value && hist.value.total ? `${num(hist.value.
 <template>
   <main id="main" class="page" tabindex="-1">
     <header class="bar">
-      <BackLink to="/projects" label="公開中のプロジェクトへ" />
-      <h1>{{ page?.name ?? '公開プロジェクト' }}</h1>
+      <BackLink to="/projects" label="公開中のイベントへ" />
+      <h1>{{ page?.name ?? '公開イベント' }}</h1>
     </header>
     <LoadError v-if="loadErr" :error="loadErr" />
     <div v-else-if="!page" class="stack" aria-busy="true" aria-label="読み込み中"><span class="sk" style="height: 64px" /></div>

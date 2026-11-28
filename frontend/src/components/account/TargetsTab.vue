@@ -27,11 +27,11 @@ const q = ref('')
 const name = ref('')
 const error = ref('')
 const busy = ref(false)
-// Bot をつないだプロジェクトだけ、作るときに送り先を選べる（#114）
+// Bot をつないだイベントだけ、作るときに送り先を選べる（#114）
 const dstate = ref<DiscordState | null>(null)
 const dpick = ref<DiscordForTarget | null>(null)
 const bot = computed(() => !!dstate.value?.enabled && !!dstate.value.guild)
-// このプロジェクトが結果を送るサーバー（2026-11-23 案 A）。送り先を選ぶときの最初のサーバー
+// このイベントが結果を送るサーバー（2026-11-23 案 A）。送り先を選ぶときの最初のサーバー
 const pguild = ref<string | null>(null)
 // 既存のリスナーの行: 結び付け・付け替え・外す（作るときと同じ 3 択）
 const openId = ref<number | null>(null)
@@ -56,7 +56,7 @@ async function saveRow(t: Target) {
   } catch (e) { rowErr.value = errText(e, '変えられませんでした') } finally { rowBusy.value = false }
 }
 
-// 足す欄は共通の名簿（全部のプロジェクトのリスナー）から探す（2026-11-22）
+// 足す欄は共通の名簿（全部のイベントのリスナー）から探す（2026-11-22）
 const people = ref<Person[]>([])
 const projectNames = ref(new Map<number, string>())
 onMounted(async () => {
@@ -86,11 +86,11 @@ const unopened = (t: Target) => {
   return !t.receive_last_opened_at || (!!r && t.receive_last_opened_at < r)
 }
 
-// 名簿の人: もう参加者／ほかのプロジェクトだけ。打った名前で全員から探す
+// 名簿の人: もう参加者／ほかのイベントだけ。打った名前で全員から探す
 const here = computed(() => new Set(active.value.map((t) => t.listener_id).filter((x) => x != null)))
 const hits = computed(() => (nameKey(name.value) ? searchNames(people.value, name.value).slice(0, 8) : []))
 const exactPerson = computed(() => sameName(people.value, name.value))
-const where = (p: Person) => (here.value.has(p.id) ? '参加者' : p.project_ids.map((x) => projectNames.value.get(x)).filter(Boolean).join('・') || 'ほかのプロジェクト')
+const where = (p: Person) => (here.value.has(p.id) ? '参加者' : p.project_ids.map((x) => projectNames.value.get(x)).filter(Boolean).join('・') || 'ほかのイベント')
 function showHere(p: Person) { q.value = p.name; name.value = ''; toast(`${p.name} はもう参加者です`) }
 
 async function join(p: Person) {

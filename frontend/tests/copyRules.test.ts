@@ -42,7 +42,7 @@ test('見出しの帯の形はそろえる: プロジェクト名は .sub、主�
   assert.match(tpl('views/project/ProjectSection.vue'), /id="bar-acts" class="acts"/)
   // ガチャの作成は見出しの帯の右（表の下の全幅の枠ボタンにしない）
   assert.match(tpl('components/account/SetsTab.vue'), /<Teleport[^>]*to="#bar-acts"[\s\S]*?ガチャを作成/)
-  assert.match(tpl('views/account/ProjectList.vue'), /class="acts"[\s\S]*?プロジェクトを作成/)
+  assert.match(tpl('views/account/ProjectList.vue'), /class="acts"[\s\S]*?イベントを作成/)
   assert.match(tpl('views/project/Dashboard.vue'), /class="acts"[\s\S]*?ガチャを回す/)
 })
 

@@ -1,8 +1,8 @@
 <script setup lang="ts">
 // 配信者のメニュー（設計案 6 章「ページは減らさない」）。左に縦のリストで、2 つの場面で同じ形（2026-11-22 利用者）:
-// - プロジェクトの中（pid あり）: そのプロジェクトのページだけ。上に「プロジェクト一覧」へ戻る行と、プロジェクトの切り替え。
-// - プロジェクトに入る前（pid なし）: プロジェクト一覧・リスナー・景品ファイル・Discord。
-// PC（1024px 以上）は左の縦のメニュー、スマホは下のタブ（プロジェクトの中は 3 つ＋「その他」、入る前は 4 つ）。
+// - イベントの中（pid あり）: そのイベントのページだけ。上に「イベント一覧」へ戻る行と、イベントの切り替え。
+// - イベントに入る前（pid なし）: イベント一覧・リスナー・景品ファイル・Discord。
+// PC（1024px 以上）は左の縦のメニュー、スマホは下のタブ（イベントの中は 3 つ＋「その他」、入る前は 4 つ）。
 import { computed, nextTick, ref, watch } from 'vue'
 import { useSheet } from '../composables/sheet.ts'
 import { useRoute, useRouter } from 'vue-router'
@@ -31,12 +31,12 @@ const items = computed<NavItem[]>(() => {
     { to: `${b}/run`, label: 'ガチャ実行', icon: 'play', match: (p: string) => p === `${b}/run` || p.endsWith('/run') },
     { to: `${b}/targets`, label: '参加者', icon: 'users', match: (p: string) => p === `${b}/targets` || p.startsWith(`${b}/t/`) },
     { to: `${b}/history`, label: '履歴', icon: 'history', match: (p: string) => p === `${b}/history` },
-    { to: `${b}/settings`, label: 'プロジェクトの設定', icon: 'settings', match: (p: string) => p === `${b}/settings` },
+    { to: `${b}/settings`, label: 'イベントの設定', icon: 'settings', match: (p: string) => p === `${b}/settings` },
   ]
 })
 const inProject = computed(() => props.pid != null)
 const cur = (i: { match: (p: string) => boolean }) => (i.match(route.path) ? 'page' : undefined)
-const short: Record<string, string> = { 'ガチャ実行': '回す', 'ダッシュボード': 'ホーム', 'プロジェクト一覧': 'プロジェクト' }
+const short: Record<string, string> = { 'ガチャ実行': '回す', 'ダッシュボード': 'ホーム', 'イベント一覧': 'イベント' }
 const tabItems = computed(() => (inProject.value ? [items.value[0], items.value[2], items.value[3]] : items.value.slice(0, 4)))
 const moreOn = computed(() => !tabItems.value.some((i) => i.match(route.path)))
 
@@ -52,11 +52,11 @@ function switchProject(e: Event) {
 </script>
 
 <template>
-  <nav class="side" :aria-label="inProject ? 'プロジェクトのメニュー' : 'メニュー'">
+  <nav class="side" :aria-label="inProject ? 'イベントのメニュー' : 'メニュー'">
     <RouterLink v-slot="{ href, navigate }" to="/p" custom><a class="brand" :href="href" @click="navigate">ガチャボックス</a></RouterLink>
     <template v-if="inProject">
-      <RouterLink class="si to-list" to="/p"><Icon name="back" size="sm" />プロジェクト一覧</RouterLink>
-      <label class="sr-only" for="pj-switch">プロジェクト</label>
+      <RouterLink class="si to-list" to="/p"><Icon name="back" size="sm" />イベント一覧</RouterLink>
+      <label class="sr-only" for="pj-switch">イベント</label>
       <select id="pj-switch" class="pj" :value="String(pid)" @change="switchProject">
         <optgroup v-if="groups.pinned.length" label="ピン留め"><option v-for="p in groups.pinned" :key="p.id" :value="String(p.id)">{{ p.name }}</option></optgroup>
         <optgroup v-if="groups.recent.length" label="最近使った"><option v-for="p in groups.recent" :key="p.id" :value="String(p.id)">{{ p.name }}</option></optgroup>
@@ -77,14 +77,14 @@ function switchProject(e: Event) {
     <AccountMenu wide />
   </nav>
 
-  <nav v-if="tabs" class="tabbar four" :aria-label="inProject ? 'プロジェクトのメニュー' : 'メニュー'">
+  <nav v-if="tabs" class="tabbar four" :aria-label="inProject ? 'イベントのメニュー' : 'メニュー'">
     <RouterLink v-for="i in tabItems" :key="i.to" :to="i.to" :aria-current="cur(i)"><Icon :name="i.icon" size="lg" /><span>{{ short[i.label] ?? i.label }}</span></RouterLink>
     <button v-if="inProject" type="button" :aria-current="moreOn ? 'page' : undefined" aria-haspopup="dialog" @click="openMore"><Icon name="menu" size="lg" /><span>その他</span></button>
   </nav>
 
   <dialog v-if="inProject" ref="sheet" class="sheet" aria-labelledby="more-h" @cancel="more.onCancel">
     <div class="sheet-grab" v-on="more.grab"><span class="sheet-grip" aria-hidden="true" /><div class="sheet-head"><h2 id="more-h">{{ name || 'メニュー' }}</h2><button class="btn icon quiet" type="button" aria-label="閉じる" @click="more.close()"><Icon name="x" /></button></div></div>
-    <label class="field">プロジェクト
+    <label class="field">イベント
       <select :value="String(pid)" @change="switchProject">
         <optgroup v-if="groups.pinned.length" label="ピン留め"><option v-for="p in groups.pinned" :key="p.id" :value="String(p.id)">{{ p.name }}</option></optgroup>
         <optgroup v-if="groups.recent.length" label="最近使った"><option v-for="p in groups.recent" :key="p.id" :value="String(p.id)">{{ p.name }}</option></optgroup>
@@ -97,7 +97,7 @@ function switchProject(e: Event) {
       <RouterLink v-for="i in items" :key="i.to" class="item" :to="i.to" :aria-current="cur(i)"><Icon :name="i.icon" /><span class="grow">{{ i.label }}</span><Icon name="chevron" /></RouterLink>
     </div>
     <div class="list">
-      <RouterLink class="item" to="/p"><Icon name="back" /><span class="grow">プロジェクト一覧</span></RouterLink>
+      <RouterLink class="item" to="/p"><Icon name="back" /><span class="grow">イベント一覧</span></RouterLink>
       <RouterLink class="item" to="/guide"><Icon name="book" /><span class="grow">使い方ガイド</span></RouterLink>
     </div>
     <AccountMenu wide />

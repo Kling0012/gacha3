@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// 人の詳細（D1・D2）: 参加したプロジェクト・pt（全部／プロジェクトごと）・受け取りリンク（このプロジェクト／全部）・まとめる・名前・アーカイブ。
+// 人の詳細（D1・D2）: 参加したイベント・pt（全部／イベントごと）・受け取りリンク（このイベント／全部）・まとめる・名前・アーカイブ。
 import { computed, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import BackLink from '../../components/BackLink.vue'
@@ -40,11 +40,11 @@ async function openMerge() {
 }
 const candidates = computed(() => (nameKey(mq.value) ? searchNames(others.value, mq.value) : others.value).slice(0, 30))
 async function merge(o: Person) {
-  if (!p.value || !confirm(`「${o.name}」を「${p.value.name}」にまとめます。参加したプロジェクトと受け取りリンクはそのまま残ります`)) return
+  if (!p.value || !confirm(`「${o.name}」を「${p.value.name}」にまとめます。参加したイベントと受け取りリンクはそのまま残ります`)) return
   try { await api.mergePeople(p.value.id, o.id); merging.value = false; others.value = []; await load(); toast(`${o.name} さんをまとめました`) } catch (e) { toast(errText(e, 'まとめられませんでした')) }
 }
 async function archive() {
-  if (!p.value || !confirm(`「${p.value.name}」をアーカイブします。名前で探しても出なくなります。各プロジェクトの受け取りリンクはそのままです`)) return
+  if (!p.value || !confirm(`「${p.value.name}」をアーカイブします。名前で探しても出なくなります。各イベントの受け取りリンクはそのままです`)) return
   try { await api.archivePerson(p.value.id); toast('アーカイブしました'); router.replace('/listeners') } catch (e) { error.value = errText(e, 'アーカイブできませんでした') }
 }
 async function restore() {
@@ -66,22 +66,22 @@ async function restore() {
       <dl class="stats">
         <div><dt class="small muted">引いた pt</dt><dd class="num">{{ num(p.total_pt_spent) }}</dd></div>
         <div><dt class="small muted">残高</dt><dd class="num">{{ num(p.pt_balance) }}</dd></div>
-        <div><dt class="small muted">プロジェクト</dt><dd class="num">{{ active.length }}</dd></div>
+        <div><dt class="small muted">イベント</dt><dd class="num">{{ active.length }}</dd></div>
       </dl>
 
       <PtLog :lid="p.id" :disabled="p.is_archived" @changed="load" />
 
       <section class="section" aria-labelledby="pj-h">
-        <h2 id="pj-h">参加したプロジェクト</h2>
+        <h2 id="pj-h">参加したイベント</h2>
         <ul v-if="active.length" class="list">
           <li v-for="x in active" :key="x.target_id" class="item">
             <span class="grow"><RouterLink class="title" :to="`/p/${x.project_id}/t/${x.target_id}`">{{ x.project_name }}</RouterLink><span class="sub num">景品 {{ num(x.prize_count) }} · {{ num(x.total_pt_spent) }}pt</span></span>
             <button class="btn quiet" type="button" :aria-label="`${x.project_name} の受け取りリンクをコピー`" @click="copy(x.share_url ?? x.dl_url, '受け取りリンク')"><Icon name="link" size="sm" />コピー</button>
           </li>
         </ul>
-        <p v-else class="small muted">参加しているプロジェクトはありません</p>
+        <p v-else class="small muted">参加しているイベントはありません</p>
         <details v-if="active.length > 1" class="fold">
-          <summary>全部のプロジェクトを 1 本のリンクで</summary>
+          <summary>全部のイベントを 1 本のリンクで</summary>
           <div class="body">
             <p class="small muted url">{{ p.share_url ?? p.dl_url }}</p>
             <button class="btn start" type="button" @click="copy(p.share_url ?? p.dl_url, '全部のリンク')"><Icon name="copy" size="sm" />全部のリンクをコピー</button>
@@ -106,7 +106,7 @@ async function restore() {
             <label class="field">まとめる人を探す<input v-model="mq" type="search" autocomplete="off" /></label>
             <ul v-if="candidates.length" class="list">
               <li v-for="o in candidates" :key="o.id" class="item">
-                <span class="grow"><span class="title">{{ o.name }}</span><span class="sub num">{{ o.project_ids.length }} プロジェクト · {{ num(o.total_pt_spent) }}pt</span></span>
+                <span class="grow"><span class="title">{{ o.name }}</span><span class="sub num">{{ o.project_ids.length }} イベント · {{ num(o.total_pt_spent) }}pt</span></span>
                 <button class="btn quiet" type="button" :aria-label="`${o.name} をまとめる`" @click="merge(o)">まとめる</button>
               </li>
             </ul>

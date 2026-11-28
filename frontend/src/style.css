@@ -129,7 +129,7 @@ svg.i.lg { width: var(--icon-lg); height: var(--icon-lg); }
   border-bottom: 1px solid var(--color-border);
 }
 .bar h1 { flex: 1; min-width: 0; font-size: var(--text-lg); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-/* 見出しの帯の形はどの画面も同じ: 左に戻る・見出し、見出しの下に小さくプロジェクト名、右に主な操作 */
+/* 見出しの帯の形はどの画面も同じ: 左に戻る・見出し、見出しの下に小さくイベント名、右に主な操作 */
 .bar h1 .sub { display: block; font-size: var(--text-xs); font-weight: 400; color: var(--color-muted-foreground); overflow: hidden; text-overflow: ellipsis; }
 .bar .acts { display: flex; flex: none; gap: var(--space-2); align-items: center; }
 .bar .acts .btn { min-height: 40px; }

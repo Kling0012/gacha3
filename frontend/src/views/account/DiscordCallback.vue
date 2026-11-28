@@ -1,6 +1,6 @@
 <script setup lang="ts">
 // Discord で Bot を招待したあと戻ってくる所。code をサーバーで確かめて、設定ページ（/discord）へ。
-// 古いプロジェクトの画面から出した招待も同じページへ（Discord は配信者に 1 つ）。
+// 古いイベントの画面から出した招待も同じページへ（Discord は配信者に 1 つ）。
 import { onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import Icon from '../../components/Icon.vue'
@@ -21,7 +21,7 @@ onMounted(async () => {
   <main id="main" class="page" tabindex="-1">
     <header class="bar"><h1>Discord</h1></header>
     <div class="empty">
-      <template v-if="error"><Icon name="alert" /><p>{{ error }}</p><RouterLink class="btn" to="/p">プロジェクトへ</RouterLink></template>
+      <template v-if="error"><Icon name="alert" /><p>{{ error }}</p><RouterLink class="btn" to="/p">イベントへ</RouterLink></template>
       <p v-else class="muted" aria-live="polite">サーバーを確かめています…</p>
     </div>
   </main>

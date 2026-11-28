@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// 人ごとの受け取りリンク（D2）: その人の全部のプロジェクトの景品を 1 つの一覧に（各プロジェクトのリンクは別に生きている）。
+// 人ごとの受け取りリンク（D2）: その人の全部のイベントの景品を 1 つの一覧に（各イベントのリンクは別に生きている）。
 import { ref, watch } from 'vue'
 import Icon from '../components/Icon.vue'
 import MergedPrizes from '../components/MergedPrizes.vue'
@@ -26,7 +26,7 @@ watch(() => props.token, async (t) => {
       <header class="head">
         <p v-if="data.streamer_name" class="muted small">{{ data.streamer_name }}</p>
         <h1>{{ data.name }} さんの景品</h1>
-        <p class="muted small num">{{ data.links.length }} プロジェクト</p>
+        <p class="muted small num">{{ data.links.length }} イベント</p>
       </header>
       <MergedPrizes v-if="data.links.length" :links="data.links" />
       <div v-else class="empty"><Icon name="inbox" /><p class="muted">まだ景品がありません</p><AdSlot name="empty" :off="data.ads === false" /></div>

@@ -16,7 +16,7 @@ router = APIRouter()
 
 async def _owner(db: AsyncSession, user: User, pid: int) -> None:
     if not await is_project_owner(db, user.id, pid):
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="この操作にはプロジェクトオーナー権限が必要です")
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="この操作にはイベントオーナー権限が必要です")
 
 
 class AdjustBody(BaseModel):

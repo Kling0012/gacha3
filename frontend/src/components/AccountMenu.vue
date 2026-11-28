@@ -43,7 +43,7 @@ async function logout() {
     </button>
     <div v-if="open" :id="menuId" class="acct-menu" role="group" aria-label="アカウント">
       <p class="small muted mail">{{ user.email }}</p>
-      <RouterLink v-if="!viewer" class="mi" to="/p" @click="open = false"><Icon name="box" size="sm" />プロジェクト</RouterLink>
+      <RouterLink v-if="!viewer" class="mi" to="/p" @click="open = false"><Icon name="box" size="sm" />イベント</RouterLink>
       <RouterLink class="mi" to="/me" @click="open = false"><Icon name="gift" size="sm" />受け取った景品</RouterLink>
       <RouterLink class="mi" to="/settings" @click="open = false"><Icon name="settings" size="sm" />設定</RouterLink>
       <RouterLink v-if="features.billing && !viewer" class="mi" to="/design" @click="open = false"><Icon name="image" size="sm" />デザイン</RouterLink>

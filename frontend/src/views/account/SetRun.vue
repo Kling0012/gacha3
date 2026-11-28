@@ -45,7 +45,7 @@ async function loadRecent() {
 // 引き方: 連数を打つ（pt は連数から記録する、2026-11-21）・コンプ
 type Mode = 'count' | 'comp'
 const name = ref('')
-// 選んだ人: このプロジェクトの参加なら target の id（数）、まだ参加していない人なら `l<人の id>`（D1）
+// 選んだ人: このイベントの参加なら target の id（数）、まだ参加していない人なら `l<人の id>`（D1）
 const targetId = ref<number | string | null>(null)
 const people = ref<Person[]>([])
 const projectNames = ref(new Map<number, string>())
@@ -72,7 +72,7 @@ const dpick = ref<DiscordForTarget | null>(null)
 const dnames = ref<string[]>([])
 const dnote = ref('')
 const bot = computed(() => !!dstate.value?.enabled && !!dstate.value.guild)
-const pguild = ref<string | null>(null) // このプロジェクトが結果を送るサーバー（2026-11-23 案 A）
+const pguild = ref<string | null>(null) // このイベントが結果を送るサーバー（2026-11-23 案 A）
 // そのリスナーのこのガチャの全履歴から（サーバーが数える、#122）: 天井の累計・持っている景品・引切の残り
 const prog = ref<GachaProgress | null>(null)
 async function loadProgress() {
@@ -190,12 +190,12 @@ async function draw() {
   if (!t && !joining && newName.value && trial.value) return void testNew()
   if (!t && !joining) { nameError.value = name.value.trim() ? 'メンバーを選ぶか、新しく作ってください' : 'メンバーの名前を入れてください'; return }
   if (!canDraw.value) { error.value = '連数を入れてください'; return }
-  // 試しは記録しないので、まだこのプロジェクトにいない人の参加も作らない
-  if (joining && trial.value) { error.value = `${joining.name} さんはまだこのプロジェクトにいません。試しで引くときは、このプロジェクトの人を選んでください`; return }
+  // 試しは記録しないので、まだこのイベントにいない人の参加も作らない
+  if (joining && trial.value) { error.value = `${joining.name} さんはまだこのイベントにいません。試しで引くときは、このイベントの人を選んでください`; return }
   busy.value = true
   try {
     if (joining) {
-      // その人がこのプロジェクトに初めて出る: 参加の記録だけ作る（人は作らない、D1）
+      // その人がこのイベントに初めて出る: 参加の記録だけ作る（人は作らない、D1）
       t = await api.createTarget(props.pid, joining.name, null, joining.id)
       targets.value = [t, ...targets.value]; targetId.value = t.id
     }
@@ -295,11 +295,11 @@ const draws = computed(() => {
   return [...m.values()].slice(0, 8)
 })
 const time = (iso: string) => new Date(iso).toLocaleTimeString('ja-JP', { hour: '2-digit', minute: '2-digit' })
-// このプロジェクトの人を先に、まだ参加していない人（配信者の他のプロジェクトの人）を後ろに
+// このイベントの人を先に、まだ参加していない人（配信者の他のイベントの人）を後ろに
 const pickItems = computed(() => {
   const here = new Set(targets.value.map((t) => t.listener_id).filter((x) => x != null))
   return [...targets.value.map((t) => ({ id: t.id as number | string, name: t.name })),
-    ...people.value.filter((p) => !here.has(p.id)).map((p) => ({ id: `l${p.id}`, name: p.name, sub: p.project_ids.map((x) => projectNames.value.get(x)).filter(Boolean).join('・') || 'ほかのプロジェクト' }))]
+    ...people.value.filter((p) => !here.has(p.id)).map((p) => ({ id: `l${p.id}`, name: p.name, sub: p.project_ids.map((x) => projectNames.value.get(x)).filter(Boolean).join('・') || 'ほかのイベント' }))]
 })
 const lineHint = computed(() => [remaining.value != null ? `残り ${num(remaining.value)} 回` : '', pities.value.length ? `次の天井まで: ${pities.value.map((p) => `${p.label} あと ${num(p.left)} ${p.unit}`).join('、')}` : ''].filter(Boolean).join(' · '))
 </script>

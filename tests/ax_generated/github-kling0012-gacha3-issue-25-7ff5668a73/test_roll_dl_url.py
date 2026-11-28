@@ -1,4 +1,4 @@
-"""roll 応答の dl_url と、プロジェクト境界・アーカイブ済みの振る舞いを確かめる。"""
+"""roll 応答の dl_url と、イベント境界・アーカイブ済みの振る舞いを確かめる。"""
 
 from httpx import AsyncClient
 from sqlalchemy import func, select

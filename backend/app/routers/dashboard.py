@@ -1,4 +1,4 @@
-"""プロジェクトのダッシュボード（設計案 6 章「ページは減らさない」のダッシュボード）。数だけを返す。"""
+"""イベントのダッシュボード（設計案 6 章「ページは減らさない」のダッシュボード）。数だけを返す。"""
 from datetime import datetime, timedelta, timezone
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Optional
@@ -25,7 +25,7 @@ router = APIRouter()
 async def dashboard(pid: int, tz_offset_min: int = Query(540, ge=-840, le=840), user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
     """tz_offset_min: 「今日」を決める端末の時差（分、既定は日本）。"""
     if not await is_project_owner(db, user.id, pid):
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="この操作にはプロジェクトオーナー権限が必要です")
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="この操作にはイベントオーナー権限が必要です")
     await touch_project_used(db, pid)
     sets = dict((await db.execute(select(GachaSet.status, func.count(GachaSet.id)).where(GachaSet.project_id == pid).group_by(GachaSet.status))).all())
     tz = timezone(timedelta(minutes=tz_offset_min))

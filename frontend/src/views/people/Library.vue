@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// 景品ファイル（配信者全体の景品ライブラリ、2026-11-22）。どのプロジェクトのガチャからでも同じファイルを選べる。
+// 景品ファイル（配信者全体の景品ライブラリ、2026-11-22）。どのイベントのガチャからでも同じファイルを選べる。
 import FilesTab from '../../components/account/FilesTab.vue'
 </script>
 

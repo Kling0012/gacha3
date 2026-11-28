@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// プロジェクトの結果を流す Discord のチャンネル（2026-11-22 A-2）。Bot をつないだ配信者にだけ出す。既定はなし
+// イベントの結果を流す Discord のチャンネル（2026-11-22 A-2）。Bot をつないだ配信者にだけ出す。既定はなし
 import { computed, ref, watch } from 'vue'
 import Icon from '../Icon.vue'
 import { api, type DiscordChannel, type DiscordFeed, type DiscordGuild } from '../../api/index.ts'

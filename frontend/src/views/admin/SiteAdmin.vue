@@ -72,7 +72,7 @@ function savePw(u: AdminUser) {
   void run(() => api.adminSetPassword(u.id, pw.value), 'パスワードを変えました')
 }
 function del(u: AdminUser) {
-  if (!confirm(`${u.email} を消します。プロジェクトと景品も消えます。戻せません。`)) return
+  if (!confirm(`${u.email} を消します。イベントと景品も消えます。戻せません。`)) return
   void run(() => api.adminDeleteUser(u.id), '消しました').then(() => (openId.value = null))
 }
 </script>
@@ -90,7 +90,7 @@ function del(u: AdminUser) {
         <div><dt>ユーザー</dt><dd>{{ num(stats.users.total) }}</dd></div>
         <div><dt>有効</dt><dd>{{ num(stats.users.active) }}</dd></div>
         <div><dt>管理者</dt><dd>{{ num(stats.users.super_admins) }}</dd></div>
-        <div><dt>プロジェクト</dt><dd>{{ num(stats.projects.total) }}</dd></div>
+        <div><dt>イベント</dt><dd>{{ num(stats.projects.total) }}</dd></div>
       </dl>
 
       <section class="section stack" aria-labelledby="u-h">

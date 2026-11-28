@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// プロジェクトの 1 ページ（設計案 6 章: 今の本番の 8 ページを 1 対 1 で持つ）。
+// イベントの 1 ページ（設計案 6 章: 今の本番の 8 ページを 1 対 1 で持つ）。
 import { computed, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import Icon from '../../components/Icon.vue'
@@ -15,7 +15,7 @@ import { errText, num } from '../../components/account/util.ts'
 type Section = 'sets' | 'run' | 'targets' | 'history' | 'settings'
 const props = defineProps<{ pid: number; section: Section }>()
 const router = useRouter()
-const TITLES: Record<Section, string> = { sets: 'ガチャ設定', run: 'ガチャ実行', targets: '参加者', history: '履歴', settings: 'プロジェクトの設定' }
+const TITLES: Record<Section, string> = { sets: 'ガチャ設定', run: 'ガチャ実行', targets: '参加者', history: '履歴', settings: 'イベントの設定' }
 const title = computed(() => TITLES[props.section])
 
 const project = ref<Project | null>(null)
@@ -70,7 +70,7 @@ async function exportFile() {
   } catch (e) { error.value = errText(e, '書き出せませんでした') } finally { busy.value = false }
 }
 
-// ---- プロジェクトの設定
+// ---- イベントの設定
 const newName = ref('')
 const error = ref('')
 const busy = ref(false)
@@ -108,7 +108,7 @@ async function del() {
     <template v-else>
       <SetsTab v-if="section === 'sets'" :key="`s${pid}`" :pid="pid" />
       <TargetsTab v-else-if="section === 'targets'" :key="`t${pid}`" :pid="pid" />
-      <HistoryTab v-else-if="section === 'history'" :key="`h${pid}`" :pid="pid" :project-name="project?.name ?? 'プロジェクト'" />
+      <HistoryTab v-else-if="section === 'history'" :key="`h${pid}`" :pid="pid" :project-name="project?.name ?? 'イベント'" />
       <template v-else-if="section === 'run'">
         <ul v-if="runSets == null" class="list" aria-busy="true" aria-label="読み込み中"><li class="item"><span class="sk" style="height: 20px; width: 50%" /></li></ul>
         <ul v-else-if="runSets.length" class="list">
@@ -118,9 +118,9 @@ async function del() {
         </ul>
         <div v-else class="empty"><Icon name="box" /><p>有効なガチャなし</p><RouterLink class="btn primary" :to="`/p/${pid}/sets`">ガチャ一覧へ</RouterLink></div>
       </template>
-      <section v-else-if="section === 'settings' && project" class="stack narrow" aria-label="プロジェクトの設定">
+      <section v-else-if="section === 'settings' && project" class="stack narrow" aria-label="イベントの設定">
         <form class="row end" novalidate @submit.prevent="rename">
-          <label class="field grow">プロジェクト名
+          <label class="field grow">イベント名
             <input v-model="newName" maxlength="60" autocomplete="off" :aria-invalid="!!error" aria-describedby="pj-err" />
           </label>
           <button class="btn" type="submit" :disabled="busy || !newName.trim() || newName.trim() === project.name">変更</button>
@@ -142,7 +142,7 @@ async function del() {
             <button class="btn" type="button" :disabled="busy" @click="finishAll">企画を終了</button>
             <button v-if="project.status === 'archived'" class="btn" type="button" :disabled="busy" @click="setArchived(false)"><Icon name="archive" size="sm" />アーカイブから戻す</button>
             <button v-else class="btn" type="button" :disabled="busy" @click="setArchived(true)"><Icon name="archive" size="sm" />アーカイブ</button>
-            <button class="btn danger" type="button" @click="del"><Icon name="trash" size="sm" />このプロジェクトを削除</button>
+            <button class="btn danger" type="button" @click="del"><Icon name="trash" size="sm" />このイベントを削除</button>
           </div>
         </section>
       </section>

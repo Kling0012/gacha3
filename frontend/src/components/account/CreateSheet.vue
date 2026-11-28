@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// ガチャを作るシート（設計案 6 章）: 「新しく作る／プリセット／コピーする」。コピーは他のプロジェクトのガチャからも、名前と引き方を選び直せる
+// ガチャを作るシート（設計案 6 章）: 「新しく作る／プリセット／コピーする」。コピーは他のイベントのガチャからも、名前と引き方を選び直せる
 // プリセットは端末のガチャの雛形と同じ物（domain/presets.ts）。レアリティ・pt・天井・景品の仮置きまで作る
 import { computed, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
@@ -79,7 +79,7 @@ async function make() {
         <p v-if="lists == null" class="small muted" aria-live="polite">読み込み中…</p>
         <div v-else class="srcs" role="radiogroup" aria-label="元のガチャ">
           <label v-for="x in sources" :key="x.id" class="check src"><input v-model="src" type="radio" name="cs-src" :value="x.id" />
-            <span class="grow"><span class="title">{{ x.project ? `${x.project} / ${x.name}` : x.name }}</span><span class="sub">{{ x.project ? '別のプロジェクト · ' : '' }}景品 {{ x.prizes }} · {{ modeLabel(x.draw_mode as never) }}</span></span></label>
+            <span class="grow"><span class="title">{{ x.project ? `${x.project} / ${x.name}` : x.name }}</span><span class="sub">{{ x.project ? '別のイベント · ' : '' }}景品 {{ x.prizes }} · {{ modeLabel(x.draw_mode as never) }}</span></span></label>
           <p v-if="!sources.length" class="small muted">見つかりません</p>
         </div>
       </template>

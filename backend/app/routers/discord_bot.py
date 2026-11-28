@@ -1,8 +1,8 @@
 """Discord の Bot（#113〜#116）。配信者の特典配布用サーバーに Bot を招待し、メンバーごとに個人チャンネルを結び付ける。
 
 サーバーは配信者ごとに複数（discord_guilds、2026-11-22 利用者「複数」）。カテゴリはサーバーごと、送り先はメンバー × サーバーで 1 つ
-（listener_discord_channels、2026-11-23 案 A）。結果を送るサーバーはプロジェクトごとに選ぶ（projects.discord_send_guild_id）。口は配信者の /discord…。guild_id を付けない古い口・古い画面は最初のサーバーを使う。
-今までの /projects/{pid}/discord… は古い読み手のために残し、そのプロジェクトのオーナーの値を同じ中身で返す。
+（listener_discord_channels、2026-11-23 案 A）。結果を送るサーバーはイベントごとに選ぶ（projects.discord_send_guild_id）。口は配信者の /discord…。guild_id を付けない古い口・古い画面は最初のサーバーを使う。
+今までの /projects/{pid}/discord… は古い読み手のために残し、そのイベントのオーナーの値を同じ中身で返す。
 """
 import asyncio
 from typing import List, Optional
@@ -29,10 +29,10 @@ router = APIRouter()
 
 async def _project(db: AsyncSession, user: User, pid: int) -> Project:
     if not await is_project_owner(db, user.id, pid):
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="この操作にはプロジェクトオーナー権限が必要です")
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="この操作にはイベントオーナー権限が必要です")
     p = await db.get(Project, pid)
     if p is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="プロジェクトが見つかりません")
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="イベントが見つかりません")
     return p
 
 
@@ -324,7 +324,7 @@ async def test_member(lid: int, guild_id: Optional[str] = Query(None, max_length
 
 @router.get("/discord/projects")
 async def projects_mine(user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
-    """プロジェクトごとの、結果を送るサーバー（null = 送らない）。終えたプロジェクトは出さない。"""
+    """イベントごとの、結果を送るサーバー（null = 送らない）。終えたイベントは出さない。"""
     gs = {g.guild_id for g in await guilds.guilds_of(db, user)}
     await db.commit()
     ps = (await db.scalars(select(Project).where(Project.created_by == user.id, Project.status != "archived").order_by(Project.id.desc()))).all()
@@ -345,7 +345,7 @@ async def get_send_guild(pid: int, user: User = Depends(get_current_user), db: A
 
 @router.put("/projects/{pid}/discord/guild")
 async def save_send_guild(pid: int, data: SendGuildBody, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
-    """このプロジェクトで引いた結果を、どのサーバーの個人チャンネルに送るか。null = 送らない。"""
+    """このイベントで引いた結果を、どのサーバーの個人チャンネルに送るか。null = 送らない。"""
     p = await _project(db, user, pid)
     if data.guild_id is not None:
         owner = await _owner(db, p)
@@ -366,7 +366,7 @@ class LinkBody(BaseModel):
 async def link_guild(data: LinkBody, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
     """招待から戻ってきた code を交換して、Discord が返したサーバーを足す（前につないだサーバーはそのまま）。
     同じサーバーを招待し直したら名前だけ新しくする。
-    state に p があるのは古いプロジェクトの画面から出した招待（そのプロジェクトのオーナーに付ける・project_id を返す）。"""
+    state に p があるのは古いイベントの画面から出した招待（そのイベントのオーナーに付ける・project_id を返す）。"""
     st = bot.read_state(data.state)
     if not st or st.get("u") != user.id:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="招待の確認が切れました。もう一度招待してください")
@@ -416,7 +416,7 @@ async def set_guild_enabled(guild_id: str, data: GuildEnabledBody, user: User = 
     return await _state_out(db, user, None)
 
 
-# ---- 古い口（/projects/{pid}/…）。そのプロジェクトのオーナーの最初のサーバーの値を同じ中身で返す
+# ---- 古い口（/projects/{pid}/…）。そのイベントのオーナーの最初のサーバーの値を同じ中身で返す
 
 @router.get("/projects/{pid}/discord")
 async def get_discord(pid: int, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
@@ -455,7 +455,7 @@ async def get_feed(pid: int, user: User = Depends(get_current_user), db: AsyncSe
 
 @router.put("/projects/{pid}/discord/feed")
 async def save_feed(pid: int, data: FeedBody, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
-    """プロジェクトの結果を流すチャンネル（A-2）。選んだサーバーのテキストチャンネルか確かめる。"""
+    """イベントの結果を流すチャンネル（A-2）。選んだサーバーのテキストチャンネルか確かめる。"""
     p = await _project(db, user, pid)
     if data.channel_id is None:
         p.discord_feed_channel_id = p.discord_feed_guild_id = None
@@ -473,10 +473,10 @@ async def save_feed(pid: int, data: FeedBody, user: User = Depends(get_current_u
 
 
 async def channel_for_new_target(db: AsyncSession, pid: int, name: str, opt: DiscordForTarget) -> tuple[str, str]:
-    """メンバーを作る前に送り先を決める（targets の作成から）。サーバーの指定が無ければ、このプロジェクトが送るサーバー。"""
+    """メンバーを作る前に送り先を決める（targets の作成から）。サーバーの指定が無ければ、このイベントが送るサーバー。"""
     p = await db.get(Project, pid)
     if p is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="プロジェクトが見つかりません")
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="イベントが見つかりません")
     u = await _owner(db, p)
     if not opt.guild_id:
         gid = await guilds.send_guild(db, p, u)
@@ -487,7 +487,7 @@ async def channel_for_new_target(db: AsyncSession, pid: int, name: str, opt: Dis
 
 @router.put("/projects/{pid}/targets/{tid}/discord-channel")
 async def set_target_discord(pid: int, tid: int, data: TargetDiscordBody, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
-    """参加者の行から。送り先は人に付く（D3）: どのプロジェクトから変えても同じ人の送り先。"""
+    """参加者の行から。送り先は人に付く（D3）: どのイベントから変えても同じ人の送り先。"""
     u = await _owner(db, await _project(db, user, pid))
     t = await _target(db, pid, tid)
     if t.is_archived:
@@ -498,5 +498,5 @@ async def set_target_discord(pid: int, tid: int, data: TargetDiscordBody, user: 
     p = await db.get(Project, pid)
     gid = await guilds.send_guild(db, p, u) or await _first_guild(db, u)
     await _set_listener_channel(db, u, lis, data, (data.discord.guild_id if data.discord else None) or gid)
-    c = await guilds.channel_of(db, lis.id, gid)  # 返すのはこのプロジェクトが送るサーバーでの送り先
+    c = await guilds.channel_of(db, lis.id, gid)  # 返すのはこのイベントが送るサーバーでの送り先
     return {"id": t.id, "discord_channel_id": c.channel_id if c else None}

@@ -1,4 +1,4 @@
-// プロジェクト一覧を探す・容量の使用量（設計案の引き継ぎ表で「戻す」の 2 つ）
+// イベント一覧を探す・容量の使用量（設計案の引き継ぎ表で「戻す」の 2 つ）
 import { searchNames } from './names.ts'
 // 空なら全部、言葉があれば名前で探す（空白・全角半角・大文字小文字は無視）
 export function filterProjects<T extends { name: string }>(items: T[], q: string): T[] {

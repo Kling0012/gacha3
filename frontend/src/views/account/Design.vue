@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// デザイン（2026-11-24 段 9）: 受け取りページの色・フォント・背景。全体の既定とプロジェクトごと。
+// デザイン（2026-11-24 段 9）: 受け取りページの色・フォント・背景。全体の既定とイベントごと。
 // PC は左に設定・右にプレビュー。300 円プランから（無料の人には案内とプランのボタン）。
 import { computed, onMounted, ref, watch } from 'vue'
 import Icon from '../../components/Icon.vue'
@@ -73,7 +73,7 @@ async function removeImage(id: number) {
       <form class="panel stack" @submit.prevent="save()">
         <label class="field">対象
           <select v-model="scope">
-            <option value="default">すべてのプロジェクト</option>
+            <option value="default">すべてのイベント</option>
             <option v-for="p in projects" :key="p.id" :value="p.id">{{ p.name }}</option>
           </select>
         </label>

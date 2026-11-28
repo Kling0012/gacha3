@@ -1,4 +1,4 @@
-"""ガチャが 2 つ以上・コピーしたガチャのあるプロジェクトを消せる（前は lazy="raise" の source_set で 500）。"""
+"""ガチャが 2 つ以上・コピーしたガチャのあるイベントを消せる（前は lazy="raise" の source_set で 500）。"""
 
 
 async def _set(client, h, pid, name):

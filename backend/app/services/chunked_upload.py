@@ -332,7 +332,7 @@ async def complete_upload(db: AsyncSession, meta: Dict) -> File:
     if meta["project_id"] is not None and not await is_project_owner(db, meta["user_id"], meta["project_id"]):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="この操作にはプロジェクト管理者権限が必要です",
+            detail="この操作にはイベント管理者権限が必要です",
         )
     await check_storage_quota(db, meta["user_id"], meta["size"])
 

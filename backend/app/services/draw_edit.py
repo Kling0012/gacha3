@@ -38,7 +38,7 @@ async def _set_of(db: AsyncSession, pid: int, gacha_set_id: int) -> GachaSet:
 
 
 async def resolve(db: AsyncSession, pid: int, ref: str) -> Tuple[Optional[GachaDraw], Optional[GachaRoll], GachaSet]:
-    """参照から引き（か引きの無い古い 1 行）を探す。プロジェクトの物でなければ 404。"""
+    """参照から引き（か引きの無い古い 1 行）を探す。イベントの物でなければ 404。"""
     try:
         kind, n = ref[0], int(ref[1:])
     except (ValueError, IndexError):

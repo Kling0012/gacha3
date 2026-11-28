@@ -25,10 +25,10 @@ async def test_publish_is_idempotent_and_appends(client, test_user_token, test_o
     assert {x["original_name"]: (x["tag_name"], x.get("tag_color")) for x in rows}["ボイス"] == ("SSR", "#d97706")
     hist = (await client.get(f"/api/projects/{r1['project_id']}/gacha-history", headers=h)).json()
     assert hist["total"] == 4
-    # 別のリスナーは別のリンク、同じプロジェクト
+    # 別のリスナーは別のリンク、同じイベント
     r4 = (await client.post("/api/local-links", json={**body, "listener_name": "あお", "draws": [_draw("d9", ["スタンプ"])]}, headers=h)).json()
     assert r4["project_id"] == r1["project_id"] and r4["dl_url"] != r1["dl_url"]
-    # 別の人の同じ端末キーは別のプロジェクト
+    # 別の人の同じ端末キーは別のイベント
     o = (await client.post("/api/local-links", json=body, headers={"Authorization": f"Bearer {test_other_user_token}"})).json()
     assert o["project_id"] != r1["project_id"]
 

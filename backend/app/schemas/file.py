@@ -14,7 +14,7 @@ ItemKind = Literal['icon_ring', 'wallpaper', 'header', 'print', 'other']
 class FileResponse(BaseModel):
     """Schema for file response."""
     id: int
-    project_id: int | None = None  # 最初に上げたプロジェクト（消したプロジェクトなら空）
+    project_id: int | None = None  # 最初に上げたイベント（消したイベントなら空）
     owner_id: int | None = None
     filename: str
     original_name: str

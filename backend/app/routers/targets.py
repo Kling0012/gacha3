@@ -58,7 +58,7 @@ async def create_new_target(
     if not await is_project_owner(db, current_user.id, project_id):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="この操作にはプロジェクトオーナー権限が必要です"
+            detail="この操作にはイベントオーナー権限が必要です"
         )
 
     channel_id = guild_id = None
@@ -107,7 +107,7 @@ async def create_new_target(
 
 
 async def _channels_in_project(db: AsyncSession, project_id: int, lids: list) -> dict:
-    """メンバー → このプロジェクトが結果を送るサーバーでの送り先チャンネル（2026-11-23 案 A）。"""
+    """メンバー → このイベントが結果を送るサーバーでの送り先チャンネル（2026-11-23 案 A）。"""
     from app.models.project import Project
     from app.models.user import User
     from app.services import discord_guilds
@@ -151,7 +151,7 @@ async def list_targets(
     if not await is_project_owner(db, current_user.id, project_id):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="この操作にはプロジェクトオーナー権限が必要です"
+            detail="この操作にはイベントオーナー権限が必要です"
         )
 
     filters = [Target.project_id == project_id]
@@ -216,7 +216,7 @@ async def update_target(
     if not await is_project_owner(db, current_user.id, project_id):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="この操作にはプロジェクトオーナー権限が必要です"
+            detail="この操作にはイベントオーナー権限が必要です"
         )
 
     # SECURITY FIX (AUTHZ-VULN-04): Validate target belongs to the specified project
@@ -255,7 +255,7 @@ async def delete_target(
     if not await is_project_owner(db, current_user.id, project_id):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="この操作にはプロジェクトオーナー権限が必要です"
+            detail="この操作にはイベントオーナー権限が必要です"
         )
 
     # SECURITY FIX (AUTHZ-VULN-04): Validate target belongs to the specified project
@@ -281,7 +281,7 @@ async def rotate_token(
     if not await is_project_owner(db, current_user.id, project_id):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="この操作にはプロジェクトオーナー権限が必要です"
+            detail="この操作にはイベントオーナー権限が必要です"
         )
 
     # SECURITY FIX (AUTHZ-VULN-04): Validate target belongs to the specified project
@@ -463,7 +463,7 @@ async def add_common_file(
     if not await is_project_owner(db, current_user.id, project_id):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="この操作にはプロジェクトオーナー権限が必要です"
+            detail="この操作にはイベントオーナー権限が必要です"
         )
 
     target = await add_common_file_to_target(db, target_id, data.file_id, project_id)
@@ -500,7 +500,7 @@ async def remove_common_file(
     if not await is_project_owner(db, current_user.id, project_id):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="この操作にはプロジェクトオーナー権限が必要です"
+            detail="この操作にはイベントオーナー権限が必要です"
         )
 
     target = await remove_common_file_from_target(db, target_id, data.file_id, project_id)

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 // Discord のページ（配信者全体、/discord）。2026-11-22 利用者「Discord 用のダッシュボード、設定画面ないよね」→「複数」「OK」。
-// サーバー（複数をつなぐ・外す・カテゴリ）／プロジェクト（引いた結果を送るサーバー、2026-11-23 案 A）／
+// サーバー（複数をつなぐ・外す・カテゴリ）／イベント（引いた結果を送るサーバー、2026-11-23 案 A）／
 // 送り先（サーバーごとの、メンバーの送り先と届いたか、付け替え・テスト）／送る内容。
 // Bot の無いサイトでは準備中とだけ出す。チャンネルを作る・消すのはここでは持たない（作るのはメンバーを作る場面）。
 import { computed, onMounted, ref, watch } from 'vue'
@@ -42,7 +42,7 @@ async function loadProjects() {
 }
 watch(mg, (v, old) => { if (old && v !== old) { editId.value = null; members.value = null; loadMembers() } })
 
-// ---- プロジェクトごとの、引いた結果を送るサーバー。選んでいなければ送らない
+// ---- イベントごとの、引いた結果を送るサーバー。選んでいなければ送らない
 async function setProjectGuild(p: DiscordProjectGuild, gid: string) {
   const v = gid || null
   try { await api.saveProjectDiscordGuild(p.id, v); p.guild_id = v; toast(v ? `${p.name} の結果を送るサーバーを設定しました` : `${p.name} の結果を送らないようにしました`) }
@@ -178,7 +178,7 @@ async function setLink(e: Event) {
         </section>
 
         <section v-if="guilds.length" class="section stack" aria-labelledby="pj-h">
-          <h2 id="pj-h">プロジェクト</h2>
+          <h2 id="pj-h">イベント</h2>
           <ul v-if="projects?.length" class="list">
             <li v-for="p in projects" :key="p.id">
               <label class="item pj">
@@ -190,7 +190,7 @@ async function setLink(e: Event) {
               </label>
             </li>
           </ul>
-          <p v-else-if="projects" class="muted">プロジェクトがありません</p>
+          <p v-else-if="projects" class="muted">イベントがありません</p>
           <p v-else class="small muted" aria-live="polite">読み込み中…</p>
         </section>
 

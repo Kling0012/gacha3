@@ -1,4 +1,4 @@
-// この端末のガチャをどのアカウントのどのプロジェクトへ取り込んだかを覚える（#123-2）。押すたびに同じプロジェクトが増えないように。
+// この端末のガチャをどのアカウントのどのイベントへ取り込んだかを覚える（#123-2）。押すたびに同じイベントが増えないように。
 export interface KV { getItem(k: string): string | null; setItem(k: string, v: string): void }
 const KEY = 'gacha3-imported'
 
