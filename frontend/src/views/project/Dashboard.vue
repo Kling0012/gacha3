@@ -8,7 +8,8 @@ import { api, type Dashboard, type DrawRow, type GachaSet, type Project } from '
 import { errText, fmtBytes, num, statusLabel, timeText } from '../../components/account/util.ts'
 import { dashTodos } from '../../domain/dashTodos.ts'
 import { dashSteps, nextStep } from '../../domain/dashNext.ts'
-import { toast } from '../../toast.ts'
+import { user } from '../../store/session.ts'
+import { copyText, toast } from '../../toast.ts'
 
 const props = defineProps<{ pid: number }>()
 const project = ref<Project | null>(null)
@@ -19,11 +20,14 @@ const sets = ref<GachaSet[] | null>(null)
 const setsErr = ref('')
 const recent = ref<DrawRow[] | null>(null)
 const recentErr = ref('')
+// 最近の抽選の行から受け取りリンクをコピーする（参加者の id → リンク。読めなければボタンを出さない）
+const links = ref(new Map<number, string>())
 let seq = 0
 watch(() => props.pid, async (pid) => {
   const my = ++seq
   project.value = null; d.value = null; loadErr.value = null
-  sets.value = null; setsErr.value = ''; recent.value = null; recentErr.value = ''
+  sets.value = null; setsErr.value = ''; recent.value = null; recentErr.value = ''; links.value = new Map()
+  void api.listTargets(pid).then((ts) => { if (my === seq) links.value = new Map(ts.flatMap((t) => { const u = t.share_url ?? t.dl_url; return u ? [[t.id, u] as [number, string]] : [] })) }, () => {})
   void api.listSets(pid).then((v) => { if (my === seq) sets.value = v }, (e) => { if (my === seq) setsErr.value = errText(e, 'ガチャを読み込めませんでした') })
   void api.historyDraws(pid, { page: 1, page_size: 4 }).then((v) => { if (my === seq) recent.value = v.items }, (e) => { if (my === seq) recentErr.value = errText(e, '抽選を読み込めませんでした') })
   try {
@@ -44,6 +48,10 @@ const firstTodo = computed(() => steps.value?.findIndex((s) => !s.done) ?? -1)
 const wins = (r: DrawRow) => r.items.reduce((a, z) => a + (z.is_lose ? 0 : z.count), 0)
 const DASH_SETS = 6
 const shownSets = computed(() => sets.value?.slice(0, DASH_SETS) ?? [])
+async function copyLink(r: DrawRow) {
+  const u = links.value.get(r.target_id)
+  toast(u && (await copyText(u)) ? '受け取りリンクをコピーしました' : 'コピーできませんでした')
+}
 
 // 発注原価と利益（B-6）。1pt の円は配信者ごとに 1 つ、原価の所に畳んで置く
 const yen = (v: number) => `${num(v)}円`
@@ -64,6 +72,7 @@ async function saveRate() {
       <div class="ph-t">
         <p class="ev-kicker">ダッシュボード</p>
         <h1>{{ project?.name ?? 'ダッシュボード' }}</h1>
+        <p v-if="user?.username" class="muted">配信者: {{ user.username }}</p>
       </div>
       <div class="ph-acts"><RouterLink class="btn primary" :to="`/p/${pid}/run`"><Icon name="play" size="sm" />ガチャを回す</RouterLink></div>
     </div>
@@ -119,6 +128,7 @@ async function saveRate() {
                 <span class="sub num">{{ r.gacha_set_name }} · {{ r.rolls }}連 · 当たり {{ wins(r) }} · {{ timeText(r.at) }}</span>
               </span>
               <span v-if="r.voided" class="ev-tag">取り消し</span><span v-else class="num small ev-nowrap">{{ num(r.pt) }}pt</span>
+              <button v-if="!r.voided && links.get(r.target_id)" type="button" class="btn icon quiet" :aria-label="`${r.target_name ?? '参加者'} さんの受け取りリンクをコピー`" @click="copyLink(r)"><Icon name="link" /></button>
             </li>
           </ul>
           <div v-else class="empty ev-empty"><Icon name="history" /><p class="muted small">まだ抽選していません。ガチャ実行画面で抽選すると、ここに表示されます。</p></div>

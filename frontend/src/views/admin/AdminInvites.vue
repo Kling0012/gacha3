@@ -1,17 +1,19 @@
 <script setup lang="ts">
-// サイト管理の招待（super_admin だけ、2026-11-22）
-import AdminTabs from '../../components/AdminTabs.vue'
+// 運営の招待（super_admin だけ、2026-11-22）
+import SettingsTabs from '../../components/SettingsTabs.vue'
 import InviteManager from '../../components/account/InviteManager.vue'
 </script>
 
 <template>
-  <main id="main" class="page has-nav" tabindex="-1">
-    <header class="bar">
-      <h1>招待</h1>
-    </header>
-    <AdminTabs />
-    <section class="section stack" aria-label="招待">
+  <main id="main" class="page" tabindex="-1">
+    <SettingsTabs>
+      <header class="ph">
+        <div class="ph-t">
+          <h1>招待</h1>
+          <p class="ph-lead">招待リンクを作成して送ります。メールアドレスを入力すると、その人だけが使えます。</p>
+        </div>
+      </header>
       <InviteManager admin />
-    </section>
+    </SettingsTabs>
   </main>
 </template>

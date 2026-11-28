@@ -130,8 +130,8 @@ async function del() {
         <section class="card" aria-labelledby="pj-h">
           <div class="card-h"><h2 id="pj-h">イベント</h2></div>
           <form class="card-b ev-set-b" novalidate @submit.prevent="rename">
-            <label class="field">イベント名
-              <input v-model="newName" maxlength="60" autocomplete="off" :aria-invalid="!!error" aria-describedby="pj-err" />
+            <label class="field"><span>イベント名<span class="ev-req">必須</span></span>
+              <input v-model="newName" maxlength="60" autocomplete="off" required :aria-invalid="!!error" aria-describedby="pj-err" />
             </label>
             <button class="btn primary ev-start" type="submit" :disabled="busy || !newName.trim() || newName.trim() === project.name">保存</button>
           </form>
@@ -147,13 +147,14 @@ async function del() {
           </div>
         </section>
 
-        <section class="card" aria-labelledby="wp-h">
+        <!-- 中の WatchShare が同じ名前の section なので、外は section にしない（landmark を重ねない） -->
+        <div class="card">
           <div class="card-h"><h2 id="wp-h">ウォッチパーティー</h2></div>
           <div class="card-b ev-set-b">
             <p class="muted">視聴者に配布すると、抽選の結果を併せて確認できる画面です。</p>
             <WatchShare :key="`w${pid}`" :pid="pid" />
           </div>
-        </section>
+        </div>
 
         <DiscordFeed :key="`d${pid}`" :pid="pid" />
 

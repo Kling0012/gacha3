@@ -63,16 +63,16 @@ test('アカウントのメニュー: アカウントの設定・Discord・受�
   assert.deepEqual(M({ billing: true }).map((i) => i.label), ['アカウントの設定', 'プラン', 'デザイン', 'Discord', '受け取った景品'])
 })
 
-test('アカウントのメニュー: サイト管理はサイト管理者にだけ、一番下に', () => {
+test('アカウントのメニュー: 運営の画面はサイト管理者にだけ、一番下に', () => {
   assert.ok(!M().some((i) => i.to === '/admin'))
   const a = M({ admin: true, billing: true })
-  assert.deepEqual(a.at(-1)!.label, 'サイト管理')
+  assert.deepEqual(a.at(-1)!.label, '運営の画面')
   assert.ok(a.at(-1)!.match('/admin') && a.at(-1)!.match('/admin/discord') && !a.at(-1)!.match('/administrator'))
 })
 
 test('アカウントのメニュー: 参加者に切り替えている時は配信者のページ（プラン・デザイン・Discord）を出さない', () => {
   assert.deepEqual(M({ billing: true, viewer: true }).map((i) => i.label), ['アカウントの設定', '受け取った景品'])
-  assert.deepEqual(M({ billing: true, viewer: true, admin: true }).map((i) => i.label), ['アカウントの設定', '受け取った景品', 'サイト管理'])
+  assert.deepEqual(M({ billing: true, viewer: true, admin: true }).map((i) => i.label), ['アカウントの設定', '受け取った景品', '運営の画面'])
 })
 
 test('アカウントのメニュー: 今いるページの判定', () => {

@@ -1,17 +1,19 @@
 <script setup lang="ts">
-// サイト管理のDiscord（super_admin だけ、2026-11-22）
-import AdminTabs from '../../components/AdminTabs.vue'
+// 運営のDiscord（super_admin だけ、2026-11-22）
+import SettingsTabs from '../../components/SettingsTabs.vue'
 import DiscordSecrets from '../../components/account/DiscordSecrets.vue'
 </script>
 
 <template>
-  <main id="main" class="page has-nav" tabindex="-1">
-    <header class="bar">
-      <h1>Discord</h1>
-    </header>
-    <AdminTabs />
-    <section class="section stack" aria-label="Discord">
+  <main id="main" class="page" tabindex="-1">
+    <SettingsTabs>
+      <header class="ph">
+        <div class="ph-t">
+          <h1>Discord の管理</h1>
+          <p class="ph-lead">サイト全体で使う Bot の状態と鍵です。</p>
+        </div>
+      </header>
       <DiscordSecrets />
-    </section>
+    </SettingsTabs>
   </main>
 </template>

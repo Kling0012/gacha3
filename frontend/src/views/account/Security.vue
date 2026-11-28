@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// 設定のログインのタブ（/settings/login、2026-11-24 設計案 v13 のセキュリティ）: ログインの方法。普段あまり触らない設定なので主な画面とは別のページ。
+// 設定のログインと安全（/settings/login、docs/design/mock の viewSecurity）: ログインの方法。普段あまり触らない設定なので主な画面とは別のページ。
 // パスワード・パスキー（追加・名前の変更・削除は行の右端）。外部ログインの連携は段 5 でここに入る。
 import { onMounted, ref } from 'vue'
 import Icon from '../../components/Icon.vue'
@@ -65,79 +65,76 @@ const date = (v: string | null) => (v ? new Date(v).toLocaleDateString('ja-JP') 
 </script>
 
 <template>
-  <main id="main" class="page wide" tabindex="-1">
-    <header class="bar"><h1>設定</h1></header>
-    <SettingsTabs />
-    <p v-if="err" class="err" role="alert"><Icon name="alert" size="sm" />{{ err }}</p>
-    <div v-if="s" class="cols">
-      <section v-if="features.passkey" class="panel" aria-labelledby="h-pk">
-        <div class="head">
-          <h2 id="h-pk">パスキー</h2>
-          <button class="btn primary" type="button" :disabled="busy" @click="add"><Icon name="plus" size="sm" />パスキーを追加</button>
+  <main id="main" class="page" tabindex="-1">
+    <SettingsTabs>
+      <header class="ph">
+        <div class="ph-t">
+          <h1>ログインと安全</h1>
+          <p class="ph-lead">ログインの方法です。</p>
         </div>
-        <div v-if="askDisable" class="ask" role="alertdialog" aria-labelledby="ask-h">
-          <p id="ask-h" class="grow">パスワードを無効にしますか</p>
-          <button class="btn" type="button" :disabled="busy" @click="disablePw">無効にする</button>
-          <button class="btn primary" type="button" @click="askDisable = false">そのまま使う</button>
-        </div>
-        <ul v-if="s.passkeys.length" class="list">
-          <li v-for="p in s.passkeys" :key="p.id" class="item">
-            <template v-if="editing === p.id">
-              <form class="row grow" @submit.prevent="save(p.id)">
+      </header>
+      <p v-if="err" class="err" role="alert"><Icon name="alert" size="sm" />{{ err }}</p>
+      <div v-if="s" class="acct-stack">
+        <section v-if="features.passkey" class="card" aria-labelledby="h-pk">
+          <div class="card-h">
+            <h2 id="h-pk">パスキー</h2>
+            <button class="btn" type="button" :disabled="busy" @click="add"><Icon name="plus" size="sm" />パスキーを追加</button>
+          </div>
+          <div v-if="askDisable" class="card-b ac-acts" role="alertdialog" aria-labelledby="ask-h">
+            <p id="ask-h" class="grow"><strong>パスワードを無効にしますか</strong></p>
+            <button class="btn" type="button" :disabled="busy" @click="disablePw">無効にする</button>
+            <button class="btn primary" type="button" @click="askDisable = false">そのまま使う</button>
+          </div>
+          <ul v-if="s.passkeys.length" class="list">
+            <li v-for="p in s.passkeys" :key="p.id" class="item wrap">
+              <form v-if="editing === p.id" class="row wrap grow" @submit.prevent="save(p.id)">
                 <label class="grow"><span class="sr-only">名前</span><input v-model="draft" maxlength="100" required /></label>
                 <button class="btn primary" type="submit" :disabled="busy || !draft.trim()">保存</button>
                 <button class="btn" type="button" @click="editing = null">取り消し</button>
               </form>
-            </template>
-            <template v-else>
-              <Icon name="lock" size="sm" />
-              <span class="grow"><span class="title">{{ p.name }}</span>
-                <span class="sub">追加 {{ date(p.created_at) }}<template v-if="p.last_used_at"> ・ 最終使用 {{ date(p.last_used_at) }}</template></span></span>
-              <button class="btn quiet" type="button" @click="startEdit(p.id, p.name)">名前を変更</button>
-              <button class="btn icon quiet" type="button" :aria-label="`${p.name} を削除`" @click="remove(p.id, p.name)"><Icon name="trash" /></button>
-            </template>
-          </li>
-        </ul>
-        <p v-else class="small muted">パスキーはまだありません</p>
-      </section>
+              <template v-else>
+                <span class="ac-kind" aria-hidden="true"><Icon name="lock" size="sm" /></span>
+                <span class="grow"><span class="title">{{ p.name }}</span>
+                  <span class="sub num">{{ date(p.created_at) }} に追加<template v-if="p.last_used_at"> · {{ date(p.last_used_at) }} に使用</template></span></span>
+                <button class="btn quiet" type="button" @click="startEdit(p.id, p.name)">名前を変更</button>
+                <button class="btn icon quiet" type="button" :aria-label="`${p.name} を削除`" @click="remove(p.id, p.name)"><Icon name="trash" /></button>
+              </template>
+            </li>
+          </ul>
+          <div v-else class="empty ac-empty"><Icon name="lock" /><p class="small muted">指紋や顔でログインしたい場合は、パスキーを追加してください。</p></div>
+        </section>
 
-      <section class="panel" aria-labelledby="h-pw">
-        <h2 id="h-pw">パスワード</h2>
-        <template v-if="s.has_password">
-          <p class="row"><Icon :name="s.password_disabled ? 'x' : 'check'" size="sm" />{{ s.password_disabled ? '無効' : '有効' }}</p>
-          <div class="row wrap">
-            <button v-if="s.password_disabled" class="btn" type="button" :disabled="busy" @click="enablePw">パスワードを有効にする</button>
-            <button v-else-if="s.passkeys.length" class="btn" type="button" :disabled="busy" @click="disablePw">パスワードを無効にする</button>
-            <RouterLink class="btn quiet" to="/forgot">パスワードの再設定</RouterLink>
+        <section class="card" aria-labelledby="h-pw">
+          <div class="card-h">
+            <h2 id="h-pw">パスワード</h2>
+            <span v-if="s.has_password" class="badge" :class="{ ok: !s.password_disabled }">{{ s.password_disabled ? '無効' : '使用中' }}</span>
           </div>
-        </template>
-        <p v-else class="small muted">外部サービスでログインしている</p>
-      </section>
+          <div class="card-b stack">
+            <template v-if="s.has_password">
+              <p v-if="features.passkey && !s.password_disabled" class="small muted">パスキーがあれば、パスワードを無効にしてパスキーだけでログインできます。</p>
+              <div class="ac-acts">
+                <button v-if="s.password_disabled" class="btn" type="button" :disabled="busy" @click="enablePw">パスワードを有効にする</button>
+                <button v-else-if="s.passkeys.length" class="btn" type="button" :disabled="busy" @click="disablePw">パスワードを無効にする</button>
+                <RouterLink class="btn" to="/forgot">パスワードの再設定</RouterLink>
+              </div>
+            </template>
+            <p v-else class="small muted">外部サービスでログインしています。</p>
+          </div>
+        </section>
 
-      <section v-if="providers().length" class="panel" aria-labelledby="h-oa">
-        <h2 id="h-oa">外部サービスの連携</h2>
-        <ul class="list">
-          <li v-for="p in providers()" :key="p" class="item">
-            <span class="grow"><span class="title">{{ NAMES[p] }}</span>
-              <span class="sub">{{ ident(p) ? (ident(p)!.email || '連携済み') : '未連携' }}</span></span>
-            <button v-if="ident(p) && ident(p)!.removable" class="btn" type="button" :disabled="busy" @click="unlink(p)">連携を解除</button>
-            <span v-else-if="ident(p)" class="badge">連携済み</span>
-            <a v-else class="btn primary" :href="`/api/auth/oauth/${p}/start?mode=link`">{{ NAMES[p] }} と連携</a>
-          </li>
-        </ul>
-      </section>
-    </div>
+        <section v-if="providers().length" class="card" aria-labelledby="h-oa">
+          <div class="card-h"><h2 id="h-oa">外部サービスの連携</h2></div>
+          <ul class="list">
+            <li v-for="p in providers()" :key="p" class="item wrap">
+              <span class="grow"><span class="title">{{ NAMES[p] }}</span>
+                <span class="sub">{{ ident(p) ? (ident(p)!.email || '連携済み') : '未連携' }}</span></span>
+              <button v-if="ident(p) && ident(p)!.removable" class="btn" type="button" :disabled="busy" @click="unlink(p)">連携を解除</button>
+              <span v-else-if="ident(p)" class="badge ok">連携済み</span>
+              <a v-else class="btn primary" :href="`/api/auth/oauth/${p}/start?mode=link`">{{ NAMES[p] }} と連携</a>
+            </li>
+          </ul>
+        </section>
+      </div>
+    </SettingsTabs>
   </main>
 </template>
-
-<style scoped>
-.cols { display: grid; gap: var(--space-3); }
-@media (min-width: 900px) { .cols { grid-template-columns: 3fr 2fr; align-items: start; } }
-.panel { display: grid; gap: var(--space-3); padding: var(--space-4); background: var(--color-card); border: 1px solid var(--color-border); border-radius: var(--radius-lg); }
-.panel h2 { font-size: var(--text-md); }
-.head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); flex-wrap: wrap; }
-.ask { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); padding: var(--space-3); border: 1px solid var(--color-primary); border-radius: var(--radius-md); }
-.ask .grow { flex: 1; min-width: 10em; font-weight: 700; }
-.item { display: flex; align-items: center; gap: var(--space-2); }
-.wrap { flex-wrap: wrap; }
-</style>

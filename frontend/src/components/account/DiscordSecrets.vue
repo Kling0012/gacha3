@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// サイト管理の Discord（2026-11-22）: Bot のトークンなどを入れる。値は返らないので、入っているかだけを出す。
+// 運営の Discord（2026-11-22）: Bot のトークンなどを入れる。値は返らないので、入っているかだけを出す。
 // 画面から入れた値があればそれを使い、無ければサーバーの環境変数の値を使う。
 import { onMounted, ref } from 'vue'
 import Icon from '../Icon.vue'
@@ -37,34 +37,33 @@ async function save() {
   } catch (e) { toast(errText(e, '保存できませんでした')) } finally { busy.value = false }
 }
 async function clear(r: { key: DiscordSecretKey; label: string }) {
-  if (!confirm(`画面から入れた${r.label}を消します。サーバーの環境変数に値があればそれに戻ります。`)) return
+  if (!confirm(`画面から入れた${r.label}を削除します。サーバーの環境変数に値があればそれに戻ります。`)) return
   busy.value = true
-  try { st.value = await api.adminSaveDiscord({ clear: [r.key] }); toast('消しました') }
-  catch (e) { toast(errText(e, '消せませんでした')) } finally { busy.value = false }
+  try { st.value = await api.adminSaveDiscord({ clear: [r.key] }); toast('削除しました') }
+  catch (e) { toast(errText(e, '削除できませんでした')) } finally { busy.value = false }
 }
 </script>
 
 <template>
   <p v-if="err" class="err" role="alert"><Icon name="alert" size="sm" />{{ err }}</p>
-  <p v-if="st && !err" class="gw" :class="{ ok: gw().ok }" role="status"><span class="dot" aria-hidden="true" />{{ gw().text }}</p>
-  <form v-if="st && !err" class="stack" novalidate @submit.prevent="save">
-    <div v-for="r in rows" :key="r.key" class="row end">
-      <label class="field grow">
-        <span class="lbl">{{ r.label }}<span class="badge" :class="{ accent: st[r.key].configured }">{{ st[r.key].configured ? '設定済み' : '未設定' }}</span></span>
-        <input v-model="vals[r.key]" :type="r.key === 'discord_client_id' ? 'text' : 'password'" autocomplete="off" spellcheck="false"
-          :placeholder="st[r.key].configured ? '入れ替えるときだけ入れる' : ''" />
-      </label>
-      <button v-if="st[r.key].saved" class="btn icon quiet" type="button" :aria-label="`${r.label}を消す`" :disabled="busy" @click="clear(r)"><Icon name="trash" size="sm" /></button>
-    </div>
-    <button class="btn" type="submit" :disabled="busy || !dirty()">保存</button>
-  </form>
+  <div v-if="st && !err" class="acct-stack">
+    <section class="card" aria-labelledby="ds-st-h">
+      <div class="card-h"><h2 id="ds-st-h">Bot</h2></div>
+      <p class="card-b ac-gw" :class="{ ok: gw().ok }" role="status"><span class="ac-dot" aria-hidden="true" />{{ gw().text }}</p>
+    </section>
+    <section class="card" aria-labelledby="ds-h">
+      <div class="card-h"><h2 id="ds-h">鍵</h2></div>
+      <form class="card-b stack" novalidate @submit.prevent="save">
+        <p class="small muted">値は表示されません。入れ替える場合だけ入力してください。</p>
+        <div v-for="r in rows" :key="r.key" class="ac-acts">
+          <label class="field grow">
+            <span class="ac-ds-lbl">{{ r.label }}<span class="badge" :class="{ ok: st[r.key].configured }">{{ st[r.key].configured ? '設定済み' : '未設定' }}</span></span>
+            <input v-model="vals[r.key]" :type="r.key === 'discord_client_id' ? 'text' : 'password'" autocomplete="off" spellcheck="false" />
+          </label>
+          <button v-if="st[r.key].saved" class="btn icon quiet" type="button" :aria-label="`${r.label}を削除`" :disabled="busy" @click="clear(r)"><Icon name="trash" size="sm" /></button>
+        </div>
+        <button class="btn primary start" type="submit" :disabled="busy || !dirty()">保存</button>
+      </form>
+    </section>
+  </div>
 </template>
-
-<style scoped>
-.lbl { display: flex; align-items: center; gap: var(--space-2); }
-.end { align-items: end; }
-.gw { display: flex; align-items: center; gap: var(--space-2); margin: 0 0 var(--space-2); font-weight: 600; color: var(--color-muted-foreground); }
-.gw.ok { color: var(--color-foreground); }
-.dot { width: 8px; height: 8px; border-radius: 50%; background: var(--color-muted-foreground); }
-.gw.ok .dot { background: #16a34a; }
-</style>

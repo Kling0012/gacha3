@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// アカウントのメニュー（上のバーの右端、docs/design/mock の acctMenu）: メール・アカウントの設定・プラン・Discord・サイト管理（サイト管理者だけ）・ログアウト。
+// アカウントのメニュー（上のバーの右端、docs/design/mock の acctMenu）: メール・アカウントの設定・プラン・Discord・運営の画面（サイト管理者だけ）・ログアウト。
 // 並びと出す条件は domain/sharedNav.ts の accountMenu。受け取った景品・デザイン・参加者への切り替えも残す（行き先を無くさない）。
 import { computed, onBeforeUnmount, ref, useId } from 'vue'
 import { useRoute, useRouter } from 'vue-router'

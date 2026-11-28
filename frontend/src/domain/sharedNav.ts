@@ -58,7 +58,7 @@ export function accountMenu(o: { admin: boolean; billing: boolean; viewer: boole
     o.billing && streamer && { to: '/design', label: 'デザイン', icon: 'image', match: (p) => p === '/design' },
     streamer && { to: '/discord', label: 'Discord', icon: 'mail', match: (p) => p === '/discord' || p === '/discord/callback' },
     { to: '/me', label: '受け取った景品', icon: 'gift', match: (p) => p === '/me' },
-    o.admin && { to: '/admin', label: 'サイト管理', icon: 'shield', match: (p) => p === '/admin' || p.startsWith('/admin/') },
+    o.admin && { to: '/admin', label: '運営の画面', icon: 'shield', match: (p) => p === '/admin' || p.startsWith('/admin/') },
   ]
   return out.filter((x): x is MenuLink => !!x)
 }
