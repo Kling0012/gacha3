@@ -34,8 +34,13 @@ test('主な画面の文に です・ます を使わない', () => {
   assert.deepEqual(bad, [])
 })
 
-test('見出しの帯の形はそろえる: プロジェクト名は .sub、主な操作は .acts', () => {
+// 新しい見出し（2026-11-28 のデザイン）は .ph: 左に h1 と下の 1 文（.ph-lead）、右に主な操作（.ph-acts）。
+// まだ移植していない画面は、移植するまで今の帯（イベント名は .sub、主な操作は .acts）のまま
+test('見出しの形はそろえる: 新しい見出しは .ph（.ph-lead・.ph-acts）、移植前の帯はイベント名が .sub・主な操作が .acts', () => {
   const css = read('style.css')
+  assert.match(css, /\n\.ph \{[^}]*display: flex;[^}]*flex-wrap: wrap;/)
+  assert.match(css, /\n\.ph-lead \{[^}]*--color-muted-foreground/)
+  assert.match(css, /\n\.ph-acts \{[^}]*display: flex;/)
   assert.match(css, /\.bar h1 \.sub \{/)
   assert.match(css, /\.bar \.acts \{/)
   assert.match(tpl('views/project/ProjectSection.vue'), /<span v-if="project" class="sub">/)
