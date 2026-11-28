@@ -1,0 +1,49 @@
+/* 使い方ページの体験（操作して覚える） */
+.prac { scroll-margin-top: calc(var(--top-h) + var(--s4)); }
+.prac .card-h { flex-wrap: wrap; }
+.prac h2 { display: inline-flex; align-items: center; gap: var(--s2); font-size: var(--text-md); scroll-margin-top: calc(var(--top-h) + var(--s4)); }
+.prac-steps { display: grid; grid-template-columns: repeat(var(--n), minmax(0, 1fr)); gap: var(--s2); margin: 0; padding: 0; list-style: none; font-size: var(--text-xs); color: var(--color-muted-foreground); }
+.prac-steps li { padding-top: var(--s2); border-top: 3px solid var(--color-border); line-height: 1.4; }
+.prac-steps li.done { border-top-color: var(--color-primary); color: var(--color-foreground); }
+.prac-steps li[aria-current] { border-top-color: var(--color-primary); color: var(--color-primary-text); font-weight: 700; }
+.prac-q { display: grid; gap: var(--s1); }
+.prac-q h3 { font-size: var(--text-md); }
+.prac-q p { line-height: 1.7; }
+.prac-list { display: grid; gap: var(--s2); margin: 0; padding: 0; list-style: none; }
+.prac-list li { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s3); padding: var(--s2) var(--s3); border: 1px solid var(--color-border); border-radius: var(--r-md); background: var(--color-card); }
+.prac-list li.on { border-color: var(--color-primary); background: var(--color-primary-soft); }
+.prac-list .row-main { flex: 1 1 140px; }
+.prac-list .row-title .rar { margin-right: var(--s1); }
+.prac-sel { width: auto; min-width: 88px; }
+.prac-pick { min-width: 104px; justify-content: center; }
+.prac-rates { display: grid; gap: var(--s2); }
+.prac-out { display: grid; gap: var(--s2); }
+.prac-rate { display: grid; grid-template-columns: 64px 128px minmax(0, 1fr); align-items: center; gap: var(--s3); }
+.prac-in { display: flex; align-items: center; gap: var(--s1); }
+.prac-in input { width: 96px; text-align: right; }
+.prac-ok, .prac-ng { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s1) var(--s2); }
+.prac-ok { color: var(--color-success); }
+.prac-ng { color: var(--color-destructive); }
+.prac-ok:empty { display: none; }
+.prac-res { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: var(--s2); margin: 0; padding: 0; list-style: none; }
+.prac-res li { display: flex; align-items: center; gap: var(--s2); min-width: 0; padding: var(--s2); border: 1px solid var(--color-border); border-radius: var(--r-md); background: var(--color-card); animation: prac-pop .32s ease-out both; animation-delay: var(--d, 0ms); }
+@keyframes prac-pop { from { opacity: 0; transform: translateY(6px) scale(.96); } to { opacity: 1; transform: none; } }
+.prac-empty { padding: var(--s4); border: 1px dashed var(--color-border); border-radius: var(--r-md); text-align: center; }
+.prac-rcv { display: grid; gap: var(--s2); padding: var(--s4); border: 1px dashed var(--color-input); border-radius: var(--r-lg); background: var(--color-muted); }
+.prac-link { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s3); padding: var(--s3); border-radius: var(--r-md); background: var(--color-muted); }
+.prac-link code { flex: 1 1 220px; min-width: 0; overflow-wrap: anywhere; font-size: var(--text-sm); }
+.prac-add { display: flex; gap: var(--s2); }
+.prac-add input { flex: 1 1 auto; min-width: 0; }
+.prac-add .btn { flex: none; }
+.prac-grp { display: grid; gap: var(--s2); }
+.prac-grp > .od-row { gap: var(--s2); }
+.prac-f { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s3); padding-top: var(--s3); border-top: 1px solid var(--color-border); }
+.prac-f #prac-why { min-width: 0; text-align: right; }
+.prac-done { display: grid; justify-items: start; gap: var(--s2); }
+.prac-done-ic { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 50%; background: var(--color-primary-soft); color: var(--color-primary-text); }
+@media (max-width: 639px) {
+  .prac-steps { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .prac-rate { grid-template-columns: 56px minmax(0, 1fr); }
+  .prac-rate > .small { grid-column: 1 / -1; }
+  .prac-f #prac-why { flex-basis: 100%; order: -1; text-align: left; }
+}
