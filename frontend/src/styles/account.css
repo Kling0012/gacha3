@@ -34,6 +34,8 @@ form.ac-acts { align-items: flex-end; }
 /* 入力欄の幅をそろえる */
 .acct-stack .field input:not([type="checkbox"]):not([type="radio"]):not([type="color"]), .acct-stack .field select { max-width: 480px; }
 .acct-stack .ac-narrow input { max-width: 16em; }
+.ac-req { margin-left: var(--space-1); font-size: var(--text-xs); font-weight: 600; color: var(--color-primary-text); }
+.acct-stack .field > .hint { margin: 0; font-weight: 400; }
 .acct-stack .check { display: flex; align-items: center; gap: var(--space-2); min-height: 44px; }
 /* スイッチ（モックの .switch）。中身は checkbox のまま */
 .ac-switch { display: flex; align-items: center; gap: var(--space-3); min-height: 44px; }

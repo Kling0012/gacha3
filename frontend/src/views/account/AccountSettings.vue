@@ -37,8 +37,11 @@ async function save() {
         <section class="card" aria-labelledby="h-name">
           <div class="card-h"><h2 id="h-name">ユーザー名</h2></div>
           <form class="card-b stack" @submit.prevent="save">
-            <label class="field">ユーザー名<input v-model="name" maxlength="100" autocomplete="username" required aria-describedby="name-hint" /></label>
-            <p id="name-hint" class="hint">受け取りページなどの配信者名にも使われます。</p>
+            <div class="field">
+              <label for="ac-name">ユーザー名<span class="ac-req">必須</span></label>
+              <p id="name-hint" class="hint">受け取りページなどの配信者名にも使われます。</p>
+              <input id="ac-name" v-model="name" maxlength="100" autocomplete="username" required aria-describedby="name-hint" />
+            </div>
             <button class="btn primary start" type="submit" :disabled="busy || !changed || !name.trim()">保存</button>
           </form>
         </section>
