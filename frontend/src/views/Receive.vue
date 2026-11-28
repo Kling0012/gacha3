@@ -174,7 +174,7 @@ const adsOff = computed(() => info.value?.ads === false)
           <h1 class="od-truncate">{{ info.streamer_name ?? '配信者' }}</h1>
           <div class="rcv-sum">
             <div class="od-stat"><span class="small muted">受け取る人</span><strong class="od-truncate">{{ info.target_name }} さん</strong></div>
-            <div class="od-stat"><span class="small muted">景品</span><strong class="num od-nowrap">{{ total.toLocaleString('ja-JP') }} 件<template v-if="page.total_size"> · <span class="nw">{{ fmtSize(page.total_size) }}</span></template></strong></div>
+            <div class="od-stat"><span class="small muted">景品</span><strong class="num od-nowrap">{{ total.toLocaleString('ja-JP') }} 件</strong></div>
           </div>
           <p class="hint">このリンクに期限はありません。いつでも再度開けます。</p>
         </header>
