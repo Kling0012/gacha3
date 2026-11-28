@@ -83,7 +83,7 @@ function pick(name: string) { cur.value = name; pickOpen.value = false }
 </script>
 
 <template>
-  <PubShell class="themed" :style="themeStyle(indexTheme)">
+  <PubShell box class="themed" :style="themeStyle(indexTheme)">
     <header class="ph">
       <div class="ph-t">
         <RouterLink class="linkish up" to="/"><Icon name="back" size="sm" />トップへ</RouterLink>

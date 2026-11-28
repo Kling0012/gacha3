@@ -14,11 +14,11 @@ const props = defineProps<{ token: string }>()
 const data = ref<{ name: string; streamer_name: string | null; links: MyLink[]; ads?: boolean; theme?: PageTheme } | null>(null)
 const error = ref('')
 const errStatus = ref<number | null>(null)
+const count = ref<number | null>(null)
 watch(() => props.token, async (t) => {
-  data.value = null; error.value = ''; errStatus.value = null
+  data.value = null; error.value = ''; errStatus.value = null; count.value = null
   try { data.value = await api.personLinks(t) } catch (e) { error.value = e instanceof ApiError ? e.message : '読み込めませんでした'; errStatus.value = e instanceof ApiError ? e.status : null }
 }, { immediate: true })
-const files = computed(() => data.value?.links.reduce((a, l) => a + (l.file_count ?? 0), 0) ?? 0)
 const adsOff = computed(() => data.value?.ads === false)
 </script>
 
@@ -37,14 +37,14 @@ const adsOff = computed(() => data.value?.ads === false)
           <h1>{{ data.name }} さんの景品</h1>
           <div class="rcv-sum">
             <div class="od-stat"><span class="small muted">イベント</span><strong class="num">{{ data.links.length.toLocaleString('ja-JP') }} 件</strong></div>
-            <div class="od-stat"><span class="small muted">ファイル</span><strong class="num">{{ files.toLocaleString('ja-JP') }} 件</strong></div>
+            <div class="od-stat"><span class="small muted">景品</span><strong class="num">{{ count != null ? `${count.toLocaleString('ja-JP')} 件` : '…' }}</strong></div>
           </div>
           <p class="hint">このリンクに期限はありません。新しいイベントで当たると、ここにも追加されます。</p>
         </header>
         <AdSlot name="rect" variant="rect" :off="adsOff" />
       </div>
       <div class="rcv-content">
-        <MergedPrizes v-if="data.links.length" :links="data.links" />
+        <MergedPrizes v-if="data.links.length" :links="data.links" @count="count = $event" />
         <div v-else class="card empty"><Icon name="inbox" /><p class="row-title">まだ景品がありません</p></div>
         <AdSlot :name="data.links.length ? 'end' : 'empty'" variant="banner" :off="adsOff" />
       </div>

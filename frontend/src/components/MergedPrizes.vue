@@ -13,6 +13,7 @@ import RingTry from './RingTry.vue'
 import { isRing } from '../domain/ringtry.ts'
 
 const props = defineProps<{ links: MyLink[] }>()
+const emit = defineEmits<{ count: [n: number] }>()
 interface Row { key: string; token: string; id: number; name: string; tag: string | null; color: string | null; text: string | null; mime: string | null; size: number | null; kind?: string | null; at: string | null; from: string; ev: string; st: string; pending?: boolean }
 const rows = ref<Row[] | null>(null)
 const failed = ref(0)
@@ -34,6 +35,7 @@ watch(() => props.links.map((l) => l.dl_url).join(), async () => {
   }))
   failed.value = pages.filter((p) => p.status === 'rejected').length
   rows.value = pages.flatMap((p) => (p.status === 'fulfilled' ? p.value : [])).sort((a, b) => (b.at ?? '').localeCompare(a.at ?? ''))
+  emit('count', rows.value.length)
 }, { immediate: true })
 
 const shown = computed(() => {
