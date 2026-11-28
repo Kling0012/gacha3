@@ -51,9 +51,13 @@ test('見出しの形はそろえる: 新しい見出しは .ph（.ph-lead・.ph
   assert.match(tpl('views/project/Dashboard.vue'), /class="acts"[\s\S]*?ガチャを回す/)
 })
 
-test('PC の配信者の画面は左端と幅をそろえ、節の見出しは本文の色の太字', () => {
+// 配信者の画面は枠の本体（.app-body）が左端と幅を持つ。画面ごとに中央寄せで左端が動かない（2026-11-28 の枠）
+test('配信者の画面は左端と幅を本体でそろえ、節の見出しは本文の色の太字', () => {
   const css = read('style.css')
-  assert.match(css, /\.with-side \.page \{[^}]*max-width: 1120px;[^}]*margin: 0;/)
+  assert.match(css, /\n\.app-body \{[^}]*max-width: 1360px;[^}]*margin: 0 auto;/)
+  assert.match(css, /\n\.app-body \.page \{[^}]*max-width: none;[^}]*margin: 0;/)
+  assert.doesNotMatch(css, /\.with-side/)
+  assert.match(tpl('App.vue'), /<StreamerNav v-if="shell"[^>]*><RouterView \/><\/StreamerNav>/)
   assert.match(css, /^h2 \{[^}]*font-weight: 700;[^}]*color: var\(--color-foreground\);/m)
 })
 

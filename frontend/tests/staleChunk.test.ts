@@ -42,14 +42,17 @@ test('ルーターの移動の失敗で、古い版なら移動先を読み直�
   assert.match(r, /location\.assign\(/)
 })
 
-test('アカウントのメニュー: 縦に収まらない時は中でスクロールし、左のメニューの幅で切れない', () => {
+// アカウントのメニューは上のバーの右端（2026-11-28 の枠）。形は style.css の共通の .menu
+test('アカウントのメニュー: 縦に収まらない時は中でスクロールし、右端に寄せて画面の幅で切れない', () => {
   const v = readFileSync(SRC + 'components/AccountMenu.vue', 'utf8')
-  const css = v.match(/<style[^>]*>([\s\S]*?)<\/style>/)?.[1] ?? ''
-  const rule = (sel: string) => css.match(new RegExp(sel.replace(/[.*]/g, '\\$&') + '\\s*\\{([^}]*)\\}'))?.[1] ?? ''
-  assert.match(rule('.acct-menu'), /max-height:/)
-  assert.match(rule('.acct-menu'), /overflow-y:\s*auto/)
-  assert.match(rule('.wide .acct-menu'), /right:\s*0/)
-  assert.match(rule('.wide .acct-menu'), /min-width:\s*0/)
-  // 同じ画面に 2 つ置かれる（見出しと左のメニュー、左のメニューと「その他」）ので id を重ねない
+  const css = readFileSync(SRC + 'style.css', 'utf8')
+  const rule = (sel: string) => css.match(new RegExp('\\n' + sel.replace(/[.*]/g, '\\$&') + '\\s*\\{([^}]*)\\}'))?.[1] ?? ''
+  assert.match(v, /class="menu"/)
+  assert.match(rule('.menu'), /max-height:/)
+  assert.match(rule('.menu'), /overflow-y:\s*auto/)
+  assert.match(rule('.menu'), /right:\s*0/)
+  assert.match(rule('.menu'), /max-width:\s*calc\(100vw/)
+  // 上のバーと、枠の外の画面の見出しに置かれる。id を決め打ちにしない
   assert.doesNotMatch(v, /id="acct-menu"/)
+  assert.match(v, /useId\(\)/)
 })

@@ -3,7 +3,6 @@ import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import Icon from '../../components/Icon.vue'
 import LoadError from '../../components/account/LoadError.vue'
-import AccountMenu from '../../components/AccountMenu.vue'
 import { api, type Project, type ProjectDoc } from '../../api/index.ts'
 import { ready, snapshot, ws } from '../../store/workspace.ts'
 import { user } from '../../store/session.ts'
@@ -121,7 +120,6 @@ async function importLocal() {
     <header class="bar">
       <h1>イベント</h1>
       <div v-if="all" class="acts"><button class="btn primary" type="button" @click="openCreate"><Icon name="plus" size="sm" />イベントを作成</button></div>
-      <AccountMenu />
     </header>
 
     <LoadError v-if="loadErr" :error="loadErr" />

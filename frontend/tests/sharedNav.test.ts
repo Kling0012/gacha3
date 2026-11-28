@@ -1,23 +1,79 @@
+// 配信者の画面の枠のメニュー（2026-11-28 の新しいデザイン）: 上のバーの共通のメニュー・イベントの中のメニュー・アカウントのメニュー
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { sharedNav, sharedTop } from '../src/domain/sharedNav.ts'
+import { accountMenu, adminNav, eventMore, eventNav, eventTabs, globalNav, navCurrent } from '../src/domain/sharedNav.ts'
 
-test('入る前のメニュー: プロジェクト一覧・メンバー・景品ファイル・Discord（Bot の有無に関わらず Discord を出す）', () => {
-  const items = sharedNav()
-  assert.deepEqual(items.map((i) => [i.to, i.label]), [['/p', 'イベント一覧'], ['/listeners', 'メンバー'], ['/files', '景品ファイル'], ['/discord', 'Discord']])
-  assert.deepEqual(sharedTop.slice(0, 4), items.map((i) => i.to))
+const labels = (xs: { to: string; label: string }[]) => xs.map((i) => [i.to, i.label])
+
+test('上のバーの共通のメニュー: イベント・参加者・ファイルの順（全部のイベントのガチャの一覧は無いので出さない）', () => {
+  assert.deepEqual(labels(globalNav()), [['/p', 'イベント'], ['/listeners', '参加者'], ['/files', 'ファイル']])
 })
-test('入る前のメニュー: 今いるページの判定', () => {
-  const [pj, li, , dc] = sharedNav()
-  assert.ok(pj.match('/p') && !pj.match('/p/1'))
-  assert.ok(li.match('/listeners/3'))
+
+test('上のバーの共通のメニュー: 一覧は "page"、イベントの中・参加者の詳しい所は "true"', () => {
+  const [ev, li, fi] = globalNav()
+  assert.equal(navCurrent(ev, '/p'), 'page')
+  for (const p of ['/p/3', '/p/3/sets', '/p/3/g/5/run', '/p/3/t/9']) assert.equal(navCurrent(ev, p), 'true', p)
+  assert.equal(navCurrent(ev, '/pp/3'), undefined)
+  assert.equal(navCurrent(ev, '/projects'), undefined)
+  assert.equal(navCurrent(li, '/listeners'), 'page')
+  assert.equal(navCurrent(li, '/listeners/4'), 'true')
+  assert.equal(navCurrent(fi, '/files'), 'page')
+  assert.equal(navCurrent(fi, '/p/3'), undefined)
+})
+
+test('イベントの中のメニュー: ダッシュボード・ガチャ・ガチャ実行・参加者・履歴・設定の順', () => {
+  assert.deepEqual(labels(eventNav(7)), [
+    ['/p/7', 'ダッシュボード'], ['/p/7/sets', 'ガチャ'], ['/p/7/run', 'ガチャ実行'], ['/p/7/targets', '参加者'], ['/p/7/history', '履歴'], ['/p/7/settings', '設定'],
+  ])
+})
+
+test('イベントの中のメニュー: 今いる所（ガチャの中身はガチャ、その実行はガチャ実行、参加者の詳しい所は参加者）', () => {
+  const [dash, sets, run, targets, hist, set] = eventNav(7)
+  assert.equal(navCurrent(dash, '/p/7'), 'page')
+  assert.equal(navCurrent(dash, '/p/7/sets'), undefined)
+  assert.equal(navCurrent(sets, '/p/7/sets'), 'page')
+  assert.equal(navCurrent(sets, '/p/7/g/2'), 'true')
+  assert.equal(navCurrent(sets, '/p/7/g/2/run'), undefined)
+  assert.equal(navCurrent(run, '/p/7/run'), 'page')
+  assert.equal(navCurrent(run, '/p/7/g/2/run'), 'true')
+  assert.equal(navCurrent(targets, '/p/7/t/4'), 'true')
+  assert.equal(navCurrent(hist, '/p/7/history'), 'page')
+  assert.equal(navCurrent(set, '/p/7/settings'), 'page')
+  // ほかのイベントのページは今いる所にしない
+  assert.equal(navCurrent(sets, '/p/8/g/2'), undefined)
+  assert.equal(navCurrent(run, '/p/8/g/2/run'), undefined)
+})
+
+test('狭い画面の下のタブ: ホーム・ガチャ・ガチャ実行の 3 つ、残りは「その他」', () => {
+  assert.deepEqual(eventTabs(7).map((i) => i.tab ?? i.label), ['ホーム', 'ガチャ', 'ガチャ実行'])
+  assert.deepEqual(eventMore(7).map((i) => i.label), ['参加者', '履歴', '設定'])
+})
+
+const M = (o: Partial<{ admin: boolean; billing: boolean; viewer: boolean }> = {}) => accountMenu({ admin: false, billing: false, viewer: false, ...o })
+
+test('アカウントのメニュー: アカウントの設定・Discord・受け取った景品。課金のある設置はプラン・デザインも', () => {
+  assert.deepEqual(labels(M()), [['/settings', 'アカウントの設定'], ['/discord', 'Discord'], ['/me', '受け取った景品']])
+  assert.deepEqual(M({ billing: true }).map((i) => i.label), ['アカウントの設定', 'プラン', 'デザイン', 'Discord', '受け取った景品'])
+})
+
+test('アカウントのメニュー: サイト管理はサイト管理者にだけ、一番下に', () => {
+  assert.ok(!M().some((i) => i.to === '/admin'))
+  const a = M({ admin: true, billing: true })
+  assert.deepEqual(a.at(-1)!.label, 'サイト管理')
+  assert.ok(a.at(-1)!.match('/admin') && a.at(-1)!.match('/admin/discord') && !a.at(-1)!.match('/administrator'))
+})
+
+test('アカウントのメニュー: 参加者に切り替えている時は配信者のページ（プラン・デザイン・Discord）を出さない', () => {
+  assert.deepEqual(M({ billing: true, viewer: true }).map((i) => i.label), ['アカウントの設定', '受け取った景品'])
+  assert.deepEqual(M({ billing: true, viewer: true, admin: true }).map((i) => i.label), ['アカウントの設定', '受け取った景品', 'サイト管理'])
+})
+
+test('アカウントのメニュー: 今いるページの判定', () => {
+  const [st, dc] = M()
+  assert.ok(st.match('/settings/account') && st.match('/settings/login'))
   assert.ok(dc.match('/discord') && dc.match('/discord/callback') && !dc.match('/p/1/discord'))
 })
-test('入る前のメニュー: サイト管理は管理者にだけ一番下に', () => {
-  assert.ok(!sharedNav().some((i) => i.to === '/admin'))
-  const a = sharedNav(true)
-  assert.deepEqual(a.map((i) => i.label), ['イベント一覧', 'メンバー', '景品ファイル', 'Discord', 'サイト管理'])
-  assert.ok(a[4].match('/admin') && a[4].match('/admin/discord') && sharedTop.includes('/admin'))
-  assert.deepEqual(a[4].children!.map((i) => [i.to, i.label]), [['/admin', 'ユーザー'], ['/admin/invites', '招待'], ['/admin/discord', 'Discord']])
-  assert.ok(sharedTop.includes('/admin/invites') && sharedTop.includes('/admin/discord'))
+
+test('サイト管理の中のタブ: ユーザー・招待・Discord', () => {
+  assert.deepEqual(labels(adminNav), [['/admin', 'ユーザー'], ['/admin/invites', '招待'], ['/admin/discord', 'Discord']])
 })
