@@ -56,7 +56,10 @@ export const router = createRouter({
     // 外部ログインの連携から戻る所（/security?oauth=…）も含めて、前の URL はログインのタブへ
     { path: '/security', redirect: (to) => ({ path: '/settings/login', query: to.query }) },
     { path: '/design', component: () => import('./views/account/Design.vue'), meta: { auth: true, title: 'デザイン', global: true } },
-    { path: '/plan', component: () => import('./views/account/Plan.vue'), meta: { auth: true, title: 'プラン', global: true } },
+    // 招待リンクから来た人（/plan?invite=、backend の oauth.py も）は招待とチケットの入力欄へ
+    { path: '/plan', component: () => import('./views/account/Plan.vue'), meta: { auth: true, title: 'プラン', global: true },
+      beforeEnter: (to) => (typeof to.query.invite === 'string' ? { path: '/settings/invite', query: to.query } : true) },
+    { path: '/settings/invite', component: () => import('./views/account/Invite.vue'), meta: { auth: true, title: '招待とチケット', global: true } },
     { path: '/discord', component: () => import('./views/account/DiscordSettings.vue'), meta: { auth: true, title: 'Discord', global: true } },
     { path: '/p/:pid/discord', redirect: '/discord' },
     { path: '/discord/callback', component: () => import('./views/account/DiscordCallback.vue'), meta: { auth: true, title: 'Discord', global: true } },
