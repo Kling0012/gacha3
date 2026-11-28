@@ -39,6 +39,22 @@ test('作るシート: 「既存のガチャをコピー」からは「コピー
   assert.match(tpl('components/account/SetsTab.vue'), /sheet\?\.open\('copy'\)/)
 })
 
+test('ガチャの中身: 見出しに実行、左に景品と排出率、右に天井・排出率の目安・置き場所（ログインあり・なしで同じ形）', () => {
+  for (const f of ['views/account/SetEdit.vue', 'views/GachaEdit.vue']) {
+    const t = tpl(f)
+    assert.match(t, /<header class="ph">[\s\S]*?>実行<\/RouterLink>[\s\S]*?<\/header>/, `${f}: 見出しの実行`)
+    const left = t.slice(t.indexOf('class="card ge-pz"'), t.indexOf('class="ge-side"'))
+    for (const w of ['景品と排出率', '景品を追加', '等級を編集', '排出率をまとめて変更', '景品の名前で検索', 'class="ge-grp"', '<PasteRows']) assert.ok(left.includes(w), `${f}: 左に ${w}`)
+    const right = t.slice(t.indexOf('class="ge-side"'))
+    const order = ['>天井<', '<RateSim', '>置き場所<'].map((w) => right.indexOf(w))
+    assert.ok(order.every((i, k) => i > 0 && (k === 0 || i > order[k - 1])), `${f}: 右は天井・目安・置き場所の順`)
+    // モックに無い設定は右の列の畳んだ欄に残す
+    for (const w of ['まとめ買い', '配ポス特典', 'コンプ', '引き方・在庫', 'レアリティ']) assert.match(right, new RegExp(`<summary>${w}`), `${f}: ${w}`)
+  }
+  const s = tpl('views/account/SetEdit.vue')
+  for (const w of ['<summary>排出率の公開', '<summary>説明', '<MenuImage', '<FilePicker', '複製して追加']) assert.ok(s.includes(w), `SetEdit: ${w}`)
+})
+
 test('等級の札: box はモックの枠つきの札、ハズレ・等級なしも札にする。既定は今の点の札のまま', () => {
   const t = tpl('components/Rarity.vue')
   assert.match(t, /class="rar rar-lose">ハズレ/)

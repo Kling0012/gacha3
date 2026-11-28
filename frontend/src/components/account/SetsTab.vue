@@ -49,7 +49,7 @@ const sheet = ref<InstanceType<typeof CreateSheet>>()
       <button class="btn g-copy" type="button" aria-label="既存のガチャをコピー" @click="sheet?.open('copy')"><Icon name="copy" size="sm" /><span class="g-copy-t">既存のガチャをコピー</span></button>
       <button class="btn primary" type="button" @click="sheet?.open()"><Icon name="plus" size="sm" />新しいガチャ</button>
     </Teleport>
-    <p class="ph-lead">景品と排出率をガチャごとに設定します。<span v-if="sets?.length" class="num">{{ num(sets.length) }} 個 · 有効 {{ num(count('active')) }} · 累計 {{ num(rolls) }} 回</span></p>
+    <Teleport defer to="#ph-t"><p class="ph-lead">景品と排出率をガチャごとに設定します。<span v-if="sets?.length" class="num">{{ num(sets.length) }} 個 · 有効 {{ num(count('active')) }} · 累計 {{ num(rolls) }} 回</span></p></Teleport>
 
     <ul v-if="sets == null" class="g-cards" aria-busy="true" aria-label="読み込み中"><li v-for="i in 2" :key="i" class="card gcard"><span class="sk" /></li></ul>
     <div v-else-if="!sets.length" class="card empty">
@@ -109,7 +109,6 @@ const sheet = ref<InstanceType<typeof CreateSheet>>()
 
 <style scoped>
 .g-list { gap: var(--space-4); padding-top: 0; }
-.g-list > .ph-lead { margin-top: calc(-1 * var(--space-2)); }
 .sk { display: block; height: 96px; margin: var(--space-4); }
 .g-empty-t { font-weight: 600; }
 .g-sel { flex: 0 1 200px !important; }

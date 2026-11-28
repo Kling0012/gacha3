@@ -17,7 +17,7 @@ import { errText, num } from '../../components/account/util.ts'
 type Section = 'sets' | 'run' | 'targets' | 'history' | 'settings'
 const props = defineProps<{ pid: number; section: Section }>()
 const router = useRouter()
-const TITLES: Record<Section, string> = { sets: 'ガチャ設定', run: 'ガチャ実行', targets: '参加者', history: '履歴', settings: 'イベントの設定' }
+const TITLES: Record<Section, string> = { sets: 'ガチャ', run: 'ガチャ実行', targets: '参加者', history: '履歴', settings: 'イベントの設定' }
 const title = computed(() => TITLES[props.section])
 
 const project = ref<Project | null>(null)
@@ -102,8 +102,9 @@ async function del() {
 
 <template>
   <main id="main" class="page has-nav" :class="{ wide: section === 'sets' || section === 'history' || section === 'targets' }" tabindex="-1">
-    <!-- 設定は新しいデザインの見出し（.ph）。ガチャ・実行・参加者・履歴は、それぞれの移植まで今の帯のまま -->
+    <!-- 設定・ガチャは新しいデザインの見出し（.ph）。ガチャの説明の 1 文と操作は SetsTab が #ph-t・#bar-acts へ入れる。実行・参加者・履歴は、それぞれの移植まで今の帯のまま -->
     <div v-if="section === 'settings'" class="ph"><div class="ph-t"><h1>設定</h1></div></div>
+    <header v-else-if="section === 'sets'" class="ph"><div id="ph-t" class="ph-t"><h1>{{ title }}</h1></div><div id="bar-acts" class="ph-acts" /></header>
     <header v-else class="bar">
       <h1>{{ title }}<span v-if="project" class="sub">{{ project.name }}</span></h1>
       <div id="bar-acts" class="acts" />
