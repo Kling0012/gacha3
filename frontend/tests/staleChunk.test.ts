@@ -1,11 +1,12 @@
 // 配備の後、開いたままのタブでメニューを押しても何も起きない（利用者 2026-11-27 11:49 JST「User から出るプランなどのメニューを押しても機能しない」）。
 // 配備は www を丸ごと入れ替えるので古い版の JS は消え、遅延読み込みのページ（プラン・設定など）が読めずに移動が止まっていた。
+import { fileURLToPath } from 'node:url'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { isStaleChunk, reloadOnce } from '../src/domain/staleChunk.ts'
 
-const SRC = new URL('../src/', import.meta.url).pathname
+const SRC = fileURLToPath(new URL('../src/', import.meta.url))
 
 test('古い版の JS が読めない失敗を見分ける（Chrome・Firefox・Safari・MIME・CSS）', () => {
   for (const m of [

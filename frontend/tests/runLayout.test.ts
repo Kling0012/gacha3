@@ -1,9 +1,10 @@
 // #272: 回す画面は横長の画面で 2 列（左に入力、右に結果）。アカウントと端末の両方の回す画面に効くこと
+import { fileURLToPath } from 'node:url'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 
-const SRC = new URL('../src/', import.meta.url).pathname
+const SRC = fileURLToPath(new URL('../src/', import.meta.url))
 const read = (p: string) => readFileSync(SRC + p, 'utf8')
 
 for (const f of ['views/account/SetRun.vue', 'views/GachaRun.vue']) {

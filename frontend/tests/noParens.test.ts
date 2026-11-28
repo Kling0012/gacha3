@@ -1,12 +1,13 @@
 // 画面に出る文言で「（…）」で詳細を足さない（利用者 2026-11-22 16:05「( をつけて詳細を書くのはカッコ悪い」）。
 // 区別は置き場所でつける。.vue の <template> の文言（HTML コメント・aria-* の値は除く）と、文字列リテラルを見る。
 // データの中の括弧（デモの景品名など）は数えない: api/mock.ts の偽データだけ除く。
+import { fileURLToPath } from 'node:url'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync, readdirSync, statSync } from 'node:fs'
-import { join } from 'node:path'
+import { join, sep } from 'node:path'
 
-const SRC = new URL('../src/', import.meta.url).pathname
+const SRC = fileURLToPath(new URL('../src/', import.meta.url))
 const DATA = new Set(["'サイン入りチェキ（郵送）'", "'高画質版（Google Drive）'", "'（アーカイブ）'"])
 
 function files(dir: string): string[] {
@@ -21,7 +22,7 @@ test('画面の文言に「（」を使わない', () => {
   const bad: string[] = []
   for (const f of files(SRC)) {
     const s = readFileSync(f, 'utf8')
-    const rel = f.slice(SRC.length)
+    const rel = f.slice(SRC.length).split(sep).join('/')
     if (f.endsWith('.vue')) {
       const t = (s.match(/<template>([\s\S]*)<\/template>/)?.[1] ?? '').replace(/<!--[\s\S]*?-->/g, '').replace(/:?aria-[a-z]+="[^"]*"/g, '')
       for (const l of t.split('\n')) if (l.includes('（')) bad.push(`${rel}: ${l.trim()}`)
