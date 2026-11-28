@@ -30,7 +30,9 @@ test('主な画面の文に です・ます を使わない', () => {
   const bad: string[] = []
   // 新しいデザインのモック（2026-11-28）の文に合わせる: 参加者
   const PEOPLE = ['views/people/People.vue']
-  for (const f of MAIN.filter((x) => !PEOPLE.includes(x))) {
+  // 新しいデザインのモック（2026-11-28）の文に合わせる: ファイル
+  const ACCOUNT = ['components/account/FilesTab.vue']
+  for (const f of MAIN.filter((x) => !PEOPLE.includes(x) && !ACCOUNT.includes(x))) {
     for (const l of tpl(f).split('\n')) if (!l.includes('info?.message') && /(ます|ません|ください)[<'"`。]/.test(l.replace(/<[^>]*>/g, (m) => (m.startsWith('</') ? '<' : '')))) bad.push(`${f}: ${l.trim().slice(0, 80)}`)
   }
   assert.deepEqual(bad, [])
