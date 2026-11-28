@@ -259,7 +259,7 @@ const adsOff = computed(() => info.value?.ads === false)
                 <label><input v-model="histTab" type="radio" name="hist-tab" value="lose" />ハズレ</label>
                 <label><input v-model="histTab" type="radio" name="hist-tab" value="pity" />天井</label>
               </fieldset>
-              <section v-for="s in hist" :key="s.gacha_set_id" class="hset" :aria-labelledby="`hs-${s.gacha_set_id}`">
+              <div v-for="s in hist" :key="s.gacha_set_id" class="hset">
                 <h3 :id="`hs-${s.gacha_set_id}`" class="hname">{{ s.gacha_set_name }}</h3>
                 <p class="muted small num">{{ s.total_rolls.toLocaleString('ja-JP') }} 回 · 当たり {{ s.wins.toLocaleString('ja-JP') }} · ハズレ {{ s.loses.toLocaleString('ja-JP') }} · 天井 {{ s.pity_count.toLocaleString('ja-JP') }}</p>
                 <ul v-if="histRolls(s).length" class="rows">
@@ -273,7 +273,7 @@ const adsOff = computed(() => info.value?.ads === false)
                 <div v-else-if="view(s).need || histBusy[slotKey(s.gacha_set_id, histTab as HistKind)] && !histRolls(s).length" class="sk sk-row" aria-busy="true"><span class="sr-only">読み込み中</span></div>
                 <p v-else class="muted small">該当する記録はありません。</p>
                 <button v-if="view(s).next != null" class="btn quiet more" type="button" :disabled="histBusy[slotKey(s.gacha_set_id, histTab as HistKind)]" @click="loadRolls(s, true)">もっと見る</button>
-              </section>
+              </div>
             </template>
           </div>
         </details>
@@ -285,12 +285,12 @@ const adsOff = computed(() => info.value?.ads === false)
     <p class="foot small"><RouterLink to="/">ガチャボックスで作成</RouterLink></p>
   </main>
 
-  <div v-if="!loading && !error && !archived && page?.total_files" class="rcv-bar hide-lg">
+  <aside v-if="!loading && !error && !archived && page?.total_files" class="rcv-bar hide-lg" aria-label="一括保存">
     <div class="rcv-bar-in">
       <button class="btn primary big block" type="button" @click="saveAll(() => api.downloadZip(token), page.total_files)"><Icon name="download" size="sm" />一括保存</button>
       <span class="xs muted num">ファイル {{ page.total_files.toLocaleString('ja-JP') }} 件<template v-if="page.total_size"> · {{ fmtSize(page.total_size) }}</template></span>
     </div>
-  </div>
+  </aside>
   </div>
 </template>
 

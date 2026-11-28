@@ -11,7 +11,7 @@ import { user } from '../store/session.ts'
       <RouterLink class="logo" to="/me" aria-label="ボックス 自分の景品へ"><Icon name="box" size="lg" /><span class="brand-t">ボックス</span></RouterLink>
       <span class="od-fill" />
       <RouterLink class="btn quiet hide-sm" to="/guide">使い方</RouterLink>
-      <RouterLink class="btn quiet" to="/me"><Icon name="back" size="sm" /><span class="hide-sm">自分の景品へ</span></RouterLink>
+      <RouterLink class="btn quiet" to="/me" aria-label="自分の景品へ"><Icon name="back" size="sm" /><span class="hide-sm" aria-hidden="true">自分の景品へ</span></RouterLink>
       <AccountMenu v-if="user" />
       <RouterLink v-else class="btn" to="/login">ログイン</RouterLink>
     </div>
