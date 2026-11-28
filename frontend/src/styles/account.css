@@ -1,1 +1,14 @@
 /* 新しいデザインの画面ごとの部品（account）。共通の部品は ../style.css */
+
+/* アカウントの設定・運営のページ（docs/design/mock の acctShell の中）: カードを縦に並べる */
+.acct-stack { display: grid; gap: var(--space-6); }
+.acct-stack .card-h > .badge, .acct-stack .card-h > .btn { flex: none; }
+/* 押す物を左に寄せる（カードの中で横いっぱいに伸ばさない） */
+.acct-stack .start { justify-self: start; }
+/* 札の色: 使用中・連携中など（緑の点）、足りない・止まっているなど（赤） */
+.acct-stack .badge.ok { color: var(--color-success); background: var(--color-muted); }
+.acct-stack .badge.ok::before { content: ""; width: 6px; height: 6px; margin-right: 6px; border-radius: 50%; background: currentColor; }
+.acct-stack .badge.bad { color: var(--color-destructive); background: var(--color-muted); }
+/* カードの中の一覧の行（.card > .list の .item） */
+.acct-stack .item .lead-i { flex: none; color: var(--color-muted-foreground); }
+@media (max-width: 767px) { .acct-stack .card-h { flex-wrap: wrap; } }

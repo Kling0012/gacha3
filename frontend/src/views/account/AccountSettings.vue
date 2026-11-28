@@ -25,31 +25,34 @@ async function save() {
 </script>
 
 <template>
-  <main id="main" class="page wide" tabindex="-1">
-    <header class="bar"><h1>設定</h1></header>
-    <SettingsTabs />
-    <div v-if="user" class="cols">
-      <section class="panel" aria-labelledby="h-name">
-        <h2 id="h-name">ユーザー名</h2>
-        <form class="row" @submit.prevent="save">
-          <label class="grow"><span class="sr-only">ユーザー名</span><input v-model="name" maxlength="100" autocomplete="username" required /></label>
-          <button class="btn primary" type="submit" :disabled="busy || !changed || !name.trim()">保存</button>
-        </form>
-      </section>
-      <section class="panel" aria-labelledby="h-mail">
-        <h2 id="h-mail">メールアドレス</h2>
-        <p class="row mail"><Icon name="mail" size="sm" />{{ user.email }}</p>
-      </section>
-    </div>
+  <main id="main" class="page" tabindex="-1">
+    <SettingsTabs>
+      <header class="ph">
+        <div class="ph-t">
+          <h1>アカウント</h1>
+          <p class="ph-lead">ログインに使う情報と、表示される名前です。</p>
+        </div>
+      </header>
+      <div v-if="user" class="acct-stack">
+        <section class="card" aria-labelledby="h-name">
+          <div class="card-h"><h2 id="h-name">ユーザー名</h2></div>
+          <form class="card-b stack" @submit.prevent="save">
+            <label class="field">ユーザー名<input v-model="name" maxlength="100" autocomplete="username" required aria-describedby="name-hint" /></label>
+            <p id="name-hint" class="hint">受け取りページなどの配信者名にも使われます。</p>
+            <button class="btn primary start" type="submit" :disabled="busy || !changed || !name.trim()">保存</button>
+          </form>
+        </section>
+        <section class="card" aria-labelledby="h-mail">
+          <div class="card-h"><h2 id="h-mail">メールアドレス</h2></div>
+          <p class="card-b row mail"><Icon name="mail" size="sm" class="lead-i" /><span class="grow">{{ user.email }}</span></p>
+        </section>
+      </div>
+    </SettingsTabs>
   </main>
 </template>
 
 <style scoped>
-.cols { display: grid; gap: var(--space-3); }
-@media (min-width: 900px) { .cols { grid-template-columns: 3fr 2fr; align-items: start; } }
-.panel { display: grid; gap: var(--space-3); padding: var(--space-4); background: var(--color-card); border: 1px solid var(--color-border); border-radius: var(--radius-lg); }
-.panel h2 { font-size: var(--text-md); }
-.grow { flex: 1; min-width: 0; }
-.grow input { width: 100%; }
 .mail { overflow-wrap: anywhere; }
+.lead-i { color: var(--color-muted-foreground); }
+.field input { max-width: 480px; }
 </style>

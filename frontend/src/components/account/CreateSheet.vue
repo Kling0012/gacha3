@@ -41,7 +41,8 @@ watch(tab, async (t) => {
     } catch (e) { lists.value = []; err.value = errText(e, 'ガチャを読めませんでした') }
   }
 })
-function open() { tab.value = 'new'; name.value = ''; mode.value = 'repeatable'; src.value = null; preset.value = null; q.value = ''; err.value = ''; sh.open() }
+// 一覧の「既存のガチャをコピー」からは、最初から「コピーする」で開く
+function open(t: 'new' | 'preset' | 'copy' = 'new') { name.value = ''; mode.value = 'repeatable'; src.value = null; preset.value = null; q.value = ''; err.value = ''; tab.value = t; sh.open() }
 defineExpose({ open })
 
 async function make() {

@@ -1,1 +1,91 @@
 /* 新しいデザインの画面ごとの部品（public）。共通の部品は ../style.css */
+/* 公開ページ（ホーム・ガイド・規約・ログイン・受け取りなど、docs/design/mock の pubShell、2026-11-28）。
+   ほかのグループの部品と名前が重ならないよう、どれも .pub の中だけに効かせる。余白は mock の --s5 を --space-4、--s10 を --space-8 に読み替える */
+
+/* ---- 枠: 上のバー・本文・下の規約 */
+.pub { display: flex; flex-direction: column; min-height: 100dvh; }
+.pub > main { flex: 1 0 auto; }
+.pub > main:focus { outline: none; }
+.pub .wrap { width: 100%; max-width: 1200px; margin: 0 auto; padding-left: var(--gutter); padding-right: var(--gutter); }
+.pub-top { position: sticky; top: 0; z-index: var(--z-nav); height: calc(var(--top-h) + env(safe-area-inset-top)); padding-top: env(safe-area-inset-top); background: var(--color-card); border-bottom: 1px solid var(--color-border); }
+.pub-top .wrap { display: flex; align-items: center; gap: var(--space-3); height: 100%; max-width: 1360px; }
+.pub-top .wrap > * { min-width: 0; }
+.pub-top .wrap > .btn { flex: none; white-space: nowrap; }
+.pub-page { padding-top: var(--space-8); padding-bottom: var(--space-12); }
+.pub-foot { padding-top: var(--space-4); padding-bottom: calc(var(--space-4) + env(safe-area-inset-bottom)); border-top: 1px solid var(--color-border); font-size: var(--text-xs); text-align: center; }
+.foot-links { display: flex; flex-wrap: wrap; justify-content: center; gap: 0 var(--space-4); margin: 0 0 var(--space-1); }
+.foot-links .linkish { font-size: inherit; color: inherit; font-weight: 400; }
+@media (hover: hover) and (pointer: fine) { .foot-links .linkish:hover { color: var(--color-foreground); } }
+/* 下のタブがある画面（端末のガチャ）: 規約のリンクをタブの上に */
+.pub.has-tabs .pub-foot { padding-bottom: calc(60px + var(--space-4) + env(safe-area-inset-bottom)); }
+@media (max-width: 479px) { .pub-top .wrap { gap: var(--space-2); } .pub-top .wrap > .btn { padding-left: var(--space-3); padding-right: var(--space-3); } }
+
+/* ---- 並べる部品（mock の od-*） */
+.pub .od-stack { display: flex; flex-direction: column; gap: var(--od-gap, var(--space-2)); }
+.pub .od-row { display: flex; align-items: center; gap: var(--od-gap, var(--space-2)); }
+.pub .od-cluster { display: flex; flex-wrap: wrap; align-items: center; gap: var(--od-gap, var(--space-2)); }
+.pub :where(.od-stack, .od-row, .od-cluster) > * { min-width: 0; }
+.pub .od-fill { flex: 1 1 0; min-width: 0; }
+.pub .od-truncate { display: block; max-width: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.pub .od-nowrap { white-space: nowrap; }
+.pub .od-stat { display: grid; gap: 2px; min-width: 0; }
+.pub .od-stat > * { display: block; min-width: 0; }
+.pub .xs { font-size: var(--text-xs); letter-spacing: .02em; }
+.pub .small { line-height: 1.6; }
+.pub .kicker { font-size: var(--text-sm); font-weight: 600; color: var(--color-primary-text); }
+.pub .lead { font-size: var(--text-lg); color: var(--color-muted-foreground); max-width: 34em; text-wrap: pretty; }
+@media (max-width: 767px) { .pub .hide-sm { display: none !important; } }
+.pub .show-lg { display: none !important; }
+@media (min-width: 1024px) { .pub .show-lg { display: grid !important; } .pub .hide-lg { display: none !important; } }
+
+/* ---- 一覧の行（mock の .rows） */
+.pub .rows { display: grid; margin: 0; padding: 0; list-style: none; }
+.pub .rows > li { display: flex; align-items: center; gap: var(--space-3); min-height: 60px; padding: var(--space-3) var(--space-4); border-top: 1px solid var(--color-border); }
+.pub .rows > li:first-child { border-top: 0; }
+.pub .row-main { display: grid; gap: 2px; flex: 1 1 0; min-width: 0; }
+.pub .row-main > * { display: block; min-width: 0; }
+.pub .row-title { font-weight: 600; overflow-wrap: anywhere; }
+.pub .row-sub { font-size: var(--text-sm); color: var(--color-muted-foreground); overflow-wrap: anywhere; }
+.pub a.row-link { display: flex; align-items: center; gap: var(--space-3); min-height: 60px; padding: var(--space-3) var(--space-4); color: inherit; text-decoration: none; }
+.pub .tag { display: inline-flex; align-items: center; gap: var(--space-1); flex: none; height: 24px; padding: 0 var(--space-2); border-radius: var(--radius-sm); background: var(--color-muted); color: var(--color-muted-foreground); font-size: var(--text-xs); font-weight: 600; letter-spacing: .02em; white-space: nowrap; }
+.pub .tag.ok { color: var(--color-success); }
+.pub .tag.hot { background: var(--color-primary-soft); color: var(--color-primary-text); }
+.pub .kind { display: grid; place-items: center; flex: none; width: 36px; height: 36px; border-radius: var(--radius-md); background: var(--color-muted); color: var(--color-muted-foreground); }
+.pub .okline { display: flex; align-items: center; gap: var(--space-2); color: var(--color-success); font-size: var(--text-sm); font-weight: 600; }
+
+/* ---- ホーム（mock の viewTop） */
+.pub .hero { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-8); align-items: center; padding-top: var(--space-12); padding-bottom: var(--space-12); }
+.pub .hero h1 { font-size: clamp(32px, 4.4vw, 52px); line-height: 1.35; letter-spacing: 0; word-break: auto-phrase; }
+.pub .cta { --od-gap: var(--space-3); padding-top: var(--space-2); }
+.pub .cta .btn.big { width: auto; padding: 0 var(--space-6); }
+.pub .shot { border: 1px solid var(--color-border); border-radius: var(--radius-lg); background: var(--color-card); overflow: hidden; }
+.pub .sec { display: grid; gap: var(--space-6); padding-top: var(--space-12); padding-bottom: var(--space-12); border-top: 1px solid var(--color-border); }
+.pub .sec > h2 { font-size: var(--text-2xl); line-height: 1.35; }
+.pub .grid3 { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-4); margin: 0; padding: 0; list-style: none; }
+.pub .feat { display: grid; grid-template-rows: auto 1fr; overflow: hidden; }
+.pub .feat-p { padding: var(--space-4) var(--space-4) 0; background: var(--color-muted); }
+.pub .feat-p img { display: block; width: 100%; height: auto; border-radius: var(--radius-md) var(--radius-md) 0 0; }
+.pub .feat-t { display: grid; gap: var(--space-2); align-content: start; padding: var(--space-4); }
+.pub .feat-t h3 { font-size: var(--text-lg); line-height: 1.4; }
+.pub .pity-demo { display: grid; align-content: center; gap: var(--space-2); padding: var(--space-4); background: var(--color-muted); }
+.pub .pity-demo li { display: flex; align-items: center; gap: var(--space-3); padding: var(--space-3); border-radius: var(--radius-md); background: var(--color-card); font-size: var(--text-sm); font-weight: 600; }
+.pub .text-band { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: var(--space-4); align-items: center; }
+.pub .text-ex { display: grid; gap: var(--space-2); margin: 0; padding: 0; list-style: none; }
+.pub .text-ex li { display: flex; align-items: center; gap: var(--space-2); min-width: 0; padding: var(--space-3) var(--space-4); border: 1px dashed var(--color-border); border-radius: var(--radius-md); background: var(--color-card); }
+.pub .text-ex li span { min-width: 0; overflow-wrap: anywhere; }
+.pub .pain-fix { display: flex; gap: var(--space-2); align-items: flex-start; color: var(--color-primary-text); font-weight: 600; }
+.pub .step-big { font-size: var(--text-3xl); font-weight: 700; line-height: 1; color: var(--color-primary-text); }
+@media (max-width: 767px) { .pub .text-band { grid-template-columns: minmax(0, 1fr); } }
+@media (min-width: 768px) { .pub .grid3 { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (min-width: 1024px) { .pub .hero { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } }
+
+/* ---- ログイン・アカウント作成など（mock の .auth と authCard） */
+.pub .auth { display: grid; place-items: start center; align-content: start; gap: var(--space-4); padding: var(--space-12) var(--gutter); }
+.pub .auth > * { width: 100%; max-width: 420px; }
+.pub .auth-card > .card-b { display: flex; flex-direction: column; gap: var(--space-4); }
+.pub .auth-card h1 { font-size: var(--text-xl); }
+.pub .auth-card h1:focus { outline: none; }
+.pub .auth-alt { display: grid; gap: var(--space-2); padding-top: var(--space-4); border-top: 1px solid var(--color-border); }
+.pub .req { font-size: var(--text-xs); font-weight: 600; color: var(--color-primary-text); }
+.pub .pw { display: flex; gap: var(--space-2); }
+.pub .pw > input { flex: 1 1 0; }

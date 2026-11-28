@@ -28,11 +28,14 @@ test('主な画面のボタン・見出しに話し言葉の動詞を使わな�
 // サーバーの文（無効なリンクの info.message）とそろえる行は除く
 test('主な画面の文に です・ます を使わない', () => {
   const bad: string[] = []
+  // 新しいデザインのモック（2026-11-28）の文に合わせる: ガチャ一覧
   // 新しいデザインのモック（2026-11-28）の文に合わせる: 参加者
   const PEOPLE = ['views/people/People.vue']
   // 新しいデザインのモック（2026-11-28）の文に合わせる: ファイル
   const ACCOUNT = ['components/account/FilesTab.vue']
-  for (const f of MAIN.filter((x) => !PEOPLE.includes(x) && !ACCOUNT.includes(x))) {
+  // 新しいデザインのモック（2026-11-28）の文に合わせる: イベント一覧・ダッシュボード・イベントの設定
+  const EVENTS = ['views/account/ProjectList.vue', 'views/project/Dashboard.vue', 'views/project/ProjectSection.vue']
+  for (const f of MAIN.filter((x) => x !== 'components/account/SetsTab.vue' && !PEOPLE.includes(x) && !ACCOUNT.includes(x) && !EVENTS.includes(x))) {
     for (const l of tpl(f).split('\n')) if (!l.includes('info?.message') && /(ます|ません|ください)[<'"`。]/.test(l.replace(/<[^>]*>/g, (m) => (m.startsWith('</') ? '<' : '')))) bad.push(`${f}: ${l.trim().slice(0, 80)}`)
   }
   assert.deepEqual(bad, [])
@@ -50,9 +53,10 @@ test('見出しの形はそろえる: 新しい見出しは .ph（.ph-lead・.ph
   assert.match(tpl('views/project/ProjectSection.vue'), /<span v-if="project" class="sub">/)
   assert.match(tpl('views/project/ProjectSection.vue'), /id="bar-acts" class="acts"/)
   // ガチャの作成は見出しの帯の右（表の下の全幅の枠ボタンにしない）
-  assert.match(tpl('components/account/SetsTab.vue'), /<Teleport[^>]*to="#bar-acts"[\s\S]*?ガチャを作成/)
-  assert.match(tpl('views/account/ProjectList.vue'), /class="acts"[\s\S]*?イベントを作成/)
-  assert.match(tpl('views/project/Dashboard.vue'), /class="acts"[\s\S]*?ガチャを回す/)
+  assert.match(tpl('components/account/SetsTab.vue'), /<Teleport[^>]*to="#bar-acts"[\s\S]*?新しいガチャ/)
+  // イベント一覧・ダッシュボードは新しい見出し: 主な操作は .ph-acts（モック 2026-11-28）
+  assert.match(tpl('views/account/ProjectList.vue'), /class="ph-acts"[\s\S]*?新しいイベント/)
+  assert.match(tpl('views/project/Dashboard.vue'), /class="ph-acts"[\s\S]*?ガチャを回す/)
 })
 
 // 配信者の画面は枠の本体（.app-body）が左端と幅を持つ。画面ごとに中央寄せで左端が動かない（2026-11-28 の枠）

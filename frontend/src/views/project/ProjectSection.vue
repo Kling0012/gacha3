@@ -8,7 +8,9 @@ import SetsTab from '../../components/account/SetsTab.vue'
 import TargetsTab from '../../components/account/TargetsTab.vue'
 import HistoryTab from '../../components/account/HistoryTab.vue'
 import DiscordFeed from '../../components/account/DiscordFeed.vue'
+import WatchShare from '../../components/account/WatchShare.vue'
 import { api, type GachaSet, type Project } from '../../api/index.ts'
+import { features } from '../../store/features.ts'
 import { toast } from '../../toast.ts'
 import { errText, num } from '../../components/account/util.ts'
 
@@ -25,13 +27,13 @@ watch(() => props.pid, async () => {
   try { project.value = await api.getProject(props.pid); newName.value = project.value.name } catch (e) { loadErr.value = e }
 }, { immediate: true })
 
-// アーカイブ（#352）: 一覧の「開催中」から外すだけ。回す・記録・受け取りリンクはそのまま。すぐ戻せるので確認は挟まない
+// アーカイブ（#352、画面ではモック 2026-11-28 に合わせて「終了」）: 一覧の「開催中」から外すだけ。回す・記録・受け取りリンクはそのまま。すぐ戻せるので確認は挟まない
 async function setArchived(v: boolean) {
   busy.value = true
   try {
     if (v) await api.archiveProject(props.pid); else await api.unarchiveProject(props.pid)
     if (project.value) project.value.status = v ? 'archived' : 'active'
-    toast(v ? 'アーカイブしました' : 'アーカイブから戻しました', v ? { label: '元に戻す', run: () => void setArchived(false) } : undefined)
+    toast(v ? '終了したイベントにしました' : '開催中に戻しました', v ? { label: '元に戻す', run: () => void setArchived(false) } : undefined)
   } catch (e) { error.value = errText(e, '変更できませんでした') } finally { busy.value = false }
 }
 // ---- ガチャ実行: 前に回したガチャがあればそこへ、無ければ有効なガチャを選ぶ
@@ -100,7 +102,9 @@ async function del() {
 
 <template>
   <main id="main" class="page has-nav" :class="{ wide: section === 'sets' || section === 'history' || section === 'targets' }" tabindex="-1">
-    <header class="bar">
+    <!-- 設定は新しいデザインの見出し（.ph）。ガチャ・実行・参加者・履歴は、それぞれの移植まで今の帯のまま -->
+    <div v-if="section === 'settings'" class="ph"><div class="ph-t"><h1>設定</h1></div></div>
+    <header v-else class="bar">
       <h1>{{ title }}<span v-if="project" class="sub">{{ project.name }}</span></h1>
       <div id="bar-acts" class="acts" />
     </header>
@@ -118,43 +122,71 @@ async function del() {
         </ul>
         <div v-else class="empty"><Icon name="box" /><p>有効なガチャなし</p><RouterLink class="btn primary" :to="`/p/${pid}/sets`">ガチャ一覧へ</RouterLink></div>
       </template>
-      <section v-else-if="section === 'settings' && project" class="stack narrow" aria-label="イベントの設定">
-        <form class="row end" novalidate @submit.prevent="rename">
-          <label class="field grow">イベント名
-            <input v-model="newName" maxlength="60" autocomplete="off" :aria-invalid="!!error" aria-describedby="pj-err" />
-          </label>
-          <button class="btn" type="submit" :disabled="busy || !newName.trim() || newName.trim() === project.name">変更</button>
-        </form>
-        <details class="fold">
-          <summary>公開<span class="val">{{ project.is_public ? '公開中' : '非公開' }}</span></summary>
-          <div class="body stack">
+      <!-- イベントの設定（新しいデザインのモック 2026-11-28 の viewSettings）: 1 つの用事を 1 枚のカードに -->
+      <div v-else-if="section === 'settings' && project" class="ev-set">
+        <p id="pj-err" class="err" role="alert"><template v-if="error"><Icon name="alert" size="sm" />{{ error }}</template></p>
+        <section class="card" aria-labelledby="pj-h">
+          <div class="card-h"><h2 id="pj-h">イベント</h2></div>
+          <form class="card-b ev-set-b" novalidate @submit.prevent="rename">
+            <label class="field">イベント名
+              <input v-model="newName" maxlength="60" autocomplete="off" :aria-invalid="!!error" aria-describedby="pj-err" />
+            </label>
+            <button class="btn primary ev-start" type="submit" :disabled="busy || !newName.trim() || newName.trim() === project.name">保存</button>
+          </form>
+        </section>
+
+        <section class="card" aria-labelledby="pub-h">
+          <div class="card-h"><h2 id="pub-h">公開ページ</h2><span class="ev-tag" :class="{ hot: project.is_public }">{{ project.is_public ? '公開中' : '非公開' }}</span></div>
+          <div class="card-b ev-set-b">
             <label class="check"><input type="checkbox" :checked="project.is_public === true" :disabled="busy" @change="setPage(($event.target as HTMLInputElement).checked)" />公開ページでガチャと履歴を公開する</label>
-            <a v-if="project.is_public" class="small" :href="`/pp/${pid}`" target="_blank" rel="noopener">公開ページを開く</a>
+            <a v-if="project.is_public" class="linkish" :href="`/pp/${pid}`" target="_blank" rel="noopener">公開ページを開く<Icon name="external" size="sm" /></a>
             <label class="check"><input type="checkbox" :checked="project.allow_search === true" :disabled="busy" @change="setPublic(($event.target as HTMLInputElement).checked)" />公開一覧に掲載する</label>
             <label class="field">説明<textarea :value="project.description ?? ''" rows="3" maxlength="1000" @change="setDesc(($event.target as HTMLTextAreaElement).value)" /></label>
           </div>
-        </details>
-        <DiscordFeed :key="`d${pid}`" :pid="pid" />
-        <p id="pj-err" class="err" role="alert"><template v-if="error"><Icon name="alert" size="sm" />{{ error }}</template></p>
-        <section class="ends" aria-labelledby="end-h">
-          <h2 id="end-h">終了と削除</h2>
-          <div class="row">
-            <button class="btn" type="button" :disabled="busy" @click="finishAll">企画を終了</button>
-            <button v-if="project.status === 'archived'" class="btn" type="button" :disabled="busy" @click="setArchived(false)"><Icon name="archive" size="sm" />アーカイブから戻す</button>
-            <button v-else class="btn" type="button" :disabled="busy" @click="setArchived(true)"><Icon name="archive" size="sm" />アーカイブ</button>
-            <button class="btn danger" type="button" @click="del"><Icon name="trash" size="sm" />このイベントを削除</button>
+        </section>
+
+        <section class="card" aria-labelledby="wp-h">
+          <div class="card-h"><h2 id="wp-h">ウォッチパーティー</h2></div>
+          <div class="card-b ev-set-b">
+            <p class="muted">視聴者に配布すると、抽選の結果を併せて確認できる画面です。</p>
+            <WatchShare :key="`w${pid}`" :pid="pid" />
           </div>
         </section>
-      </section>
+
+        <DiscordFeed :key="`d${pid}`" :pid="pid" />
+
+        <section class="card" aria-labelledby="ax-h">
+          <div class="card-h"><h2 id="ax-h">アカウント全体の設定</h2><span class="small muted">すべてのイベントに使われます</span></div>
+          <ul class="list">
+            <li v-if="features.billing"><RouterLink class="item" to="/design"><span class="ev-kind" aria-hidden="true"><Icon name="image" size="sm" /></span><span class="grow"><span class="title">受け取りページのデザイン</span><span class="sub">色・フォント・背景の模様</span></span><Icon name="chevron" class="chev" /></RouterLink></li>
+            <li><RouterLink class="item" to="/discord"><span class="ev-kind" aria-hidden="true"><Icon name="mail" size="sm" /></span><span class="grow"><span class="title">Discord 連携</span><span class="sub">抽選結果と受け取りリンクを Discord で送ります</span></span><Icon name="chevron" class="chev" /></RouterLink></li>
+            <li v-if="features.billing"><RouterLink class="item" to="/plan"><span class="ev-kind" aria-hidden="true"><Icon name="card" size="sm" /></span><span class="grow"><span class="title">プラン</span><span class="sub">容量や連携を増やせます</span></span><Icon name="chevron" class="chev" /></RouterLink></li>
+          </ul>
+        </section>
+
+        <section class="card" aria-labelledby="dn-h">
+          <div class="card-h"><h2 id="dn-h">イベントを終了</h2><span v-if="project.status === 'archived'" class="ev-tag">終了</span></div>
+          <div class="card-b ev-set-b">
+            <p class="small">終了したイベントは、イベント一覧の「開催中」と、すべてのイベントの履歴から外れます。ガチャ・抽選の記録・受け取りリンクはそのまま残り、いつでも戻せます。</p>
+            <button v-if="project.status === 'archived'" class="btn ev-start" type="button" :disabled="busy" @click="setArchived(false)"><Icon name="archive" size="sm" />開催中に戻す</button>
+            <button v-else class="btn ev-start" type="button" :disabled="busy" @click="setArchived(true)"><Icon name="archive" size="sm" />終了したイベントにする</button>
+            <p class="small">ガチャだけを止めたい場合は、まだ終わっていないガチャをすべて終了できます。抽選できなくなりますが、受け取りリンクと記録は残ります。</p>
+            <button class="btn ev-start" type="button" :disabled="busy" @click="finishAll">ガチャをすべて終了</button>
+          </div>
+        </section>
+
+        <section class="card ev-danger" aria-labelledby="dz-h">
+          <div class="card-h"><h2 id="dz-h">取り消せない操作</h2></div>
+          <div class="card-b ev-set-b">
+            <p class="small">このイベントを削除すると、ガチャ・レアリティ・参加者・抽選の記録が削除されます。景品ファイルとメンバーは残ります。</p>
+            <button class="btn danger ev-start" type="button" @click="del"><Icon name="trash" size="sm" />イベントを削除</button>
+          </div>
+        </section>
+      </div>
     </template>
   </main>
 </template>
 
 <style scoped>
-.end { align-items: flex-end; }
-.start { justify-self: start; }
 .check { display: flex; gap: var(--space-2); align-items: center; min-height: 44px; }
-.narrow { max-width: 720px; }
-.ends { display: grid; gap: var(--space-2); padding-top: var(--space-6); border-top: 1px solid var(--color-border); margin-top: var(--space-4); }
-.ends .row { flex-wrap: wrap; }
 </style>
