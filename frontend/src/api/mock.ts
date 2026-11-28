@@ -1,7 +1,7 @@
 // サーバーの代わり（デモ用）。中身は localStorage の 'gachabox-demo:server:v2' に置き、本物のサーバーには何も送らない。
 // 決まりは gacha3 master の backend と docs/spec-p0.md に合わせてある（抽選は src/domain/draw.ts をそのまま使う）。
 // 見本: demo@example.com / password1234（イベント・ガチャ・リスナー・履歴入り）、受け取り /#/dl/demo、招待 /#/invite?token=demo、再設定の認証コード 123456。
-import { groupDraws } from '../domain/historyDraws.ts'
+import { groupDraws, mergeDraws } from '../domain/historyDraws.ts'
 import type { Draw, Gacha, PityRule, Prize, Tag, Workspace } from '../domain/types.ts'
 import { exhaustibleLeft, listenerState, roll as rollLocal, RollError, toDraw, type RollRequest } from '../domain/draw.ts'
 import { nameKey, sameName } from '../domain/names.ts'
@@ -794,6 +794,21 @@ export const api: Api = {
     const g = groupDraws([...all.items, ...rows])
     const page = q.page ?? 1, size = Math.min(100, q.page_size ?? 50)
     return { items: g.slice((page - 1) * size, page * size), total: g.length, page, page_size: size, pages: g.length ? Math.ceil(g.length / size) : 0 }
+  },
+  async allHistoryDraws(q = {}) {
+    // サーバーと同じ: アーカイブしていない自分のイベントだけ。リスナーはデモでは参加者 1 人ずつ（id が同じ）
+    await wait(); const u = me()
+    const { project_id, listener_id, state, page = 1, page_size = 50, include_voided, ...rest } = q
+    const ps = db.projects.filter((p) => p.owner === u.id && p.status === 'active')
+    if (project_id != null && !ps.some((p) => p.id === project_id)) throw new ApiError(404, 'イベントが見つかりません')
+    const keep = state === 'voided' ? (v: boolean) => v : state === 'all' || (state == null && include_voided) ? () => true : (v: boolean) => !v
+    const groups = []
+    for (const p of ps.filter((x) => project_id == null || x.id === project_id)) {
+      const rows = []
+      for (let n = 1; ; n++) { const r = await this.historyDraws(p.id, { ...rest, page: n, page_size: 100 }); rows.push(...r.items); if (n >= r.pages) break }
+      groups.push({ project: p, rows: rows.filter((r) => keep(r.voided) && (listener_id == null || r.target_id === listener_id)) })
+    }
+    return mergeDraws(groups, page, Math.min(100, page_size))
   },
 
   // ---- 受け取り

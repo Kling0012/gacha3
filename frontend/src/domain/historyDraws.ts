@@ -1,5 +1,5 @@
 // 履歴の見せ方（#274）: 既定は 1 回の引き 1 行。開くと景品ごとの個数、1 連ずつは開いた中で
-import type { DrawRow, HistoryItem } from '../api/types.ts'
+import type { DrawRow, GlobalDrawPage, GlobalDrawRow, HistoryItem } from '../api/types.ts'
 
 export type HistoryView = 'draws' | 'list' | 'sum'
 const KEY = 'gacha3-history-view'
@@ -35,4 +35,13 @@ export function groupDraws(rows: HistoryItem[]): DrawRow[] {
   }
   for (const d of m.values()) if (d.draw_ref == null && d.rolls === 1) d.draw_ref = d.key
   return [...m.values()]
+}
+
+/** 全部のイベントの引きを 1 つの一覧に（デモの偽サーバー用）。サーバーの /api/gacha-history/draws と同じ形:
+ *  新しい順に並べて区切り、合計は区切る前の全部の行から数える */
+export function mergeDraws(groups: { project: { id: number; name: string }; rows: DrawRow[] }[], page: number, size: number): GlobalDrawPage {
+  const all: GlobalDrawRow[] = groups.flatMap(({ project, rows }) => rows.map((r) => ({ ...r, project_id: project.id, project_name: project.name })))
+  all.sort((a, b) => b.at.localeCompare(a.at) || (b.project_id ?? 0) - (a.project_id ?? 0))
+  const summary = { draw_count: all.length, roll_count: all.reduce((s, r) => s + r.rolls, 0), pt_total: all.reduce((s, r) => s + r.pt, 0) }
+  return { items: all.slice((page - 1) * size, page * size), total: all.length, page, page_size: size, pages: all.length ? Math.ceil(all.length / size) : 0, summary }
 }

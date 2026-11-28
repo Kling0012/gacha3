@@ -25,6 +25,8 @@ export function globalNav(): NavItem[] {
     { to: '/p', label: 'イベント', icon: 'box', match: (p) => p === '/p' || /^\/p\/\d+(\/|$)/.test(p) },
     { to: '/listeners', label: '参加者', icon: 'users', match: (p) => p === '/listeners' || p.startsWith('/listeners/') },
     { to: '/files', label: 'ファイル', icon: 'folder', match: (p) => p === '/files' },
+    // 全部のイベントの履歴。イベントの中の履歴（/p/:pid/history）はイベントの方
+    { to: '/history', label: '履歴', icon: 'history', match: (p) => p === '/history' },
   ]
 }
 

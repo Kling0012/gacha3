@@ -174,6 +174,12 @@ export interface DrawDetail {
   can_resend: boolean
 }
 export interface HistoryQuery { include_voided?: boolean; draw_key?: string; target_id?: number; gacha_set_id?: number; target_name?: string; gacha_set_ids?: string; tag_ids?: string; q?: string; draw_mode?: string; date_from?: string; date_to?: string; exclude_lose?: boolean; page?: number; page_size?: number }
+/** 全部のイベントの履歴（GET /api/gacha-history/draws）。アーカイブしていない自分のイベントだけ。行にイベントが付き、絞り込んだ後の合計も返る */
+export interface GlobalDrawRow extends DrawRow { project_id: number | null; project_name: string | null }
+export interface DrawSummary { draw_count: number; roll_count: number; pt_total: number }
+export interface GlobalDrawPage { items: GlobalDrawRow[]; total: number; page: number; page_size: number; pages: number; summary: DrawSummary }
+/** state は include_voided より優先（live=取り消し以外、voided=取り消しだけ、all=全部） */
+export interface GlobalHistoryQuery extends Omit<HistoryQuery, 'draw_key'> { project_id?: number; listener_id?: number; state?: 'all' | 'live' | 'voided' }
 
 // ---- 受け取り（GET /api/dl/{token} の TargetDLPageResponse、GET /api/download/{token}/info・gacha-history）
 export interface DLFile { id: number; original_name: string; file_size: number; mime_type: string | null; item_kind?: ItemKind | null; won_at: Iso | null; gacha_set_name: string | null; gacha_set_id: number | null; tag_id: number | null; tag_name: string | null; is_common: boolean; added_at: Iso | null }
@@ -305,6 +311,7 @@ export interface Api {
   // 履歴
   /** GET /api/projects/{pid}/gacha-history */ history(pid: number, q?: HistoryQuery): Promise<HistoryPage>
   /** GET /api/projects/{pid}/gacha-history/draws（1 回の引き 1 行、#274） */ historyDraws(pid: number, q?: HistoryQuery): Promise<DrawPage>
+  /** GET /api/gacha-history/draws（全部のイベントの 1 回の引き 1 行、新しい順） */ allHistoryDraws(q?: GlobalHistoryQuery): Promise<GlobalDrawPage>
   /** GET /api/projects/{pid}/draws/{ref}（A-1） */ getDraw(pid: number, ref: string): Promise<DrawDetail>
   /** POST /api/projects/{pid}/draws/{ref}/{void|restore|adjust|transfer|convert}（A-1）。直した後の中身を返す */
   editDraw(pid: number, ref: string, action: 'void' | 'restore' | 'adjust' | 'transfer' | 'convert', body?: Record<string, unknown>): Promise<DrawDetail>

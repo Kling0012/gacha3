@@ -25,7 +25,7 @@ test('認証切れ: ログインの後に元の画面へ戻る', () => {
 test('ログインが要るページは全部 meta.auth を持つ', () => {
   const src = readFileSync(new URL('../src/router.ts', import.meta.url), 'utf8')
   const routes = src.split(/\n(?=\s*\{ path: ')/).filter((b) => /^\s*\{ path: '/.test(b) && b.includes('component:'))
-  const need = /^\s*\{ path: '\/(p(\/|')|settings\/|design'|plan'|discord(\/|')|listeners|files'|admin)/
+  const need = /^\s*\{ path: '\/(p(\/|')|settings\/|design'|plan'|discord(\/|')|listeners|files'|history'|admin)/
   const marked = routes.filter((b) => need.test(b))
   assert.ok(marked.length >= 18, String(marked.length))
   for (const b of marked) assert.match(b, /meta: \{ auth: true/, b.split('\n')[0])

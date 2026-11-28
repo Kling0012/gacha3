@@ -5,8 +5,15 @@ import { accountMenu, adminNav, eventMore, eventNav, eventTabs, globalNav, navCu
 
 const labels = (xs: { to: string; label: string }[]) => xs.map((i) => [i.to, i.label])
 
-test('上のバーの共通のメニュー: イベント・参加者・ファイルの順（全部のイベントのガチャの一覧は無いので出さない）', () => {
-  assert.deepEqual(labels(globalNav()), [['/p', 'イベント'], ['/listeners', '参加者'], ['/files', 'ファイル']])
+test('上のバーの共通のメニュー: イベント・参加者・ファイル・履歴の順（全部のイベントのガチャの一覧は無いので出さない）', () => {
+  assert.deepEqual(labels(globalNav()), [['/p', 'イベント'], ['/listeners', '参加者'], ['/files', 'ファイル'], ['/history', '履歴']])
+})
+
+test('上のバーの履歴は全部のイベントの履歴だけ（イベントの中の履歴はイベント）', () => {
+  const [ev, , , hi] = globalNav()
+  assert.equal(navCurrent(hi, '/history'), 'page')
+  assert.equal(navCurrent(hi, '/p/3/history'), undefined)
+  assert.equal(navCurrent(ev, '/p/3/history'), 'true')
 })
 
 test('上のバーの共通のメニュー: 一覧は "page"、イベントの中・参加者の詳しい所は "true"', () => {

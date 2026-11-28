@@ -64,6 +64,8 @@ export const router = createRouter({
     { path: '/listeners', component: () => import('./views/people/People.vue'), meta: { auth: true, title: 'メンバー', global: true } },
     { path: '/listeners/:lid', component: () => import('./views/people/PersonDetail.vue'), props: num('lid'), meta: { auth: true, title: 'メンバー', global: true } },
     { path: '/files', component: () => import('./views/people/Library.vue'), meta: { auth: true, title: '景品ファイル', global: true } },
+    // 全部のイベントの履歴（2026-11-28 の新しいデザイン）
+    { path: '/history', component: () => import('./views/account/AllHistory.vue'), meta: { auth: true, title: '履歴', global: true } },
     // 招待はサイト管理の中だけ（D5）
     { path: '/invites', redirect: '/admin/invites' },
     { path: '/admin', component: () => import('./views/admin/SiteAdmin.vue'), meta: { auth: true, title: 'ユーザー', global: true } },
