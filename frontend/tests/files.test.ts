@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { allFiles } from '../src/domain/files.ts'
+import { readFileSync } from 'node:fs'
+import { allFiles, SHARE_LINK_NOTE } from '../src/domain/files.ts'
 import type { FileItem, FileQuery } from '../src/api/types.ts'
 
 test('allFiles: 201 件目以降も読む（#132）', async () => {
@@ -15,4 +16,13 @@ test('allFiles: 201 件目以降も読む（#132）', async () => {
   assert.equal(got[200].id, 201)
   assert.deepEqual(calls.map((c) => c.page), [1, 2])
   assert.equal(calls[0].search, 'x')
+})
+
+test('景品ファイルの追加ボタンの下に共有リンクの案内を出す', () => {
+  const tpl = readFileSync(new URL('../src/components/account/FilesTab.vue', import.meta.url), 'utf8').match(/<template>([\s\S]*)<\/template>/)?.[1] ?? ''
+  const add = tpl.indexOf('テキスト・リンクを追加'), note = tpl.indexOf('SHARE_LINK_NOTE.body'), tools = tpl.indexOf('fl-tools')
+  assert.ok(add > 0 && add < note && note < tools, '追加ボタンと絞り込みの間に置く')
+  assert.match(SHARE_LINK_NOTE.title, /共有リンク/)
+  assert.match(SHARE_LINK_NOTE.body, /容量/)
+  for (const t of Object.values(SHARE_LINK_NOTE)) assert.doesNotMatch(t, /ます|ません|（/)
 })

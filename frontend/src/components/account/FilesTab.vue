@@ -7,6 +7,7 @@ import { api, type FileItem, type FileListSummary, type FileQuery } from '../../
 import { toast } from '../../toast.ts'
 import { errText, fileIcon, fmtBytes, isUrl, num, optInt } from './util.ts'
 import { middleName } from '../../domain/middle.ts'
+import { SHARE_LINK_NOTE } from '../../domain/files.ts'
 import { KIND_LABEL, KINDS as ITEM_KINDS, kindOfFile, type ItemKind } from '../../domain/prizeKind.ts'
 
 // 景品ファイルは配信者全体の景品ライブラリ（2026-11-22）。pid が無ければ全体の口から
@@ -125,6 +126,7 @@ async function createText() {
       </label>
       <button class="btn" type="button" :aria-expanded="textOpen" aria-controls="fl-text" @click="textOpen = !textOpen"><Icon name="text" size="sm" />テキスト・リンクを追加</button>
     </div>
+    <p class="small muted share"><Icon name="link" size="sm" /><span><b>{{ SHARE_LINK_NOTE.title }}</b>{{ SHARE_LINK_NOTE.body }}</span></p>
     <form v-if="textOpen" id="fl-text" class="stack tform" novalidate @submit.prevent="createText">
       <label class="field">名前<input v-model="tLabel" maxlength="80" autocomplete="off" /></label>
       <label class="field">内容<input v-model="tContent" maxlength="2000" autocomplete="off" placeholder="URL または文章" /></label>
@@ -234,6 +236,8 @@ async function createText() {
 .add .btn { white-space: normal; text-align: center; }
 .file:focus-within { outline: 3px solid var(--color-ring); outline-offset: 2px; }
 .add { margin-bottom: var(--space-2); }
+.share { display: flex; gap: var(--space-2); align-items: flex-start; margin: 0 0 var(--space-2); }
+.share > :first-child { flex: none; margin-top: 2px; }
 @media (min-width: 720px) { .add { display: flex; gap: var(--space-2); } .tform { max-width: 560px; } }
 .chiprow { flex-wrap: wrap; gap: var(--space-2) var(--space-6); }
 @media (min-width: 1024px) {
