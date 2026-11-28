@@ -38,3 +38,50 @@ test('プランの容量は合計で 1GB・3GB・5GB、config.py と同じ', asy
   assert.deepEqual(quota, ['容量 1GB', '容量 3GB', '容量 5GB'])
   assert.ok(!PLANS.some((p) => p.items.some((t) => /追加$/.test(t) && t.startsWith('容量'))))
 })
+
+// 2026-11-28 利用者「合わせて」: 招待とチケットを 11-24 16:27〜16:41 の決定に合わせる
+test('招待の数字は config.py と同じ: 1 コード 20 人・チケット 14 日', async () => {
+  const { readFileSync } = await import('node:fs')
+  const { INVITE_MAX_USES, TICKET_DAYS } = await import('../src/domain/plan.ts')
+  const cfg = readFileSync(new URL('../../backend/app/config.py', import.meta.url), 'utf8')
+  assert.equal(INVITE_MAX_USES, Number(cfg.match(/INVITE_CODE_MAX_USES: int = (\d+)/)![1]))
+  assert.equal(TICKET_DAYS, Number(cfg.match(/INVITE_TICKET_DAYS: int = (\d+)/)![1]))
+  assert.equal(INVITE_MAX_USES, 20)
+  assert.equal(TICKET_DAYS, 14)
+})
+
+test('作成直後の 1 行: 招待コードを入れなかった人には特典の話を出さない', async () => {
+  const { signupInviteToast } = await import('../src/domain/plan.ts')
+  assert.equal(signupInviteToast(null, false), null)
+  assert.deepEqual(signupInviteToast('ok', false), { text: '招待コードを登録しました。メールアドレスの確認後にチケットを付与します', action: '確認する' })
+  assert.equal(signupInviteToast('ok', true)!.action, null)
+  assert.match(signupInviteToast('full', false)!.text, /人数の上限に達しました。プランのページから再度入力できます/)
+})
+
+test('チケットを使用した後の 1 行は、500 円プランのお申し込み中なら請求日の変更', async () => {
+  const { ticketUsedMessage } = await import('../src/domain/plan.ts')
+  assert.equal(ticketUsedMessage({ mode: 'extend_subscription' }, 14), '次回の請求日を 14 日後に変更しました')
+  assert.match(ticketUsedMessage({ mode: 'entitlement', ends_at: '2026-12-12T00:00:00Z' }, 14), /^500 円プランを .+ まで有効にしました$/)
+})
+
+test('20 人に達した招待コードはコピーを止める・付与の直後の「今すぐ使用」', async () => {
+  const { inviteFull, grantedFromQuery } = await import('../src/domain/plan.ts')
+  assert.equal(inviteFull({ used: 19, max_uses: 20 }), false)
+  assert.equal(inviteFull({ used: 20, max_uses: 20 }), true)
+  assert.equal(inviteFull(null), false)
+  assert.equal(grantedFromQuery('12'), 12)
+  for (const bad of [undefined, '', '0', '-1', '1e3', 'abc', ['1']]) assert.equal(grantedFromQuery(bad), null)
+})
+
+test('作成ページ: ログイン済みで招待リンクを開いたらプランへ、作成後の特典の 1 行は招待コードを入れた時だけ', async () => {
+  const { readFileSync } = await import('node:fs')
+  const src = readFileSync(new URL('../src/views/Auth.vue', import.meta.url), 'utf8')
+  assert.match(src, /path: '\/plan', query: \{ invite:/)
+  assert.doesNotMatch(src, /メールアドレスを確認すると招待特典を受け取れます/)
+  const plan = readFileSync(new URL('../src/views/account/Plan.vue', import.meta.url), 'utf8')
+  assert.match(plan, /grantedFromQuery\(route\.query\.granted\)/)
+  assert.match(plan, /:disabled="full" @click="copy\('code'\)"/)
+  assert.doesNotMatch(plan, /日間追加しました/)
+  const email = readFileSync(new URL('../src/views/auth/SignupEmail.vue', import.meta.url), 'utf8')
+  assert.match(email, /router\.replace\(r\.next \|\| '\/p'\)/)
+})

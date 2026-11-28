@@ -67,7 +67,8 @@ def _no_password() -> str:
 
 
 async def _create(db: AsyncSession, email: str, verified: bool, name: Optional[str], p: str, subject: str,
-                  invite: Optional[str], *, agreed: bool) -> User:
+                  invite: Optional[str], *, agreed: bool) -> tuple[User, list]:
+    """アカウントを作る。招待コードがあれば登録し、確認済みのメールならその場で付いたチケットの id を返す。"""
     if not agreed:  # 同意なしでは作らない（#306）。呼ぶ側で確かめているはずの最後の守り
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=TERMS_REQUIRED)
     now = datetime.now(timezone.utc)
@@ -80,13 +81,19 @@ async def _create(db: AsyncSession, email: str, verified: bool, name: Optional[s
     db.add(AuthIdentity(user_id=u.id, provider=p, subject=subject, email=email, email_verified=verified))
     await db.commit()
     await db.refresh(u)
+    granted: list = []
     if invite and settings.BILLING_ENABLED:
         from app.services import referrals
         try:
-            await referrals.register(db, u, invite)
+            granted = (await referrals.register(db, u, invite))["granted"]
         except Exception:
             pass  # 打ち間違いでも作成は止めない
-    return u
+    return u, granted
+
+
+def _granted_next(granted: list, nxt: str) -> str:
+    """招待のチケットがその場で付いた人は、プランのページで「今すぐ使用」を 1 回出す（2026-11-28 招待の決定）。"""
+    return f"/plan?granted={int(granted[0])}" if granted else nxt
 
 
 @router.get("/oauth/{p}/start")
@@ -133,7 +140,7 @@ async def callback(p: str, request: Request, code: Optional[str] = None, state: 
         u = await db.get(User, ident.user_id)
         if u is None or not u.is_active:
             return _go("/login?oauth=failed")
-        resp = _go(st["n"])
+        resp = _go(await _existing_next(db, u, st.get("i"), st["n"]))
         _login(resp, u)
         return resp
     if not prof.email:
@@ -148,8 +155,8 @@ async def callback(p: str, request: Request, code: Optional[str] = None, state: 
         pend = await onetime.put("oauth-terms", {"p": p, "s": prof.subject, "email": prof.email, "v": bool(prof.email_verified),
                                                  "name": prof.name, "i": st.get("i"), "n": st["n"]}, ttl=1800)
         return _go(f"/signup/terms?pending={quote(pend)}")
-    u = await _create(db, prof.email, prof.email_verified, prof.name, p, prof.subject, st.get("i"), agreed=True)
-    resp = _go(st["n"])
+    u, granted = await _create(db, prof.email, prof.email_verified, prof.name, p, prof.subject, st.get("i"), agreed=True)
+    resp = _go(_granted_next(granted, st["n"]))
     _login(resp, u)
     return resp
 
@@ -172,6 +179,18 @@ class PendingTerms(BaseModel):
 
 class PendingAuthResponse(AuthResponse):
     next: str = "/p"
+    granted: list[int] = []
+
+
+async def _existing_next(db: AsyncSession, u: User, invite: Optional[str], nxt: str) -> str:
+    """招待リンクから既存のアカウントでログインした人: コードは使わず、プランのページの入力欄に入れて開く。"""
+    if not invite or not settings.BILLING_ENABLED:
+        return nxt
+    from app.services import referrals
+    code = referrals.normalize(invite)
+    if len(code) != referrals.CODE_LEN or not set(code) <= set(referrals.ALPHABET) or await referrals.received(db, u):
+        return nxt
+    return f"/plan?invite={code}"
 
 
 def _code_hash(code: str) -> str:
@@ -193,7 +212,7 @@ async def pending_email(request: Request, data: PendingEmail, db: AsyncSession =
     return {"pending": key}
 
 
-@router.post("/oauth/pending/verify", response_model=AuthResponse)
+@router.post("/oauth/pending/verify", response_model=PendingAuthResponse)
 async def pending_verify(request: Request, response: Response, data: PendingVerify, db: AsyncSession = Depends(get_db)):
     await check_rate_limit(request, 5, "verify_email")
     pend = await onetime.take("oauth-pending", data.pending)
@@ -213,9 +232,10 @@ async def pending_verify(request: Request, response: Response, data: PendingVeri
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="このメールアドレスのアカウントがあります。ログインしてから連携してください")
     if (await db.execute(select(AuthIdentity.id).where(AuthIdentity.provider == pend["p"], AuthIdentity.subject == pend["s"]))).first():
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="このアカウントは連携済みです。ログインしてください")
-    u = await _create(db, pend["email"], True, pend.get("name"), pend["p"], pend["s"], pend.get("i"), agreed=True)
+    u, granted = await _create(db, pend["email"], True, pend.get("name"), pend["p"], pend["s"], pend.get("i"), agreed=True)
     _login(response, u)
-    return AuthResponse(access_token=generate_auth_token(u), token_type="bearer", user=UserResponse.model_validate(u))
+    return PendingAuthResponse(access_token=generate_auth_token(u), token_type="bearer", user=UserResponse.model_validate(u),
+                               next=_granted_next(granted, _safe_next(pend.get("n"))), granted=granted)
 
 
 @router.post("/oauth/pending/terms", response_model=PendingAuthResponse)
@@ -231,10 +251,10 @@ async def pending_terms(request: Request, response: Response, data: PendingTerms
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="このメールアドレスのアカウントがあります。ログインしてから連携してください")
     if (await db.execute(select(AuthIdentity.id).where(AuthIdentity.provider == pend["p"], AuthIdentity.subject == pend["s"]))).first():
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="このアカウントは連携済みです。ログインしてください")
-    u = await _create(db, pend["email"], pend.get("v", False), pend.get("name"), pend["p"], pend["s"], pend.get("i"), agreed=True)
+    u, granted = await _create(db, pend["email"], pend.get("v", False), pend.get("name"), pend["p"], pend["s"], pend.get("i"), agreed=True)
     _login(response, u)
     return PendingAuthResponse(access_token=generate_auth_token(u), token_type="bearer", user=UserResponse.model_validate(u),
-                               next=_safe_next(pend.get("n")))
+                               next=_granted_next(granted, _safe_next(pend.get("n"))), granted=granted)
 
 
 @router.get("/identities")

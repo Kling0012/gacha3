@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import TermsBox from '../components/TermsBox.vue'
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import BackLink from '../components/BackLink.vue'
 import Icon from '../components/Icon.vue'
@@ -11,7 +11,7 @@ import { ws, ready, snapshot } from '../store/workspace.ts'
 import { toast } from '../toast.ts'
 import { features } from '../store/features.ts'
 import { paid } from '../api/paid.ts'
-import { INVITE_RESULT } from '../domain/plan.ts'
+import { normalizeCode, signupInviteToast } from '../domain/plan.ts'
 import { cancelled, loginWithPasskey } from '../domain/passkey.ts'
 import { homeOf, modeOf, viewerEntry } from '../domain/mode.ts'
 import OAuthButtons from '../components/OAuthButtons.vue'
@@ -34,8 +34,15 @@ const step = ref<'form' | 'import'>('form')
 const agreed = ref(false)
 // 招待コード（BILLING_ENABLED の設置だけ）。/signup?invite=コード で開いて入った状態。打ち間違いでも作成は止めない
 const inviteCode = ref(typeof route.query.invite === 'string' ? route.query.invite : '')
+// ログイン済みの人が招待リンクを開いた時: 作成ではなく、プランのページの入力欄にコードを入れて開く（作成後も入力できる）
+let submitted = false
+watch([user, () => features.value.billing], () => {
+  if (props.mode === 'signup' && !submitted && user.value && features.value.billing && inviteCode.value.trim())
+    router.replace({ path: '/plan', query: { invite: normalizeCode(inviteCode.value) } })
+}, { immediate: true })
 
 async function submit() {
+  submitted = true
   error.value = ''
   if (props.mode === 'signup' && !agreed.value) { error.value = TERMS_REQUIRED; return }
   busy.value = true
@@ -48,9 +55,10 @@ async function submit() {
       try { await paid.setMode('viewer'); user.value = { ...user.value, last_mode: 'viewer' } } catch { /* 見せ方だけなので止めない */ }
     }
     if (props.mode === 'signup' && features.value.billing && inviteCode.value.trim()) {
-      try { const r = await paid.applyCode(inviteCode.value); toast(INVITE_RESULT[r.status] ?? '招待コードを登録できませんでした') } catch { toast('招待コードはプランのページから登録できます') }
+      let t = signupInviteToast('not_found', false)
+      try { const r = await paid.applyCode(inviteCode.value); t = signupInviteToast(r.status, r.email_verified) } catch { /* 下の 1 行で知らせる */ }
+      if (t) toast(t.text, t.action ? { label: t.action, run: () => router.push('/plan') } : undefined)
     }
-    if (props.mode === 'signup' && features.value.billing) toast('メールアドレスを確認すると招待特典を受け取れます', { label: '確認する', run: () => router.push('/plan') })
     if (props.mode === 'signup' && ready.value && ws.gachas.length > 0 && !route.query.next) step.value = 'import'
     else router.replace(next.value)
   } catch (e) {

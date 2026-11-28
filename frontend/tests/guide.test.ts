@@ -59,3 +59,18 @@ test('流れの章はアカウント作成から結果の確認まで', () => {
   const ids = chapters.map((c) => c.id)
   for (const [a, b] of [['signup', 'prizes'], ['prizes', 'make'], ['make', 'publish'], ['publish', 'stream'], ['stream', 'results']]) assert.ok(ids.indexOf(a) < ids.indexOf(b), `${a} < ${b}`)
 })
+
+// 2026-11-28 招待とチケットの決定をガイドに。有料プランのある設置だけ出す
+test('ガイドに招待コードと特典の節があり、数字は plan.ts から読む', async () => {
+  const { INVITE_MAX_USES, TICKET_DAYS } = await import('../src/domain/plan.ts')
+  const part = chapters.flatMap((c) => c.parts).find((p) => p.h === '招待コードと特典')
+  assert.ok(part && part.paid, '招待コードと特典の節が無い')
+  const t = part.blocks.flatMap(texts).join('\n')
+  assert.match(t, new RegExp(`${INVITE_MAX_USES} 人まで`))
+  assert.match(t, new RegExp(`${TICKET_DAYS} 日後`))
+  assert.match(t, /期限はない/)
+  assert.match(t, /1 回/)
+  assert.match(t, /上限はない/)
+  const vue = readFileSync(new URL('../src/views/Guide.vue', import.meta.url), 'utf8')
+  assert.match(vue, /!x\.paid \|\| features\.billing/)
+})

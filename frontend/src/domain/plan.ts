@@ -24,6 +24,35 @@ export const INVITE_RESULT: Record<string, string> = {
   full: 'この招待コードは使用できる人数の上限に達しました',
 }
 
+/** 招待の決まり（2026-11-24 16:27〜16:41 利用者）。backend/app/config.py の INVITE_CODE_MAX_USES・INVITE_TICKET_DAYS と同じ（tests/plan.test.ts） */
+export const INVITE_MAX_USES = 20
+export const TICKET_DAYS = 14
+
+/** アカウント作成の直後に出す 1 行。招待コードを入れなかった人には招待特典の話を出さない */
+export function signupInviteToast(status: string | null, verified: boolean): { text: string; action: string | null } | null {
+  if (status == null) return null
+  if (status !== 'ok') return { text: `${INVITE_RESULT[status] ?? '招待コードを登録できませんでした'}。プランのページから再度入力できます`, action: '入力する' }
+  return verified ? { text: '招待コードを登録しました', action: null } : { text: '招待コードを登録しました。メールアドレスの確認後にチケットを付与します', action: '確認する' }
+}
+
+/** チケットを使用した後の 1 行。500 円プランのお申し込み中は次回の請求日が後ろへ移る */
+export function ticketUsedMessage(r: { mode?: string; ends_at?: string }, days: number): string {
+  if (r.mode === 'extend_subscription') return `次回の請求日を ${days} 日後に変更しました`
+  const until = r.ends_at ? new Date(r.ends_at).toLocaleDateString('ja-JP') : ''
+  return until ? `500 円プランを ${until} まで有効にしました` : `500 円プランを ${days} 日間有効にしました`
+}
+
+/** 招待コードを使用できる人数に達したか。達したらコピーの操作を止める */
+export function inviteFull(i: { used: number; max_uses: number } | null): boolean {
+  return !!i && i.used >= i.max_uses
+}
+
+/** 外部ログインの作成でその場で付いたチケット（/plan?granted=id）。「今すぐ使用」を 1 回出す */
+export function grantedFromQuery(q: unknown): number | null {
+  const n = typeof q === 'string' && /^\d+$/.test(q) ? Number(q) : NaN
+  return Number.isSafeInteger(n) && n > 0 ? n : null
+}
+
 const ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'
 
 /** 入力の正規化: 大文字・小文字、ハイフン・空白を区別しない */
