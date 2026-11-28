@@ -32,8 +32,8 @@ test('1 連 1 行を 1 回の引きにまとめる（デモ用）: 合計が連�
 })
 
 test('履歴の画面: 引いた回・1 連ずつ・集計の 3 つ、開いた中に「1 連ずつ見る」', () => {
-  const t = readFileSync(new URL('../src/components/account/HistoryTab.vue', import.meta.url), 'utf8')
-  for (const w of ['value="draws"', 'value="list"', 'value="sum"', 'historyDraws(']) assert.ok(t.includes(w), w)
+  const t = readFileSync(new URL('../src/components/account/DrawLog.vue', import.meta.url), 'utf8')
+  for (const w of ["['draws', '抽選単位'", "['list', '景品単位'", "['sum', '集計'", 'api.historyDraws(']) assert.ok(t.includes(w), w)
   const o = readFileSync(new URL('../src/components/account/DrawOpen.vue', import.meta.url), 'utf8')
   assert.ok(o.includes('1 連ずつ見る') && o.includes('draw_key'))
 })

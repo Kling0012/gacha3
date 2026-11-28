@@ -100,7 +100,7 @@ test('配信者の画面は左端と幅を本体でそろえ、節の見出し�
 
 test('参加者・メンバーの追加は一覧の上', () => {
   const t = tpl('components/account/TargetsTab.vue')
-  assert.ok(t.indexOf('参加者を追加') < t.indexOf('class="tablewrap"'))
+  assert.ok(t.indexOf('参加者を追加') < t.indexOf('v-else-if="shown.length" class="pe-rows"'))
   const p = tpl('views/people/People.vue')
   assert.ok(p.indexOf('参加者を追加') < p.indexOf('v-else-if="shown.length" class="pe-rows"'))
 })
