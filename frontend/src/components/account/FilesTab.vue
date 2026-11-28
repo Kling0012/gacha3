@@ -162,7 +162,7 @@ async function createText() {
           <li><span class="step-n num">2</span><div><p class="fg-st">景品に割り当てる</p><p class="small muted">ガチャの中身で、景品に渡すファイルを選びます。同じファイルをいくつの景品に使っても、容量は 1 つ分です。</p></div></li>
           <li><span class="step-n num">3</span><div><p class="fg-st">当たった人が自分で受け取る</p><p class="small muted">抽選すると、その人の受け取りページに当たったファイルが並びます。リンクを送れば配り終わりです。期限はなく、まとめて保存もできます。</p></div></li>
         </ol>
-        <p class="free-note"><Icon name="check" size="sm" /><span><b>テキストの景品は無制限。</b>肩書き・シリアルコード・メッセージなどの文字だけの景品は容量を使いません。この画面の「テキスト・リンクを追加」か、ガチャの中身でファイルを選ぶ所の「テキスト・リンク」で作ります。</span></p>
+        <p class="free-note"><Icon name="check" size="sm" /><span><b>テキストの景品は無制限です。</b>肩書き・シリアルコード・メッセージなどの文字だけの景品は容量を使いません。この画面の「テキスト・リンクを追加」か、ガチャの中身でファイルを選ぶ所の「テキスト・リンク」で作ります。</span></p>
         <p class="free-note share"><Icon name="link" size="sm" /><span><b>{{ SHARE_LINK_NOTE.title }}</b>{{ SHARE_LINK_NOTE.body }}</span></p>
       </div>
     </details>
