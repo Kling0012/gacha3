@@ -97,3 +97,31 @@
 /* 上の階層へ戻るリンク（mock の backBtn）: 見出しの上に小さく */
 .pub .up { font-size: var(--text-sm); text-decoration: none; color: var(--color-muted-foreground); }
 @media (hover: hover) and (pointer: fine) { .pub .up:hover { color: var(--color-foreground); } }
+
+/* ---- 一覧のカード（mock の .grid-cards・.pcard） */
+.pub .grid-cards { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-4); margin: 0; padding: 0; list-style: none; }
+.pub .pcard { display: grid; gap: var(--space-2); width: 100%; padding: var(--space-4); text-align: left; color: var(--color-foreground); }
+.pub .pcard > * { display: block; min-width: 0; }
+.pub .pcard-name { font-size: var(--text-lg); font-weight: 700; overflow-wrap: anywhere; }
+@media (hover: hover) and (pointer: fine) { .pub a.pcard:hover, .pub button.pcard:hover { border-color: var(--color-input); } }
+/* 見出しの下の検索欄（mock の viewExplore の fld と同じ幅） */
+.pub .pub-q { max-width: 420px; }
+
+/* ---- 文書のページ（規約・プライバシー。mock の viewDoc）: 左に目次・右に本文 */
+.pub .doc-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-4); align-items: start; }
+.pub .doc-toc { padding: var(--space-2); }
+.pub .doc-toc-h { padding: var(--space-3) var(--space-3) var(--space-1); font-size: var(--text-xs); font-weight: 700; letter-spacing: .04em; color: var(--color-muted-foreground); }
+.pub .doc-toc ol { display: grid; gap: 2px; margin: 0; padding: 0; list-style: none; counter-reset: dtoc; }
+.pub .doc-toc li { counter-increment: dtoc; }
+.pub .doc-toc a { display: flex; align-items: center; gap: var(--space-3); min-height: var(--tap); padding: 0 var(--space-3); border-radius: var(--radius-md); color: var(--color-foreground); font-weight: 500; text-align: left; text-decoration: none; }
+.pub .doc-toc a::before { content: counter(dtoc); flex: none; width: 1.5em; color: var(--color-muted-foreground); font-variant-numeric: tabular-nums; }
+@media (hover: hover) and (pointer: fine) { .pub .doc-toc a:hover { background: var(--color-muted); } }
+.pub .doc { display: grid; gap: var(--space-4); min-width: 0; }
+.pub .doc h1 { font-size: var(--text-2xl); }
+.pub .doc-sec { display: grid; gap: var(--space-3); padding-top: var(--space-6); scroll-margin-top: calc(var(--top-h) + var(--space-4)); }
+.pub .doc-sec h2 { display: flex; align-items: center; font-size: var(--text-xl); scroll-margin-top: calc(var(--top-h) + var(--space-4)); }
+.pub .doc-sec p { line-height: 1.8; }
+@media (min-width: 1024px) {
+  .pub .doc-grid { grid-template-columns: 240px minmax(0, 760px); gap: var(--space-8); }
+  .pub .doc-toc { position: sticky; top: calc(var(--top-h) + var(--space-6)); }
+}
