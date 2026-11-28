@@ -11,7 +11,8 @@
 
 /* 等級の枠つきの札（Rarity の box）。色は --tc */
 .rar { display: inline-flex; align-items: center; justify-content: center; flex: none; min-width: 44px; max-width: 8em; height: 24px; padding: 0 var(--space-2); border: 1.5px solid currentColor; border-radius: var(--radius-sm); font-size: var(--text-xs); font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--color-foreground); }
-.rar[style] { color: color-mix(in srgb, var(--tc) 80%, var(--color-foreground)); }
+/* モックは 80% だが SSR（明）4.45・SR（暗）4.34 と WCAG AA を割るため 50% に（全等級×明暗で 4.5 以上） */
+.rar[style] { color: color-mix(in srgb, var(--tc) 50%, var(--color-foreground)); }
 .rar-none { color: var(--color-muted-foreground); border-style: dotted; font-weight: 600; }
 .rar-lose { color: var(--color-muted-foreground); border-style: dashed; }
 
