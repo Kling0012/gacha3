@@ -10,11 +10,12 @@ import { useTickets } from '../../components/account/tickets.ts'
 import { ApiError } from '../../api/index.ts'
 import { paid, type BillingSub } from '../../api/paid.ts'
 import { INVITE_RESULT, looksLikeCode, signupInviteToast } from '../../domain/plan.ts'
-import { features } from '../../store/features.ts'
+import { features, featuresLoaded } from '../../store/features.ts'
 import { copyText, toast } from '../../toast.ts'
 
 const route = useRoute()
 const loadErr = ref('')
+const off = ref(false)
 const sub = ref<BillingSub | null>(null)
 const subTier = computed(() => (sub.value && sub.value.status ? sub.value.tier : 0))
 const { invite, days, justGranted, busy, unused, full, loadTickets, run, use } = useTickets(load)
@@ -27,6 +28,9 @@ const sent = ref(false)
 
 async function load() {
   loadErr.value = ''
+  await featuresLoaded
+  off.value = !features.value.billing
+  if (off.value) return
   try {
     await loadTickets()
     if (features.value.checkout) sub.value = await paid.subscription()
@@ -87,6 +91,7 @@ async function verify() {
         </div>
       </header>
       <p v-if="loadErr" class="err" role="alert"><Icon name="alert" size="sm" />{{ loadErr }}</p>
+      <p v-else-if="off" class="small muted">招待とチケットは利用不可</p>
       <div v-else-if="invite" class="acct-stack">
         <section v-if="justGranted" class="card ac-granted" role="status" aria-labelledby="h-gr">
           <div class="card-b ac-acts">

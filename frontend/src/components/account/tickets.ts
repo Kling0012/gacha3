@@ -3,6 +3,7 @@ import { computed, ref } from 'vue'
 import { ApiError } from '../../api/index.ts'
 import { paid, type InviteCode, type Ticket } from '../../api/paid.ts'
 import { inviteFull, ticketUsedMessage } from '../../domain/plan.ts'
+import { features, featuresLoaded } from '../../store/features.ts'
 import { toast } from '../../toast.ts'
 
 export function useTickets(reload: () => Promise<void>) {
@@ -16,6 +17,9 @@ export function useTickets(reload: () => Promise<void>) {
   const full = computed(() => inviteFull(invite.value))
 
   async function loadTickets() {
+    // 招待とチケットの API は BILLING_ENABLED の設置だけ（無い設置は 404）
+    await featuresLoaded
+    if (!features.value.billing) return
     const [i, t] = await Promise.all([paid.inviteCode(), paid.tickets()])
     invite.value = i; tickets.value = t.tickets; days.value = t.days
   }
