@@ -2,7 +2,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { FILE_MAX_MB, QUOTA_MB, features, shots } from '../src/domain/guide.ts'
+import { FILE_MAX_MB, QUOTA_BYTES, QUOTA_LABEL, features, shots } from '../src/domain/guide.ts'
 import { chapters, type Block } from '../src/domain/guideDoc.ts'
 
 const cfg = readFileSync(new URL('../../backend/app/config.py', import.meta.url), 'utf8')
@@ -13,7 +13,7 @@ const mb = (name: string) => {
 }
 
 test('1 ファイルの上限は MAX_FILE_SIZE と同じ', () => { assert.equal(FILE_MAX_MB, mb('MAX_FILE_SIZE')) })
-test('合計の枠は DEFAULT_STORAGE_QUOTA_BYTES と同じ', () => { assert.equal(QUOTA_MB, mb('DEFAULT_STORAGE_QUOTA_BYTES')) })
+test('合計の枠は DEFAULT_STORAGE_QUOTA_BYTES と同じ', () => { assert.equal(QUOTA_BYTES / 1024 / 1024, mb('DEFAULT_STORAGE_QUOTA_BYTES')); assert.equal(QUOTA_LABEL, '1GB') })
 test('テキストの景品は容量に数えない', () => {
   const f = readFileSync(new URL('../../backend/app/routers/files.py', import.meta.url), 'utf8')
   assert.match(f, /No storage quota consumed/)
@@ -32,7 +32,7 @@ test('見本の画像はすべて明暗の 2 枚がある', () => {
 })
 
 // ---- 使い方ガイドの本文（2026-11-27 サイドバーと詳しい説明）
-const texts = (b: Block): string[] => 'p' in b ? [b.p] : 'steps' in b ? b.steps : 'list' in b ? b.list : 'tips' in b ? b.tips : 'fields' in b ? b.fields.flat() : []
+const texts = (b: Block): string[] => 'p' in b ? [b.p] : 'steps' in b ? b.steps : 'list' in b ? b.list : 'tips' in b ? b.tips : 'fields' in b ? [...b.fields, ...(b.paidFields ?? [])].flat() : []
 const all = chapters.flatMap((c) => [c.title, c.lead, ...c.todo, ...c.parts.flatMap((p) => [p.h, ...p.blocks.flatMap(texts)])])
 
 test('ガイドの本文に口語の「足す・付ける・つなぐ」、括弧の補足、です・ます体を使わない', () => {

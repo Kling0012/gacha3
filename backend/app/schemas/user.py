@@ -32,6 +32,7 @@ class UserResponse(UserBase):
     storage_quota_bytes: Optional[int] = None
     file_expiry_days: Optional[int] = None
     total_upload_bytes: Optional[int] = None  # 集計値（モデルにはないが管理画面向けに付与）
+    quota_bytes: Optional[int] = None  # プランを含めた容量の上限（管理画面向け、NULL は無制限か未集計）
     email_verified_at: Optional[datetime] = None
     last_mode: Optional[str] = None  # streamer | viewer（最後に使った方、NULL は配信者）
     ui_tour: Optional[dict] = None  # 画面の上の案内の進み具合（#350）。NULL は既定値で返す

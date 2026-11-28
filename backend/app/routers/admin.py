@@ -38,6 +38,8 @@ async def list_users(
         select(User).options(selectinload(User.uploaded_files)).offset(skip).limit(limit).order_by(User.created_at.desc())
     )
     users = result.scalars().all()
+    from app.services.entitlements import quota_for, tiers_of
+    tiers = await tiers_of(db, [u.id for u in users])
     responses = []
     for user in users:
         user_dict = {
@@ -47,6 +49,7 @@ async def list_users(
             "site_role": user.site_role,
             "is_active": user.is_active,
             "storage_quota_bytes": user.storage_quota_bytes,
+            "quota_bytes": quota_for(user.storage_quota_bytes, tiers[user.id]),
             "file_expiry_days": user.file_expiry_days,
             "total_upload_bytes": sum(f.file_size for f in user.uploaded_files),
             "created_at": user.created_at,
@@ -73,6 +76,7 @@ async def get_user(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="ユーザーが見つかりません"
         )
+    from app.services.entitlements import effective_quota
     user_dict = {
         "id": user.id,
         "email": user.email,
@@ -80,6 +84,7 @@ async def get_user(
         "site_role": user.site_role,
         "is_active": user.is_active,
         "storage_quota_bytes": user.storage_quota_bytes,
+        "quota_bytes": await effective_quota(db, user),
         "file_expiry_days": user.file_expiry_days,
         "total_upload_bytes": sum(f.file_size for f in user.uploaded_files),
         "created_at": user.created_at,

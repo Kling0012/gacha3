@@ -92,7 +92,7 @@ async def check_storage_quota(db: AsyncSession, user_id: int, file_size: int) ->
     """
     user_result = await db.execute(select(User).where(User.id == user_id))
     user = user_result.scalar_one_or_none()
-    # プランの追加分を含めた上限（BILLING_ENABLED が false か無料なら storage_quota_bytes のまま）
+    # プランの合計の容量（entitlements.quota_for。BILLING_ENABLED が false なら無料の合計）
     from app.services.entitlements import effective_quota
     quota = await effective_quota(db, user) if user else None
     if user and quota is not None:

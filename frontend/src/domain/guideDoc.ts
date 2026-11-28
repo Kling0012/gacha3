@@ -3,14 +3,15 @@
 // 書くのは master の今の画面と動きだけ。文言は画面のボタン・欄の名前をそのまま「」で引く。
 // 公開の文面の決まり: だ・である体、見出しは体言止め、括弧で補足しない、口語の「足す・付ける」を使わない（tests/guide.test.ts が数える）。
 // ガチャ設定と景品ファイルの役割は見直しの途中（2026-11-27）。決まっていない所は断定せず、今の画面のとおりに書く。
-import { FILE_MAX_MB, QUOTA_MB } from './guide.ts'
+import { FILE_MAX_MB, QUOTA_LABEL } from './guide.ts'
+import { PLAN_QUOTA_BYTES, bytesLabel } from './plan.ts'
 
 /** 本文の 1 かたまり。**…** は強調。p は段落、steps は番号つきの手順、list は箇条、fields は画面の項目と意味、tips はつまずきやすい点 */
 export type Block =
   | { p: string }
   | { steps: string[] }
   | { list: string[] }
-  | { fields: [string, string][] }
+  | { fields: [string, string][]; /** 有料プランのある設置だけ続けて出す行 */ paidFields?: [string, string][] }
   | { tips: string[] }
   | { shot: 'pity' | 'people' | 'receive' | 'discord' | 'local' | 'run' }
 
@@ -111,7 +112,10 @@ export const chapters: Chapter[] = [
         ] },
         { fields: [
           ['1 ファイル', `**${FILE_MAX_MB}MB まで**`],
-          ['配信者 1 人の合計', `**${QUOTA_MB}MB まで**`],
+          ['配信者 1 人の合計', `**${QUOTA_LABEL} まで**`],
+        ], paidFields: [
+          ['300 円プラン', `**${bytesLabel(PLAN_QUOTA_BYTES[300])} まで**`],
+          ['500 円プラン', `**${bytesLabel(PLAN_QUOTA_BYTES[500])} まで**`],
         ] },
         { list: [
           'PC では一覧の下に、件数と使っている容量が表示される。',

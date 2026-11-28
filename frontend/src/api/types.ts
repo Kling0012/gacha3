@@ -12,7 +12,7 @@ export type TourId = 'main' | 'gacha' | 'run' | 'members' | 'history'
 export interface UiTour { offer: boolean; done: Partial<Record<TourId, boolean>>; cur: { id: TourId; i: number; ctx?: Record<string, unknown> | null } | null }
 export interface AuthUser { id: number; email: string; username: string | null; site_role?: string; last_mode?: string | null; ui_tour?: UiTour }
 // ---- サイト管理（super_admin）・招待・公開一覧
-export interface AdminUser { id: number; email: string; username: string | null; site_role: string; is_active: boolean; storage_quota_bytes: number | null; file_expiry_days: number | null; total_upload_bytes: number | null; created_at: Iso }
+export interface AdminUser { id: number; email: string; username: string | null; site_role: string; is_active: boolean; storage_quota_bytes: number | null; /** プランを含めた容量の上限 */ quota_bytes?: number | null; file_expiry_days: number | null; total_upload_bytes: number | null; created_at: Iso }
 /** サイト管理の Discord の値: 値は返らず、入っているか（configured）と画面から入れた値か（saved）だけ */
 export type DiscordSecretKey = 'discord_bot_token' | 'discord_client_id' | 'discord_client_secret'
 /** Bot の常駐する本体の状態（Redis、止まっていれば null） */
@@ -336,7 +336,7 @@ export interface Api {
   /** POST /api/auth/admin/users */ adminCreateUser(body: { email: string; password: string; username?: string }): Promise<AdminUser>
   /** PATCH .../users/{id}/role?site_role= */ adminSetRole(id: number, site_role: 'normal' | 'super_admin'): Promise<void>
   /** PATCH .../users/{id}/active?is_active= */ adminSetActive(id: number, is_active: boolean): Promise<void>
-  /** PATCH .../users/{id}/storage */ adminSetStorage(id: number, body: { storage_quota_bytes: number | null; file_expiry_days: number | null }): Promise<void>
+  /** PATCH .../users/{id}/storage */ adminSetStorage(id: number, body: { storage_quota_bytes: number | null; /** プランを含めた容量の上限 */ quota_bytes?: number | null; file_expiry_days: number | null }): Promise<void>
   /** PATCH .../users/{id}/password */ adminSetPassword(id: number, new_password: string): Promise<void>
   /** DELETE .../users/{id} */ adminDeleteUser(id: number): Promise<void>
   /** GET /api/auth/admin/invitations */ adminInvitations(): Promise<Invitation[]>

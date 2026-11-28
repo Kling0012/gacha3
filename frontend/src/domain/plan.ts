@@ -4,10 +4,15 @@ export type Tier = 0 | 300 | 500
 
 export type PlanRow = { tier: Tier; name: string; price: string; items: string[] }
 
+const GB = 1024 ** 3
+/** プランごとの合計の容量（2026-11-28 利用者「無料 1GB・300 で 3GB・500 で 5GB」）。
+ * backend/app/config.py の DEFAULT_STORAGE_QUOTA_BYTES・PLAN_QUOTA_BYTES_300・_500 と同じにする（tests/plan.test.ts が照らし合わせる） */
+export const PLAN_QUOTA_BYTES: Record<Tier, number> = { 0: 1 * GB, 300: 3 * GB, 500: 5 * GB }
+
 export const PLANS: PlanRow[] = [
-  { tier: 0, name: '無料', price: '0 円', items: ['容量 100MB', 'Discord 連携サーバー 2 件', 'カードはウォーターマーク入り'] },
-  { tier: 300, name: '300 円プラン', price: '月額 300 円', items: ['容量 1GB 追加', '受け取りページの広告非表示', 'Discord 連携サーバー 3 件', '受け取りページのデザイン設定'] },
-  { tier: 500, name: '500 円プラン', price: '月額 500 円', items: ['300 円プランの全機能', '容量 3GB 追加', 'Discord 連携サーバー 5 件', 'カード画像のアップロード', 'ウォーターマークの変更と非表示', 'ハッシュタグの設定'] },
+  { tier: 0, name: '無料', price: '0 円', items: [`容量 ${bytesLabel(PLAN_QUOTA_BYTES[0])}`, 'Discord 連携サーバー 2 件', 'カードはウォーターマーク入り'] },
+  { tier: 300, name: '300 円プラン', price: '月額 300 円', items: [`容量 ${bytesLabel(PLAN_QUOTA_BYTES[300])}`, '受け取りページの広告非表示', 'Discord 連携サーバー 3 件', '受け取りページのデザイン設定'] },
+  { tier: 500, name: '500 円プラン', price: '月額 500 円', items: ['300 円プランの全機能', `容量 ${bytesLabel(PLAN_QUOTA_BYTES[500])}`, 'Discord 連携サーバー 5 件', 'カード画像のアップロード', 'ウォーターマークの変更と非表示', 'ハッシュタグの設定'] },
 ]
 
 export const INVITE_RESULT: Record<string, string> = {

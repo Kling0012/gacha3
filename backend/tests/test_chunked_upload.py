@@ -328,6 +328,8 @@ class TestChunkedUpload:
         assert resp.status_code == 413
         monkeypatch.undo()
 
+        # 容量はプランの合計との大きい方なので、無料の合計も小さくして上限を越えさせる
+        monkeypatch.setattr(settings, "DEFAULT_STORAGE_QUOTA_BYTES", 1024)
         test_user.storage_quota_bytes = 1024
         await db_session.commit()
         resp = await _start(client, test_user_token, test_project.id, size=2500)
