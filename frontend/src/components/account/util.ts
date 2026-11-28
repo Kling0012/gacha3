@@ -4,7 +4,8 @@ import type { FileItem, GachaSet, PrizeTag } from '../../api/types.ts'
 // ApiError（status を持つ Error）だけ文を見せる。types.ts の class は node の型剥がしで読めないので形で見る。
 export const errText = (e: unknown, fallback: string) => (e instanceof Error && 'status' in e ? e.message : fallback)
 export const num = (v: number) => v.toLocaleString('ja-JP')
-export const fmtBytes = (b: number) => (b >= 1024 * 1024 ? `${num(Math.round((b / 1024 / 1024) * 10) / 10)}MB` : `${num(Math.max(1, Math.round(b / 1024)))}KB`)
+// 1GB 以上は GB で出す（2026-11-28 からプランの容量が 1GB・3GB・5GB なので、使用量も同じ単位で読めるように）
+export const fmtBytes = (b: number) => (b >= 1024 ** 3 ? `${num(Math.round((b / 1024 ** 3) * 10) / 10)}GB` : b >= 1024 * 1024 ? `${num(Math.round((b / 1024 / 1024) * 10) / 10)}MB` : `${num(Math.max(1, Math.round(b / 1024)))}KB`)
 export const isUrl = (s: string | null | undefined) => !!s && /^https?:\/\/\S+$/.test(s.trim())
 export const dateText = (iso: string) => new Date(iso).toLocaleDateString('ja-JP', { month: 'numeric', day: 'numeric' })
 export const timeText = (iso: string) => new Date(iso).toLocaleString('ja-JP', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })
