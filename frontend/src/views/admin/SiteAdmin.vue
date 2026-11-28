@@ -9,6 +9,7 @@ import { user } from '../../store/session.ts'
 import { toast } from '../../toast.ts'
 import { errText, fmtBytes, num } from '../../components/account/util.ts'
 import { usagePct } from '../../domain/listing.ts'
+import { PLAN_QUOTA_BYTES, bytesLabel } from '../../domain/plan.ts'
 
 const stats = ref<AdminStats | null>(null)
 const users = ref<AdminUser[] | null>(null)
@@ -47,12 +48,15 @@ async function addUser() {
 }
 
 // 1 人ぶんの編集（開いた行だけ）
+/** 一覧に出す上限: プランを含めた値（古い backend なら storage_quota_bytes） */
+const quotaOf = (u: AdminUser) => u.storage_quota_bytes == null ? null : (u.quota_bytes ?? u.storage_quota_bytes)
 const quotaMb = ref('')
 const expiry = ref('')
 const pw = ref('')
 function toggle(u: AdminUser) {
   openId.value = openId.value === u.id ? null : u.id
-  quotaMb.value = u.storage_quota_bytes == null ? '' : String(Math.round(u.storage_quota_bytes / 1024 / 1024))
+  // 無料プランの合計より小さい値は効かない（容量はプランの合計との大きい方）ので、効いている値から始める
+  quotaMb.value = u.storage_quota_bytes == null ? '' : String(Math.round(Math.max(u.storage_quota_bytes, PLAN_QUOTA_BYTES[0]) / 1024 / 1024))
   expiry.value = u.file_expiry_days == null ? '' : String(u.file_expiry_days)
   pw.value = ''
 }
@@ -98,8 +102,8 @@ function del(u: AdminUser) {
           <li v-for="u in shown" :key="u.id">
             <button class="item" type="button" :aria-expanded="openId === u.id" :aria-controls="`u-${u.id}`" @click="toggle(u)">
               <span class="grow"><span class="title">{{ u.username ?? u.email }}</span>
-                <span class="sub num">{{ u.email }}<template v-if="u.total_upload_bytes || u.storage_quota_bytes"> · {{ fmtBytes(u.total_upload_bytes ?? 0) }}<template v-if="u.storage_quota_bytes"> / {{ fmtBytes(u.storage_quota_bytes) }}</template></template></span>
-                <meter v-if="usagePct(u.total_upload_bytes, u.storage_quota_bytes) != null" class="use" min="0" max="100" low="80" high="95" optimum="0" :value="usagePct(u.total_upload_bytes, u.storage_quota_bytes)!" :aria-label="`${u.username ?? u.email} の容量 ${usagePct(u.total_upload_bytes, u.storage_quota_bytes)}%`" /></span>
+                <span class="sub num">{{ u.email }}<template v-if="u.total_upload_bytes || quotaOf(u)"> · {{ fmtBytes(u.total_upload_bytes ?? 0) }}<template v-if="quotaOf(u)"> / {{ bytesLabel(quotaOf(u)!) }}</template></template></span>
+                <meter v-if="usagePct(u.total_upload_bytes, quotaOf(u)) != null" class="use" min="0" max="100" low="80" high="95" optimum="0" :value="usagePct(u.total_upload_bytes, quotaOf(u))!" :aria-label="`${u.username ?? u.email} の容量 ${usagePct(u.total_upload_bytes, quotaOf(u))}%`" /></span>
               <span v-if="u.site_role === 'super_admin'" class="badge">管理者</span>
               <span v-if="!u.is_active" class="badge">停止中</span>
               <Icon name="chevron" class="chev" :class="{ open: openId === u.id }" />

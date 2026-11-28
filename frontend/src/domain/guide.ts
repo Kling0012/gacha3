@@ -1,10 +1,13 @@
 // ホームとガイドの中身（2026-11-22 利用者と固めた「できること」の文）。
 // 容量の数字は backend/app/config.py の値と同じにする（tests/guide.test.ts が config.py を読んで照らし合わせる）。
+import { PLAN_QUOTA_BYTES, bytesLabel } from './plan.ts'
+
 
 /** 1 ファイルの上限 MB: config.py MAX_FILE_SIZE */
 export const FILE_MAX_MB = 100
-/** 配信者 1 人あたりの合計の枠 MB: config.py DEFAULT_STORAGE_QUOTA_BYTES */
-export const QUOTA_MB = 100
+/** 配信者 1 人あたりの合計の枠: config.py DEFAULT_STORAGE_QUOTA_BYTES（無料プランの合計）。有料プランは plan.ts の PLAN_QUOTA_BYTES */
+export const QUOTA_BYTES = PLAN_QUOTA_BYTES[0]
+export const QUOTA_LABEL = bytesLabel(QUOTA_BYTES)
 
 export interface FeatureGroup { title?: string; items: string[] }
 export interface FeatureSection { id: string; title: string; groups: FeatureGroup[] }

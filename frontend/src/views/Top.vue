@@ -9,7 +9,7 @@ import Shot from '../components/home/Shot.vue'
 import Icon from '../components/Icon.vue'
 import { shots as S } from '../components/home/shots.ts'
 import '../components/home/home.css'
-import { QUOTA_MB } from '../domain/guide.ts'
+import { QUOTA_LABEL } from '../domain/guide.ts'
 import { PLANS } from '../domain/plan.ts'
 import { registrationOpen, sessionReady, user } from '../store/session.ts'
 import { features as flags } from '../store/features.ts'
@@ -146,7 +146,7 @@ const altLocal = '登録なしで使う画面 闇・デジタル・リアグ・�
       <div v-else class="plans one">
         <div class="card plan">
           <h3>無料</h3><p class="price num">0 円</p>
-          <ul><li>ガチャの作成と抽選</li><li>参加者の名簿と pt の記録</li><li>受け取りページ</li><li>Discord 連携</li><li>景品ファイルの容量 {{ QUOTA_MB }}MB</li></ul>
+          <ul><li>ガチャの作成と抽選</li><li>参加者の名簿と pt の記録</li><li>受け取りページ</li><li>Discord 連携</li><li>景品ファイルの容量 {{ QUOTA_LABEL }}</li></ul>
         </div>
       </div>
     </section>

@@ -1,5 +1,5 @@
 """有料化の土台（2026-11-24 設計案 v13）: フラグ無しなら今と 1 バイトも変わらない（k2・k7）、
-フラグありならプランの追加分を容量に含める。"""
+フラグありならプランの合計の容量（2026-11-28 から 無料 1GB・300 は 3GB・500 は 5GB）。"""
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -39,26 +39,27 @@ async def test_flag_off_tier_is_zero_even_with_entitlement(db_session, test_user
     assert await ent.enabled_slots(db_session, test_user) is None  # 枠は効かない
 
 
-async def test_flag_off_quota_unchanged(db_session, test_user):
+async def test_flag_off_quota_is_free_total(db_session, test_user):
+    # 2026-11-28 から無料の合計は 1GB。フラグ無しなら権利があっても無料の合計のまま
     test_user.storage_quota_bytes = 100 * MB
     await db_session.commit()
     await _grant(db_session, test_user, 500)
-    await _fill(db_session, test_user, 100 * MB)
+    await _fill(db_session, test_user, 1024 * MB)
     with pytest.raises(HTTPException) as e:
         await check_storage_quota(db_session, test_user.id, 1)
     assert e.value.status_code == 413
 
 
-async def test_flag_on_quota_adds_plan_bytes(db_session, test_user, billing_on):
+async def test_flag_on_quota_is_plan_total(db_session, test_user, billing_on):
     test_user.storage_quota_bytes = 100 * MB
     await db_session.commit()
-    await _fill(db_session, test_user, 100 * MB)
+    await _fill(db_session, test_user, 1024 * MB)
     with pytest.raises(HTTPException):
         await check_storage_quota(db_session, test_user.id, 1)
     await _grant(db_session, test_user, 300)
-    await check_storage_quota(db_session, test_user.id, 1024 * MB)  # 1GB 追加
+    await check_storage_quota(db_session, test_user.id, 2048 * MB)  # 合計 3GB
     with pytest.raises(HTTPException):
-        await check_storage_quota(db_session, test_user.id, 1024 * MB + 1)
+        await check_storage_quota(db_session, test_user.id, 2048 * MB + 1)
 
 
 async def test_unlimited_stays_unlimited(db_session, test_user, billing_on):

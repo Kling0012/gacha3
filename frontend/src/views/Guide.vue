@@ -118,7 +118,7 @@ const is = <K extends string>(b: Block, k: K): b is Extract<Block, Record<K, unk
               <p v-if="is(b, 'p')"><R :s="b.p" /></p>
               <ol v-else-if="is(b, 'steps')" class="steps"><li v-for="t in b.steps" :key="t"><R :s="t" /></li></ol>
               <ul v-else-if="is(b, 'list')" class="bul"><li v-for="t in b.list" :key="t"><R :s="t" /></li></ul>
-              <dl v-else-if="is(b, 'fields')" class="fields"><div v-for="[k, v] in b.fields" :key="k"><dt>{{ k }}</dt><dd><R :s="v" /></dd></div></dl>
+              <dl v-else-if="is(b, 'fields')" class="fields"><div v-for="[k, v] in [...b.fields, ...(features.billing ? b.paidFields ?? [] : [])]" :key="k"><dt>{{ k }}</dt><dd><R :s="v" /></dd></div></dl>
               <div v-else-if="is(b, 'tips')" class="tips">
                 <h4><Icon name="alert" size="sm" />つまずきやすい点</h4>
                 <ul class="bul"><li v-for="t in b.tips" :key="t"><R :s="t" /></li></ul>

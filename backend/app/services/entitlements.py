@@ -1,7 +1,8 @@
 """プランの判定（2026-11-24 設計案 v13、m-ent）。
 
 tier は 0（無料）・300・500。BILLING_ENABLED が false の設置では常に 0 で、
-容量・Discord の枠・デザインの可否は今と 1 バイトも変わらない（k2・k7）。
+Discord の枠・デザインの可否は今と変わらない（k7）。
+容量は 2026-11-28 からプランごとの合計（無料 1GB・300 は 3GB・500 は 5GB）。フラグが無い設置は無料の 1GB。
 """
 from datetime import datetime, timezone
 from typing import Optional
@@ -50,15 +51,37 @@ async def tier_of(db: AsyncSession, user: User, now: Optional[datetime] = None) 
     return max([e.tier for e in ents if e.tier in TIERS] or [0])
 
 
-def extra_bytes(tier: int) -> int:
-    return {300: settings.PLAN_EXTRA_BYTES_300, 500: settings.PLAN_EXTRA_BYTES_500}.get(tier, 0)
+def plan_quota_bytes(tier: int) -> int:
+    """プランの合計の容量。無料（tier 0）は DEFAULT_STORAGE_QUOTA_BYTES。"""
+    return {300: settings.PLAN_QUOTA_BYTES_300, 500: settings.PLAN_QUOTA_BYTES_500}.get(tier, settings.DEFAULT_STORAGE_QUOTA_BYTES)
 
 
 def quota_for(base: Optional[int], tier: int) -> Optional[int]:
-    """storage_quota_bytes（NULL は無制限のまま）＋ プランの追加分。"""
+    """容量の上限。storage_quota_bytes が NULL の人は無制限のまま。
+    それ以外はプランの合計と storage_quota_bytes（登録時の値・サイト管理で個別に広げた値）の大きい方。
+    昔の登録で 100MB が書かれた人も、書き換えずに今のプランの合計になる。"""
     if base is None:
         return None
-    return base + extra_bytes(tier)
+    return max(base, plan_quota_bytes(tier))
+
+
+async def tiers_of(db: AsyncSession, user_ids: list[int], now: Optional[datetime] = None) -> dict[int, int]:
+    """何人分かの tier を 1 回の問い合わせでまとめて引く（サイト管理の一覧用）。"""
+    if not billing_enabled() or not user_ids:
+        return {u: 0 for u in user_ids}
+    now = _now(now)
+    rows = (await db.execute(
+        select(Entitlement).where(
+            Entitlement.user_id.in_(user_ids),
+            Entitlement.starts_at <= now,
+            or_(Entitlement.ends_at.is_(None), Entitlement.ends_at > now),
+        )
+    )).scalars().all()
+    out = {u: 0 for u in user_ids}
+    for e in rows:
+        if e.tier in TIERS and _aware(e.starts_at) <= now and (e.ends_at is None or _aware(e.ends_at) > now):
+            out[e.user_id] = max(out[e.user_id], e.tier)
+    return out
 
 
 async def effective_quota(db: AsyncSession, user: User, now: Optional[datetime] = None) -> Optional[int]:

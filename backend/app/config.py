@@ -72,7 +72,9 @@ class Settings(BaseSettings):
     # Sessions older than UPLOAD_SESSION_TTL_SECONDS are discarded.
     UPLOAD_CHUNK_BYTES: int = 16 * 1024 * 1024
     UPLOAD_SESSION_TTL_SECONDS: int = 24 * 3600
-    DEFAULT_STORAGE_QUOTA_BYTES: int = 100 * 1024 * 1024  # 100MB per user
+    # 無料プランの合計の容量（2026-11-28 利用者「無料 1GB・300 で 3GB・500 で 5GB」）。新しい登録にもこの値を書く。
+    # プランごとの合計は PLAN_QUOTA_BYTES_300・_500。照合は services/entitlements.py の quota_for だけが持つ
+    DEFAULT_STORAGE_QUOTA_BYTES: int = 1 * 1024 * 1024 * 1024  # 1GB
     ALLOWED_EXTENSIONS: set = {
         "jpg", "jpeg", "png", "gif", "webp", "bmp", "tiff", "ico",  # Images
         "mp4", "mov", "avi", "mkv", "webm", "flv", "wmv", "m4v",  # Videos
@@ -136,8 +138,9 @@ class Settings(BaseSettings):
     STRIPE_API_BASE: str = "https://api.stripe.com/v1"
     STRIPE_API_VERSION: str = "2026-11-18.endive"
     STRIPE_CHECKOUT_REUSE_SECONDS: int = 3600
-    PLAN_EXTRA_BYTES_300: int = 1024 * 1024 * 1024  # 1GB
-    PLAN_EXTRA_BYTES_500: int = 3 * 1024 * 1024 * 1024  # 3GB
+    # プランごとの合計の容量（追加分ではなく合計）。無料は DEFAULT_STORAGE_QUOTA_BYTES
+    PLAN_QUOTA_BYTES_300: int = 3 * 1024 * 1024 * 1024  # 3GB
+    PLAN_QUOTA_BYTES_500: int = 5 * 1024 * 1024 * 1024  # 5GB
     DISCORD_SLOTS_FREE: int = 2
     DISCORD_SLOTS_300: int = 3
     DISCORD_SLOTS_500: int = 5
