@@ -2,7 +2,6 @@
 import PasteRows from '../components/PasteRows.vue'
 import { computed, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
-import BackLink from '../components/BackLink.vue'
 import { isLoseTag, LOSE_TAG_ID, nextTopOrder, RARITY_PRESETS, sortTags } from '../domain/tags.ts'
 import Icon from '../components/Icon.vue'
 import Rarity from '../components/Rarity.vue'
@@ -24,6 +23,26 @@ const tagMap = computed(() => new Map(ws.tags.map((t) => [t.local_id, t])))
 const sortedTags = computed(() => sortTags(ws.tags))
 const rates = computed(() => (g.value ? prizeRates(g.value) : new Map<string, number>()))
 const fmtRate = (n: number) => (n >= 10 ? n.toFixed(0) : n >= 1 ? n.toFixed(1) : n.toFixed(2)).replace(/\.0+$/, '')
+// 見た目はログインした配信者のガチャの中身（SetEdit、モックの viewGacha）とそろえる。データはこの端末の中だけ
+const selId = ref<string | null>(null)
+const q = ref('')
+const closed = ref(new Set<string>())
+function onToggle(key: string, e: Event) { if (q.value.trim()) return; const s = new Set(closed.value); if ((e.target as HTMLDetailsElement).open) s.delete(key); else s.add(key); closed.value = s }
+const adding = ref(false)
+const bulkOpen = ref(false)
+const tagsFold = ref<HTMLDetailsElement>()
+function openTags() { const d = tagsFold.value; if (!d) return; d.open = true; d.scrollIntoView({ block: 'start' }); d.querySelector('summary')?.focus() }
+const priceText = computed(() => (g.value ? [g.value.pt.pt_per_roll != null ? `1 回 ${g.value.pt.pt_per_roll.toLocaleString('ja-JP')}pt` : '1 回の pt 未設定', ...g.value.pt.bundles.map((b) => `${b.rolls}連 ${b.pt.toLocaleString('ja-JP')}pt`)].join(' · ') : ''))
+// 等級ごとのまとまり（ハズレの等級も 1 つのまとまり）と、等級の無い景品
+const groups = computed(() => {
+  const ps = g.value?.prizes ?? []
+  const word = q.value.trim().toLowerCase()
+  return [
+    ...sortedTags.value.map((t) => ({ key: t.local_id, name: isLoseTag(t) ? null : t.name, color: t.color, lose: isLoseTag(t), list: ps.filter((p) => p.tag_local_id === t.local_id) })),
+    { key: '', name: null, color: null, lose: false, list: ps.filter((p) => !p.tag_local_id || !tagMap.value.has(p.tag_local_id)) },
+  ].filter((x) => x.list.length).map((x) => ({ ...x, pct: x.list.reduce((a, p) => a + (rates.value.get(p.local_id) ?? 0), 0), hits: word ? x.list.filter((p) => p.name.toLowerCase().includes(word)) : x.list }))
+    .filter((x) => !word || x.hits.length)
+})
 
 // レアリティごとの確率（weight の合計。景品の weight を比で動かす）
 const rarityRows = computed(() => {
@@ -83,7 +102,7 @@ function removePrize(p: Prize) {
   const rules = [...gacha.pity_rules]
   gacha.prizes = gacha.prizes.filter((x) => x !== p)
   gacha.pity_rules = gacha.pity_rules.filter((r) => !(r.reward.kind === 'prize' && r.reward.prize_local_id === p.local_id))
-  toast(`「${p.name}」を消しました`, { label: '元に戻す', run: () => { gacha.prizes = prizes; gacha.pity_rules = rules } })
+  toast(`「${p.name}」を削除しました`, { label: '元に戻す', run: () => { gacha.prizes = prizes; gacha.pity_rules = rules } })
 }
 function setTag(p: Prize, tagId: string) {
   p.tag_local_id = tagId
@@ -184,7 +203,7 @@ function removeRarity(t: Tag) {
     for (const r of x.pity_rules) if (r.reward.kind === 'tag_at_least' && r.reward.tag_local_id === t.local_id) r.reward.tag_local_id = to.local_id
   }
   ws.tags = ws.tags.filter((x) => x !== t)
-  toast(`「${t.name}」を消しました。景品は ${to.name} へ移しました`, { label: '元に戻す', run: () => { ws.tags = before.tags; ws.gachas = before.gachas } })
+  toast(`「${t.name}」を削除しました。景品は ${to.name} へ移しました`, { label: '元に戻す', run: () => { ws.tags = before.tags; ws.gachas = before.gachas } })
 }
 const loses = computed(() => g.value?.prizes.filter((p) => p.is_lose) ?? [])
 
@@ -199,252 +218,262 @@ function duplicate() {
 }
 
 function del() {
-  if (!g.value || !confirm(`「${g.value.name}」と引いた記録を消します`)) return
+  if (!g.value || !confirm(`「${g.value.name}」と引いた記録を削除します`)) return
   removeGacha(g.value.local_id)
   router.replace('/local')
 }
 </script>
 
 <template>
-  <main id="main" class="page" tabindex="-1">
-    <header class="bar">
-      <BackLink to="/local" label="ガチャ一覧へ" />
-      <h1>{{ g?.name || 'ガチャ' }}</h1>
-      <RouterLink v-if="g" class="btn primary" :to="`/local/g/${g.local_id}/run`"><Icon name="play" size="sm" />回す</RouterLink>
+  <main id="main" class="page ge" tabindex="-1">
+    <header class="ph">
+      <div class="ph-t">
+        <RouterLink class="linkish" to="/local"><Icon name="back" size="sm" />ガチャ一覧</RouterLink>
+        <h1>{{ g?.name || 'ガチャ' }}</h1>
+        <p v-if="g" class="ge-meta small muted"><span class="num">{{ priceText }}</span></p>
+      </div>
+      <div v-if="g" class="ph-acts">
+        <RouterLink class="btn primary big" :to="`/local/g/${g.local_id}/run`"><Icon name="play" size="sm" />実行</RouterLink>
+      </div>
     </header>
 
-    <div v-if="ready && !g" class="empty"><Icon name="box" /><p>このガチャはありません</p><RouterLink class="btn" to="/local">一覧へ</RouterLink></div>
+    <div v-if="ready && !g" class="empty"><Icon name="box" /><p>このガチャはありません</p><RouterLink class="btn" to="/local">ガチャ一覧</RouterLink></div>
 
-    <div v-if="g" class="stack">
-      <div class="grid2 head">
-        <label class="field">ガチャの名前
-          <input v-model="g.name" maxlength="60" autocomplete="off" />
-        </label>
-        <label class="field">1 回
-          <span class="unit"><input class="pt" inputmode="numeric" :value="g.pt.pt_per_roll ?? ''" placeholder="回数だけ"
-            @change="g.pt.pt_per_roll = optInt(($event.target as HTMLInputElement).value)" /><span>pt</span></span>
-        </label>
-      </div>
+    <div v-if="g" class="ge-cols">
+      <section class="card ge-pz" aria-labelledby="pz-h">
+        <div class="card-h">
+          <h2 id="pz-h">景品と排出率</h2>
+          <button class="btn" type="button" :aria-expanded="adding || !g.prizes.length" aria-controls="ge-add" @click="adding = !adding"><Icon name="plus" size="sm" />景品を追加</button>
+        </div>
 
-      <section class="section" aria-labelledby="prizes-h">
-        <h2 id="prizes-h">景品 <span class="num">{{ g.prizes.length }}</span></h2>
-        <ul class="list">
-          <li v-for="p in g.prizes" :key="p.local_id" class="prize">
-            <select class="tag" :value="p.tag_local_id ?? ''" :aria-label="`${p.name} のレアリティ`" :style="{ '--c': tagMap.get(p.tag_local_id ?? '')?.color }"
-              @change="setTag(p, ($event.target as HTMLSelectElement).value)">
+        <div v-if="adding || !g.prizes.length" id="ge-add" class="card-b ge-add">
+          <form class="ge-addf" @submit.prevent="addPrize">
+            <label class="field ge-addt">レアリティ<select v-model="newTag">
               <option v-for="t in sortedTags" :key="t.local_id" :value="t.local_id">{{ t.name }}</option>
-            </select>
-            <input v-model.lazy="p.name" class="inline grow" maxlength="80" :aria-label="'景品の名前'" />
-            <span class="rate muted num small">{{ fmtRate(rates.get(p.local_id) ?? 0) }}%</span>
-            <button class="btn icon quiet" type="button" :aria-label="`${p.name} を消す`" @click="removePrize(p)">
-              <Icon name="x" />
-            </button>
-          </li>
-          <li>
-            <form class="prize add" @submit.prevent="addPrize">
-              <select v-model="newTag" class="tag" aria-label="追加する景品のレアリティ" :style="{ '--c': tagMap.get(newTag)?.color }">
-                <option v-for="t in sortedTags" :key="t.local_id" :value="t.local_id">{{ t.name }}</option>
-              </select>
-              <input ref="nameInput" v-model="newName" class="inline grow" maxlength="80" placeholder="景品を追加…" aria-label="追加する景品の名前" enterkeyhint="done" />
-              <button class="btn quiet" type="submit" :disabled="!newName.trim()">追加</button>
-            </form>
-            <PasteRows :existing="g.prizes.map((p) => p.name)" @add="addMany" />
-          </li>
-        </ul>
-      </section>
+            </select></label>
+            <label class="field ge-addn">景品の名前<input ref="nameInput" v-model="newName" maxlength="80" enterkeyhint="done" autocomplete="off" /></label>
+            <button class="btn primary" type="submit" :disabled="!newName.trim()">追加</button>
+          </form>
+          <PasteRows :existing="g.prizes.map((p) => p.name)" @add="addMany" />
+        </div>
 
-      <section v-if="rarityRows.length" class="section" aria-labelledby="rate-h">
-        <h2 id="rate-h">確率</h2>
-        <ul class="list">
-          <li v-for="r in rarityRows" :key="r.tag.local_id" class="item">
-            <Rarity class="grow" :name="r.tag.name" :color="r.tag.color" />
-            <span class="muted small num">{{ r.count }} 個</span>
-            <span class="unit rate-in"><input class="pt" inputmode="decimal" :value="round(r.sum)" :aria-label="`${r.tag.name} の確率`"
-              @change="setRarityRate(r.tag.local_id, Number(($event.target as HTMLInputElement).value))" /><span>%</span></span>
-          </li>
-          <li class="item total">
-            <span class="grow">合計</span>
-            <span class="num" :class="{ err: Math.abs(weightTotal - 100) > 0.01 }">{{ round(weightTotal) }}%</span>
-          </li>
-        </ul>
-        <RateExamples :rows="exampleRows" @apply="applyExample" />
-      </section>
+        <div class="card-b ge-adj">
+          <span class="ge-lbl">確率の調整</span>
+          <span class="ge-adjb">
+            <button class="btn" type="button" @click="openTags"><Icon name="tag" size="sm" />等級を編集</button>
+            <button class="btn" type="button" :disabled="!rarityRows.length" :aria-expanded="bulkOpen" aria-controls="ge-bulk" @click="bulkOpen = !bulkOpen"><Icon name="check" size="sm" />排出率をまとめて変更</button>
+          </span>
+          <span class="small muted">等級ごとの合計は右の %</span>
+        </div>
+        <div v-if="bulkOpen && rarityRows.length" id="ge-bulk" class="card-b ge-bulk">
+          <ul class="ge-rr">
+            <li v-for="r in rarityRows" :key="r.tag.local_id">
+              <Rarity box :name="isLoseTag(r.tag) ? null : r.tag.name" :color="r.tag.color" :lose="isLoseTag(r.tag)" />
+              <span class="grow muted small num">{{ r.count }} 個</span>
+              <span class="unit ge-pct"><input class="pt" inputmode="decimal" :value="round(r.sum)" :aria-label="`${r.tag.name} の確率`"
+                @change="setRarityRate(r.tag.local_id, Number(($event.target as HTMLInputElement).value))" /><span>%</span></span>
+            </li>
+            <li class="ge-total"><span class="grow">合計</span><span class="num" :class="{ err: Math.abs(weightTotal - 100) > 0.01 }">{{ round(weightTotal) }}%</span></li>
+          </ul>
+          <RateExamples :rows="exampleRows" @apply="applyExample" />
+        </div>
 
-      <div class="folds">
-        <details class="fold">
-          <summary>レアリティ<span class="val">{{ rarities.map((t) => t.name).join('・') }}</span></summary>
-          <div class="body">
-            <ul class="list">
-              <li v-for="(t, i) in rarities" :key="t.local_id" class="rty">
-                <input v-model="t.color" class="swatch" type="color" :aria-label="`${t.name} の色`" />
-                <input v-model.lazy="t.name" class="inline grow" maxlength="20" :aria-label="`${t.name} の名前`" @change="t.name = t.name.trim() || 'レアリティ'" />
-                <span class="muted small num">{{ usedBy(t) }}</span>
-                <button class="btn icon quiet" type="button" :aria-label="`${t.name} を上へ`" :disabled="i === 0" @click="moveRarity(i, -1)"><Icon name="arrowUp" /></button>
-                <button class="btn icon quiet" type="button" :aria-label="`${t.name} を下へ`" :disabled="i === rarities.length - 1" @click="moveRarity(i, 1)"><Icon name="arrowDown" /></button>
-                <button class="btn icon quiet" type="button" :aria-label="`${t.name} を消す`" :disabled="rarities.length < 2" @click="removeRarity(t)"><Icon name="x" /></button>
-              </li>
-              <li>
-                <form class="rty add" @submit.prevent="addRarity">
-                  <input v-model="newColor" class="swatch" type="color" aria-label="追加するレアリティの色" />
-                  <input v-model="newRarity" class="inline grow" maxlength="20" list="rarity-presets" placeholder="レアリティを追加…" aria-label="追加するレアリティの名前" enterkeyhint="done" />
-                  <datalist id="rarity-presets"><option v-for="p in presetsLeft" :key="p.name" :value="p.name" /></datalist>
-                  <button class="btn quiet" type="submit" :disabled="!newRarity.trim()">追加</button>
-                </form>
+        <template v-if="g.prizes.length">
+          <div class="card-b ge-tools">
+            <label class="field ge-q">景品の名前で検索<input v-model="q" type="search" autocomplete="off" /></label>
+            <span class="small muted num">{{ g.prizes.length }} 件</span>
+          </div>
+          <details v-for="x in groups" :key="x.key" class="ge-grp" :open="!!q.trim() || !closed.has(x.key)" @toggle="onToggle(x.key, $event)">
+            <summary class="ge-gh"><Icon name="chevron" size="sm" class="chev" /><Rarity box :name="x.name" :color="x.color" :lose="x.lose" /><span class="grow small muted num">{{ q.trim() ? `${x.hits.length} / ` : '' }}{{ x.list.length }} 件</span><span class="ge-rate num">{{ fmtRate(x.pct) }}%</span></summary>
+            <ul class="ge-rows">
+              <li v-for="p in x.hits" :key="p.local_id" :class="{ on: selId === p.local_id }">
+                <button class="ge-row" type="button" :aria-expanded="selId === p.local_id" :aria-controls="`pe-${p.local_id}`" @click="selId = selId === p.local_id ? null : p.local_id">
+                  <span class="ge-rm"><span class="ge-rt">{{ p.name }}</span><span v-if="p.is_lose || p.stock_quantity != null" class="ge-rs">{{ p.is_lose ? `メッセージ「${p.lose_message ?? ''}」` : `在庫 ${p.stock_quantity}` }}</span></span>
+                  <span class="ge-rate num">{{ fmtRate(rates.get(p.local_id) ?? 0) }}%</span>
+                </button>
+                <div v-if="selId === p.local_id" :id="`pe-${p.local_id}`" class="ge-edit">
+                  <label class="field">名前<input v-model.lazy="p.name" maxlength="80" autocomplete="off" /></label>
+                  <label class="field">レアリティ<select :value="p.tag_local_id ?? ''" @change="setTag(p, ($event.target as HTMLSelectElement).value)">
+                    <option v-for="t in sortedTags" :key="t.local_id" :value="t.local_id">{{ t.name }}</option>
+                  </select></label>
+                  <div class="ge-editf">
+                    <span class="small muted num">確率 {{ fmtRate(rates.get(p.local_id) ?? 0) }}%</span>
+                    <button class="btn quiet danger" type="button" @click="removePrize(p); selId = null"><Icon name="trash" size="sm" />削除</button>
+                  </div>
+                </div>
               </li>
             </ul>
-          </div>
-        </details>
+          </details>
+          <div v-if="!groups.length" class="empty"><Icon name="search" /><p class="small muted">「{{ q.trim() }}」に合う景品はありません。</p></div>
+        </template>
+        <div v-else class="empty"><Icon name="gift" /><p class="small muted">景品がまだありません。上の欄から追加してください。</p></div>
+      </section>
 
-        <details v-if="loses.length" class="fold">
-          <summary>ハズレ<span class="val">{{ loses.length }} 個</span></summary>
-          <div class="body">
-            <label v-for="p in loses" :key="p.local_id" class="field">{{ p.name }} のメッセージ
-              <input :value="p.lose_message ?? ''" maxlength="100" placeholder="なし" autocomplete="off"
-                @change="p.lose_message = ($event.target as HTMLInputElement).value.trim() || null" />
-            </label>
+      <div class="ge-side">
+        <section class="card" aria-labelledby="pity-h">
+          <div class="card-h">
+            <h2 id="pity-h">天井</h2>
+            <button class="btn" type="button" :disabled="g.pity_rules.length >= 5" @click="addPity"><Icon name="plus" size="sm" />天井を追加</button>
           </div>
-        </details>
-
-        <details class="fold">
-          <summary>まとめ買い<span class="val num">{{ g.pt.bundles.map((b) => `${b.rolls}連 ${b.pt.toLocaleString('ja-JP')}pt`).join('、') || 'なし' }}</span></summary>
-          <div class="body">
-            <div v-for="(b, i) in g.pt.bundles" :key="i" class="bundle">
-              <div class="row">
-                <span class="unit grow"><input class="pt" inputmode="numeric" :value="b.rolls" :aria-label="`まとめ買い ${i + 1} の連数`" :aria-invalid="!!bundleProblem(b, g.pt.pt_per_roll)"
-                  @change="b.rolls = Math.floor(Number(($event.target as HTMLInputElement).value) || 0)" /><span>連</span></span>
-                <span class="unit grow"><input class="pt" inputmode="numeric" :value="b.pt" :aria-label="`まとめ買い ${i + 1} の pt`" :aria-invalid="!!bundleProblem(b, g.pt.pt_per_roll)"
-                  @change="b.pt = Math.floor(Number(($event.target as HTMLInputElement).value) || 0)" /><span>pt</span></span>
-                <button class="btn icon quiet" type="button" :aria-label="`まとめ買い ${i + 1} を消す`" @click="g.pt.bundles.splice(i, 1)">
-                  <Icon name="x" />
-                </button>
-              </div>
-              <p v-if="bundleProblem(b, g.pt.pt_per_roll)" class="err">{{ bundleProblem(b, g.pt.pt_per_roll) }}</p>
-            </div>
-            <button class="btn quiet add-btn" type="button" :disabled="g.pt.bundles.length >= 5 || g.pt.pt_per_roll == null" @click="addBundle">まとめ買いを追加</button>
-          </div>
-        </details>
-
-        <details class="fold">
-          <summary>配ポス特典<span class="val num">{{ g.pt.haipos_free_rolls ? `${g.pt.haipos_free_rolls}回無料` : 'なし' }}</span></summary>
-          <div class="body">
-            <label class="field">1 人 1 回だけ無料で引ける回数
-              <span class="unit"><input class="pt" inputmode="numeric" :value="g.pt.haipos_free_rolls ?? ''" placeholder="なし"
-                @change="g.pt.haipos_free_rolls = optInt(($event.target as HTMLInputElement).value)" /><span>回</span></span>
-            </label>
-          </div>
-        </details>
-
-        <details class="fold">
-          <summary>コンプ<span class="val num">{{ ptLabel(g.pt.comp_pt) || 'なし' }}</span></summary>
-          <div class="body">
-            <label class="field">当たりを全部 1 個ずつ
-              <span class="unit"><input class="pt" inputmode="numeric" :value="g.pt.comp_pt ?? ''" placeholder="なし"
-                @change="g.pt.comp_pt = optInt(($event.target as HTMLInputElement).value)" /><span>pt</span></span>
-            </label>
-          </div>
-        </details>
-
-        <details class="fold">
-          <summary>天井<span class="val">{{ pitySummary }}</span></summary>
-          <div class="body">
-            <fieldset v-if="g.pity_count != null" class="pity">
+          <div class="card-b ge-rules">
+            <fieldset v-if="g.pity_count != null" class="ge-rule">
               <legend class="sr-only">残り全部確定</legend>
-              <select :value="'all'" aria-label="残り全部確定 の形" @change="setCountType(($event.target as HTMLSelectElement).value)">
+              <select :value="'all'" aria-label="残り全部確定 の種類" @change="setCountType(($event.target as HTMLSelectElement).value)">
                 <option v-for="t in PITY_TYPES" :key="t.v" :value="t.v">{{ t.label }}</option>
               </select>
-              <div class="row">
-                <span class="unit grow"><input class="pt" inputmode="numeric" :value="g.pity_count" aria-label="残り全部確定 の n" :aria-invalid="g.pity_count < 1"
+              <div class="ge-sent">
+                <span class="unit ge-n"><input class="pt" inputmode="numeric" :value="g.pity_count" aria-label="残り全部確定 の値" :aria-invalid="g.pity_count < 1"
                   @change="g.pity_count = Math.floor(Number(($event.target as HTMLInputElement).value) || 0)" /><span>連</span></span>
-                <span class="grow muted small">持っていない当たりを全部</span>
-                <button class="btn icon quiet" type="button" aria-label="残り全部確定 を消す" @click="g.pity_count = null">
-                  <Icon name="x" />
-                </button>
+                <span class="grow small muted">未排出の当たりをすべて</span>
+                <button class="btn icon quiet" type="button" aria-label="残り全部確定 を削除" @click="g.pity_count = null"><Icon name="x" /></button>
               </div>
               <p v-if="g.pity_count < 1" class="err">n は 1 以上</p>
             </fieldset>
-            <fieldset v-for="(r, i) in g.pity_rules" :key="i" class="pity">
+            <fieldset v-for="(r, i) in g.pity_rules" :key="i" class="ge-rule">
               <legend class="sr-only">天井 {{ i + 1 }}</legend>
-              <select :value="r.type" :aria-label="`天井 ${i + 1} の形`" @change="setRuleType(i, ($event.target as HTMLSelectElement).value)">
+              <select :value="r.type" :aria-label="`天井 ${i + 1} の種類`" @change="setRuleType(i, ($event.target as HTMLSelectElement).value)">
                 <option v-for="t in PITY_TYPES" :key="t.v" :value="t.v" :disabled="t.v === 'all' && g.pity_count != null">{{ t.label }}</option>
               </select>
-              <div class="row">
-                <span class="unit grow"><input class="pt" inputmode="numeric" :value="r.n" :aria-label="`天井 ${i + 1} の n`" :aria-invalid="!!pityProblem(r)"
+              <div class="ge-sent">
+                <span class="unit ge-n"><input class="pt" inputmode="numeric" :value="r.n" :aria-label="`天井 ${i + 1} の値`" :aria-invalid="!!pityProblem(r)"
                   @change="r.n = Math.floor(Number(($event.target as HTMLInputElement).value) || 0)" /><span>{{ r.type === 'total_pt' ? 'pt' : '連' }}</span></span>
-                <select class="grow" :value="rewardValue(r)" :aria-label="`天井 ${i + 1} で出す物`" @change="setReward(r, ($event.target as HTMLSelectElement).value)">
+                <select class="grow" :value="rewardValue(r)" :aria-label="`天井 ${i + 1} の景品`" @change="setReward(r, ($event.target as HTMLSelectElement).value)">
                   <option v-for="t in sortedTags.filter((t) => !isLoseTag(t))" :key="t.local_id" :value="`t:${t.local_id}`">{{ t.name }} 以上</option>
                   <option v-for="p in g.prizes.filter((p) => !p.is_lose)" :key="p.local_id" :value="`p:${p.local_id}`">{{ p.name }}</option>
-                  <option value="choice" :disabled="r.type === 'per_draw'">好きな物と交換</option>
+                  <option value="choice" :disabled="r.type === 'per_draw'">任意の景品と交換</option>
                 </select>
-                <select v-model.number="r.quantity" class="qty" :aria-label="`天井 ${i + 1} の個数`">
-                  <option v-for="q in 10" :key="q" :value="q">×{{ q }}</option>
+                <select v-model.number="r.quantity" class="ge-qty" :aria-label="`天井 ${i + 1} の個数`">
+                  <option v-for="n in 10" :key="n" :value="n">×{{ n }}</option>
                 </select>
-                <button class="btn icon quiet" type="button" :aria-label="`天井 ${i + 1} を消す`" @click="g.pity_rules.splice(i, 1)">
-                  <Icon name="x" />
-                </button>
+                <button class="btn icon quiet" type="button" :aria-label="`天井 ${i + 1} を削除`" @click="g.pity_rules.splice(i, 1)"><Icon name="x" /></button>
               </div>
               <p v-if="pityProblem(r)" class="err">{{ pityProblem(r) }}</p>
-              <details v-if="r.type === 'per_draw' && g.pt.haipos_free_rolls" class="ropt">
-                <summary>細かい設定<span class="val">{{ r.include_haipos ? '配ポスも数える' : '' }}</span></summary>
-                <label class="check"><input v-model="r.include_haipos" type="checkbox" /><span class="grow">配ポスの無料分も連数に入れる</span></label>
-              </details>
+              <label v-if="r.type === 'per_draw' && g.pt.haipos_free_rolls" class="check"><input v-model="r.include_haipos" type="checkbox" /><span class="grow">配ポスの無料分を連数に含める</span></label>
             </fieldset>
-            <button class="btn quiet add-btn" type="button" :disabled="g.pity_rules.length >= 5" @click="addPity">天井を追加</button>
+            <p v-if="g.pity_count == null && !g.pity_rules.length" class="small muted">天井はまだありません。</p>
           </div>
-        </details>
-
-        <details class="fold">
-          <summary>引き方・在庫<span class="val">{{ g.draw_mode === 'repeatable' ? '重複あり' : g.draw_mode === 'exhaustible_target' ? '1 人ごとに引切' : '全体で引切' }}</span></summary>
-          <div class="body">
-            <fieldset class="seg" aria-label="引き方">
-              <label><input v-model="g.draw_mode" type="radio" value="repeatable" />重複あり</label>
-              <label><input v-model="g.draw_mode" type="radio" value="exhaustible_target" />引切・1 人</label>
-              <label><input v-model="g.draw_mode" type="radio" value="exhaustible_set" />引切・全体</label>
-            </fieldset>
-            <ul class="list">
-              <li v-for="p in g.prizes.filter((p) => !p.is_lose)" :key="p.local_id" class="item">
-                <span class="grow title">{{ p.name }}</span>
-                <span class="unit stock"><input class="pt" inputmode="numeric" :value="p.stock_quantity ?? ''" placeholder="無制限" :aria-label="`${p.name} の在庫`"
-                  @change="p.stock_quantity = optInt(($event.target as HTMLInputElement).value)" /><span>個</span></span>
-              </li>
-            </ul>
-          </div>
-        </details>
+        </section>
 
         <RateSim :gacha="g" :tags="ws.tags" />
-      </div>
 
-      <div class="row ends">
-        <button class="btn quiet" type="button" @click="duplicate"><Icon name="copy" size="sm" />複製</button>
-        <button class="btn quiet danger" type="button" @click="del"><Icon name="trash" size="sm" />このガチャを消す</button>
+        <section class="card" aria-labelledby="set-h">
+          <div class="card-h"><h2 id="set-h">設定</h2></div>
+          <div class="card-b ge-base">
+            <label class="field">ガチャの名前
+              <input v-model="g.name" maxlength="60" autocomplete="off" />
+            </label>
+            <label class="field ge-ppr">1 回
+              <span class="unit"><input class="pt" inputmode="numeric" :value="g.pt.pt_per_roll ?? ''" placeholder="回数だけ"
+                @change="g.pt.pt_per_roll = optInt(($event.target as HTMLInputElement).value)" /><span>pt</span></span>
+            </label>
+          </div>
+          <div class="folds ge-folds">
+            <details class="fold">
+              <summary>まとめ買い<span class="val num">{{ g.pt.bundles.map((b) => `${b.rolls}連 ${b.pt.toLocaleString('ja-JP')}pt`).join('、') || 'なし' }}</span></summary>
+              <div class="body">
+                <div v-for="(b, i) in g.pt.bundles" :key="i" class="ge-bundle">
+                  <div class="row">
+                    <span class="unit grow"><input class="pt" inputmode="numeric" :value="b.rolls" :aria-label="`まとめ買い ${i + 1} の連数`" :aria-invalid="!!bundleProblem(b, g.pt.pt_per_roll)"
+                      @change="b.rolls = Math.floor(Number(($event.target as HTMLInputElement).value) || 0)" /><span>連</span></span>
+                    <span class="unit grow"><input class="pt" inputmode="numeric" :value="b.pt" :aria-label="`まとめ買い ${i + 1} の pt`" :aria-invalid="!!bundleProblem(b, g.pt.pt_per_roll)"
+                      @change="b.pt = Math.floor(Number(($event.target as HTMLInputElement).value) || 0)" /><span>pt</span></span>
+                    <button class="btn icon quiet" type="button" :aria-label="`まとめ買い ${i + 1} を削除`" @click="g.pt.bundles.splice(i, 1)"><Icon name="x" /></button>
+                  </div>
+                  <p v-if="bundleProblem(b, g.pt.pt_per_roll)" class="err">{{ bundleProblem(b, g.pt.pt_per_roll) }}</p>
+                </div>
+                <button class="btn quiet ge-start" type="button" :disabled="g.pt.bundles.length >= 5 || g.pt.pt_per_roll == null" @click="addBundle">まとめ買いを追加</button>
+              </div>
+            </details>
+
+            <details class="fold">
+              <summary>配ポス特典<span class="val num">{{ g.pt.haipos_free_rolls ? `${g.pt.haipos_free_rolls}回無料` : 'なし' }}</span></summary>
+              <div class="body">
+                <label class="field">1 人 1 回の無料回数
+                  <span class="unit"><input class="pt" inputmode="numeric" :value="g.pt.haipos_free_rolls ?? ''" placeholder="なし"
+                    @change="g.pt.haipos_free_rolls = optInt(($event.target as HTMLInputElement).value)" /><span>回</span></span>
+                </label>
+              </div>
+            </details>
+
+            <details class="fold">
+              <summary>コンプ<span class="val num">{{ ptLabel(g.pt.comp_pt) || 'なし' }}</span></summary>
+              <div class="body">
+                <label class="field">全種類の当たりを 1 個ずつ
+                  <span class="unit"><input class="pt" inputmode="numeric" :value="g.pt.comp_pt ?? ''" placeholder="なし"
+                    @change="g.pt.comp_pt = optInt(($event.target as HTMLInputElement).value)" /><span>pt</span></span>
+                </label>
+              </div>
+            </details>
+
+            <details class="fold">
+              <summary>引き方・在庫<span class="val">{{ g.draw_mode === 'repeatable' ? '重複あり' : g.draw_mode === 'exhaustible_target' ? '1 人ごとに引切' : '全体で引切' }}</span></summary>
+              <div class="body">
+                <fieldset class="seg" aria-label="引き方">
+                  <label><input v-model="g.draw_mode" type="radio" value="repeatable" />重複あり</label>
+                  <label><input v-model="g.draw_mode" type="radio" value="exhaustible_target" />引切・1 人</label>
+                  <label><input v-model="g.draw_mode" type="radio" value="exhaustible_set" />引切・全体</label>
+                </fieldset>
+                <ul class="list">
+                  <li v-for="p in g.prizes.filter((p) => !p.is_lose)" :key="p.local_id" class="item">
+                    <span class="grow title">{{ p.name }}</span>
+                    <span class="unit ge-stock"><input class="pt" inputmode="numeric" :value="p.stock_quantity ?? ''" placeholder="無制限" :aria-label="`${p.name} の在庫`"
+                      @change="p.stock_quantity = optInt(($event.target as HTMLInputElement).value)" /><span>個</span></span>
+                  </li>
+                </ul>
+              </div>
+            </details>
+
+            <details v-if="loses.length" class="fold">
+              <summary>ハズレ<span class="val">{{ loses.length }} 個</span></summary>
+              <div class="body">
+                <label v-for="p in loses" :key="p.local_id" class="field">{{ p.name }} のメッセージ
+                  <input :value="p.lose_message ?? ''" maxlength="100" placeholder="なし" autocomplete="off"
+                    @change="p.lose_message = ($event.target as HTMLInputElement).value.trim() || null" />
+                </label>
+              </div>
+            </details>
+
+            <details ref="tagsFold" class="fold">
+              <summary>レアリティ<span class="val">{{ rarities.map((t) => t.name).join('・') }}</span></summary>
+              <div class="body">
+                <ul class="list">
+                  <li v-for="(t, i) in rarities" :key="t.local_id" class="ge-tagrow">
+                    <input v-model="t.color" class="ge-color" type="color" :aria-label="`${t.name} の色`" />
+                    <input v-model.lazy="t.name" class="inline grow" maxlength="20" :aria-label="`${t.name} の名前`" @change="t.name = t.name.trim() || 'レアリティ'" />
+                    <span class="muted small num">{{ usedBy(t) }}</span>
+                    <button class="btn icon quiet" type="button" :aria-label="`${t.name} を上へ`" :disabled="i === 0" @click="moveRarity(i, -1)"><Icon name="arrowUp" /></button>
+                    <button class="btn icon quiet" type="button" :aria-label="`${t.name} を下へ`" :disabled="i === rarities.length - 1" @click="moveRarity(i, 1)"><Icon name="arrowDown" /></button>
+                    <button class="btn icon quiet" type="button" :aria-label="`${t.name} を削除`" :disabled="rarities.length < 2" @click="removeRarity(t)"><Icon name="x" /></button>
+                  </li>
+                  <li>
+                    <form class="ge-tagrow" @submit.prevent="addRarity">
+                      <input v-model="newColor" class="ge-color" type="color" aria-label="追加するレアリティの色" />
+                      <input v-model="newRarity" class="inline grow" maxlength="20" list="rarity-presets" placeholder="レアリティを追加…" aria-label="追加するレアリティの名前" enterkeyhint="done" />
+                      <datalist id="rarity-presets"><option v-for="p in presetsLeft" :key="p.name" :value="p.name" /></datalist>
+                      <button class="btn quiet" type="submit" :disabled="!newRarity.trim()">追加</button>
+                    </form>
+                  </li>
+                </ul>
+              </div>
+            </details>
+          </div>
+        </section>
+
+        <section class="card" aria-labelledby="pl-h">
+          <div class="card-h"><h2 id="pl-h">置き場所</h2><span class="gtag">この端末</span></div>
+          <div class="card-b ge-place">
+            <p class="small muted">この端末のブラウザに保存したガチャです。</p>
+            <div class="ge-acts">
+              <button class="btn" type="button" @click="duplicate"><Icon name="copy" size="sm" />複製</button>
+              <button class="btn quiet danger" type="button" @click="del"><Icon name="trash" size="sm" />このガチャを削除</button>
+            </div>
+          </div>
+        </section>
       </div>
     </div>
   </main>
 </template>
 
 <style scoped>
-.head { grid-template-columns: 1fr 120px; padding-top: 8px; }
-@media (max-width: 299px) { .head { grid-template-columns: 1fr; } }
-.prize { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1); min-height: 56px; padding: 4px 4px 4px 8px; }
-.prize .grow { flex-basis: 96px; }
-.prize .grow { flex: 1; min-width: 0; }
-.tag { width: 88px; flex: none; min-height: 44px; padding: 0 6px 0 22px; font-size: 13px; font-weight: 600; border-color: transparent; background: radial-gradient(circle at 11px 50%, var(--c, var(--color-muted-foreground)) 4px, transparent 4.5px) var(--color-muted); }
-.rate { width: 44px; text-align: right; flex: none; }
-.rate-in { width: 104px; }
-.rate-in input, .stock input { min-height: 40px; }
-.stock { width: 120px; }
-.total { min-height: 44px; font-weight: 600; }
-.add { background: var(--color-muted); }
-.add .tag { background-color: var(--color-card); }
-.add input::placeholder { color: var(--color-muted-foreground); }
-.bundle { display: grid; gap: 4px; }
-.pity { display: grid; gap: 8px; margin: 0; padding: 10px; border: 1px solid var(--color-border); border-radius: 10px; }
-.pity .qty { width: 72px; flex: none; }
-.add-btn { justify-self: start; }
-.ends { justify-content: center; margin-top: 16px; }
-.rty { display: flex; align-items: center; gap: var(--space-1); min-height: 56px; padding: 4px 4px 4px 8px; }
-.rty .grow { flex: 1; min-width: 0; }
-.swatch { width: 44px; min-height: 44px; padding: 4px; flex: none; }
-.ropt > summary { display: flex; gap: var(--space-2); align-items: center; min-height: 44px; font-size: var(--text-sm); font-weight: 600; color: var(--color-muted-foreground); cursor: pointer; }
-.ropt .val { margin-left: auto; font-weight: 400; }
-.ropt .check { display: flex; align-items: center; gap: var(--space-3); min-height: 44px; }
+.ge-total { min-height: 44px; font-weight: 600; }
 </style>
