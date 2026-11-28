@@ -34,11 +34,6 @@ async function loadLive() {
 async function load() {
   try { p.value = await api.getPerson(props.lid); newName.value = p.value.name } catch (e) { loadErr.value = e }
 }
-watch(() => props.lid, () => {
-  p.value = null; loadErr.value = null; merging.value = false; live.value = null; ptCount.value = null; tab.value = 'events'
-  draws.value = null; dq.value = ''; dev.value = ''; dst.value = 'all'
-  void load(); void loadLive(); void loadDraws()
-}, { immediate: true })
 
 const active = computed(() => p.value?.participations.filter((x) => !x.is_archived) ?? [])
 const stopped = computed(() => p.value?.participations.filter((x) => x.is_archived) ?? [])
@@ -74,6 +69,12 @@ watch(dq, () => { clearTimeout(timer); timer = setTimeout(() => void loadDraws()
 watch([dev, dst], () => void loadDraws())
 const dFiltered = computed(() => !!dq.value.trim() || !!dev.value || dst.value !== 'all')
 function dClear() { dq.value = ''; dev.value = ''; dst.value = 'all' }
+// immediate の watch は、中で触る ref（draws など）の宣言より後に置く（前に置くと TDZ で setup が落ちて画面が真っ白になる）
+watch(() => props.lid, () => {
+  p.value = null; loadErr.value = null; merging.value = false; live.value = null; ptCount.value = null; tab.value = 'events'
+  draws.value = null; dq.value = ''; dev.value = ''; dst.value = 'all'
+  void load(); void loadLive(); void loadDraws()
+}, { immediate: true })
 const wins = (d: GlobalDrawRow) => d.items.filter((x) => !x.is_lose).reduce((a, x) => a + x.count, 0)
 // 抽選の記録の「イベント」の選択肢: この人が参加したイベント（アーカイブしていないイベントだけ履歴が出る）
 const evOptions = computed(() => [...new Map((p.value?.participations ?? []).map((x) => [x.project_id, x.project_name])).entries()])
