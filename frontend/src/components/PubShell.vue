@@ -2,24 +2,28 @@
 // 公開ページの枠（docs/design/mock の pubShell、2026-11-28）: 上のバー（ロゴ・使い方・アカウント）・本文（<main id="main">）・下の規約のリンク。
 // - narrow: ログイン・アカウント作成などの 1 枚のカードを真ん中に置く（mock の .auth）
 // - bare: 本文の幅を節ごとに持つ画面（ホーム）。main に幅を付けない
+// - box: 参加者の側の画面（自分の景品）。ロゴを mock の brand('box')＝ボックスにする
 // 見せる用の版（isSite）はサーバーを呼ばない。アカウントのメニューを出さず、アプリの画面へのリンクも出さない
 import Icon from './Icon.vue'
 import AccountMenu from './AccountMenu.vue'
 import { sessionReady, user } from '../store/session.ts'
 import { isSite } from '../site/flag.ts'
+import { useRoute } from 'vue-router'
 
-defineProps<{ narrow?: boolean; bare?: boolean }>()
+const route = useRoute()
+defineProps<{ narrow?: boolean; bare?: boolean; box?: boolean }>()
 </script>
 
 <template>
   <div class="pub">
     <header class="pub-top">
       <div class="wrap">
-        <RouterLink class="logo" to="/" aria-label="ガチャボックス ホームへ"><Icon name="gift" size="lg" /><span>ガチャボックス</span></RouterLink>
+        <RouterLink v-if="box" class="logo" to="/me" aria-label="ボックス 自分の景品へ"><Icon name="box" size="lg" /><span>ボックス</span></RouterLink>
+        <RouterLink v-else class="logo" to="/" aria-label="ガチャボックス ホームへ"><Icon name="gift" size="lg" /><span>ガチャボックス</span></RouterLink>
         <span class="od-fill" />
         <RouterLink class="btn quiet hide-sm" to="/guide">使い方</RouterLink>
         <AccountMenu v-if="user && !isSite" />
-        <RouterLink v-else-if="sessionReady && !user" class="btn" to="/login">ログイン</RouterLink>
+        <RouterLink v-else-if="sessionReady && !user && route.path !== '/login'" class="btn" to="/login">ログイン</RouterLink>
       </div>
     </header>
     <main id="main" tabindex="-1" :class="narrow ? 'auth' : bare ? 'pub-bare' : 'wrap pub-page'"><slot /></main>

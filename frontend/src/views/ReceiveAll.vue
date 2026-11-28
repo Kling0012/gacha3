@@ -1,9 +1,11 @@
 <script setup lang="ts">
 // 人ごとの受け取りリンク（D2）: その人の全部のイベントの景品を 1 つの一覧に（各イベントのリンクは別に生きている）。
-import { ref, watch } from 'vue'
+// 見た目は mock の viewReceiveAll: PC は左に概要・広告、右にイベントごとのカード
+import { computed, ref, watch } from 'vue'
 import Icon from '../components/Icon.vue'
 import MergedPrizes from '../components/MergedPrizes.vue'
 import AdSlot from '../components/AdSlot.vue'
+import RcvTop from '../components/RcvTop.vue'
 import { themeStyle, type PageTheme } from '../domain/theme.ts'
 import { api, ApiError, type MyLink } from '../api/index.ts'
 import { errorAdOff } from '../domain/ads.ts'
@@ -12,34 +14,52 @@ const props = defineProps<{ token: string }>()
 const data = ref<{ name: string; streamer_name: string | null; links: MyLink[]; ads?: boolean; theme?: PageTheme } | null>(null)
 const error = ref('')
 const errStatus = ref<number | null>(null)
+const count = ref<number | null>(null)
 watch(() => props.token, async (t) => {
-  data.value = null; error.value = ''; errStatus.value = null
+  data.value = null; error.value = ''; errStatus.value = null; count.value = null
   try { data.value = await api.personLinks(t) } catch (e) { error.value = e instanceof ApiError ? e.message : '読み込めませんでした'; errStatus.value = e instanceof ApiError ? e.status : null }
 }, { immediate: true })
+const adsOff = computed(() => data.value?.ads === false)
 </script>
 
 <template>
-  <div class="themed" :style="themeStyle(data?.theme)">
-  <main id="main" class="page recv" tabindex="-1">
-    <div v-if="error" class="empty"><Icon name="alert" /><h1>{{ error }}</h1><p class="muted small">配信者さんに新しいリンクをもらってください</p><AdSlot name="empty" :off="errorAdOff(null, errStatus)" /></div>
-    <template v-else-if="data">
-      <header class="head">
-        <p v-if="data.streamer_name" class="muted small">{{ data.streamer_name }}</p>
-        <h1>{{ data.name }} さんの景品</h1>
-        <p class="muted small num">{{ data.links.length }} イベント</p>
-      </header>
-      <MergedPrizes v-if="data.links.length" :links="data.links" />
-      <div v-else class="empty"><Icon name="inbox" /><p class="muted">まだ景品がありません</p><AdSlot name="empty" :off="data.ads === false" /></div>
-      <AdSlot v-if="data.links.length" name="end" :off="data.ads === false" />
+  <div class="pub rcv themed" :style="themeStyle(data?.theme)">
+  <RcvTop />
+  <main id="main" class="rcv-main" :class="{ 'rcv-2': !!data }" tabindex="-1">
+    <template v-if="error">
+      <div class="card empty"><Icon name="alert" /><h1>{{ error }}</h1><p class="muted small">配信者に新しいリンクの発行を依頼してください。</p></div>
+      <AdSlot name="empty" variant="banner" :off="errorAdOff(null, errStatus)" />
     </template>
-    <div v-else class="sk" style="height: 120px" aria-busy="true"><span class="sr-only">読み込み中</span></div>
-    <footer class="foot small"><RouterLink to="/">ガチャボックスで作られています</RouterLink></footer>
+    <template v-else-if="data">
+      <div class="rcv-side" :class="{ 'has-ad': !adsOff }">
+        <header class="card rcv-head">
+          <p class="small muted od-truncate">{{ data.streamer_name ? `${data.streamer_name} · すべてのイベント` : 'すべてのイベント' }}</p>
+          <h1>{{ data.name }} さんの景品</h1>
+          <div class="rcv-sum">
+            <div class="od-stat"><span class="small muted">イベント</span><strong class="num">{{ data.links.length.toLocaleString('ja-JP') }} 件</strong></div>
+            <div class="od-stat"><span class="small muted">景品</span><strong class="num">{{ count != null ? `${count.toLocaleString('ja-JP')} 件` : '…' }}</strong></div>
+          </div>
+          <p class="hint">このリンクに期限はありません。新しいイベントで当たると、ここにも追加されます。</p>
+        </header>
+        <AdSlot name="rect" variant="rect" :off="adsOff" />
+      </div>
+      <div class="rcv-content">
+        <MergedPrizes v-if="data.links.length" :links="data.links" @count="count = $event" />
+        <div v-else class="card empty"><Icon name="inbox" /><p class="row-title">まだ景品がありません</p></div>
+        <AdSlot :name="data.links.length ? 'end' : 'empty'" variant="banner" :off="adsOff" />
+      </div>
+    </template>
+    <div v-else class="rcv-side" aria-busy="true">
+      <header class="card rcv-head"><span class="sk sk-pre" /><h1 class="sk sk-title"><span class="sr-only">読み込み中</span></h1></header>
+    </div>
+    <p class="foot small"><RouterLink to="/">ガチャボックスで作成</RouterLink></p>
   </main>
   </div>
 </template>
 
 <style scoped>
-.recv { display: grid; gap: var(--space-4); align-content: start; }
-.head { display: grid; gap: 2px; padding-top: var(--space-6); }
-.foot { text-align: center; padding: var(--space-6) 0; }
+.sk-pre { display: block; width: 30%; height: 16px; }
+.sk-title { display: block; width: 55%; height: 32px; margin: 4px 0; }
+.foot { margin: 0; text-align: center; }
+.foot a { color: var(--color-muted-foreground); display: inline-flex; align-items: center; min-height: 44px; }
 </style>
