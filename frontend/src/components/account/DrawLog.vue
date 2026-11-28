@@ -282,7 +282,7 @@ const csv = (kind: 'listener' | 'rows') => downloadText(`${csvName.value}-${kind
             <button class="btn" type="button" @click="csv('rows')"><Icon name="download" size="sm" />明細 CSV</button>
           </div>
           <section :aria-labelledby="`sz-${k}`">
-            <h3 :id="`sz-${k}`" class="pe-h3">景品別 <span class="small muted num">{{ num(sum.prizes.length) }} 種類</span></h3>
+            <h2 :id="`sz-${k}`" class="pe-h3">景品別 <span class="small muted num">{{ num(sum.prizes.length) }} 種類</span></h2>
             <ul class="pe-rows pe-box">
               <li v-for="p in sum.prizes" :key="`${p.tag}:${p.prize}`">
                 <Rarity box :name="p.tag" :color="p.tag ? rank.get(p.tag)?.c : null" />
@@ -292,7 +292,7 @@ const csv = (kind: 'listener' | 'rows') => downloadText(`${csvName.value}-${kind
             </ul>
           </section>
           <section v-if="k !== 'person'" :aria-labelledby="`sp-${k}`">
-            <h3 :id="`sp-${k}`" class="pe-h3">参加者別 <span class="small muted num">{{ num(sum.listeners.length) }} 人</span></h3>
+            <h2 :id="`sp-${k}`" class="pe-h3">参加者別 <span class="small muted num">{{ num(sum.listeners.length) }} 人</span></h2>
             <ul class="pe-rows pe-box">
               <li v-for="l in sum.listeners" :key="l.listener">
                 <span class="pe-main"><span class="pe-title">{{ l.listener }} さん</span><span class="pe-sub">{{ l.items.map((it) => `${it.prize}×${it.n}`).join('、') }}</span></span>
