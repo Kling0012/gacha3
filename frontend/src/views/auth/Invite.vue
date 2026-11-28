@@ -2,7 +2,7 @@
 import TermsBox from '../../components/TermsBox.vue'
 import { ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import BackLink from '../../components/BackLink.vue'
+import PubShell from '../../components/PubShell.vue'
 import Icon from '../../components/Icon.vue'
 import { api, ApiError, type InviteValidate } from '../../api/index.ts'
 import { registrationOpen, user } from '../../store/session.ts'
@@ -52,50 +52,59 @@ async function submit() {
 </script>
 
 <template>
-  <main id="main" class="page" tabindex="-1">
-    <header class="bar">
-      <BackLink to="/" label="トップへ" />
-      <h1>招待</h1>
-    </header>
-
-    <div v-if="!inv && !loadError" class="stack" aria-busy="true">
-      <span class="sr-only" role="status">読み込み中</span>
-      <div v-for="i in 3" :key="i" class="sk sk-in" />
+  <PubShell narrow>
+    <div v-if="!inv && !loadError" class="card auth-card" aria-busy="true">
+      <div class="card-b">
+        <h1>招待</h1>
+        <span class="sr-only" role="status">読み込み中</span>
+        <div v-for="i in 3" :key="i" class="sk sk-in" />
+      </div>
     </div>
 
-    <div v-else-if="loadError" class="empty">
-      <Icon name="mail" />
-      <p>{{ loadError }}</p>
-      <RouterLink v-if="registrationOpen" class="btn primary" to="/signup">アカウント作成</RouterLink>
+    <div v-else-if="loadError" class="card auth-card">
+      <div class="card-b empty">
+        <Icon name="mail" />
+        <h1>{{ loadError }}</h1>
+        <RouterLink v-if="registrationOpen" class="btn primary" to="/signup">アカウント作成</RouterLink>
+        <RouterLink class="linkish" to="/"><Icon name="back" size="sm" />トップへ</RouterLink>
+      </div>
     </div>
 
-    <form v-else-if="inv" class="stack" novalidate @submit.prevent="submit">
-      <p v-if="inv.has_email" class="field">メールアドレス<span class="muted num mail">{{ inv.invite_email }}</span></p>
-      <label v-else class="field">メールアドレス
-        <input v-model="email" name="email" type="email" inputmode="email" autocomplete="email" spellcheck="false" required />
-      </label>
-      <label class="field">ユーザー名
-        <input v-model="username" name="username" autocomplete="nickname" maxlength="40" />
-      </label>
-      <label class="field">パスワード
-        <span class="pw">
-          <input v-model="password" name="password" :type="showPw ? 'text' : 'password'" minlength="8" maxlength="100" required autocomplete="new-password" aria-describedby="pw-rule" />
-          <button class="btn icon quiet eye" type="button" :aria-label="showPw ? 'パスワードを隠す' : 'パスワードを表示'" :aria-pressed="showPw" @click="showPw = !showPw"><Icon :name="showPw ? 'eyeOff' : 'eye'" /></button>
-        </span>
-        <span id="pw-rule" class="hint">8 文字以上</span>
-      </label>
-      <p v-if="error" class="err" role="alert"><Icon name="alert" size="sm" />{{ error }}</p>
-      <TermsBox v-model="agreed" :invalid="!!error && !agreed" />
-      <button class="btn primary big" type="submit" :disabled="busy">アカウント作成</button>
+    <form v-else-if="inv" class="card auth-card" novalidate @submit.prevent="submit">
+      <div class="card-b">
+        <RouterLink class="linkish up" to="/"><Icon name="back" size="sm" />トップへ</RouterLink>
+        <h1>招待</h1>
+        <p class="small muted">招待されたアカウントを作成します。</p>
+        <div v-if="inv.has_email" class="field">
+          <span>メールアドレス</span>
+          <span class="num mail">{{ inv.invite_email }}</span>
+        </div>
+        <div v-else class="field">
+          <label for="iv-email">メールアドレス<span class="req">必須</span></label>
+          <input id="iv-email" v-model="email" name="email" type="email" inputmode="email" autocomplete="email" spellcheck="false" required />
+        </div>
+        <div class="field">
+          <label for="iv-name">ユーザー名</label>
+          <input id="iv-name" v-model="username" name="username" autocomplete="nickname" maxlength="40" aria-describedby="iv-name-h" />
+          <span id="iv-name-h" class="hint">参加者には表示されません。後で変更できます。</span>
+        </div>
+        <div class="field">
+          <label for="iv-pass">パスワード<span class="req">必須</span></label>
+          <span class="pw">
+            <input id="iv-pass" v-model="password" name="password" :type="showPw ? 'text' : 'password'" minlength="8" maxlength="100" required autocomplete="new-password" aria-describedby="pw-rule" />
+            <button class="btn icon" type="button" :aria-label="showPw ? 'パスワードを隠す' : 'パスワードを表示'" :aria-pressed="showPw" @click="showPw = !showPw"><Icon :name="showPw ? 'eyeOff' : 'eye'" /></button>
+          </span>
+          <span id="pw-rule" class="hint">8 文字以上</span>
+        </div>
+        <TermsBox v-model="agreed" :invalid="!!error && !agreed" />
+        <p v-if="error" class="err" role="alert"><Icon name="alert" size="sm" />{{ error }}</p>
+        <button class="btn primary big block" type="submit" :disabled="busy">アカウント作成</button>
+      </div>
     </form>
-  </main>
+  </PubShell>
 </template>
 
 <style scoped>
-.center { text-align: center; }
-.mail { font-weight: 400; font-size: var(--text-md); min-height: var(--tap); display: flex; align-items: center; }
+.mail { display: flex; align-items: center; min-height: var(--tap); font-weight: 400; font-size: var(--text-md); overflow-wrap: anywhere; }
 .sk-in { height: var(--tap); }
-.pw { position: relative; display: block; }
-.pw input { padding-right: 52px; }
-.eye { position: absolute; right: 0; top: 0; color: var(--color-muted-foreground); }
 </style>

@@ -6,6 +6,7 @@ import TermsBox from '../../components/TermsBox.vue'
 import { TERMS_REQUIRED } from '../../domain/oauth.ts'
 import { useRoute, useRouter } from 'vue-router'
 import Icon from '../../components/Icon.vue'
+import PubShell from '../../components/PubShell.vue'
 import { ApiError } from '../../api/index.ts'
 import { paid } from '../../api/paid.ts'
 import { user } from '../../store/session.ts'
@@ -37,23 +38,32 @@ async function verify() {
 </script>
 
 <template>
-  <main id="main" class="page" tabindex="-1">
-    <header class="bar"><h1>メールアドレスの登録</h1></header>
-    <form v-if="!sent" class="stack" @submit.prevent="send">
-      <label class="field">メールアドレス
-        <input v-model="email" name="email" type="email" inputmode="email" autocomplete="email" spellcheck="false" required />
-      </label>
-      <p v-if="err" class="err" role="alert"><Icon name="alert" size="sm" />{{ err }}</p>
-      <button class="btn primary big" type="submit" :disabled="busy || !email || !pending">確認コードを送信</button>
+  <PubShell narrow>
+    <form v-if="!sent" class="card auth-card" novalidate @submit.prevent="send">
+      <div class="card-b">
+        <h1>メールアドレスの登録</h1>
+        <p class="small muted">X からメールアドレスを受け取れませんでした。確認コードを送るメールアドレスを入力してください。</p>
+        <div class="field">
+          <label for="se-email">メールアドレス<span class="req">必須</span></label>
+          <input id="se-email" v-model="email" name="email" type="email" inputmode="email" autocomplete="email" spellcheck="false" required />
+        </div>
+        <p v-if="err" class="err" role="alert"><Icon name="alert" size="sm" />{{ err }}</p>
+        <button class="btn primary big block" type="submit" :disabled="busy || !email || !pending">確認コードを送信</button>
+      </div>
     </form>
-    <form v-else class="stack" @submit.prevent="verify">
-      <p class="small muted">{{ email }} に確認コードを送信しました</p>
-      <label class="field">確認コード
-        <input v-model="code" name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" required />
-      </label>
-      <p v-if="err" class="err" role="alert"><Icon name="alert" size="sm" />{{ err }}</p>
-      <TermsBox v-if="needTerms" v-model="agreed" :invalid="!!err && !agreed" />
-      <button class="btn primary big" type="submit" :disabled="busy || code.length < 6">アカウント作成</button>
+    <form v-else class="card auth-card" novalidate @submit.prevent="verify">
+      <div class="card-b">
+        <h1>メールアドレスの登録</h1>
+        <p class="small"><strong>{{ email }}</strong> に 6 桁の確認コードを送りました。</p>
+        <div class="field">
+          <label for="se-code">確認コード<span class="req">必須</span></label>
+          <input id="se-code" v-model="code" class="num" name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" required />
+        </div>
+        <TermsBox v-if="needTerms" v-model="agreed" :invalid="!!err && !agreed" />
+        <p v-if="err" class="err" role="alert"><Icon name="alert" size="sm" />{{ err }}</p>
+        <button class="btn primary big block" type="submit" :disabled="busy || code.length < 6">アカウント作成</button>
+        <button class="linkish" type="button" @click="sent = false; code = ''">メールアドレスを修正</button>
+      </div>
     </form>
-  </main>
+  </PubShell>
 </template>

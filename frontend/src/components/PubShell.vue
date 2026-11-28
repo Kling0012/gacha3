@@ -7,7 +7,9 @@ import Icon from './Icon.vue'
 import AccountMenu from './AccountMenu.vue'
 import { sessionReady, user } from '../store/session.ts'
 import { isSite } from '../site/flag.ts'
+import { useRoute } from 'vue-router'
 
+const route = useRoute()
 defineProps<{ narrow?: boolean; bare?: boolean }>()
 </script>
 
@@ -19,7 +21,7 @@ defineProps<{ narrow?: boolean; bare?: boolean }>()
         <span class="od-fill" />
         <RouterLink class="btn quiet hide-sm" to="/guide">使い方</RouterLink>
         <AccountMenu v-if="user && !isSite" />
-        <RouterLink v-else-if="sessionReady && !user" class="btn" to="/login">ログイン</RouterLink>
+        <RouterLink v-else-if="sessionReady && !user && route.path !== '/login'" class="btn" to="/login">ログイン</RouterLink>
       </div>
     </header>
     <main id="main" tabindex="-1" :class="narrow ? 'auth' : bare ? 'pub-bare' : 'wrap pub-page'"><slot /></main>

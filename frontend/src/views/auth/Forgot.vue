@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import BackLink from '../../components/BackLink.vue'
+import PubShell from '../../components/PubShell.vue'
 import Icon from '../../components/Icon.vue'
 import { api, ApiError } from '../../api/index.ts'
 import { toast } from '../../toast.ts'
@@ -29,19 +29,21 @@ async function submit() {
 </script>
 
 <template>
-  <main id="main" class="page" tabindex="-1">
-    <header class="bar">
-      <BackLink :to="email ? `/login?email=${encodeURIComponent(email)}` : '/login'" label="ログインへ" />
-      <h1>パスワードを忘れた</h1>
-    </header>
-
-    <form class="stack" novalidate @submit.prevent="submit">
-      <label class="field">メールアドレス
-        <input v-model="email" name="email" type="email" inputmode="email" autocomplete="email" spellcheck="false" required
-          :aria-invalid="!!error" aria-describedby="forgot-err" />
-        <span id="forgot-err" class="err" role="alert"><template v-if="error"><Icon name="alert" size="sm" />{{ error }}</template></span>
-      </label>
-      <button class="btn primary big" type="submit" :disabled="busy">認証コードを送る</button>
+  <PubShell narrow>
+    <form class="card auth-card" novalidate @submit.prevent="submit">
+      <div class="card-b">
+        <RouterLink class="linkish up" :to="email ? `/login?email=${encodeURIComponent(email)}` : '/login'"><Icon name="back" size="sm" />ログインへ</RouterLink>
+        <h1>パスワードを忘れた</h1>
+        <p class="small muted">登録したメールアドレスに、パスワードを再設定するための認証コードを送ります。</p>
+        <div class="field">
+          <label for="fg-email">メールアドレス<span class="req">必須</span></label>
+          <input id="fg-email" v-model="email" name="email" type="email" inputmode="email" autocomplete="email" spellcheck="false" required
+            :aria-invalid="!!error" aria-describedby="forgot-err" />
+          <span id="forgot-err" class="err" role="alert"><template v-if="error"><Icon name="alert" size="sm" />{{ error }}</template></span>
+        </div>
+        <button class="btn primary big block" type="submit" :disabled="busy">認証コードを送信</button>
+        <p class="hint">登録されていないメールアドレスには届きません。</p>
+      </div>
     </form>
-  </main>
+  </PubShell>
 </template>

@@ -3,7 +3,7 @@
 // 見せ方はアカウント作成のページと同じ（規約の小窓・同意する・アカウント作成）。
 import { ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import BackLink from '../../components/BackLink.vue'
+import PubShell from '../../components/PubShell.vue'
 import Icon from '../../components/Icon.vue'
 import TermsBox from '../../components/TermsBox.vue'
 import { ApiError } from '../../api/index.ts'
@@ -28,15 +28,15 @@ async function submit() {
 </script>
 
 <template>
-  <main id="main" class="page" tabindex="-1">
-    <header class="bar">
-      <BackLink to="/login" label="ログインへ" />
-      <h1>アカウント作成</h1>
-    </header>
-    <form class="stack" novalidate @submit.prevent="submit">
-      <TermsBox v-model="agreed" :invalid="!!err && !agreed" />
-      <p v-if="err" class="err" role="alert"><Icon name="alert" size="sm" />{{ err }}</p>
-      <button class="btn primary big" type="submit" :disabled="busy || !pending">アカウント作成</button>
+  <PubShell narrow>
+    <form class="card auth-card" novalidate @submit.prevent="submit">
+      <div class="card-b">
+        <RouterLink class="linkish up" to="/login"><Icon name="back" size="sm" />ログインへ</RouterLink>
+        <h1>アカウント作成</h1>
+        <TermsBox v-model="agreed" :invalid="!!err && !agreed" />
+        <p v-if="err" class="err" role="alert"><Icon name="alert" size="sm" />{{ err }}</p>
+        <button class="btn primary big block" type="submit" :disabled="busy || !pending">アカウント作成</button>
+      </div>
     </form>
-  </main>
+  </PubShell>
 </template>

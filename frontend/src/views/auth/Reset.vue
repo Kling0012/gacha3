@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import BackLink from '../../components/BackLink.vue'
+import PubShell from '../../components/PubShell.vue'
 import Icon from '../../components/Icon.vue'
 import { api, ApiError } from '../../api/index.ts'
 import { user } from '../../store/session.ts'
@@ -25,7 +25,7 @@ async function submit() {
   busy.value = true
   try {
     user.value = await api.resetPassword({ email: email.value.trim(), code: code.value.trim(), new_password: password.value })
-    toast('パスワードを変えました')
+    toast('パスワードを変更しました')
     router.replace('/p')
   } catch (e) {
     error.value = e instanceof ApiError ? e.message : '通信できませんでした'
@@ -36,36 +36,34 @@ async function submit() {
 </script>
 
 <template>
-  <main id="main" class="page" tabindex="-1">
-    <header class="bar">
-      <BackLink :to="email ? `/forgot?email=${encodeURIComponent(email)}` : '/forgot'" label="戻る" />
-      <h1>パスワードの再設定</h1>
-    </header>
-
-    <form class="stack" novalidate @submit.prevent="submit">
-      <label class="field">メールアドレス
-        <input v-model="email" name="email" type="email" inputmode="email" autocomplete="email" spellcheck="false" required />
-      </label>
-      <label class="field">認証コード
-        <input v-model="code" name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="\d{6}" required
-          class="num" :aria-describedby="isMock ? 'code-hint' : undefined" />
-        <span v-if="isMock" id="code-hint" class="hint">デモの認証コード: 123456</span>
-      </label>
-      <label class="field">新しいパスワード
-        <span class="pw">
-          <input v-model="password" name="password" :type="showPw ? 'text' : 'password'" minlength="8" maxlength="100" required autocomplete="new-password" aria-describedby="pw-rule" />
-          <button class="btn icon quiet eye" type="button" :aria-label="showPw ? 'パスワードを隠す' : 'パスワードを表示'" :aria-pressed="showPw" @click="showPw = !showPw"><Icon :name="showPw ? 'eyeOff' : 'eye'" /></button>
-        </span>
-        <span id="pw-rule" class="hint">8 文字以上</span>
-      </label>
-      <p v-if="error" class="err" role="alert"><Icon name="alert" size="sm" />{{ error }}</p>
-      <button class="btn primary big" type="submit" :disabled="busy">変えてログイン</button>
+  <PubShell narrow>
+    <form class="card auth-card" novalidate @submit.prevent="submit">
+      <div class="card-b">
+        <RouterLink class="linkish up" :to="email ? `/forgot?email=${encodeURIComponent(email)}` : '/forgot'"><Icon name="back" size="sm" />戻る</RouterLink>
+        <h1>パスワードの再設定</h1>
+        <p class="small muted">メールに書かれた認証コードと、新しいパスワードを入力してください。</p>
+        <div class="field">
+          <label for="rs-email">メールアドレス<span class="req">必須</span></label>
+          <input id="rs-email" v-model="email" name="email" type="email" inputmode="email" autocomplete="email" spellcheck="false" required />
+        </div>
+        <div class="field">
+          <label for="rs-code">認証コード<span class="req">必須</span></label>
+          <input id="rs-code" v-model="code" name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="\d{6}" required
+            class="num" :aria-describedby="isMock ? 'code-hint' : undefined" />
+          <span v-if="isMock" id="code-hint" class="hint">デモの認証コード: 123456</span>
+        </div>
+        <div class="field">
+          <label for="rs-pass">新しいパスワード<span class="req">必須</span></label>
+          <span class="pw">
+            <input id="rs-pass" v-model="password" name="password" :type="showPw ? 'text' : 'password'" minlength="8" maxlength="100" required autocomplete="new-password" aria-describedby="pw-rule" />
+            <button class="btn icon" type="button" :aria-label="showPw ? 'パスワードを隠す' : 'パスワードを表示'" :aria-pressed="showPw" @click="showPw = !showPw"><Icon :name="showPw ? 'eyeOff' : 'eye'" /></button>
+          </span>
+          <span id="pw-rule" class="hint">8 文字以上</span>
+        </div>
+        <p v-if="error" class="err" role="alert"><Icon name="alert" size="sm" />{{ error }}</p>
+        <button class="btn primary big block" type="submit" :disabled="busy">変更してログイン</button>
+      </div>
     </form>
-  </main>
+  </PubShell>
 </template>
 
-<style scoped>
-.pw { position: relative; display: block; }
-.pw input { padding-right: 52px; }
-.eye { position: absolute; right: 0; top: 0; color: var(--color-muted-foreground); }
-</style>
