@@ -30,7 +30,8 @@ async function verify() {
   err.value = ''
   if (needTerms && !agreed.value) { err.value = TERMS_REQUIRED; return }
   busy.value = true
-  try { user.value = (await paid.oauthPendingVerify(pending.value, code.value, needTerms && agreed.value)).user; router.replace('/p') }
+  // 招待のチケットがその場で付いた人は next がプランのページ（「今すぐ使用」を 1 回出す）
+  try { const r = await paid.oauthPendingVerify(pending.value, code.value, needTerms && agreed.value); user.value = r.user; router.replace(r.next || '/p') }
   catch (e) { err.value = e instanceof ApiError ? e.message : '確認できませんでした' } finally { busy.value = false }
 }
 </script>

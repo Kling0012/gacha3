@@ -4,7 +4,7 @@
 // 公開の文面の決まり: だ・である体、見出しは体言止め、括弧で補足しない、口語の「足す・付ける」を使わない（tests/guide.test.ts が数える）。
 // ガチャ設定と景品ファイルの役割は見直しの途中（2026-11-27）。決まっていない所は断定せず、今の画面のとおりに書く。
 import { FILE_MAX_MB, QUOTA_LABEL } from './guide.ts'
-import { PLAN_QUOTA_BYTES, bytesLabel } from './plan.ts'
+import { INVITE_MAX_USES, PLAN_QUOTA_BYTES, TICKET_DAYS, bytesLabel } from './plan.ts'
 
 /** 本文の 1 かたまり。**…** は強調。p は段落、steps は番号つきの手順、list は箇条、fields は画面の項目と意味、tips はつまずきやすい点 */
 export type Block =
@@ -15,7 +15,8 @@ export type Block =
   | { tips: string[] }
   | { shot: 'pity' | 'people' | 'receive' | 'discord' | 'local' | 'run' }
 
-export interface Part { h: string; blocks: Block[] }
+/** paid は有料プランのある設置だけ出す節 */
+export interface Part { h: string; blocks: Block[]; paid?: boolean }
 /** todo は章の頭に出す「やること」1〜3 個。blocks の順は p → steps → fields → list → shot → tips */
 export interface Chapter { id: string; title: string; todo: string[]; lead: string; parts: Part[] }
 
@@ -91,6 +92,27 @@ export const chapters: Chapter[] = [
           '「このメールアドレスは既に使用されています」と出たら既存アカウントがある。ログインの「パスワードを忘れた」で再設定する。',
           '端末のガチャを取り込んでも、**引いた記録は取り込まれない**。',
           'パスキーは作成のあとに登録する。設定のログインのページで「パスキーを追加」を押す。',
+        ] },
+      ] },
+      { h: '招待コードと特典', paid: true, blocks: [
+        { steps: [
+          '招待された人は、アカウント作成の「招待コード」に入力する。招待コード入りのリンクなら自動で入力される。',
+          '作成時に入力しなかった場合は、「プラン」の**「招待コードの登録」**に入力する。入力の期限はない。',
+          'メールアドレスを確認すると、招待した人と招待された人にチケットが 1 枚ずつ付与される。',
+          '付与の直後に表示される**「今すぐ使用」**か、「プラン」の**「チケットを使用」**で使う。',
+        ] },
+        { fields: [
+          ['チケット 1 枚', `500 円プランを **${TICKET_DAYS} 日間**`],
+          ['300 円プランのお申し込み中', `**${TICKET_DAYS} 日間** 500 円プランになる`],
+          ['500 円プランのお申し込み中', `次回の請求日が **${TICKET_DAYS} 日後**に変わる`],
+          ['招待コード 1 つ', `**${INVITE_MAX_USES} 人まで**`],
+          ['招待を受けられる回数', '1 アカウント **1 回**'],
+          ['チケットの期限', 'なし。招待した人が受け取る枚数にも上限はない'],
+        ] },
+        { tips: [
+          '「この招待コードは使用できる人数の上限に達しました」と出たら、そのコードは使えない。別の人の招待コードを入力する。',
+          '「招待コードは登録済みです」と出たら、そのアカウントはすでに招待を受けている。',
+          'X からメールアドレスを受け取れなかった場合は、作成時に入力したメールアドレスの確認でチケットが付与される。',
         ] },
       ] },
     ],

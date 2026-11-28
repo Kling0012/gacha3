@@ -2,15 +2,16 @@
 // プランのページ（2026-11-24 設計案 v13）: プラン一覧・メールアドレスの確認・招待コード・チケット。
 // BILLING_ENABLED の設置だけ（メニューから出る）。申し込み・変更・お支払いの管理は Stripe の鍵がある設置だけ（features.checkout）。
 import { computed, onMounted, ref } from 'vue'
-import { useRoute } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import Icon from '../../components/Icon.vue'
 import { ApiError } from '../../api/index.ts'
 import { paid, type BillingSub, type InviteCode, type MyPlan, type Ticket } from '../../api/paid.ts'
-import { INVITE_RESULT, PLANS, bytesLabel, looksLikeCode } from '../../domain/plan.ts'
+import { INVITE_RESULT, PLANS, bytesLabel, grantedFromQuery, inviteFull, looksLikeCode, signupInviteToast, ticketUsedMessage } from '../../domain/plan.ts'
 import { features } from '../../store/features.ts'
 import { copyText, toast } from '../../toast.ts'
 
 const route = useRoute()
+const router = useRouter()
 const plan = ref<MyPlan | null>(null)
 const invite = ref<InviteCode | null>(null)
 const tickets = ref<Ticket[]>([])
@@ -45,6 +46,7 @@ async function manage() {
   try { const r = await run(() => paid.portal()); if (r) location.href = r.url } catch (e) { toast(e instanceof ApiError ? e.message : '開けませんでした') }
 }
 const unused = computed(() => tickets.value.filter((t) => !t.used_at))
+const full = computed(() => inviteFull(invite.value))
 const until = computed(() => plan.value?.ends_at ? new Date(plan.value.ends_at).toLocaleDateString('ja-JP') : '')
 
 async function load() {
@@ -55,7 +57,17 @@ async function load() {
     if (features.value.checkout) sub.value = await paid.subscription()
   } catch (e) { loadErr.value = e instanceof ApiError ? e.message : '読み込めませんでした' }
 }
-onMounted(() => { if (route.query.checkout === 'done') toast('お申し込みを受け付けました。反映まで少しかかる場合があります'); load() })
+onMounted(async () => {
+  if (route.query.checkout === 'done') toast('お申し込みを受け付けました。反映まで少しかかる場合があります')
+  await load()
+  // 外部ログインの作成でその場で付いたチケット: 「今すぐ使用」を 1 回だけ出す（再読み込みでは出さない）
+  const g = grantedFromQuery(route.query.granted)
+  if (g != null) {
+    if (unused.value.some((t) => t.id === g)) justGranted.value = g
+    const { granted: _g, ...rest } = route.query
+    router.replace({ query: rest })
+  }
+})
 
 async function run<T>(fn: () => Promise<T>): Promise<T | undefined> {
   busy.value = true
@@ -77,7 +89,7 @@ async function apply() {
   try {
     const r = await run(() => paid.applyCode(code.value))
     if (!r) return
-    codeMsg.value = INVITE_RESULT[r.status] ?? '登録できませんでした'
+    codeMsg.value = r.status === 'ok' ? signupInviteToast('ok', r.email_verified)!.text : INVITE_RESULT[r.status] ?? '登録できませんでした'
     if (r.status === 'ok') {
       if (r.granted.length) justGranted.value = r.granted[0]
       await load()
@@ -106,7 +118,7 @@ async function verify() {
 async function use(id?: number) {
   try {
     const r = await run(() => paid.useTicket(id))
-    if (r?.used) { justGranted.value = null; toast(`500 円プランを ${days.value} 日間追加しました`); await load() }
+    if (r?.used) { justGranted.value = null; toast(ticketUsedMessage(r, days.value)); await load() }
   } catch (e) { toast(e instanceof ApiError ? e.message : '使用できませんでした') }
 }
 </script>
@@ -151,11 +163,11 @@ async function use(id?: number) {
         <template v-if="invite">
           <p class="code num" aria-label="あなたの招待コード">{{ invite.code }}</p>
           <div class="row wrap">
-            <button class="btn primary" type="button" @click="copy('code')"><Icon name="copy" size="sm" />コードをコピー</button>
-            <button class="btn" type="button" @click="copy('link')"><Icon name="link" size="sm" />リンクをコピー</button>
+            <button class="btn primary" type="button" :disabled="full" @click="copy('code')"><Icon name="copy" size="sm" />コードをコピー</button>
+            <button class="btn" type="button" :disabled="full" @click="copy('link')"><Icon name="link" size="sm" />リンクをコピー</button>
             <button class="btn quiet" type="button" :disabled="busy" @click="regenerate">再発行</button>
           </div>
-          <p class="small muted num">使用 {{ invite.used }} / {{ invite.max_uses }} 人</p>
+          <p class="small num" :class="{ muted: !full }">使用 {{ invite.used }} / {{ invite.max_uses }} 人<template v-if="full">・上限に達しました</template></p>
 
           <h3 class="sub-h">招待コードの登録</h3>
           <p v-if="invite.received" class="small"><Icon name="check" size="sm" />登録済み</p>
@@ -173,7 +185,7 @@ async function use(id?: number) {
         <h2 id="h-ticket">チケット</h2>
         <p class="num"><strong class="big-n">{{ unused.length }}</strong> 枚</p>
         <button class="btn primary" type="button" :disabled="busy || !unused.length" @click="use()">チケットを使用</button>
-        <p class="small muted">1 枚で 500 円プランを {{ days }} 日間</p>
+        <p class="small muted">{{ subTier === 500 ? `1 枚で次回の請求日を ${days} 日後に変更` : `1 枚で 500 円プランを ${days} 日間` }}</p>
 
         <template v-if="invite && !invite.email_verified">
           <h3 class="sub-h">メールアドレスの確認</h3>

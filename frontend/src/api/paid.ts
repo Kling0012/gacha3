@@ -60,7 +60,7 @@ export const paid = {
   // 設定のアカウント（2026-11-25）。課金の有無に関係なく使う
   setUsername: (username: string) => call<{ username: string }>('PUT', '/api/me/username', { username }),
   oauthPendingEmail: (pending: string, email: string) => call<{ pending: string }>('POST', '/api/auth/oauth/pending/email', { pending, email }),
-  oauthPendingVerify: (pending: string, code: string, agree_terms = false) => call<{ user: import('./types.ts').AuthUser }>('POST', '/api/auth/oauth/pending/verify', { pending, code, agree_terms }),
+  oauthPendingVerify: (pending: string, code: string, agree_terms = false) => call<{ user: import('./types.ts').AuthUser; next?: string; granted?: number[] }>('POST', '/api/auth/oauth/pending/verify', { pending, code, agree_terms }),
   // 外部ログインから同意せずに戻った人のアカウント作成（#306）
   oauthPendingTerms: (pending: string) => call<{ user: import('./types.ts').AuthUser; next: string }>('POST', '/api/auth/oauth/pending/terms', { pending, agree_terms: true }),
   identities: () => call<{ items: Identity[]; providers: Record<string, boolean> }>('GET', '/api/auth/identities'),
@@ -81,7 +81,7 @@ export const paid = {
   regenerateCode: () => call<InviteCode>('POST', '/api/me/invite-code/regenerate'),
   applyCode: (code: string) => call<{ status: string; granted: number[]; email_verified: boolean }>('POST', '/api/me/invite-code', { code }),
   tickets: () => call<{ tickets: Ticket[]; unused: number; days: number }>('GET', '/api/me/tickets'),
-  useTicket: (id?: number) => call<{ used: boolean; ends_at?: string }>('POST', '/api/me/tickets/use', id ? { id } : {}),
+  useTicket: (id?: number) => call<{ used: boolean; mode?: 'entitlement' | 'extend_subscription'; ends_at?: string }>('POST', '/api/me/tickets/use', id ? { id } : {}),
   sendVerify: () => call<{ verified: boolean; sent: boolean }>('POST', '/api/auth/verify-email/send'),
   verify: (code: string) => call<{ verified: boolean; granted: number[] }>('POST', '/api/auth/verify-email', { code }),
 }

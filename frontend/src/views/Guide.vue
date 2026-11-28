@@ -112,7 +112,7 @@ const is = <K extends string>(b: Block, k: K): b is Extract<Block, Record<K, unk
             <h3 class="todo-h">やること</h3>
             <ol><li v-for="t in c.todo" :key="t"><Icon name="check" size="sm" /><span><R :s="t" /></span></li></ol>
           </div>
-          <template v-for="pt in c.parts" :key="pt.h">
+          <template v-for="pt in c.parts.filter((x) => !x.paid || features.billing)" :key="pt.h">
             <h3>{{ pt.h }}</h3>
             <template v-for="(b, bi) in pt.blocks" :key="bi">
               <p v-if="is(b, 'p')"><R :s="b.p" /></p>
