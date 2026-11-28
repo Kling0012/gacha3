@@ -102,9 +102,10 @@ async function del() {
 
 <template>
   <main id="main" class="page has-nav" :class="{ wide: section === 'sets' || section === 'history' || section === 'targets' }" tabindex="-1">
-    <!-- 設定・ガチャは新しいデザインの見出し（.ph）。ガチャの説明の 1 文と操作は SetsTab が #ph-t・#bar-acts へ入れる。実行・参加者・履歴は、それぞれの移植まで今の帯のまま -->
+    <!-- 設定・ガチャ・実行は新しいデザインの見出し（.ph）。ガチャの説明の 1 文と操作は SetsTab が #ph-t・#bar-acts へ入れる。参加者・履歴は今の帯のまま -->
     <div v-if="section === 'settings'" class="ph"><div class="ph-t"><h1>設定</h1></div></div>
     <header v-else-if="section === 'sets'" class="ph"><div id="ph-t" class="ph-t"><h1>{{ title }}</h1></div><div id="bar-acts" class="ph-acts" /></header>
+    <div v-else-if="section === 'run'" class="ph"><div class="ph-t"><h1>ガチャ実行</h1><p class="ph-lead">抽選するガチャを選択してください。</p></div></div>
     <header v-else class="bar">
       <h1>{{ title }}<span v-if="project" class="sub">{{ project.name }}</span></h1>
       <div id="bar-acts" class="acts" />
@@ -116,12 +117,12 @@ async function del() {
       <HistoryTab v-else-if="section === 'history'" :key="`h${pid}`" :pid="pid" :project-name="project?.name ?? 'イベント'" />
       <template v-else-if="section === 'run'">
         <ul v-if="runSets == null" class="list" aria-busy="true" aria-label="読み込み中"><li class="item"><span class="sk" style="height: 20px; width: 50%" /></li></ul>
-        <ul v-else-if="runSets.length" class="list">
+        <ul v-else-if="runSets.length" class="list card">
           <li v-for="s in runSets" :key="s.id">
             <RouterLink class="item" :to="`/p/${pid}/g/${s.id}/run`"><span class="grow"><span class="title">{{ s.name }}</span><span class="sub num">景品 {{ num(s.prizes.length) }}<template v-if="s.pt_per_roll"> · 1回 {{ num(s.pt_per_roll) }}pt</template></span></span><Icon name="play" /></RouterLink>
           </li>
         </ul>
-        <div v-else class="empty"><Icon name="box" /><p>有効なガチャなし</p><RouterLink class="btn primary" :to="`/p/${pid}/sets`">ガチャ一覧へ</RouterLink></div>
+        <div v-else class="card empty run-none"><Icon name="play" /><p class="ev-empty-t">有効なガチャがありません</p><p class="small muted">ガチャを作成して有効にすると、ここで抽選できます。</p><RouterLink class="btn primary" :to="`/p/${pid}/sets`">ガチャへ</RouterLink></div>
       </template>
       <!-- イベントの設定（新しいデザインのモック 2026-11-28 の viewSettings）: 1 つの用事を 1 枚のカードに -->
       <div v-else-if="section === 'settings' && project" class="ev-set">
