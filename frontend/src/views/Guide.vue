@@ -147,7 +147,7 @@ const is = <K extends string>(b: Block, k: K): b is Extract<Block, Record<K, unk
 
         <section class="end" aria-labelledby="h-end">
           <h2 id="h-end">はじめる</h2>
-          <p>アカウントなしで、すぐにガチャを作って抽選できる。作ったガチャとメンバーはこのブラウザに保存され、あとでアカウントへ引き継げる。</p>
+          <p>アカウントなしで、すぐにガチャを作成して抽選できます。作成したガチャと参加者はこのブラウザに保存され、あとでアカウントへ引き継げます。</p>
           <div class="end-btns" :class="{ wait: !sessionReady }">
             <RouterLink class="btn primary big" :to="start.to">{{ start.label }}<Icon name="chevron" /></RouterLink>
             <RouterLink v-if="!user" class="btn" to="/login">ログイン</RouterLink>
