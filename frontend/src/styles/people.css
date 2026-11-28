@@ -75,3 +75,41 @@
 .pe-empty { display: grid; justify-items: center; gap: var(--space-3); padding: var(--space-8) var(--space-4); text-align: center; }
 .pe-empty > svg { width: 32px; height: 32px; color: var(--color-muted-foreground); }
 .pe-sk { display: block; height: 14px; border-radius: var(--radius-sm); background: var(--color-muted); }
+
+/* 抽選の記録（DrawLog.vue）。絞り込みは 2 段目に期間、ガチャは 1 行を使う */
+.pe-brk { flex: 0 0 100%; height: 0; margin-top: calc(-1 * var(--space-3)); }
+.pe-lbl { margin: 0 0 var(--space-1); font-size: var(--text-sm); font-weight: 600; }
+.pe-chips { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); min-width: 0; }
+.pe-chips > .fchip { max-width: 100%; min-width: 0; }
+.pe-cut { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pe-pick { position: relative; }
+.pe-pick > summary { list-style: none; }
+.pe-pick > summary::-webkit-details-marker { display: none; }
+/* 開く印は下向き、開いている間は上向き */
+.pe-chev { flex: none; transform: rotate(90deg); transition: transform var(--dur-press) ease; }
+.pe-pick[open] > summary .pe-chev, [aria-expanded="true"] > .pe-chev { transform: rotate(-90deg); }
+.pe-menu { position: absolute; z-index: 20; left: 0; top: calc(100% + var(--space-1)); display: grid; gap: var(--space-2); width: min(420px, calc(100vw - 32px)); padding: var(--space-2); border: 1px solid var(--color-border); border-radius: var(--radius-lg); background: var(--color-card); box-shadow: 0 0 0 1px rgb(0 0 0 / .07), 0 4px 12px rgb(0 0 0 / .08); }
+.pe-opts { display: grid; max-height: 320px; overflow-y: auto; }
+.pe-opt { display: flex; align-items: center; gap: var(--space-3); min-height: 48px; padding: var(--space-1) var(--space-3); border-radius: var(--radius-sm); cursor: pointer; }
+.pe-opt > input { flex: none; width: 18px; height: 18px; min-height: 0; margin: 0; }
+@media (hover: hover) and (pointer: fine) { .pe-opt:hover { background: var(--color-muted); } }
+.pe-bar { flex-wrap: wrap; gap: var(--space-2); }
+.pe-bar > .grow { flex: 1 1 0; }
+.pe-ops { display: flex; flex: none; align-items: center; padding-right: var(--space-2); }
+.pe-open { flex: 1 1 100%; min-width: 0; padding: 0 var(--space-4) var(--space-3); border-top: 1px solid var(--color-border); background: var(--color-background); }
+.pe-cnt { flex: none; font-weight: 700; white-space: nowrap; }
+.pe-h3 { margin: 0 0 var(--space-2); font-size: var(--text-base); }
+.pe-box { border: 1px solid var(--color-border); border-radius: var(--radius-md); }
+.pe-w60 { width: 60%; }
+
+/* 参加者の詳細: 戻る・切り替えの札の下・畳んだカード・お知らせ・読み込み中 */
+.pe-up { display: inline-flex; align-items: center; gap: var(--space-1); justify-self: start; min-height: 44px; color: var(--color-muted-foreground); font-weight: 500; }
+.pe-kind { margin-bottom: var(--space-4); }
+.pe-cp { flex: none; margin-right: var(--space-2); }
+.pe-note { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin: 0; }
+.pe-fold > summary { list-style: none; cursor: pointer; border-bottom: 0; }
+.pe-fold > summary::-webkit-details-marker { display: none; }
+.pe-fold[open] > summary { border-bottom: 1px solid var(--color-border); }
+.pe-fold[open] > summary .pe-chev { transform: rotate(-90deg); }
+.pe-sk-a { height: 120px; border-radius: var(--radius-lg); }
+.pe-sk-b { height: 320px; border-radius: var(--radius-lg); }
