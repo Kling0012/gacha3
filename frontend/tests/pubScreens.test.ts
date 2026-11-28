@@ -123,3 +123,9 @@ test('公開ページの CSS は styles/public.css の .pub の中だけに効�
   const loose = sels.filter((s) => s.replace(/\([^()]*\)/g, '()').split(',').some((x) => !/^\.pub\b|^\.pub-top\b|^\.pub-page\b|^\.pub-foot\b|^\.foot-links\b/.test(x.trim())))
   assert.deepEqual(loose, [])
 })
+
+// 受け取りページの「受け取る人」の名前は、件数の列に幅を取られて切れないように残りの幅を使う（2026-11-28 テスト版で 5 文字でも切れていた）
+test('受け取りページ: 受け取る人の名前の列は残りの幅、景品は件数だけ', () => {
+  assert.match(read('styles/public.css'), /\.pub \.rcv-sum \{ display: grid; grid-template-columns: minmax\(0, 1fr\) auto;/)
+  assert.doesNotMatch(read('views/Receive.vue'), /件<template v-if="page\.total_size">/)
+})
