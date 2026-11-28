@@ -21,14 +21,14 @@ const start = computed(() => user.value ? { to: signedInHome(user.value, flags.v
 const billing = computed(() => flags.value.billing)
 
 const pains = [
-  { h: '抽選に時間がかかる', p: '大量の回数を手作業や別のツールで実行すると、配信の流れが止まる。' },
-  { h: '記録管理の負担', p: '誰がいくら使って何が当たったかを表計算で追い、間違いの修正も手作業になる。' },
-  { h: '景品を 1 人ずつ送る', p: '配信のあとに、メッセージやファイルの送信を人数分繰り返す。', fix: 'ファイルを置いておけば、送る作業はいらない' },
+  { h: '抽選に時間がかかる', p: '大量の回数を手作業や別のツールで実行すると、配信の流れが止まります。' },
+  { h: '記録管理の負担', p: '誰がいくら使って何が当たったかを表計算で追い、間違いの修正も手作業になります。' },
+  { h: '景品を 1 人ずつ送る', p: '配信のあとに、メッセージやファイルの送信を人数分繰り返します。', fix: 'ファイルを置いておけば、送る作業はいりません' },
 ]
 const steps = [
-  { h: '作成する', p: '景品のファイルをアップロードし、景品と排出率を設定してガチャを用意する。見本から始めることもできる。' },
-  { h: 'ガチャ実行', p: '配信中に参加者の名前と回数を入力して抽選する。1 万回でも 1 回の操作で終わる。' },
-  { h: '渡す', p: '当たったファイルは受け取りページに並ぶ。リンクを送るだけ。Discord を使えば自動で届く。' },
+  { h: '作成する', p: '景品のファイルをアップロードし、景品と排出率を設定してガチャを用意します。闇ガチャやデジタルなどのプリセットから始めることもできます。' },
+  { h: 'ガチャ実行', p: '配信中に参加者の名前と回数を入力して抽選します。1 万回でも 1 回の操作で終わります。' },
+  { h: '渡す', p: '当たったファイルは受け取りページに並びます。リンクを送るだけです。Discord を使えば自動で届きます。' },
 ]
 const textEx = [
   { icon: 'copy', t: '肩書き「推しの盾」' }, { icon: 'copy', t: 'シリアルコード' }, { icon: 'copy', t: 'お礼のメッセージ' }, { icon: 'link', t: '共有リンク・大きな動画も' },
@@ -44,7 +44,7 @@ const rc = (n: string) => RARITY_PRESETS.find((r) => r.name === n)?.color
         <div class="od-stack hero-t">
           <p class="kicker">配信者のためのガチャツール</p>
           <h1 id="h-hero" tabindex="-1">景品のファイルを<wbr>置いておけば、<wbr>当たった人が<wbr>自分で受け取る。</h1>
-          <p class="lead">ボイスや画像を先にアップロードしておくだけ。抽選すると、当たった人ごとの受け取りページにファイルが並び、リンクを送れば配り終わる。</p>
+          <p class="lead">ボイスや画像を先にアップロードしておくだけです。抽選すると、当たった人ごとの受け取りページにファイルが並び、リンクを送れば配り終わります。</p>
           <div class="od-cluster cta" :class="{ wait: !sessionReady }">
             <RouterLink class="btn primary big" :to="start.to">{{ start.label }}</RouterLink>
             <template v-if="!user">
@@ -52,7 +52,7 @@ const rc = (n: string) => RARITY_PRESETS.find((r) => r.name === n)?.color
               <RouterLink v-if="registrationOpen && !isSite" class="btn quiet" to="/signup">アカウント作成</RouterLink>
             </template>
           </div>
-          <p class="small muted">{{ billing ? 'アカウントなしで使い始められる。' : '今ある機能はすべて無料。アカウントなしで使い始められる。' }}</p>
+          <p class="small muted">{{ billing ? 'アカウントなしで使い始められます。' : '今ある機能はすべて無料です。アカウントなしで使い始められます。' }}</p>
         </div>
         <figure class="hero-pic">
           <div class="shot"><HomeImg name="run-in" :w="S.runIn.w" :h="S.runIn.h" alt="ガチャ実行画面 参加者と連数を選んで抽選する" sizes="(min-width: 1024px) 560px, 92vw" eager /></div>
@@ -75,7 +75,7 @@ const rc = (n: string) => RARITY_PRESETS.find((r) => r.name === n)?.color
         <ul class="grid3">
           <li class="card feat">
             <div class="feat-p"><HomeImg name="receive" :w="S.receive.w" :h="S.receive.h" alt="受け取りページ 当たった景品の一覧と保存" sizes="(min-width: 768px) 360px, 92vw" /></div>
-            <div class="feat-t"><h3>ファイルを置いておくだけで配れる</h3><p class="muted">一度アップロードしたファイルは、どのガチャの景品にも使える。参加者はリンクを開いて保存するだけ。期限がなく、一括保存もできる。</p></div>
+            <div class="feat-t"><h3>ファイルを置いておくだけで配れる</h3><p class="muted">一度アップロードしたファイルは、どのガチャの景品にも使えます。参加者はリンクを開いて保存するだけです。期限がなく、一括保存もできます。</p></div>
           </li>
           <li class="card feat">
             <div class="pity-demo" aria-hidden="true">
@@ -84,11 +84,11 @@ const rc = (n: string) => RARITY_PRESETS.find((r) => r.name === n)?.color
                 <li><Rarity name="SSR" :color="rc('SSR')" box /><span>累計 50 回で SSR を確定</span></li>
               </ul>
             </div>
-            <div class="feat-t"><h3>排出率と天井</h3><p class="muted">排出率や、一定の回数で必ず当たる天井を自由に設定できる。</p></div>
+            <div class="feat-t"><h3>排出率と天井</h3><p class="muted">排出率や、一定の回数で必ず当たる天井を自由に設定できます。</p></div>
           </li>
           <li class="card feat">
             <div class="feat-p"><HomeImg name="people" :w="S.people.w" :h="S.people.h" alt="メンバーの名簿 複数の配信の参加者が 1 つに並ぶ" sizes="(min-width: 768px) 360px, 92vw" /></div>
-            <div class="feat-t"><h3>参加者の名簿</h3><p class="muted">いくつものイベントの参加者を 1 つの名簿で管理し、使った pt も自動で記録する。</p></div>
+            <div class="feat-t"><h3>参加者の名簿</h3><p class="muted">いくつものイベントの参加者を 1 つの名簿で管理し、使った pt も自動で記録します。</p></div>
           </li>
         </ul>
       </section>
@@ -98,7 +98,7 @@ const rc = (n: string) => RARITY_PRESETS.find((r) => r.name === n)?.color
           <div class="od-stack">
             <p class="kicker">容量を使わない景品</p>
             <h2 id="free-h">容量を気にせず配れる</h2>
-            <p class="muted">肩書き・シリアルコード・メッセージなどの文字の景品に加えて、Google ドライブや Dropbox の共有リンクもそのまま景品にできる。どれも景品ファイルの容量を使わない。当たった人は受け取りページでコピーするか、「開く」を押すだけ。</p>
+            <p class="muted">肩書き・シリアルコード・メッセージなどの文字の景品に加えて、Google ドライブや Dropbox の共有リンクもそのまま景品にできます。どれも容量を使わないので、どのプランでもいくつでも配れます。当たった人は受け取りページでコピーするか、「開く」を押すだけです。</p>
             <p class="small"><b>大きな動画も配れますか？</b> クラウドストレージに置いて、共有リンクを景品にすれば配れます。</p>
           </div>
           <ul class="text-ex" aria-label="容量を使わない景品の例">
@@ -113,7 +113,7 @@ const rc = (n: string) => RARITY_PRESETS.find((r) => r.name === n)?.color
           <li v-for="(x, i) in steps" :key="x.h" class="card card-b od-stack"><span class="step-big num" aria-hidden="true">{{ i + 1 }}</span><h3 class="row-title">{{ x.h }}</h3><p class="muted">{{ x.p }}</p></li>
         </ol>
         <div class="card card-b od-row try" :class="{ wait: !sessionReady }">
-          <div class="od-fill try-t"><p class="row-title">{{ user ? 'ガチャを開く' : '登録せずに試用する' }}</p><p class="muted small">ガチャを作成して抽選するところまで、登録なしで試用できる。作ったガチャはブラウザに保存され、あとからアカウントへ引き継げる。</p></div>
+          <div class="od-fill try-t"><p class="row-title">{{ user ? 'ガチャを開く' : '登録せずに試用する' }}</p><p class="muted small">ガチャを作成して抽選するところまで、登録なしで試用できます。作成したガチャはブラウザに保存され、あとからアカウントへ引き継げます。</p></div>
           <RouterLink class="btn" :to="start.to">{{ start.label }}<Icon name="chevron" size="sm" /></RouterLink>
         </div>
       </section>
@@ -123,7 +123,7 @@ const rc = (n: string) => RARITY_PRESETS.find((r) => r.name === n)?.color
           <p class="kicker">料金</p>
           <h2 v-if="billing" id="price-h">こだわる人には有料プラン</h2>
           <h2 v-else id="price-h">今ある機能はすべて無料</h2>
-          <p class="muted">配信者の画面に広告は出さない。</p>
+          <p class="muted">配信者の画面に広告は出しません。</p>
         </div>
         <ul v-if="billing" class="grid3">
           <li v-for="p in PLANS" :key="p.tier" class="card card-b od-stack plan" :class="{ hi: p.tier === 500 }">

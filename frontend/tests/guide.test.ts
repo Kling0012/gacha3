@@ -35,8 +35,9 @@ test('見本の画像はすべて明暗の 2 枚がある', () => {
 const texts = (b: Block): string[] => 'p' in b ? [b.p] : 'steps' in b ? b.steps : 'list' in b ? b.list : 'tips' in b ? b.tips : 'fields' in b ? [...b.fields, ...(b.paidFields ?? [])].flat() : []
 const all = chapters.flatMap((c) => [c.title, c.lead, ...c.todo, ...c.parts.flatMap((p) => [p.h, ...p.blocks.flatMap(texts)])])
 
-test('ガイドの本文に口語の「足す・付ける・つなぐ」、括弧の補足、です・ます体を使わない', () => {
-  for (const t of all) assert.doesNotMatch(t, /足す|足し|付ける|付けて|つなぐ|（|です。|ます。/, t)
+// 説明の文が です・ます で終わるかは copyRules.test.ts が見る（2026-11-28 利用者「A で」）
+test('ガイドの本文に口語の「足す・付ける・つなぐ」と括弧の補足を使わない', () => {
+  for (const t of all) assert.doesNotMatch(t, /足す|足し|付ける|付けて|つなぐ|（/, t)
 })
 test('各章の頭のやることは 1〜3 個、章の id は重ならない', () => {
   for (const c of chapters) assert.ok(c.todo.length >= 1 && c.todo.length <= 3, c.id)
@@ -68,9 +69,9 @@ test('ガイドに招待コードと特典の節があり、数字は plan.ts �
   const t = part.blocks.flatMap(texts).join('\n')
   assert.match(t, new RegExp(`${INVITE_MAX_USES} 人まで`))
   assert.match(t, new RegExp(`${TICKET_DAYS} 日後`))
-  assert.match(t, /期限はない/)
+  assert.match(t, /期限はありません/)
   assert.match(t, /1 回/)
-  assert.match(t, /上限はない/)
+  assert.match(t, /上限はありません/)
   const vue = readFileSync(new URL('../src/views/Guide.vue', import.meta.url), 'utf8')
   assert.match(vue, /!x\.paid \|\| features\.billing/)
 })

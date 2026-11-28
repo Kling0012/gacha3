@@ -33,8 +33,8 @@ const SRC = fileURLToPath(new URL('../src/', import.meta.url))
 const allFiles = (d: string, ext: RegExp): string[] => readdirSync(d).flatMap((n) => { const p = join(d, n); return statSync(p).isDirectory() ? allFiles(p, ext) : ext.test(n) ? [p] : [] })
 const rel = (f: string) => f.slice(SRC.length).split(sep).join('/')
 const POLITE = /(ます|ません|ください|です|でした|ました|ましょう)$/
-// 「。」で区切った文のうち、です・ます で終わらない物
-const plainSentences = (text: string) => text.split('。').slice(0, -1).map((x) => x.trim()).filter((x) => x && /[ぁ-ん]/.test(x) && !POLITE.test(x))
+// 「。」で区切った文のうち、です・ます で終わらない物。ガイドの強調の ** は書式なので外して見る
+const plainSentences = (text: string) => text.split('。').slice(0, -1).map((x) => x.replace(/\*\*/g, '').trim()).filter((x) => x && /[ぁ-ん]/.test(x) && !POLITE.test(x))
 const templateText = (f: string) => (readFileSync(f, 'utf8').match(/<template>([\s\S]*)<\/template>/)?.[1] ?? '').replace(/<!--[\s\S]*?-->/g, '')
 const scriptLiterals = (code: string) => (code.replace(/\/\*[\s\S]*?\*\//g, '').split('\n').map((l) => l.replace(/(^|\s)\/\/.*$/, '')).join('\n').match(/'[^'\n]*'|`[^`\n]*`/g) ?? []).map((l) => l.slice(1, -1))
 // ホームの大きな見出しの一言（モックの .hero の h1）はモックの文のまま

@@ -31,7 +31,8 @@ export const TICKET_DAYS = 14
 /** アカウント作成の直後に出す 1 行。招待コードを入れなかった人には招待特典の話を出さない */
 export function signupInviteToast(status: string | null, verified: boolean): { text: string; action: string | null } | null {
   if (status == null) return null
-  if (status !== 'ok') return { text: `${INVITE_RESULT[status] ?? '招待コードを登録できませんでした'}。プランのページから再度入力できます`, action: '入力する' }
+  const msg = INVITE_RESULT[status] ?? '招待コードを登録できませんでした'
+  if (status !== 'ok') return { text: `${msg}。プランのページから再度入力できます`, action: '入力する' }
   return verified ? { text: '招待コードを登録しました', action: null } : { text: '招待コードを登録しました。メールアドレスの確認後にチケットを付与します', action: '確認する' }
 }
 

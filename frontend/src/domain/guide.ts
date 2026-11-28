@@ -39,8 +39,8 @@ export const features: FeatureSection[] = [
 /** 画面の見本（frontend/scripts/guide-shots.mjs が mock の偽データで撮る。明暗の 2 枚ずつ） */
 export interface Shot { key: string; alt: string; caption: string; w: number; h: number }
 export const shots: Shot[] = [
-  { key: 'set', alt: 'ガチャの中身の画面。レアリティごとの景品と確率の表', caption: 'ガチャの中身', w: 1280, h: 800 },
-  { key: 'run', alt: '回す画面。11 連の結果の一覧', caption: '回す', w: 1280, h: 800 },
-  { key: 'receive', alt: 'スマホの受け取りページ。当たった景品の一覧と保存のボタン', caption: '受け取りページ', w: 390, h: 844 },
+  { key: 'set', alt: 'ガチャの中身の画面 レアリティごとの景品と確率の表', caption: 'ガチャの中身', w: 1280, h: 800 },
+  { key: 'run', alt: '回す画面 11 連の結果の一覧', caption: '回す', w: 1280, h: 800 },
+  { key: 'receive', alt: 'スマホの受け取りページ 当たった景品の一覧と保存のボタン', caption: '受け取りページ', w: 390, h: 844 },
 ]
 export const shotSrc = (key: string, theme: 'light' | 'dark') => `${import.meta.env?.BASE_URL ?? '/'}img/guide/${key}-${theme}.png`
