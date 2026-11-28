@@ -96,9 +96,10 @@ const rc = (n: string) => RARITY_PRESETS.find((r) => r.name === n)?.color
       <section class="wrap" aria-labelledby="free-h">
         <div class="card card-b text-band">
           <div class="od-stack">
-            <p class="kicker">容量を使わない景品</p>
+            <p class="kicker">容量 0 · 数の上限なし</p>
             <h2 id="free-h">容量を気にせず配れる</h2>
-            <p class="muted">肩書き・シリアルコード・メッセージなどの文字の景品に加えて、Google ドライブや Dropbox の共有リンクもそのまま景品にできます。どれも容量を使わないので、どのプランでもいくつでも配れます。当たった人は受け取りページでコピーするか、「開く」を押すだけです。</p>
+            <!-- 「どのプランでも」はプランのある設置だけ。無料だけの設置では料金の節に「すべて無料」と出るため -->
+            <p class="muted">肩書き・シリアルコード・メッセージなどの文字の景品に加えて、Google ドライブや Dropbox の共有リンクもそのまま景品にできます。どれも容量を使わないので、{{ billing ? 'どのプランでも' : '' }}いくつでも配れます。当たった人は受け取りページでコピーするか、「開く」を押すだけです。</p>
             <p class="small"><b>大きな動画も配れますか？</b> クラウドストレージに置いて、共有リンクを景品にすれば配れます。</p>
           </div>
           <ul class="text-ex" aria-label="容量を使わない景品の例">
@@ -113,7 +114,7 @@ const rc = (n: string) => RARITY_PRESETS.find((r) => r.name === n)?.color
           <li v-for="(x, i) in steps" :key="x.h" class="card card-b od-stack"><span class="step-big num" aria-hidden="true">{{ i + 1 }}</span><h3 class="row-title">{{ x.h }}</h3><p class="muted">{{ x.p }}</p></li>
         </ol>
         <div class="card card-b od-row try" :class="{ wait: !sessionReady }">
-          <div class="od-fill try-t"><p class="row-title">{{ user ? 'ガチャを開く' : '登録せずに試用する' }}</p><p class="muted small">ガチャを作成して抽選するところまで、登録なしで試用できます。作成したガチャはブラウザに保存され、あとからアカウントへ引き継げます。</p></div>
+          <div class="od-fill try-t"><p class="row-title">{{ user ? 'ガチャを開く' : '登録せずに試用する' }}</p><p class="muted small">ガチャを作成して抽選するところまで、登録なしで試用できます。</p></div>
           <RouterLink class="btn" :to="start.to">{{ start.label }}<Icon name="chevron" size="sm" /></RouterLink>
         </div>
       </section>
