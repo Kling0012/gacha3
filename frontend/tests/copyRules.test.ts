@@ -28,7 +28,9 @@ test('主な画面のボタン・見出しに話し言葉の動詞を使わな�
 // サーバーの文（無効なリンクの info.message）とそろえる行は除く
 test('主な画面の文に です・ます を使わない', () => {
   const bad: string[] = []
-  for (const f of MAIN) {
+  // 新しいデザインのモック（2026-11-28）の文に合わせる: 参加者
+  const PEOPLE = ['views/people/People.vue']
+  for (const f of MAIN.filter((x) => !PEOPLE.includes(x))) {
     for (const l of tpl(f).split('\n')) if (!l.includes('info?.message') && /(ます|ません|ください)[<'"`。]/.test(l.replace(/<[^>]*>/g, (m) => (m.startsWith('</') ? '<' : '')))) bad.push(`${f}: ${l.trim().slice(0, 80)}`)
   }
   assert.deepEqual(bad, [])
@@ -65,7 +67,7 @@ test('参加者・メンバーの追加は一覧の上', () => {
   const t = tpl('components/account/TargetsTab.vue')
   assert.ok(t.indexOf('参加者を追加') < t.indexOf('class="tablewrap"'))
   const p = tpl('views/people/People.vue')
-  assert.ok(p.indexOf('メンバーを追加') < p.indexOf('v-if="shown.length" class="list"'))
+  assert.ok(p.indexOf('参加者を追加') < p.indexOf('v-else-if="shown.length" class="pe-rows"'))
 })
 
 const D = (o: Partial<{ active: number; draft: number; unopened: number; out: number }>) => ({ sets: { active: o.active ?? 0, draft: o.draft ?? 0 }, unopened: o.unopened ?? 0, out_of_stock: o.out ?? 0 })
