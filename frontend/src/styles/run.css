@@ -1,0 +1,101 @@
+/* 新しいデザインの画面ごとの部品（ガチャ実行）。共通の部品は ../style.css
+   アカウントの SetRun と端末の GachaRun（docs/design/mock の viewRun、css/screens.css・base.css、2026-11-28）。
+   style.css の .chip（等級の点）・.switch が無い分は .pchip・.run-switch にする */
+
+/* テストモードの帯（モックの .trial-bar）。style.css に --color-accent-text が無いので文字色は混ぜて作る（明暗とも 4.5 以上） */
+.page.run { --run-accent-text: color-mix(in srgb, var(--color-accent) 70%, var(--color-foreground)); }
+.trial-bar { position: sticky; top: calc(var(--top-h) + env(safe-area-inset-top)); z-index: var(--z-bar); display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); margin-bottom: var(--space-4); padding: var(--space-3) var(--space-4); border: 2px dashed var(--color-accent); border-radius: var(--radius-lg); background: color-mix(in srgb, var(--color-accent) 10%, var(--color-card)); color: var(--run-accent-text); }
+/* スマホ横は上下の帯で本文が隠れるので、上の帯は貼り付けない（下の「テスト抽選」がテストモードを示し続ける） */
+@media (max-height: 499px) { .trial-bar { position: static; } }
+.trial-bar strong { font-size: var(--text-md); }
+.trial-bar .grow { flex: 1 1 220px; min-width: 0; }
+.btn.trial { border: 2px dashed var(--color-accent); background: color-mix(in srgb, var(--color-accent) 10%, var(--color-card)); color: var(--run-accent-text); }
+@media (hover: hover) { .btn.trial:not(:disabled):hover { background: color-mix(in srgb, var(--color-accent) 10%, var(--color-card)); border-style: solid; } }
+
+/* 見出しの右のガチャの選択 */
+.run-gp { flex: 0 1 280px; min-width: 200px; }
+
+/* 2 列: 広い画面は左に入力、右に結果（モックは 5:4）。狭い画面は 1 列で、入力・結果・直前の順 */
+.page.run { max-width: 1120px; }
+.run-cols { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-6); align-items: start; }
+.run-in, .run-out, .run-stack { display: grid; align-content: start; gap: var(--space-6); min-width: 0; }
+@media (min-width: 1024px), (orientation: landscape) and (max-height: 499px) {
+  .page.run .run-cols { grid-template-columns: minmax(0, 5fr) minmax(0, 4fr); }
+}
+.run-stack > .sk.a { display: block; height: 72px; }
+.run-stack > .sk.b { display: block; height: 200px; }
+.run-b { display: grid; gap: var(--space-4); }
+.run-now { max-width: 50%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.run .card.empty, .run .card > .empty { padding: var(--space-8) var(--space-4); }
+.run .card > .empty .i { width: 32px; height: 32px; }
+.run .card > .list { border-top: 0; }
+
+/* 参加者の札（モックの .chip） */
+.lpick { display: grid; gap: var(--space-2); min-width: 0; }
+.lp-lbl { margin: var(--space-1) 0 0; }
+.pchips { display: flex; flex-wrap: wrap; gap: var(--space-2); min-width: 0; }
+.pchip { display: inline-flex; align-items: center; gap: var(--space-1); max-width: 200px; min-height: var(--tap); padding: 0 var(--space-4); border: 1px solid var(--color-input); border-radius: 24px; background: var(--color-card); color: var(--color-foreground); font: inherit; font-weight: 500; cursor: pointer; }
+.pchip[aria-pressed="true"] { border: 2px solid var(--color-primary); background: var(--color-primary-soft); color: var(--color-primary-text); font-weight: 700; }
+.pchip:focus-visible { outline: 3px solid var(--color-ring); outline-offset: 1px; }
+@media (hover: hover) { .pchip:not([aria-pressed="true"]):hover { background: var(--color-muted); } }
+.pchip-t { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pchip-s { flex: none; font-size: var(--text-xs); font-weight: 400; color: var(--color-muted-foreground); }
+.lp-new { display: grid; gap: var(--space-2); }
+.lp-new > .btn { justify-self: start; max-width: 100%; }
+.ptq { display: grid; gap: var(--space-1); }
+.ptq-open { justify-self: start; padding: 0 var(--space-2); font-size: var(--text-sm); color: var(--color-muted-foreground); }
+.ptq-in { flex-wrap: wrap; align-items: flex-end; }
+.ptq-pt { width: 8em; flex: none; }
+
+/* 何連 */
+.run-count { max-width: 200px; }
+.big-in { min-height: 52px; font-size: var(--text-xl); font-weight: 700; padding-right: 48px; }
+.run-ptin { max-width: 200px; }
+.quick { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.quick .btn { flex: 0 1 auto; min-width: 72px; }
+.quick .btn[aria-pressed="true"] { border: 2px solid var(--color-foreground); }
+.ptc-out { display: grid; gap: var(--space-2); justify-items: start; }
+.ptc-out p { margin: 0; }
+.run .check { display: flex; align-items: center; gap: var(--space-3); min-height: var(--tap); font-weight: 600; }
+.run .check .grow { flex: 1; min-width: 0; }
+.run details.card.fold { border-radius: var(--radius-lg); }
+.run details.card.fold > summary .val { flex: none; }
+
+/* 配信中の設定のスイッチ（モックの .switch） */
+.run-switch { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-3); min-height: var(--tap); }
+.run-switch > input { appearance: none; position: relative; flex: none; width: 44px; height: 26px; margin: 0; border: 1px solid var(--color-input); border-radius: 13px; background: var(--color-muted); transition: background-color var(--dur-press) var(--ease-out); }
+.run-switch > input::after { content: ""; position: absolute; top: 3px; left: 3px; width: 18px; height: 18px; border-radius: 50%; background: var(--color-muted-foreground); transition: transform var(--dur-enter) var(--ease-out), background-color var(--dur-press); }
+.run-switch > input:checked { background: var(--color-accent); border-color: var(--color-accent); }
+.run-switch > input:checked::after { transform: translateX(18px); background: var(--color-card); }
+.run-switch-t { flex: 1; min-width: 0; font-weight: 600; }
+.run-switch .hint { flex-basis: 100%; }
+
+/* 結果 */
+.run-who { display: grid; gap: 2px; margin: 0; }
+.run-who strong { font-size: var(--text-lg); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.run-list { border-radius: var(--radius-md); }
+.run-list .item { min-height: 52px; }
+.run-list .rar-w { width: 64px; flex: none; }
+.run-list .lose { color: var(--color-muted-foreground); }
+.run-list .cnt { font-weight: 700; }
+.run-res.void .run-list { opacity: .55; }
+.run-res.void .run-list .title { text-decoration: line-through; }
+.run .gtag.info { background: color-mix(in srgb, var(--color-accent) 10%, var(--color-card)); color: var(--run-accent-text); }
+.run-acts { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.run-acts > .btn { white-space: normal; text-align: center; }
+#res-h { scroll-margin-top: 72px; }
+#res-h:focus { outline: none; }
+
+/* 下の固定の「抽選する」（モックの .actionbar）: 本文の幅の中で下に貼り付く。style.css の全幅の帯を上書きする */
+.page.run.has-action { padding-bottom: var(--space-8); }
+.page.run .actionbar { position: sticky; left: auto; right: auto; bottom: calc(var(--space-3) + env(safe-area-inset-bottom)); z-index: var(--z-bar); margin-top: var(--space-6); padding: var(--space-3) var(--space-4); border: 1px solid var(--color-border); border-radius: var(--radius-lg); box-shadow: 0 -4px 16px rgb(0 0 0 / .06); }
+.page.run .actionbar > .inner { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); max-width: none; }
+.page.run .actionbar .conv { display: grid; flex: 1 1 200px; min-width: 0; margin: 0; }
+.page.run .actionbar .conv > * { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.page.run .actionbar .conv strong { font-size: var(--text-lg); }
+.page.run .actionbar .btn.big { width: auto; flex: 0 1 auto; min-height: 48px; font-size: var(--text-md); padding: 0 var(--space-6); }
+@media (max-width: 639px) { .page.run .actionbar .btn.big { flex: 1 1 100%; } }
+.run-err { flex-basis: 100%; }
+.page.run .actionbar .lbl { display: inline-flex; align-items: center; gap: var(--space-1); min-width: 0; white-space: nowrap; }
+.page.run .actionbar .lbl .q { display: inline-block; max-width: 9.5em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; }
+.run-none { padding: var(--space-8) var(--space-4); }

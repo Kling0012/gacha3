@@ -7,11 +7,11 @@ import { afterRollError } from '../../domain/rollError.ts'
 import { BUSY_TEXT, withBusyRetry } from '../../domain/rollRetry.ts'
 import { ApiError } from '../../api/index.ts'
 import { computed, nextTick, ref, watch } from 'vue'
-import BackLink from '../../components/BackLink.vue'
+import { useRouter } from 'vue-router'
 import Icon from '../../components/Icon.vue'
 import Rarity from '../../components/Rarity.vue'
 import LoadError from '../../components/account/LoadError.vue'
-import { api, type GachaProgress, type GachaSet, type HistoryItem, type RollBody, type RollResponse, type Target, type Person } from '../../api/index.ts'
+import { api, type DrawRow, type GachaProgress, type GachaSet, type RollBody, type RollItem, type RollResponse, type Target, type Person } from '../../api/index.ts'
 import { costForRolls } from '../../domain/pt.ts'
 import { ptToRolls } from '../../domain/ptCalc.ts'
 import { itemsFromDetail, resultRows, rollCount } from '../../domain/rollItems.ts'
@@ -33,13 +33,20 @@ import { balanceOn, ptInput, setBalanceOn, shortText } from '../../domain/ptEntr
 const props = defineProps<{ pid: number; sid: number }>()
 const g = ref<GachaSet | null>(null)
 const targets = ref<Target[]>([])
-const recent = ref<HistoryItem[]>([])
+// 直前に抽選した（このガチャ、取り消しも印つきで）と、このイベント全体の最近の抽選（参加者の札の並び）
+const recent = ref<DrawRow[]>([])
+const eventDraws = ref<DrawRow[]>([])
+// 右上のガチャの選択: このイベントの有効なガチャ（ProjectSection の入口と同じ条件）
+const sets = ref<GachaSet[]>([])
 const tagOrder = ref(new Map<number, number>())
 const tagList = ref<PrizeTag[]>([])
 const loadErr = ref<unknown>(null)
 
 async function loadRecent() {
-  try { recent.value = (await api.history(props.pid, { gacha_set_id: props.sid, page_size: 200 })).items } catch { /* さっき引いたが出ないだけ */ }
+  try {
+    const [here, all] = await Promise.all([api.historyDraws(props.pid, { gacha_set_id: props.sid, include_voided: true, page_size: 5 }), api.historyDraws(props.pid, { page_size: 50 })])
+    recent.value = here.items; eventDraws.value = all.items
+  } catch { /* 直前の一覧と札の並びが出ないだけ */ }
 }
 
 // 引き方: 連数を打つ（pt は連数から記録する、2026-11-21）・コンプ
@@ -135,6 +142,7 @@ watch(() => props.sid, async () => {
     const [s, ts, tags] = await Promise.all([api.getSet(props.pid, props.sid), api.listTargets(props.pid), api.listTags(props.pid, props.sid)])
     api.listPeople().then((ps) => (people.value = ps)).catch(() => (people.value = []))
     api.myProjects().then((ps) => (projectNames.value = new Map(ps.map((p) => [p.id, p.name])))).catch(() => {})
+    api.listSets(props.pid).then((ss) => (sets.value = ss.filter((x) => x.id === props.sid || (x.prizes.length && x.status !== 'distributed')))).catch(() => {})
     g.value = s; targets.value = ts; tagList.value = tags; tagOrder.value = new Map(tags.map((t) => [t.id, t.sort_order]))
     api.discordState().then((d) => {
       dstate.value = d
@@ -149,16 +157,16 @@ watch(() => props.sid, async () => {
 async function createListener(n: string) {
   error.value = ''; nameError.value = ''
   const d = bot.value ? dpick.value : null
-  if (d && 'channel_id' in d && !d.channel_id) { nameError.value = '送り先のチャンネルを選んでください'; return }
+  if (d && 'channel_id' in d && !d.channel_id) { nameError.value = '送り先のチャンネルを選択してください'; return }
   creating.value = true
   try {
     const t = await api.createTarget(props.pid, n, d)
     targets.value = [t, ...targets.value]; targetId.value = t.id; name.value = t.name; dpick.value = null
-    toast(t.discord_channel_id ? `${t.name} さんを作って、Discord の送り先を設定しました` : `${t.name} さんを作りました`)
-  } catch (e) { nameError.value = errText(e, '作れませんでした') } finally { creating.value = false }
+    toast(t.discord_channel_id ? `${t.name} さんを参加者に追加して、Discord の送り先を設定しました` : `${t.name} さんを参加者に追加しました`)
+  } catch (e) { nameError.value = errText(e, '追加できませんでした') } finally { creating.value = false }
 }
 
-// まだいない名前（D16）: 主ボタンが「「◯◯」を作って引く」。試しのときは作らずにその名前で引く
+// まだいない名前（D16）: 主ボタンが「「◯◯」を追加して抽選」。テストモードのときは追加せずにその名前で引く
 const newName = computed(() => (!target.value && !person.value && nameKey(name.value) && !sameName(pickItems.value, name.value) ? name.value.trim() : ''))
 const drawLabel = computed(() => labelFor(newName.value, trial.value))
 
@@ -172,14 +180,14 @@ async function testNew() {
     still.value = viaKey.value
     shown.value = { res, trial: true, owned: new Set(), at: new Date().toISOString(), comp: mode.value === 'comp' }
     void nextTick(() => resultEl.value?.focus())
-  } catch (e) { error.value = errText(e, '引けませんでした') } finally { busy.value = false }
+  } catch (e) { error.value = errText(e, '抽選できませんでした') } finally { busy.value = false }
 }
 
 async function draw() {
   error.value = ''; nameError.value = ''
   if (!g.value || busy.value || creating.value) return
   if (newName.value) {
-    if (!canDrawCount.value) { error.value = '連数を入れてください'; return }
+    if (!canDrawCount.value) { error.value = '連数を入力してください'; return }
     if (!trial.value) {
       await createListener(newName.value)
       if (!target.value) return
@@ -188,10 +196,10 @@ async function draw() {
   let t = target.value
   const joining = !t ? person.value : null
   if (!t && !joining && newName.value && trial.value) return void testNew()
-  if (!t && !joining) { nameError.value = name.value.trim() ? 'メンバーを選ぶか、新しく作ってください' : 'メンバーの名前を入れてください'; return }
-  if (!canDraw.value) { error.value = '連数を入れてください'; return }
+  if (!t && !joining) { nameError.value = name.value.trim() ? '参加者を選ぶか、追加してください' : '参加者の名前を入力してください'; return }
+  if (!canDraw.value) { error.value = '連数を入力してください'; return }
   // 試しは記録しないので、まだこのイベントにいない人の参加も作らない
-  if (joining && trial.value) { error.value = `${joining.name} さんはまだこのイベントにいません。試しで引くときは、このイベントの人を選んでください`; return }
+  if (joining && trial.value) { error.value = `${joining.name} さんはまだこのイベントにいません。テストモードでは、このイベントの参加者を選んでください`; return }
   busy.value = true
   try {
     if (joining) {
@@ -214,7 +222,7 @@ async function draw() {
     if (!trial.value) { void loadRecent(); void loadProgress() }
     void nextTick(() => resultEl.value?.focus())
   } catch (e) {
-    const r = afterRollError(e instanceof ApiError ? e.status : 0, haipos.value, errText(e, '引けませんでした'))
+    const r = afterRollError(e instanceof ApiError ? e.status : 0, haipos.value, errText(e, '抽選できませんでした'))
     if (r.dropHaipos) haipos.value = false
     error.value = r.text
   } finally { busy.value = false }
@@ -283,17 +291,27 @@ async function copyShare() {
   toast((await copyText(t)) ? '結果をコピーしました' : 'コピーできませんでした')
 }
 
-// さっき引いた（同じ時刻の行を 1 回の「引く」にまとめる）
-const draws = computed(() => {
-  const m = new Map<string, { key: string; name: string; at: string; n: number }>()
-  for (const h of recent.value) {
-    const key = `${h.rolled_at}:${h.target_id}`
-    const cur = m.get(key) ?? { key, name: h.target_name ?? '', at: h.rolled_at, n: 0 }
-    cur.n++
-    m.set(key, cur)
-  }
-  return [...m.values()].slice(0, 8)
-})
+// 直前に抽選した 1 回を結果の欄に出す（モックの「結果」）。前の回なので NEW は付けない
+function showRow(d: DrawRow) {
+  const gs = g.value
+  if (!gs) return
+  const t = targets.value.find((x) => x.id === d.target_id)
+  const lose = new Map(gs.prizes.map((p) => [p.id, p.lose_message]))
+  const items: RollItem[] = d.items.map((it) => ({ prize_id: it.prize_id, prize_name: it.prize_name ?? '景品', is_lose: it.is_lose, file_id: null,
+    lose_message: it.is_lose && it.prize_id != null ? lose.get(it.prize_id) ?? null : null, tag: it.tag ? { id: it.tag.id, name: it.tag.name, color: it.tag.color } : null, count: it.count, pity_count: it.pity_count }))
+  const rolls = d.draw_rolls ?? d.rolls
+  const res: RollResponse = { target_id: d.target_id, target_name: d.target_name ?? '', gacha_set_id: d.gacha_set_id, gacha_set_name: d.gacha_set_name ?? gs.name, draw_mode: gs.draw_mode,
+    total_rolls: rolls, remaining_rolls: null, exhausted: false, items, stock_out_prize_names: [], draw_id: d.draw_ref?.startsWith('d') ? Number(d.draw_ref.slice(1)) : null,
+    pt_spent: d.pt, pt_leftover: null, paid_rolls: rolls, haipos_rolls: 0, dl_url: t?.dl_url ?? null, share_url: t?.share_url ?? null, balance_used: d.balance_used }
+  still.value = true
+  shown.value = { res, trial: false, owned: new Set(items.flatMap((x) => (x.prize_id != null ? [x.prize_id] : []))), at: d.at, comp: false, voided: d.voided }
+  void nextTick(() => { resultEl.value?.focus(); if (window.innerWidth < 1024) resultEl.value?.scrollIntoView({ block: 'start' }) })
+}
+async function copyTargetLink(d: DrawRow) {
+  const t = targets.value.find((x) => x.id === d.target_id)
+  const url = t?.share_url ?? t?.dl_url
+  toast(t && url && (await copyText(url)) ? `${t.name} さんの受け取りリンクをコピーしました` : 'コピーできませんでした')
+}
 const time = (iso: string) => new Date(iso).toLocaleTimeString('ja-JP', { hour: '2-digit', minute: '2-digit' })
 // このイベントの人を先に、まだ参加していない人（配信者の他のイベントの人）を後ろに
 const pickItems = computed(() => {
@@ -302,175 +320,194 @@ const pickItems = computed(() => {
     ...people.value.filter((p) => !here.has(p.id)).map((p) => ({ id: `l${p.id}`, name: p.name, sub: p.project_ids.map((x) => projectNames.value.get(x)).filter(Boolean).join('・') || 'ほかのイベント' }))]
 })
 const lineHint = computed(() => [remaining.value != null ? `残り ${num(remaining.value)} 回` : '', pities.value.length ? `次の天井まで: ${pities.value.map((p) => `${p.label} あと ${num(p.left)} ${p.unit}`).join('、')}` : ''].filter(Boolean).join(' · '))
+// 名前を打つ前の札（モックの pickerHTML）: 今日このイベントで抽選した人・その前に抽選した人・まだの人の順に 16 人まで
+const pickGroups = computed(() => {
+  const today = new Date().toDateString()
+  const byId = new Map(targets.value.map((t) => [t.id, t]))
+  const seen = new Set<number | string>()
+  const td: { id: number; name: string }[] = [], rc: { id: number; name: string }[] = []
+  for (const d of eventDraws.value) {
+    if (td.length + rc.length >= 16) break
+    const t = byId.get(d.target_id)
+    if (!t || seen.has(t.id)) continue
+    seen.add(t.id);
+    (new Date(d.at).toDateString() === today ? td : rc).push({ id: t.id, name: t.name })
+  }
+  const ot = pickItems.value.filter((x) => !seen.has(x.id)).slice(0, Math.max(0, 16 - td.length - rc.length))
+  return [{ label: '今日このイベントで抽選した参加者', items: td }, { label: td.length ? 'その前に抽選した参加者' : 'このイベントで最近抽選した参加者', items: rc },
+    { label: td.length || rc.length ? 'まだこのイベントで抽選していない参加者' : '参加者', items: ot }]
+})
+const price = computed(() => (g.value ? [g.value.pt_per_roll ? `1 回 ${num(g.value.pt_per_roll)}pt` : '', ...g.value.bundles.slice(0, 2).map((b) => `${b.rolls}連 ${num(b.pt)}pt`)].filter(Boolean).join(' · ') : ''))
+const chosenName = computed(() => target.value?.name ?? person.value?.name ?? '')
+const REVEAL = { normal: '標準', rich: '強め', off: 'なし' } as const
+function trialOff() { trial.value = false; toast('テストモードを終了しました。次の抽選から記録されます') }
+function pickSet(e: Event) { void router.push(`/p/${props.pid}/g/${(e.target as HTMLSelectElement).value}/run`) }
+const router = useRouter()
 </script>
 
 <template>
   <main id="main" class="page run has-action" tabindex="-1">
-    <header class="bar">
-      <BackLink :to="`/p/${pid}/g/${sid}`" label="ガチャの中身へ" />
-      <h1>{{ g?.name ?? '回す' }}</h1>
+    <div v-if="trial && g" class="trial-bar" role="status">
+      <strong>テストモード</strong><span class="small grow">抽選しても記録されず、受け取りリンクも作られません。</span>
+      <button class="btn" type="button" @click="trialOff">テストモードを終了</button>
+    </div>
+    <header class="ph">
+      <div class="ph-t">
+        <RouterLink class="linkish up" :to="`/p/${pid}/g/${sid}`"><Icon name="back" size="sm" />ガチャの中身</RouterLink>
+        <h1>ガチャ実行</h1>
+      </div>
+      <label v-if="sets.length" class="field run-gp">ガチャ
+        <select :value="String(sid)" @change="pickSet"><option v-for="s in sets" :key="s.id" :value="String(s.id)">{{ s.name }}</option></select>
+      </label>
     </header>
 
     <LoadError v-if="loadErr" :error="loadErr" />
-    <div v-else-if="!g" class="stack" aria-busy="true" aria-label="読み込み中"><span class="sk a" /><span class="sk b" /></div>
-    <div v-else-if="!g.prizes.length" class="empty"><Icon name="gift" /><p>景品がありません</p><RouterLink class="btn primary" :to="`/p/${pid}/g/${sid}`">景品を追加</RouterLink></div>
-
-    <div v-else-if="g.status === 'distributed'" class="empty"><Icon name="box" /><p>このガチャは終えました</p><RouterLink class="btn" :to="`/p/${pid}/g/${sid}`">ガチャの中身へ</RouterLink></div>
+    <div v-else-if="!g" class="run-stack" aria-busy="true" aria-label="読み込み中"><span class="sk a" /><span class="sk b" /></div>
+    <div v-else-if="!g.prizes.length" class="card empty"><Icon name="gift" /><p>景品がありません</p><RouterLink class="btn primary" :to="`/p/${pid}/g/${sid}`">景品を追加</RouterLink></div>
+    <div v-else-if="g.status === 'distributed'" class="card empty"><Icon name="box" /><p>このガチャは終了しました</p><RouterLink class="btn" :to="`/p/${pid}/g/${sid}`">ガチャの中身へ</RouterLink></div>
 
     <div class="run-cols">
     <div class="run-in">
-    <p v-if="g && g.prizes.length && g.status !== 'distributed' && pendingCount" class="small muted pending-note">
+    <p v-if="g && g.prizes.length && g.status !== 'distributed' && pendingCount" class="small muted">
       <RouterLink :to="{ path: `/p/${pid}/g/${sid}`, query: { pending: '1' } }">ファイル未設定の景品が {{ pendingCount }} 個</RouterLink>
     </p>
 
-    <form v-if="g && g.prizes.length && g.status !== 'distributed'" id="draw-form" class="stack" novalidate @keydown.capture="keyed" @pointerdown.capture="viaKey = false" @submit.prevent="draw">
-      <ListenerPicker v-model:query="name" v-model:selected="targetId" :items="pickItems" :busy="creating" :error="nameError" :hint="lineHint" :names="dnames" :names-note="dnote" inline @create="createListener">
-        <template #create><DiscordPick v-if="bot && !trial" v-model="dpick" :can-create="!!dstate?.can_create" :name="name" :current-guild="pguild" compact /></template>
-      </ListenerPicker>
-      <div v-if="lid != null" class="ptq">
-        <button class="btn quiet ptq-open" type="button" :aria-expanded="ptOpen" aria-controls="ptq-in" @click="ptOpen = !ptOpen"><Icon name="plus" size="sm" />pt を登録</button>
-        <div v-if="ptOpen" id="ptq-in" class="row ptq-in">
-          <label class="field ptq-pt">pt<input v-model="ptAdd" inputmode="numeric" autocomplete="off" :aria-invalid="!!ptErr" aria-describedby="ptq-err" @keydown.enter.prevent="addPt" /></label>
-          <label class="field grow">メモ<input v-model="ptMemo" maxlength="200" autocomplete="off" @keydown.enter.prevent="addPt" /></label>
-          <button class="btn" type="button" :disabled="ptBusy || !ptAdd.trim()" @click="addPt">登録</button>
-        </div>
-        <p v-if="ptOpen" id="ptq-err" class="err" role="alert"><template v-if="ptErr"><Icon name="alert" size="sm" />{{ ptErr }}</template></p>
-      </div>
-
-      <fieldset v-if="g.comp_pt != null" class="seg" aria-label="引き方">
-        <label><input v-model="mode" type="radio" value="count" />連数</label>
-        <label><input v-model="mode" type="radio" value="comp" />コンプ</label>
-      </fieldset>
-
-      <div v-if="mode === 'count'" class="amount">
-        <span class="unit"><input v-model.number="count" class="pt big-in" type="number" inputmode="numeric" min="1" step="1" aria-label="連数" /><span>連</span></span>
-        <div class="quick" role="group" aria-label="連数">
-          <button v-for="n in quick" :key="n" class="btn" type="button" :aria-pressed="count === n" @click="count = n">{{ n }}連</button>
-        </div>
-        <details v-if="g.pt_per_roll" class="fold ptc">
-          <summary>pt から</summary>
-          <div class="ptc-in">
-            <span class="unit"><input v-model.number="ptIn" type="number" inputmode="numeric" min="0" step="1" aria-label="持っている pt" aria-describedby="ptc-out" /><span>pt</span></span>
-            <p id="ptc-out" class="ptc-out" aria-live="polite">
-              <template v-if="ptCalc?.kind === 'ok'">
-                <button class="btn" type="button" @click="count = ptCalc.rolls"><strong>{{ ptCalc.rolls }}連</strong><span class="muted num"> · 余り {{ num(ptCalc.leftover) }}pt</span></button>
-                <span v-if="ptCalc.capped" class="small muted">残り {{ num(remaining ?? 0) }} 回まで</span>
-              </template>
-              <span v-else-if="ptCalc?.kind === 'short'" class="muted">あと {{ num(ptCalc.need) }}pt で 1 連</span>
-            </p>
+    <form v-if="g && g.prizes.length && g.status !== 'distributed'" id="draw-form" class="run-stack" novalidate @keydown.capture="keyed" @pointerdown.capture="viaKey = false" @submit.prevent="draw">
+      <section class="card" aria-labelledby="who-h">
+        <div class="card-h"><h2 id="who-h">抽選する参加者</h2><span v-if="chosenName" class="small muted run-now">{{ chosenName }} さんを選択中</span></div>
+        <div class="card-b run-b">
+          <ListenerPicker v-model:query="name" v-model:selected="targetId" :items="pickItems" :groups="pickGroups" :busy="creating" :error="nameError" :hint="lineHint" :names="dnames" :names-note="dnote" @create="createListener">
+            <template #create><DiscordPick v-if="bot && !trial" v-model="dpick" :can-create="!!dstate?.can_create" :name="name" :current-guild="pguild" compact /></template>
+          </ListenerPicker>
+          <div v-if="lid != null" class="ptq">
+            <button class="btn quiet ptq-open" type="button" :aria-expanded="ptOpen" aria-controls="ptq-in" @click="ptOpen = !ptOpen"><Icon name="plus" size="sm" />pt を登録</button>
+            <div v-if="ptOpen" id="ptq-in" class="row ptq-in">
+              <label class="field ptq-pt">pt<input v-model="ptAdd" inputmode="numeric" autocomplete="off" :aria-invalid="!!ptErr" aria-describedby="ptq-err" @keydown.enter.prevent="addPt" /></label>
+              <label class="field grow">メモ<input v-model="ptMemo" maxlength="200" autocomplete="off" @keydown.enter.prevent="addPt" /></label>
+              <button class="btn" type="button" :disabled="ptBusy || !ptAdd.trim()" @click="addPt">登録</button>
+            </div>
+            <p v-if="ptOpen" id="ptq-err" class="err" role="alert"><template v-if="ptErr"><Icon name="alert" size="sm" />{{ ptErr }}</template></p>
           </div>
-        </details>
-      </div>
+        </div>
+      </section>
 
-      <div class="opts">
-        <label v-if="g.haipos_free_rolls && mode !== 'comp'" class="check">
-          <input v-model="haipos" type="checkbox" /><span class="grow">配ポス特典 +{{ g.haipos_free_rolls }}回</span>
-        </label>
-        <label v-if="balance >= 1 && !trial && g.pt_per_roll" class="check"><input v-model="useBal" type="checkbox" @change="toggleBal" /><span class="grow">残高から使う</span><span class="num muted bal">残高 {{ num(balance) }} pt</span></label>
-        <label class="check"><input v-model="trial" type="checkbox" /><span class="grow">記録しないで試す</span></label>
-        <label class="check"><span class="grow">結果の演出</span><select v-model="reveal" class="rv"><option value="normal">標準</option><option value="rich">強め</option><option value="off">なし</option></select></label>
-      </div>
+      <section class="card" aria-labelledby="cnt-h">
+        <div class="card-h"><h2 id="cnt-h">何連</h2><span v-if="price" class="small muted num">{{ price }}</span></div>
+        <div class="card-b run-b">
+          <fieldset v-if="g.comp_pt != null" class="seg" aria-label="抽選の方法">
+            <label><input v-model="mode" type="radio" value="count" />連数</label>
+            <label><input v-model="mode" type="radio" value="comp" />コンプ</label>
+          </fieldset>
+          <template v-if="mode === 'count'">
+            <span class="unit run-count"><input v-model.number="count" class="pt big-in" type="number" inputmode="numeric" min="1" step="1" aria-label="連数" /><span>連</span></span>
+            <div class="quick" role="group" aria-label="よく使う連数">
+              <button v-for="n in quick" :key="n" class="btn" type="button" :aria-pressed="count === n" @click="count = n">{{ n }}連</button>
+            </div>
+            <details v-if="g.pt_per_roll" class="card fold">
+              <summary>pt から計算する</summary>
+              <div class="body">
+                <label class="field">持っている pt<span class="unit run-ptin"><input v-model.number="ptIn" type="number" inputmode="numeric" min="0" step="1" aria-describedby="ptc-out" /><span>pt</span></span></label>
+                <div id="ptc-out" class="ptc-out" aria-live="polite">
+                  <template v-if="ptCalc?.kind === 'ok'">
+                    <button class="btn" type="button" @click="count = ptCalc.rolls"><span class="num">{{ ptCalc.rolls }}連にする</span></button>
+                    <p class="small muted num">余り {{ num(ptCalc.leftover) }}pt<template v-if="ptCalc.capped"> · 残り {{ num(remaining ?? 0) }} 回まで</template></p>
+                  </template>
+                  <p v-else-if="ptCalc?.kind === 'short'" class="small muted num">あと {{ num(ptCalc.need) }}pt で 1 連</p>
+                  <p v-else class="small muted">pt を入力すると、抽選できる連数を出します。</p>
+                </div>
+              </div>
+            </details>
+          </template>
+          <label v-if="g.haipos_free_rolls && mode !== 'comp'" class="check"><input v-model="haipos" type="checkbox" /><span class="grow">配ポス特典 +{{ g.haipos_free_rolls }}回</span></label>
+          <label v-if="balance >= 1 && !trial && g.pt_per_roll" class="check"><input v-model="useBal" type="checkbox" @change="toggleBal" /><span class="grow">残高から使う</span><span class="num muted">残高 {{ num(balance) }} pt</span></label>
+        </div>
+      </section>
+
+      <details class="card fold" :open="trial">
+        <summary><span class="grow">配信中の設定</span><span class="val">{{ trial ? 'テストモード' : '記録する' }} · 演出 {{ REVEAL[reveal] }}</span></summary>
+        <div class="body">
+          <div class="run-switch"><input id="trial-sw" v-model="trial" type="checkbox" role="switch" aria-describedby="trial-h" /><label class="run-switch-t" for="trial-sw">テストモード</label><span id="trial-h" class="hint">オンの間は、抽選しても記録されません。配信前の確認に使います。</span></div>
+          <label class="field">結果の演出<select v-model="reveal"><option value="normal">標準</option><option value="rich">強め</option><option value="off">なし</option></select></label>
+          <WatchShare :pid="pid" />
+        </div>
+      </details>
     </form>
-
     </div>
+
     <div class="run-out">
-    <section v-if="shown" class="result section" aria-labelledby="res-h">
-      <div class="res-head">
-        <h2 id="res-h" ref="resultEl" class="res-title" tabindex="-1">{{ shown.res.target_name }}<span class="muted num"> · {{ rollsOf(shown) }}{{ shown.comp ? '個' : '連' }}<template v-if="shown.res.pt_spent"> · {{ num(shown.res.pt_spent) }}pt</template><template v-if="shown.res.balance_used"> · 残高から {{ num(shown.res.balance_used) }}</template></span></h2>
-        <span v-if="shown.trial" class="badge">試し</span>
-        <span v-else-if="shown.voided" class="badge">取り消し</span>
+    <section v-if="g && g.prizes.length && g.status !== 'distributed'" class="card run-res" :class="{ void: shown?.voided }" aria-labelledby="res-h">
+      <div class="card-h">
+        <h2 id="res-h" ref="resultEl" tabindex="-1">結果</h2>
+        <template v-if="shown">
+          <span v-if="shown.trial" class="gtag">テスト・記録なし</span>
+          <span v-else-if="shown.voided" class="gtag bad">取り消し</span>
+          <time v-else class="small muted num" :datetime="shown.at">{{ time(shown.at) }}</time>
+        </template>
       </div>
-      <ul :key="shown.at" class="list" :class="{ still: still || reveal === 'off', rich: reveal === 'rich', void: shown.voided }">
-        <li v-for="(x, i) in grouped" :key="x.key" class="item res reveal" :class="[{ lose: x.lose, shine: !x.lose && x.sort === top }, reveal === 'rich' ? `t${revealTier(i, x.sort, x.lose, winSorts)}` : '']" :style="{ ...revealVars(i), '--c': x.tag?.color ?? undefined }">
-          <span class="rar"><Rarity :name="x.tag?.name" :color="x.tag?.color" /></span>
-          <span class="grow"><span class="title" :title="x.name">{{ x.name }}</span><span v-if="x.lose && x.msg" class="sub">{{ x.msg }}</span></span>
-          <span v-if="x.pity" class="badge">天井</span>
-          <span v-if="x.isNew" class="badge accent">NEW</span>
-          <span v-if="x.n > 1" class="num cnt">×{{ x.n }}</span>
-        </li>
-      </ul>
-      <p v-if="shown.res.stock_out_prize_names.length" class="small muted">在庫切れ: {{ shown.res.stock_out_prize_names.join('、') }}</p>
-      <p v-if="shown.res.pt_leftover" class="small muted num">余り {{ num(shown.res.pt_leftover) }}pt</p>
-      <p v-if="shown.res.balance_short" class="small muted num">{{ shortText(shown.res.balance_short) }}</p>
-      <div v-if="!shown.trial && !shown.voided" class="grid2 share">
-        <button class="btn primary span2" type="button" @click="copyLink"><Icon name="link" size="sm" />受け取りリンクをコピー</button>
-        <button class="btn" type="button" @click="copyShare"><Icon name="copy" size="sm" />X 用にコピー</button>
-        <button class="btn" type="button" :disabled="carding" @click="saveCard"><Icon name="image" size="sm" />画像で共有</button>
-        <button v-if="features.billing" class="btn" type="button" :disabled="posting" @click="postX">X に投稿</button>
+      <div v-if="!shown" class="empty"><Icon name="gift" /><p class="small muted">参加者と連数を選んで抽選すると、ここに結果が表示されます。</p></div>
+      <div v-else class="card-b run-b">
+        <p class="run-who"><strong>{{ shown.res.target_name }} さん</strong><span class="small muted num">{{ rollsOf(shown) }}{{ shown.comp ? '個' : '連' }}<template v-if="shown.res.pt_spent"> · {{ num(shown.res.pt_spent) }}pt</template><template v-if="shown.res.balance_used"> · 残高から {{ num(shown.res.balance_used) }}</template> · 当たり {{ winNames.length }} 件</span></p>
+        <ul :key="shown.at" class="list run-list" :class="{ still: still || reveal === 'off', rich: reveal === 'rich' }">
+          <li v-for="(x, i) in grouped" :key="x.key" class="item res reveal" :class="[{ lose: x.lose, shine: !x.lose && x.sort === top }, reveal === 'rich' ? `t${revealTier(i, x.sort, x.lose, winSorts)}` : '']" :style="{ ...revealVars(i), '--c': x.tag?.color ?? undefined }">
+            <span class="rar-w"><Rarity :name="x.tag?.name" :color="x.tag?.color" /></span>
+            <span class="grow"><span class="title" :title="x.name">{{ x.name }}</span><span v-if="x.lose && x.msg" class="sub">{{ x.msg }}</span></span>
+            <span v-if="x.pity" class="gtag hot">天井</span>
+            <span v-if="x.isNew && !shown.trial" class="gtag info">NEW</span>
+            <span class="num cnt">×{{ x.n }}</span>
+          </li>
+        </ul>
+        <p v-if="shown.res.stock_out_prize_names.length" class="small muted">在庫切れ: {{ shown.res.stock_out_prize_names.join('、') }}</p>
+        <p v-if="shown.res.pt_leftover" class="small muted num">余り {{ num(shown.res.pt_leftover) }}pt</p>
+        <p v-if="shown.res.balance_short" class="small muted num">{{ shortText(shown.res.balance_short) }}</p>
+        <p v-if="shown.trial" class="small muted">テスト抽選の結果は記録されず、受け取りページにも表示されません。</p>
+        <p v-else-if="shown.voided" class="small muted">この抽選は取り消しました。受け取りページには表示されません。</p>
+        <template v-else>
+          <div class="run-acts">
+            <button class="btn primary" type="button" @click="copyLink"><Icon name="link" size="sm" />受け取りリンクをコピー</button>
+            <a v-if="shareOf(shown)" class="btn" :href="shareOf(shown)!" target="_blank" rel="noopener"><Icon name="eye" size="sm" />受け取りページを表示</a>
+          </div>
+          <div class="run-acts">
+            <button class="btn quiet" type="button" @click="copyShare"><Icon name="copy" size="sm" />X 用にコピー</button>
+            <button class="btn quiet" type="button" :disabled="carding" @click="saveCard"><Icon name="image" size="sm" />画像で共有</button>
+            <button v-if="features.billing" class="btn quiet" type="button" :disabled="posting" @click="postX">X に投稿</button>
+          </div>
+        </template>
+        <ResultFix v-if="!shown.trial && shown.res.draw_id" :key="shown.at" :pid="pid" :draw-ref="`d${shown.res.draw_id}`" :prizes="g.prizes" :items="shown.res.items" :voided="!!shown.voided" :name="shown.res.target_name" @changed="onFixed" />
       </div>
-      <p v-if="!shown.trial && !shown.voided && shareOf(shown)" class="small muted link"><a :href="shareOf(shown)!" target="_blank" rel="noopener">{{ shareOf(shown) }}</a></p>
-      <ResultFix v-if="g && !shown.trial && shown.res.draw_id" :key="shown.at" class="fixes" :pid="pid" :draw-ref="`d${shown.res.draw_id}`" :prizes="g.prizes" :items="shown.res.items" :voided="!!shown.voided" :name="shown.res.target_name" @changed="onFixed" />
     </section>
 
     <PityChoices v-if="g && g.pity_rules.some((r) => r.reward.kind === 'choice')" :pid="pid" :sid="sid" :prizes="g.prizes" :targets="targets" :stamp="last" @chosen="loadRecent" />
 
-    <section v-if="draws.length" class="section" aria-labelledby="hist-h">
-      <h2 id="hist-h">さっき引いた</h2>
-      <ul class="list">
-        <li v-for="d in draws" :key="d.key" class="item">
-          <span class="grow"><span class="title">{{ d.name }}</span><span class="sub num">{{ d.n }}個</span></span>
-          <time class="sub num" :datetime="d.at">{{ time(d.at) }}</time>
+    <section v-if="g && g.prizes.length && g.status !== 'distributed'" class="card" aria-labelledby="hist-h">
+      <div class="card-h"><h2 id="hist-h">直前に抽選した</h2><span class="small muted">受け取りリンクの再送</span></div>
+      <ul v-if="recent.length" class="list">
+        <li v-for="d in recent" :key="d.key" class="item">
+          <span class="grow"><span class="title">{{ d.target_name ?? '' }} さん</span><span class="sub num">{{ d.draw_rolls ?? d.rolls }}連 · {{ time(d.at) }}</span></span>
+          <span v-if="d.voided" class="gtag bad">取り消し</span>
+          <button v-else class="btn icon" type="button" :aria-label="`${d.target_name ?? ''} さんの受け取りリンクをコピー`" @click="copyTargetLink(d)"><Icon name="link" /></button>
+          <button class="btn" type="button" :aria-label="`${d.target_name ?? ''} さんの結果を表示`" @click="showRow(d)">結果</button>
         </li>
       </ul>
+      <div v-else class="empty"><Icon name="history" /><p class="small muted">このガチャはまだ抽選されていません。</p></div>
     </section>
-
-    <WatchShare v-if="g && g.prizes.length && g.status !== 'distributed'" :pid="pid" />
     </div>
     </div>
 
     <div v-if="g && g.prizes.length && g.status !== 'distributed'" class="actionbar" @keydown.capture="keyed" @pointerdown.capture="viaKey = false">
       <div class="inner">
         <p id="conv" class="conv num" aria-live="polite">
-          <template v-if="mode === 'comp'"><strong>当たり {{ g.prizes.filter((p) => !p.is_lose).length }} 個</strong><span class="muted"> · {{ num(g.comp_pt ?? 0) }}pt</span></template>
-          <template v-else-if="count"><strong>{{ count }}連</strong><span v-if="cost" class="muted"> · {{ num(cost) }}pt</span></template>
-          <span v-else class="muted">{{ target || newName ? '連数を入れる' : 'メンバーを選ぶ' }}</span>
-          <template v-if="haipos && mode !== 'comp'"><span class="muted"> + 配ポス {{ g.haipos_free_rolls }}回</span></template>
+          <strong>{{ chosenName ? `${chosenName} さん` : newName ? `${newName} さん` : '抽選する参加者を選択' }}</strong>
+          <span class="muted">
+            <template v-if="mode === 'comp'">コンプ · 当たり {{ g.prizes.filter((p) => !p.is_lose).length }} 個 · {{ num(g.comp_pt ?? 0) }}pt</template>
+            <template v-else-if="count">{{ num(count) }}連<template v-if="cost"> · {{ num(cost) }}pt</template></template>
+            <template v-else>連数を入力する</template>
+            <template v-if="haipos && mode !== 'comp'"> + 配ポス {{ g.haipos_free_rolls }}回</template>
+          </span>
         </p>
-        <p class="err" role="alert"><template v-if="error"><Icon name="alert" size="sm" />{{ error }}</template></p>
+        <button class="btn big" :class="trial ? 'trial' : 'primary'" type="submit" form="draw-form" :disabled="busy || creating || !(target || person || newName)" :aria-busy="busy"><span :key="retrying ? 'retry' : busy || creating ? 'busy' : drawLabel" class="morph lbl"><template v-if="retrying">{{ BUSY_TEXT }}…</template><template v-else-if="busy || creating">抽選しています…</template><template v-else-if="newName && !trial">「<span class="q">{{ newName }}</span>」を追加して抽選</template><template v-else><Icon name="play" size="sm" />{{ drawLabel }}</template></span></button>
+        <p class="err run-err" role="alert"><template v-if="error"><Icon name="alert" size="sm" />{{ error }}</template></p>
         <p class="sr-only" role="status">{{ retrying ? BUSY_TEXT : '' }}</p>
-        <button class="btn primary big" type="submit" form="draw-form" :disabled="busy || creating || !(target || person || newName)" :aria-busy="busy"><span :key="retrying ? 'retry' : busy || creating ? 'busy' : drawLabel" class="morph lbl"><template v-if="retrying">{{ BUSY_TEXT }}…</template><template v-else-if="busy || creating">引いています…</template><template v-else-if="newName && !trial">「<span class="q">{{ newName }}</span>」を作って引く</template><template v-else>{{ drawLabel }}</template></span></button>
       </div>
     </div>
   </main>
 </template>
-
-<style scoped>
-.pending-note { margin: 0 0 var(--space-3); }
-.lbl { display: inline-flex; min-width: 0; white-space: nowrap; }
-.lbl .q { display: inline-block; max-width: 9.5em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; }
-.sk.a { display: block; height: 72px; }
-.sk.b { display: block; height: 200px; }
-.line { min-height: 22px; margin-top: calc(-1 * var(--space-2)); }
-.amount { display: grid; gap: var(--space-2); }
-.big-in { min-height: 64px; font-size: var(--text-2xl); font-weight: 700; padding-right: 56px; }
-.quick { display: flex; flex-wrap: wrap; gap: var(--space-2); }
-.quick .btn { flex: 1 1 0; min-width: 76px; flex-direction: column; gap: 0; min-height: 56px; }
-.quick .btn[aria-pressed="true"] { border-color: var(--color-foreground); box-shadow: inset 0 0 0 1px var(--color-foreground); }
-.quick .btn.quiet { flex: 0 0 auto; }
-.ptc { border-radius: var(--radius-lg); }
-.ptc-in { display: grid; gap: var(--space-2); padding: 0 var(--space-4) var(--space-3); }
-.ptc-out { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); min-height: 44px; margin: 0; }
-.conv { min-height: 26px; font-size: var(--text-md); }
-.conv strong { font-size: var(--text-lg); }
-.opts { display: grid; background: var(--color-card); border: 1px solid var(--color-border); border-radius: var(--radius-lg); }
-.opts > * + * { border-top: 1px solid var(--color-border); }
-.check { display: flex; align-items: center; gap: var(--space-3); min-height: 52px; padding: 0 var(--space-4); font-weight: 600; }
-.check input { width: 22px; height: 22px; min-height: 0; accent-color: var(--color-foreground); flex: none; }
-.check .grow { flex: 1; }
-.check .rv { width: auto; flex: none; }
-.check .bal { flex: none; font-weight: 400; }
-.ptq { display: grid; gap: var(--space-1); margin-top: calc(-1 * var(--space-2)); }
-.ptq-open { justify-self: start; padding: 0 var(--space-2); font-size: var(--text-sm); color: var(--color-muted-foreground); }
-.ptq-in { flex-wrap: wrap; align-items: flex-end; }
-.ptq-pt { width: 8em; flex: none; }
-.res-head { display: flex; align-items: center; justify-content: space-between; padding: 0 var(--space-1); }
-.res-title { font-size: var(--text-lg); color: var(--color-foreground); scroll-margin-top: 72px; scroll-margin-bottom: 160px; }
-.res .rar { width: 64px; flex: none; }
-.cnt { font-weight: 700; }
-.lose { color: var(--color-muted-foreground); }
-.share { margin-top: var(--space-1); }
-.share .btn { white-space: normal; text-align: center; }
-.link { overflow-wrap: anywhere; }
-.span2 { grid-column: 1 / -1; }
-.void .title { text-decoration: line-through; color: var(--color-muted-foreground); }
-</style>
