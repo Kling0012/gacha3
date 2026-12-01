@@ -37,6 +37,7 @@ class GachaSet(Base):
     id = Column(Integer, primary_key=True, index=True)
     project_id = Column(Integer, ForeignKey("projects.id"), nullable=False, index=True)
     name = Column(String(255), nullable=False)
+    sort_order = Column(Integer, nullable=False, default=0)
     description = Column(Text, nullable=True)
     draw_mode = Column(
         String(20),

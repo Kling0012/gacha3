@@ -34,7 +34,7 @@ async def public_project(project_id: int, db: AsyncSession = Depends(get_db)):
     set_ids = (await db.scalars(select(GachaSet.id).where(GachaSet.project_id == project_id))).all()
     counts = await roll_store.set_roll_counts(db, list(set_ids))
     sets = (await db.execute(select(GachaSet).where(GachaSet.project_id == project_id, GachaSet.status.in_(SHOWN))
-                             .order_by(GachaSet.created_at.desc()))).scalars().all()
+                             .order_by(GachaSet.sort_order.asc(), GachaSet.id.asc()))).scalars().all()
     return {
         "id": p.id, "name": p.name, "description": p.description,
         "streamer_name": owner.username if owner else None,

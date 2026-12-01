@@ -233,6 +233,22 @@ class GachaSetBulkRequest(BaseModel):
     to_project_id: Optional[int] = None
 
 
+class GachaSetOrderRequest(BaseModel):
+    """Schema for reordering every gacha set in a project."""
+    ids: List[int] = Field(..., min_length=1)
+
+
+class GachaSetImportItem(BaseModel):
+    """Schema for one gacha set selected for import."""
+    gacha_set_id: int
+    mode: str = Field(..., pattern="^(move|copy)$")
+
+
+class GachaSetImportRequest(BaseModel):
+    """Schema for importing selected gacha sets into a project."""
+    items: List[GachaSetImportItem]
+
+
 class GachaPrizeBulkRequest(BaseModel):
     """Schema for bulk prize operations."""
     ids: List[int] = Field(..., min_length=1)

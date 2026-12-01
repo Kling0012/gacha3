@@ -792,7 +792,7 @@ async def get_project_gacha_sets_for_filter(
     result = await db.execute(
         select(GachaSet)
         .where(GachaSet.project_id == project_id)
-        .order_by(GachaSet.created_at.desc())
+        .order_by(GachaSet.sort_order.asc(), GachaSet.id.asc())
     )
     gacha_sets = list(result.scalars().all())
     from app.services import roll_store

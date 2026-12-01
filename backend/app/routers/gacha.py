@@ -22,6 +22,8 @@ from app.schemas.gacha import (
     GachaSetResponse,
     GachaSetListResponse,
     GachaSetBulkRequest,
+    GachaSetOrderRequest,
+    GachaSetImportRequest,
     GachaPrizeBulkRequest,
     GachaSetCopyResponse,
     GachaPrizeCreate,
@@ -51,6 +53,8 @@ from app.services.gacha_engine import (
     process_deferred_pity_grants,
     choose_pity_grant,
     get_target_gacha_summary,
+    reorder_gacha_sets,
+    import_gacha_sets,
     sync_target_distribution,
     _load_tags_for_set,
     use_distribution_bonus,
@@ -252,7 +256,7 @@ async def list_gacha_sets(
     include_distributed: bool = FastAPIQuery(False, description="終えたガチャも返す（D9）"),
     q: Optional[str] = FastAPIQuery(None),
     status_filter: str = FastAPIQuery("all", alias="status", pattern="^(all|active|draft)$"),
-    sort: str = FastAPIQuery("created", pattern="^(last_rolled|created|name)$"),
+    sort: str = FastAPIQuery("order", pattern="^(order|last_rolled|created|name)$"),
     page: Optional[int] = FastAPIQuery(None, ge=1),
     page_size: int = FastAPIQuery(50, ge=1, le=100),
     current_user: User = Depends(get_current_user),
@@ -297,7 +301,9 @@ async def list_gacha_sets(
     status_counts = {row[0]: int(row[1]) for row in status_counts_rows}
     total = sum(status_counts.values())
 
-    if page is None and not include_distributed and sort == "created" and q is None and status_filter == "all":
+    if sort == "order":
+        filtered = filtered.order_by(GachaSet.sort_order.asc(), GachaSet.id.asc())
+    elif page is None and not include_distributed and sort == "created" and q is None and status_filter == "all":
         filtered = filtered.order_by(GachaSet.id.asc())
     elif sort == "last_rolled":
         filtered = filtered.order_by(
@@ -326,6 +332,46 @@ async def list_gacha_sets(
         items.append(response)
 
     return GachaSetListResponse(items=items, total=total, status_counts=status_counts)
+
+
+@router.put("/projects/{project_id}/gacha-sets/order", response_model=GachaSetListResponse)
+async def reorder_project_gacha_sets(
+    project_id: int,
+    data: GachaSetOrderRequest,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    if not await is_project_owner(db, current_user.id, project_id):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="この操作にはイベントオーナー権限が必要です")
+    sets = await reorder_gacha_sets(db, project_id, data.ids)
+    items = []
+    for gacha_set in sets:
+        roll_counts = await roll_store.set_roll_counts(db, [gacha_set.id])
+        gacha_set._roll_count = roll_counts.get(gacha_set.id, 0)
+        items.append(_build_set_response(gacha_set))
+    return GachaSetListResponse(
+        items=items,
+        total=len(items),
+        status_counts={gacha_set.status: 1 for gacha_set in sets},
+    )
+
+
+@router.post("/projects/{project_id}/gacha-sets/import")
+async def import_project_gacha_sets(
+    project_id: int,
+    data: GachaSetImportRequest,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    if not await is_project_owner(db, current_user.id, project_id):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="この操作にはイベントオーナー権限が必要です")
+    imported, added_tag_names = await import_gacha_sets(
+        db=db, target_project_id=project_id, user_id=current_user.id, items=[item.model_dump() for item in data.items]
+    )
+    return {
+        "gacha_sets": [_build_set_response(gacha_set) for gacha_set in imported],
+        "added_prize_tag_names": added_tag_names,
+    }
 
 
 @router.post("/projects/{project_id}/gacha-sets/bulk")

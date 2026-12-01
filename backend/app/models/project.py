@@ -28,6 +28,8 @@ class Project(Base):
     created_by = Column(Integer, ForeignKey("users.id"), nullable=False, index=True)
     # 自分の一覧で先に出す（#352）。持ち主は 1 人なのでイベントに持つ
     pinned = Column(Boolean, default=False, nullable=False, server_default=false())
+    # どのイベントにも入らないガチャの置き場所（ガチャ取り込み #356）
+    is_solo = Column(Boolean, nullable=False, server_default=false())
     # 持ち主がダッシュボード・ガチャ・抽選の API を使った時刻（#352、1 分以内は書かない）。NULL = まだ
     last_used_at = Column(DateTime(timezone=True), nullable=True)
     # 端末（ログイン無しのガチャ）から受け取りリンクを出すときの、その端末用のイベントの目印（#107）

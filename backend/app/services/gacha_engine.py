@@ -16,7 +16,19 @@ from sqlalchemy.orm import selectinload
 from typing import Optional, List, Dict
 from fastapi import HTTPException, status
 
-from app.models.gacha import GachaSet, GachaPrize, GachaDraw, GachaRoll, DeferredPityGrant, GachaPityGrant, GachaSetStatus, DrawMode, ProbabilityMode
+from app.models.gacha import (
+    GachaSet,
+    GachaPrize,
+    GachaDraw,
+    GachaDrawItem,
+    GachaDrawLog,
+    GachaRoll,
+    DeferredPityGrant,
+    GachaPityGrant,
+    GachaSetStatus,
+    DrawMode,
+    ProbabilityMode,
+)
 from app.models.target import Target
 from app.models.distribution import Distribution
 from app.models.distribution import DistributionBonusUse
@@ -138,7 +150,7 @@ async def get_project_gacha_sets(
             selectinload(GachaSet.prizes).selectinload(GachaPrize.file),
         )
         .where(GachaSet.project_id == project_id)
-        .order_by(GachaSet.created_at.desc())
+        .order_by(GachaSet.sort_order.asc(), GachaSet.id.asc())
     )
     if exclude_distributed:
         query = query.where(GachaSet.status != GachaSetStatus.DISTRIBUTED.value)
@@ -179,9 +191,15 @@ async def create_gacha_set(
     from app.services.prize_tag import clone_tags_into_set, remap_rule_tags, rules_for_set, seed_new_set_tags
     _validate_bundle_settings(pt_per_roll, bundle_count, bundle_price)
     bundles = _validate_bundles(pt_per_roll, bundles)
+    sort_order = await db.scalar(
+        select(func.coalesce(func.max(GachaSet.sort_order), -1)).where(
+            GachaSet.project_id == project_id
+        )
+    )
     gacha_set = GachaSet(
         project_id=project_id,
         name=name,
+        sort_order=int(sort_order) + 1,
         description=description,
         draw_mode=draw_mode,
         probability_mode=probability_mode,
@@ -241,9 +259,15 @@ async def copy_gacha_set(
         )
 
     # Create new set
+    sort_order = await db.scalar(
+        select(func.coalesce(func.max(GachaSet.sort_order), -1)).where(
+            GachaSet.project_id == source_set.project_id
+        )
+    )
     new_set = GachaSet(
         project_id=source_set.project_id,
         name=new_name or f"{source_set.name} のコピー",
+        sort_order=int(sort_order) + 1,
         # 画面の文言に括弧を付けない（#341）。mock.ts と同じ形
         description=source_set.description,
         draw_mode=draw_mode or source_set.draw_mode,
@@ -300,6 +324,7 @@ async def copy_gacha_set_across(
     user_id: int,
     new_name: Optional[str] = None,
     draw_mode: Optional[str] = None,
+    tag_map_override: Optional[Dict[int, int]] = None,
 ) -> GachaSet:
     """別のイベント（同じ配信者）のガチャを、このイベントへコピーする（作るシート）。
 
@@ -346,9 +371,15 @@ async def copy_gacha_set_across(
                 await db.flush()
             file_map[f.id] = same.id
 
+    sort_order = await db.scalar(
+        select(func.coalesce(func.max(GachaSet.sort_order), -1)).where(
+            GachaSet.project_id == target_project_id
+        )
+    )
     new_set = GachaSet(
         project_id=target_project_id,
         name=new_name or src.name,
+        sort_order=int(sort_order) + 1,
         description=src.description,
         draw_mode=draw_mode or src.draw_mode,
         probability_mode="weight" if fixed else src.probability_mode,
@@ -369,7 +400,7 @@ async def copy_gacha_set_across(
     db.add(new_set)
     await db.flush()
     # レアリティはガチャごと: 元のガチャのレアリティを写したガチャの物として作る（2026-11-27）
-    tag_map = await _clone_set_tags(db, src, new_set)
+    tag_map = tag_map_override if tag_map_override is not None else await _clone_set_tags(db, src, new_set)
     new_set.pity_rules = remap_rule_tags(new_set.pity_rules, tag_map)
     for p in prizes:
         db.add(GachaPrize(gacha_set_id=new_set.id, file_id=file_map.get(p.file_id), tag_id=tag_map.get(p.tag_id),
@@ -377,6 +408,231 @@ async def copy_gacha_set_across(
                           lose_message=p.lose_message, point_value=p.point_value, is_placeholder=bool(p.is_placeholder)))
     await db.commit()
     return await get_gacha_set_by_id(db, new_set.id)
+
+
+async def next_gacha_sort_order(db: AsyncSession, project_id: int) -> int:
+    """Return the next order value at the end of a project's gacha list."""
+    current = await db.scalar(
+        select(func.coalesce(func.max(GachaSet.sort_order), -1)).where(
+            GachaSet.project_id == project_id
+        )
+    )
+    return int(current) + 1
+
+
+async def reorder_gacha_sets(
+    db: AsyncSession,
+    project_id: int,
+    ordered_ids: List[int],
+) -> List[GachaSet]:
+    """Set the complete owner-defined order for a project."""
+    sets = list(
+        (
+            await db.scalars(select(GachaSet).where(GachaSet.project_id == project_id))
+        ).all()
+    )
+    if len(ordered_ids) != len(sets) or set(ordered_ids) != {gacha_set.id for gacha_set in sets}:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="イベントのガチャIDを重複なく一通り指定してください",
+        )
+
+    sets_by_id = {gacha_set.id: gacha_set for gacha_set in sets}
+    for order, gacha_set_id in enumerate(ordered_ids):
+        sets_by_id[gacha_set_id].sort_order = order
+    await db.commit()
+    return [sets_by_id[gacha_set_id] for gacha_set_id in ordered_ids]
+
+
+def _rules_reference_tag(rules, tag_id: int) -> bool:
+    """Check a serialized pity rule without treating the tag row as movable."""
+    if isinstance(rules, dict):
+        return any(_rules_reference_tag(value, tag_id) for value in rules.values())
+    if isinstance(rules, list):
+        return any(_rules_reference_tag(value, tag_id) for value in rules)
+    if isinstance(rules, int):
+        return rules == tag_id
+    if isinstance(rules, str):
+        return rules.isdigit() and int(rules) == tag_id
+    return False
+
+
+async def _destination_prize_tag_map(
+    db: AsyncSession,
+    source_set: GachaSet,
+    target_project_id: int,
+) -> tuple[Dict[int, int], List[str], List[int]]:
+    source_tags = list(
+        (
+            await db.scalars(
+                select(PrizeTag)
+                .where(PrizeTag.gacha_set_id == source_set.id)
+                .order_by(PrizeTag.sort_order, PrizeTag.id)
+            )
+        ).all()
+    )
+    destination_tags = list(
+        (
+            await db.scalars(
+                select(PrizeTag)
+                .where(PrizeTag.project_id == target_project_id)
+                .order_by(PrizeTag.sort_order, PrizeTag.id)
+            )
+        ).all()
+    )
+    destination_by_name = {tag.name: tag for tag in destination_tags}
+    destination_rules = (
+        await db.execute(select(GachaSet.pity_rules).where(GachaSet.project_id == target_project_id))
+    ).scalars().all()
+    tag_map: Dict[int, int] = {}
+    attachable_tag_ids: List[int] = []
+    added_names: List[str] = []
+    for source_tag in source_tags:
+        destination_tag = destination_by_name.get(source_tag.name)
+        if destination_tag is not None:
+            referenced = await db.scalar(
+                select(GachaPrize.id).where(GachaPrize.tag_id == destination_tag.id).limit(1)
+            )
+            if referenced is not None or any(
+                _rules_reference_tag(rules, destination_tag.id) for rules in destination_rules
+            ):
+                destination_tag = None
+        if destination_tag is None:
+            destination_tag = PrizeTag(
+                project_id=target_project_id,
+                gacha_set_id=None,
+                name=source_tag.name,
+                color=source_tag.color,
+                probability=source_tag.probability,
+                sort_order=source_tag.sort_order,
+            )
+            db.add(destination_tag)
+            await db.flush()
+            destination_by_name[source_tag.name] = destination_tag
+            added_names.append(source_tag.name)
+        attachable_tag_ids.append(destination_tag.id)
+        tag_map[source_tag.id] = destination_tag.id
+    return tag_map, added_names, attachable_tag_ids
+
+
+async def _attach_imported_tags(db: AsyncSession, gacha_set_id: int, tag_ids: List[int]) -> None:
+    """Attach only IDs already proven unused by destination prizes and rules."""
+    for tag_id in tag_ids:
+        tag = await db.get(PrizeTag, tag_id)
+        if tag is not None:
+            tag.gacha_set_id = gacha_set_id
+
+
+async def import_gacha_sets(
+    db: AsyncSession,
+    target_project_id: int,
+    user_id: int,
+    items: List[Dict],
+) -> tuple[List[GachaSet], List[str]]:
+    """Move solo gacha sets or copy owned gacha sets into a project."""
+    wanted_ids = [int(item["gacha_set_id"]) for item in items]
+    sources = list(
+        (
+            await db.scalars(
+                select(GachaSet)
+                .where(GachaSet.id.in_(wanted_ids))
+                .options(selectinload(GachaSet.prizes))
+                .execution_options(populate_existing=True)
+            )
+        ).all()
+    ) if wanted_ids else []
+    sources_by_id = {gacha_set.id: gacha_set for gacha_set in sources}
+    for gacha_set_id in wanted_ids:
+        source = sources_by_id.get(gacha_set_id)
+        if source is None:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="取り込むガチャが見つかりません")
+        source_project = await db.get(Project, source.project_id)
+        if source_project is None or source_project.created_by != user_id:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="取り込むガチャが見つかりません")
+        if str(item_mode := next(item["mode"] for item in items if int(item["gacha_set_id"]) == gacha_set_id)) == "move":
+            if not source_project.is_solo:
+                raise HTTPException(
+                    status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                    detail="イベントに属するガチャは移動できません",
+                )
+
+    imported: List[GachaSet] = []
+    added_names: List[str] = []
+    next_order = await next_gacha_sort_order(db, target_project_id)
+    for item in items:
+        source = sources_by_id[int(item["gacha_set_id"])]
+        if item["mode"] == "move":
+            source_project_id = source.project_id
+            target_ids = set(
+                (
+                    await db.scalars(
+                        select(GachaDraw.target_id).where(GachaDraw.gacha_set_id == source.id)
+                    )
+                ).all()
+            )
+            target_ids.update(
+                (
+                    await db.scalars(
+                        select(GachaDrawItem.target_id).where(GachaDrawItem.gacha_set_id == source.id)
+                    )
+                ).all()
+            )
+            target_ids.update(
+                (
+                    await db.scalars(
+                        select(GachaRoll.target_id).where(GachaRoll.gacha_set_id == source.id)
+                    )
+                ).all()
+            )
+            source.project_id = target_project_id
+            source.status = GachaSetStatus.DRAFT.value
+            source.sort_order = next_order
+            next_order += 1
+            await db.flush()
+            await db.execute(
+                update(PrizeTag)
+                .where(PrizeTag.gacha_set_id == source.id)
+                .values(project_id=target_project_id)
+            )
+            if target_ids:
+                await db.execute(
+                    update(Target)
+                    .where(Target.id.in_(list(target_ids)))
+                    .values(project_id=target_project_id)
+                )
+                await db.execute(
+                    update(GachaDrawLog)
+                    .where(GachaDrawLog.project_id == source_project_id, GachaDrawLog.draw_id.in_(
+                        select(GachaDraw.id).where(GachaDraw.gacha_set_id == source.id)
+                    ))
+                    .values(project_id=target_project_id)
+                )
+            await db.execute(
+                update(Distribution)
+                .where(Distribution.gacha_set_id == source.id)
+                .values(project_id=target_project_id)
+            )
+            imported.append(source)
+        else:
+            tag_map, item_added_names, attachable_tag_ids = await _destination_prize_tag_map(
+                db, source, target_project_id
+            )
+            new_set = await copy_gacha_set_across(
+                db=db,
+                source_set_id=source.id,
+                target_project_id=target_project_id,
+                user_id=user_id,
+                tag_map_override=tag_map,
+            )
+            new_set.sort_order = next_order
+            next_order += 1
+            await db.commit()
+            imported.append(new_set)
+            await _attach_imported_tags(db, new_set.id, attachable_tag_ids)
+            await db.commit()
+            added_names.extend(item_added_names)
+    await db.commit()
+    return imported, added_names
 
 
 async def update_gacha_set(
@@ -2098,12 +2354,17 @@ async def history_rolls_page(
 
 async def get_target_gacha_summary(
     db: AsyncSession,
-    gacha_set_id: int,
-    target_id: int,
+    gacha_set_id: Optional[int] = None,
+    target_id: Optional[int] = None,
     offset: int = 0,
     limit: int = HISTORY_PAGE,
 ) -> dict:
-    """Get a target's gacha summary for a set. 数は SQL で数え、rolls は limit 行ずつ（next_offset で続き）。"""
+    """Get a target's gacha summary for a set. 数は SQL で数え、rolls は limit 行ずつ（next_offset で続き）。
+
+    target_id を渡さない場合は、対象者の全ガチャの要約一覧を返す。
+    """
+    if target_id is None:
+        return await get_all_gacha_history_for_target(db, int(gacha_set_id or 0))
     from sqlalchemy import case
     L = roll_store.lines()
     total, loses = (await db.execute(
@@ -2140,7 +2401,7 @@ async def get_all_gacha_history_for_target(
         select(
             L.c.gacha_set_id, GachaSet.name, roll_store.total(L),
             func.coalesce(func.sum(case((GachaPrize.is_lose == True, L.c.n), else_=0)), 0),  # noqa: E712
-            func.coalesce(func.sum(case((L.c.is_pity == True, L.c.n), else_=0)), 0),  # noqa: E712
+            func.coalesce(func.sum(case((L.c.is_pity == True, 1), else_=0)), 0),  # noqa: E712
         )
         .join(GachaPrize, L.c.gacha_prize_id == GachaPrize.id)
         .outerjoin(GachaSet, L.c.gacha_set_id == GachaSet.id)
