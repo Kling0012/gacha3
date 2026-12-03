@@ -2,7 +2,7 @@
 Gacha-related Pydantic schemas.
 """
 from datetime import datetime
-from typing import Any, Dict, Optional, List
+from typing import Any, Dict, Literal, Optional, List
 from pydantic import BaseModel, Field, field_validator, model_validator
 
 
@@ -205,6 +205,7 @@ class GachaSetResponse(GachaSetBase):
     completion_pt: Optional[int] = None
     free_roll_count: int = 0
     distributed_at: Optional[datetime] = None
+    sort_order: int = 0  # イベントの中の並び（#356）
     created_at: datetime
     prizes: List[GachaPrizeResponse] = []
     total_weight: Optional[int] = None
@@ -231,6 +232,28 @@ class GachaSetBulkRequest(BaseModel):
     ids: List[int] = Field(..., min_length=1)
     action: str = Field(..., pattern="^(activate|deactivate|delete|move)$")
     to_project_id: Optional[int] = None
+
+
+class GachaSetOrderRequest(BaseModel):
+    """イベントのガチャの並び（#356）。そのイベントの全部のガチャの id をちょうど 1 回ずつ。"""
+    ids: List[int]
+
+
+class GachaSetImportItem(BaseModel):
+    gacha_set_id: int
+    mode: Literal["move", "copy"]
+
+
+class GachaSetImportRequest(BaseModel):
+    """既存のガチャをイベントへ取り込む（#356）。move は単体のガチャ、copy はほかのイベントのガチャ。"""
+    items: List[GachaSetImportItem] = Field(..., min_length=1, max_length=50)
+
+    @model_validator(mode="after")
+    def _no_duplicates(self) -> "GachaSetImportRequest":
+        ids = [i.gacha_set_id for i in self.items]
+        if len(ids) != len(set(ids)):
+            raise ValueError("同じガチャが 2 回入っています")
+        return self
 
 
 class GachaPrizeBulkRequest(BaseModel):

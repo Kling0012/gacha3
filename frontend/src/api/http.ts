@@ -6,7 +6,7 @@ import { retryAfterOf } from '../domain/rollRetry.ts'
 import { authFetch } from './authFetch.ts'
 import { tagsForServer } from '../domain/tags.ts'
 import {
-  ApiError, type Api, type AuthUser, type DLPage, type DLTagColor, type FileItem, type GachaPrize, type GachaSet, type GachaSetPatch,
+  ApiError, type Api, type AuthUser, type DLPage, type DLTagColor, type FileItem, type GachaPrize, type GachaSet, type GachaSetPatch, type ImportSource,
   type MyLink, type PityGrant, type PrizeTag, type Project, type PublicProject, type RollBody, type RollResponse, type ServerPityRule, type Target, type Person, type PersonDetail, type PtEntry, type Dashboard,
 } from './types.ts'
 import type { RollItem, UiTour } from './types.ts'
@@ -46,6 +46,7 @@ async function req<T>(method: string, path: string, body?: unknown, opts: { raw?
 const get = <T>(p: string) => req<T>('GET', p)
 const post = <T>(p: string, b?: unknown) => req<T>('POST', p, b ?? {})
 const patch = <T>(p: string, b: unknown) => req<T>('PATCH', p, b)
+const put = <T>(p: string, b: unknown) => req<T>('PUT', p, b)
 const del = <T = void>(p: string, b?: unknown) => req<T>('DELETE', p, b)
 const qs = (q: object) => {
   const s = new URLSearchParams()
@@ -113,6 +114,7 @@ export function setFromServer(s: Json, tags: PrizeTag[]): GachaSet {
     prizes, roll_count: (s.roll_count as number) ?? 0, has_rolls: !!s.has_rolls, can_edit: s.can_edit !== false,
     pt_per_roll: (s.pt_per_roll as number) ?? null, bundles: ((s.bundles as Bundle[]) ?? []).map((b) => ({ pt: b.pt, rolls: b.rolls })),
     comp_pt: (s.completion_pt as number) ?? null, haipos_free_rolls: (s.free_roll_count as number) || null, show_rates: !!s.show_rates,
+    sort_order: (s.sort_order as number) ?? 0, last_rolled_at: (s.last_rolled_at as string) ?? null,
     pity_rules: ((s.pity_rules as BackRule[]) ?? []).map((r) => ruleFromServer(r, tags)),
   }
 }
@@ -302,11 +304,14 @@ export const http: Api = {
   updateTag: (pid, tid, body) => patch(`/api/projects/${pid}/tags/${tid}`, body),
   deleteTag: (pid, tid) => del(`/api/projects/${pid}/tags/${tid}`),
 
-  // ガチャ
+  // ガチャ。並びはサーバーの順（配信者が決めた順、#356）のまま
   async listSets(pid) {
     const [r, tags] = await Promise.all([get<{ items: Json[] }>(`/api/projects/${pid}/gacha-sets?include_distributed=true`), http.listTags(pid)])
-    return r.items.map((s) => setFromServer(s, tags)).sort((a, b) => b.created_at.localeCompare(a.created_at))
+    return r.items.map((s) => setFromServer(s, tags))
   },
+  async reorderSets(pid, ids) { await put(`/api/projects/${pid}/gacha-sets/order`, { ids }) },
+  async importSources(pid) { return (await get<{ items: ImportSource[] }>(`/api/projects/${pid}/gacha-sets/import-sources`)).items },
+  importSets: (pid, items) => post(`/api/projects/${pid}/gacha-sets/import`, { items }),
   async getSet(pid, sid) {
     const [s, tags] = await Promise.all([get<Json>(`/api/projects/${pid}/gacha-sets/${sid}`), http.listTags(pid, sid)])
     return setFromServer(s, tags)

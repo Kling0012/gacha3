@@ -22,7 +22,7 @@ SHOWN = (GachaSetStatus.ACTIVE.value, GachaSetStatus.DISTRIBUTED.value)
 
 async def _public(db: AsyncSession, project_id: int) -> Project:
     p = await db.get(Project, project_id)
-    if p is None or not p.is_public:
+    if p is None or not p.is_public or p.is_solo:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="公開されたイベントが見つかりません")
     return p
 
@@ -34,7 +34,7 @@ async def public_project(project_id: int, db: AsyncSession = Depends(get_db)):
     set_ids = (await db.scalars(select(GachaSet.id).where(GachaSet.project_id == project_id))).all()
     counts = await roll_store.set_roll_counts(db, list(set_ids))
     sets = (await db.execute(select(GachaSet).where(GachaSet.project_id == project_id, GachaSet.status.in_(SHOWN))
-                             .order_by(GachaSet.created_at.desc()))).scalars().all()
+                             .order_by(GachaSet.sort_order, GachaSet.id))).scalars().all()
     return {
         "id": p.id, "name": p.name, "description": p.description,
         "streamer_name": owner.username if owner else None,

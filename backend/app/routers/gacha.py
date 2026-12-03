@@ -3,7 +3,7 @@ Gacha router for gacha set management and rolling.
 """
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query as FastAPIQuery, status
 from fastapi.responses import JSONResponse
-from app.services import discord, roll_store
+from app.services import discord, gacha_import, roll_store
 from app.services import discord_bot
 from app.services import watch
 from sqlalchemy import func, select
@@ -22,6 +22,8 @@ from app.schemas.gacha import (
     GachaSetResponse,
     GachaSetListResponse,
     GachaSetBulkRequest,
+    GachaSetImportRequest,
+    GachaSetOrderRequest,
     GachaPrizeBulkRequest,
     GachaSetCopyResponse,
     GachaPrizeCreate,
@@ -60,7 +62,7 @@ from app.services.gacha_engine import (
 from app.services.probability_service import calculate_prize_probabilities, validate_gacha_set_probability
 from app.services.pt import convert_pt_to_rolls, cost_for_rolls
 from app.services.gacha_engine import effective_bundles
-from app.services.project import is_project_owner, touch_project_used
+from app.services.project import is_project_owner, refuse_solo, touch_project_used
 from app.models.gacha import DeferredPityGrant, GachaDraw, GachaPityGrant, GachaPrize, GachaSet, GachaSetStatus
 from app.models.target import Target
 from app.models.project import Project
@@ -163,6 +165,7 @@ def _build_set_response(gs, prizes_list=None, prizes_copied: int = None) -> Gach
         completion_pt=gs.completion_pt,
         free_roll_count=gs.free_roll_count,
         distributed_at=gs.distributed_at,
+        sort_order=gs.sort_order or 0,
         created_at=gs.created_at,
         prizes=prizes,
         total_weight=total_weight,
@@ -190,6 +193,7 @@ async def create_new_gacha_set(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="この操作にはイベントオーナー権限が必要です"
         )
+    await refuse_solo(db, project_id)
 
     gacha_set = await create_gacha_set(
         db=db,
@@ -237,6 +241,7 @@ async def create_new_gacha_set(
         completion_pt=gacha_set.completion_pt,
         free_roll_count=gacha_set.free_roll_count,
         distributed_at=gacha_set.distributed_at,
+        sort_order=gacha_set.sort_order or 0,
         created_at=gacha_set.created_at,
         prizes=[],
         total_weight=0,
@@ -252,7 +257,7 @@ async def list_gacha_sets(
     include_distributed: bool = FastAPIQuery(False, description="終えたガチャも返す（D9）"),
     q: Optional[str] = FastAPIQuery(None),
     status_filter: str = FastAPIQuery("all", alias="status", pattern="^(all|active|draft)$"),
-    sort: str = FastAPIQuery("created", pattern="^(last_rolled|created|name)$"),
+    sort: str = FastAPIQuery("order", pattern="^(order|last_rolled|created|name)$", description="order = 配信者が決めた並び（#356）"),
     page: Optional[int] = FastAPIQuery(None, ge=1),
     page_size: int = FastAPIQuery(50, ge=1, le=100),
     current_user: User = Depends(get_current_user),
@@ -276,16 +281,7 @@ async def list_gacha_sets(
     if q and q.strip():
         filters.append(GachaSet.name.ilike(f"%{q.strip()}%"))
 
-    roll_lines = roll_store.lines(cols=("gacha_set_id", "rolled_at"))
-    roll_stats = (
-        select(
-            roll_lines.c.gacha_set_id,
-            roll_store.total(roll_lines).label("roll_count"),
-            func.max(roll_lines.c.rolled_at).label("last_rolled_at"),
-        )
-        .group_by(roll_lines.c.gacha_set_id)
-        .subquery()
-    )
+    roll_stats = roll_store.set_stats()
     filtered = (
         select(GachaSet, func.coalesce(roll_stats.c.roll_count, 0).label("roll_count"), roll_stats.c.last_rolled_at)
         .outerjoin(roll_stats, roll_stats.c.gacha_set_id == GachaSet.id)
@@ -297,7 +293,9 @@ async def list_gacha_sets(
     status_counts = {row[0]: int(row[1]) for row in status_counts_rows}
     total = sum(status_counts.values())
 
-    if page is None and not include_distributed and sort == "created" and q is None and status_filter == "all":
+    if sort == "order":
+        filtered = filtered.order_by(GachaSet.sort_order.asc(), GachaSet.id.asc())
+    elif page is None and not include_distributed and sort == "created" and q is None and status_filter == "all":
         filtered = filtered.order_by(GachaSet.id.asc())
     elif sort == "last_rolled":
         filtered = filtered.order_by(
@@ -356,10 +354,17 @@ async def bulk_gacha_sets(
     elif data.action == "move":
         if data.to_project_id is None:
             raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="移動先のイベントが必要です")
-        if not await is_project_owner(db, current_user.id, data.to_project_id):
+        # 単体のガチャを外へ出すのは取り込みの move だけ（メンバー・受け取り・直した記録も一緒に移すため）
+        await refuse_solo(db, project_id)
+        to_project = await db.get(Project, data.to_project_id)
+        # 単体のガチャの隠れたイベント（#346 案 A、ガチャ 1 個だけ）へは移さない
+        if to_project is None or to_project.created_by != current_user.id or to_project.is_solo:
             raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="この操作にはイベントオーナー権限が必要です")
-        for set_id in processed:
+        # 移した先では最後に並べる（#356）
+        top = await db.scalar(select(func.max(GachaSet.sort_order)).where(GachaSet.project_id == data.to_project_id))
+        for i, set_id in enumerate(processed):
             sets_by_id[set_id].project_id = data.to_project_id
+            sets_by_id[set_id].sort_order = (-1 if top is None else top) + 1 + i
 
     if data.action == "delete":
         for set_id in processed:
@@ -368,6 +373,40 @@ async def bulk_gacha_sets(
         await db.commit()
 
     return {"processed": processed, "skipped": skipped}
+
+
+# 並びと取り込み（#356）。/gacha-sets/{gacha_set_id} より前に置く（後ろだと {gacha_set_id} に当たって 422 になる）
+
+@router.put("/projects/{project_id}/gacha-sets/order")
+async def reorder_gacha_sets(
+    project_id: int,
+    data: GachaSetOrderRequest,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    await gacha_import.owned_event(db, current_user.id, project_id)
+    return {"ids": await gacha_import.reorder(db, project_id, data.ids)}
+
+
+@router.get("/projects/{project_id}/gacha-sets/import-sources")
+async def gacha_import_sources(
+    project_id: int,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    dest = await gacha_import.owned_event(db, current_user.id, project_id)
+    return {"items": await gacha_import.import_sources(db, current_user.id, dest)}
+
+
+@router.post("/projects/{project_id}/gacha-sets/import")
+async def import_gacha_sets(
+    project_id: int,
+    data: GachaSetImportRequest,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    sets, added = await gacha_import.import_sets(db, current_user.id, project_id, data.items)
+    return {"items": [_build_set_response(s) for s in sets], "added_tag_names": added}
 
 
 @router.patch("/projects/{project_id}/gacha-sets/{gacha_set_id}/prizes/bulk")
@@ -528,6 +567,7 @@ async def copy_gacha_set_endpoint(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="この操作にはイベントオーナー権限が必要です"
         )
+    await refuse_solo(db, project_id)
 
     new_name = (copy_data.get("name") or "").strip() or None
     draw_mode = copy_data.get("draw_mode")

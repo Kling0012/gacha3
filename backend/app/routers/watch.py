@@ -60,7 +60,7 @@ async def save_watch(pid: int, data: WatchBody, user: User = Depends(get_current
 
 async def _find(db: AsyncSession, code: str, request: Request) -> Project:
     p = await db.scalar(select(Project).where(Project.watch_code == code)) if watch.PATTERN.match(code) else None
-    if p is None:
+    if p is None or p.is_solo:  # 単体のガチャの隠れたイベント（#346 案 A）は公開しない
         # 総当たりは受け取りの短いリンクと同じ回数制限で止める
         if await short_link_blocked(request):
             raise HTTPException(status_code=status.HTTP_429_TOO_MANY_REQUESTS, detail="リクエスト回数が多すぎます。しばらく待ってから再度お試しください。", headers={"Retry-After": "900"})

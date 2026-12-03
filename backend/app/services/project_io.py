@@ -55,7 +55,7 @@ def _bad(msg: str):
 async def export_project(db: AsyncSession, project: Project, include_participants: bool, include_records: bool) -> dict:
     pid = project.id
     tags = (await db.scalars(select(PrizeTag).where(PrizeTag.project_id == pid).order_by(PrizeTag.id))).all()
-    sets = (await db.scalars(select(GachaSet).where(GachaSet.project_id == pid).order_by(GachaSet.id))).all()
+    sets = (await db.scalars(select(GachaSet).where(GachaSet.project_id == pid).order_by(GachaSet.sort_order, GachaSet.id))).all()
     set_ids = [s.id for s in sets]
     prizes = (await db.scalars(select(GachaPrize).where(GachaPrize.gacha_set_id.in_(set_ids or [0])).order_by(GachaPrize.id))).all()
     by_set: dict = {}

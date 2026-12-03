@@ -73,6 +73,12 @@ export interface GachaSet {
   // 仕様 3 章（#7・#8）・3.1（#18〜#23）
   pt_per_roll: number | null; bundles: Bundle[]; comp_pt: number | null; haipos_free_rolls: number | null; pity_rules: ServerPityRule[]
   show_rates: boolean // 受け取りページに排出率を出す（#109）
+  sort_order: number; last_rolled_at: Iso | null // 配信者が決めた並び（#356）と最後に回した時
+}
+/** 取り込める既存のガチャ（#356）。単体のガチャは move（記録ごと移す）、ほかのイベントのガチャは copy */
+export interface ImportSource {
+  gacha_set_id: number; name: string; status: GachaSet['status']; mode: 'move' | 'copy'; project_id: number; project_name: string | null
+  last_rolled_at: Iso | null; roll_count: number; tag_names: string[]; new_tag_names: string[]
 }
 export type GachaSetPatch = Partial<Pick<GachaSet, 'name' | 'description' | 'draw_mode' | 'probability_mode' | 'pity_enabled' | 'pity_count' | 'pt_per_roll' | 'bundles' | 'comp_pt' | 'haipos_free_rolls' | 'pity_rules' | 'show_rates'>>
 export type PrizeCreate = { name?: string; weight: number; is_lose?: boolean; lose_message?: string | null; file_id?: number | null; tag_id?: number | null
@@ -251,6 +257,9 @@ export interface Api {
   /** POST /api/projects/{pid}/gacha-sets（tags を渡さなければ、いちばん新しいガチャのレアリティを写す） */ createSet(pid: number, body: { name: string; draw_mode?: DrawMode; tags?: { name: string; color?: string | null; sort_order: number }[] } & GachaSetPatch): Promise<GachaSet>
   /** PATCH /api/projects/{pid}/gacha-sets/{sid} */ updateSet(pid: number, sid: number, body: GachaSetPatch): Promise<GachaSet>
   /** POST /api/projects/{pid}/gacha-sets/{sid}/copy */ copySet(pid: number, sid: number, body?: { name?: string; draw_mode?: DrawMode }): Promise<GachaSet>
+  /** PUT /api/projects/{pid}/gacha-sets/order — そのイベントの全ガチャをちょうど 1 回ずつ */ reorderSets(pid: number, ids: number[]): Promise<void>
+  /** GET /api/projects/{pid}/gacha-sets/import-sources — 最近回した順 */ importSources(pid: number): Promise<ImportSource[]>
+  /** POST /api/projects/{pid}/gacha-sets/import — 準備中・並びの最後に入る */ importSets(pid: number, items: { gacha_set_id: number; mode: ImportSource['mode'] }[]): Promise<{ items: { id: number; name: string }[]; added_tag_names: string[] }>
   /** DELETE /api/projects/{pid}/gacha-sets/{sid} */ deleteSet(pid: number, sid: number): Promise<void>
   /** POST /api/projects/{pid}/gacha-sets/{sid}/archive — 終える（回せなくなるだけ、D9） */ finishSet(pid: number, sid: number): Promise<void>
   /** POST /api/projects/{pid}/gacha-sets/{sid}/activate — 終えたのを戻す */ reopenSet(pid: number, sid: number): Promise<void>
