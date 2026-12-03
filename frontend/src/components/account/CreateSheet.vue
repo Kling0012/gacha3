@@ -41,8 +41,7 @@ watch(tab, async (t) => {
     } catch (e) { lists.value = []; err.value = errText(e, 'ガチャを読めませんでした') }
   }
 })
-// 一覧の「既存のガチャをコピー」からは、最初から「コピーする」で開く
-function open(t: 'new' | 'preset' | 'copy' = 'new') { name.value = ''; mode.value = 'repeatable'; src.value = null; preset.value = null; q.value = ''; err.value = ''; tab.value = t; sh.open() }
+function open() { name.value = ''; mode.value = 'repeatable'; src.value = null; preset.value = null; q.value = ''; err.value = ''; tab.value = 'new'; sh.open() }
 defineExpose({ open })
 
 async function make() {
@@ -93,11 +92,6 @@ async function make() {
 </template>
 
 <style scoped>
-.csheet { width: min(100vw, 520px); }
-.srcs { max-height: 300px; overflow-y: auto; border: 1px solid var(--color-border); border-radius: var(--radius-lg); padding: var(--space-1) var(--space-3); background: var(--color-card); }
-.src { display: flex; gap: var(--space-3); align-items: center; min-height: 52px; }
-.src .title { display: block; font-weight: 600; overflow-wrap: anywhere; }
-.src .sub { display: block; font-size: var(--text-sm); color: var(--color-muted-foreground); }
 .presets { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: var(--space-2); }
 .preset { display: grid; gap: var(--space-1); align-content: start; min-height: 88px; padding: var(--space-3) var(--space-4); border: 1px solid var(--color-border); border-radius: var(--radius-lg); background: var(--color-card); cursor: pointer; transition: border-color var(--dur-press) linear; }
 .preset .title { font-weight: 600; overflow-wrap: anywhere; }

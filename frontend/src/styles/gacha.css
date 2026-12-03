@@ -44,6 +44,19 @@
   .gc-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); flex-basis: 100%; }
   .gc-run { flex: 1 1 100%; }
 }
+/* 作るシート・取り込むシート（CreateSheet・ImportSheet）: 元のガチャの一覧 */
+.csheet { width: min(100vw, 520px); }
+.srcs { max-height: 300px; overflow-y: auto; border: 1px solid var(--color-border); border-radius: var(--radius-lg); padding: var(--space-1) var(--space-3); background: var(--color-card); }
+.src { display: flex; gap: var(--space-3); align-items: center; min-height: 52px; }
+.src .title { display: block; font-weight: 600; overflow-wrap: anywhere; }
+.src .sub { display: block; font-size: var(--text-sm); color: var(--color-muted-foreground); }
+/* 並べ替える: カードの頭に取っ手・番号・上へ・下へ */
+.g-ordc { display: flex; align-items: center; gap: var(--space-1); flex: none; }
+.g-grip { display: grid; place-items: center; width: var(--tap); height: var(--tap); color: var(--color-muted-foreground); cursor: grab; touch-action: none; }
+.g-grip.off { cursor: default; opacity: .4; }
+.g-no { min-width: 2em; text-align: center; }
+.gcard.drag { box-shadow: 0 0 0 2px var(--color-primary); }
+.g-ordbar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); flex: 1 1 100%; }
 /* 終了したガチャ（畳む） */
 .g-ended > summary { display: flex; align-items: center; gap: var(--space-2); min-height: 56px; padding: 0 var(--space-4); list-style: none; font-weight: 600; }
 .g-ended > summary::-webkit-details-marker { display: none; }
