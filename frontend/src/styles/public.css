@@ -58,7 +58,16 @@
 .pub .hero h1 { font-size: clamp(32px, 4.4vw, 52px); line-height: 1.35; letter-spacing: 0; word-break: auto-phrase; }
 .pub .cta { --od-gap: var(--space-3); padding-top: var(--space-2); }
 .pub .cta .btn.big { width: auto; padding: 0 var(--space-6); }
-.pub .shot { border: 1px solid var(--color-border); border-radius: var(--radius-lg); background: var(--color-card); overflow: hidden; }
+/* トップの図解（ファイルを置く → 抽選する → 受け取る）。押せる物に見えないよう、枠・角丸・影・背景は使わない */
+.pub .flow { display: grid; justify-items: start; gap: var(--space-2); width: 100%; max-width: 440px; margin: 0 auto; }
+.pub .flow-step { display: grid; grid-template-columns: 56px minmax(0, 1fr); align-items: center; column-gap: var(--space-4); }
+.pub .flow-ic { display: grid; place-items: center; width: 56px; height: 56px; color: var(--color-muted-foreground); }
+.pub .flow-ar { display: grid; place-items: center; width: 56px; height: 32px; color: var(--color-input); }
+.pub .flow-tx { display: grid; gap: var(--space-2); }
+.pub .flow-t { display: block; font-size: var(--text-xl); font-weight: 600; line-height: 1.4; }
+.pub .flow-each { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); }
+.pub .flow-main { color: var(--color-primary-text); }
+.pub .flow-main .flow-ic { color: inherit; }
 .pub .sec { display: grid; gap: var(--space-6); padding-top: var(--space-12); padding-bottom: var(--space-12); border-top: 1px solid var(--color-border); }
 .pub .sec > h2 { font-size: var(--text-2xl); line-height: 1.35; }
 .pub .grid3 { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-4); margin: 0; padding: 0; list-style: none; }
