@@ -15,6 +15,8 @@ export default defineConfig(({ mode }) => {
     },
     server: {
       host: '0.0.0.0',
+      // Dev を gacha-dev.klinglab.app のホスト名で開けるようにする
+      allowedHosts: ['.klinglab.app'],
       port: 5173,
       proxy: {
         '/api': { target: 'http://localhost:8000', changeOrigin: true },
