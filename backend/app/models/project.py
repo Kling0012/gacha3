@@ -42,6 +42,8 @@ class Project(Base):
     # ウォッチパーティー（2026-11-22 C-9）。watch_on が偽なら流さない。code は止めても残し、次に始めた時に使い回す
     watch_code = Column(String(32), unique=True, index=True, nullable=True)
     watch_on = Column(Boolean, default=False, nullable=False, server_default=false())
+    # 単体のガチャの置き場（#346 案 A）: ガチャちょうど 1 個の隠れたイベント。自分の一覧・公開系には出さない
+    is_solo = Column(Boolean, default=False, nullable=False, server_default=false())
     status = Column(
         String(20),
         default=ProjectStatus.ACTIVE.value,

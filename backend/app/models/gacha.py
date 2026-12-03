@@ -67,6 +67,8 @@ class GachaSet(Base):
     completion_pt = Column(Integer, nullable=True)
     free_roll_count = Column(Integer, default=0, nullable=False)
     distributed_at = Column(DateTime(timezone=True), nullable=True)
+    # イベントの中の並び（#356）。小さい順。作った時は before_insert でイベントの最後
+    sort_order = Column(Integer, nullable=False, server_default="0")
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     updated_at = Column(DateTime(timezone=True), onupdate=func.now())
 
@@ -308,3 +310,20 @@ class GachaPityGrant(Base):
             f"<GachaPityGrant(id={self.id}, gacha_prize_id={self.gacha_prize_id}, "
             f"status={self.status})>"
         )
+
+
+from sqlalchemy import event, select as _select  # noqa: E402
+from sqlalchemy.orm import object_session  # noqa: E402
+
+
+@event.listens_for(GachaSet, "before_insert")
+def _append_to_event(mapper, connection, target):
+    """並びを指定せずに作ったガチャは、そのイベントの最後に置く（#356。作る・コピー・取り込みのどの経路も）。"""
+    if target.sort_order is not None:
+        return
+    top = connection.execute(_select(func.max(GachaSet.sort_order)).where(GachaSet.project_id == target.project_id)).scalar()
+    # 同じ flush でまとめて入る行（まだ DB に無い）は、先に番号を決めた物の後ろにする
+    sess = object_session(target)
+    pending = [o.sort_order for o in (sess.new if sess else ())
+               if isinstance(o, GachaSet) and o is not target and o.project_id == target.project_id and o.sort_order is not None]
+    target.sort_order = max([-1 if top is None else top, *pending]) + 1
