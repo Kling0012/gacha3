@@ -105,6 +105,16 @@ async def set_roll_counts(db: AsyncSession, gacha_set_ids: Sequence[int]) -> Dic
     return {int(s): int(n) for s, n in rows.all()}
 
 
+def set_stats():
+    """ガチャごとの連数と最後に引いた時刻の SQL（一覧の表示・最近回した順）。列: gacha_set_id・roll_count・last_rolled_at。"""
+    L = lines(cols=("gacha_set_id", "rolled_at"))
+    return (
+        select(L.c.gacha_set_id, total(L).label("roll_count"), func.max(L.c.rolled_at).label("last_rolled_at"))
+        .group_by(L.c.gacha_set_id)
+        .subquery()
+    )
+
+
 async def set_has_rolls(db: AsyncSession, gacha_set_id: int) -> bool:
     if await db.scalar(select(GachaRoll.id).where(GachaRoll.gacha_set_id == gacha_set_id).limit(1)):
         return True

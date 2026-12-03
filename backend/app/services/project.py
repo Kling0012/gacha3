@@ -90,7 +90,8 @@ async def list_public_projects(
     """
     query = select(Project).where(
         Project.status == ProjectStatus.ACTIVE.value,
-        Project.allow_search == True
+        Project.allow_search == True,
+        Project.is_solo == False,  # 単体のガチャの隠れたイベント（#346 案 A）は出さない
     )
 
     if search:
@@ -173,6 +174,7 @@ async def import_local_payload(
     payload: LocalImportPayload,
 ) -> dict:
     await verify_project_access(db, user_id, project_id)
+    await refuse_solo(db, project_id)
 
     if len(payload.gachas) > settings.IMPORT_MAX_GACHAS:
         raise HTTPException(status_code=422, detail="ガチャ数が上限を超えています")
@@ -514,6 +516,12 @@ async def is_project_owner(db: AsyncSession, user_id: int, project_id: int) -> b
     return result.scalar_one_or_none() is not None
 
 
+async def refuse_solo(db: AsyncSession, project_id: int) -> None:
+    """単体のガチャの隠れたイベント（#346 案 A、ガチャちょうど 1 個）では、ガチャを作る・写す・入れる・外へ出すをしない。"""
+    if await db.scalar(select(Project.is_solo).where(Project.id == project_id)):
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="イベントが見つかりません")
+
+
 async def verify_project_access(
     db: AsyncSession,
     user_id: int,
@@ -602,7 +610,7 @@ async def list_my_projects(
 ) -> tuple[List[Project], int]:
     """自分のイベントの一覧（#352）。引数がすべて無ければ今と同じ（全件・作った順の新しい順）。
     sort を指定したときはピン留めを先に。q はイベント名・説明で探す（自分の一覧なので配信者は自分だけ）。"""
-    cond = [Project.created_by == user_id]
+    cond = [Project.created_by == user_id, Project.is_solo == False]  # noqa: E712 単体のガチャの隠れたイベント（#346 案 A）は出さない
     if status_filter in ("active", "archived"):
         cond.append(Project.status == status_filter)
     if q and q.strip():
