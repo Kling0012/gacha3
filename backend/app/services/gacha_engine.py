@@ -2112,6 +2112,32 @@ async def history_rolls_page(
     return out, (offset + limit if more else None)
 
 
+async def _distinct_won_prize_counts(
+    db: AsyncSession,
+    target_id: int,
+    gacha_set_id: Optional[int] = None,
+) -> Dict[int, int]:
+    """当たりの景品ごとの合計から、ガチャ別のもらった景品種類数を作る。"""
+    L = roll_store.lines()
+    conditions = [GachaPrize.is_lose == False]  # noqa: E712
+    if gacha_set_id is not None:
+        conditions.append(L.c.gacha_set_id == gacha_set_id)
+    conditions.append(L.c.target_id == target_id)
+    won_prize_totals = (
+        select(L.c.gacha_set_id, L.c.gacha_prize_id, roll_store.total(L).label("n"))
+        .join(GachaPrize, L.c.gacha_prize_id == GachaPrize.id)
+        .where(*conditions)
+        .group_by(L.c.gacha_set_id, L.c.gacha_prize_id)
+        .subquery()
+    )
+    rows = await db.execute(
+        select(won_prize_totals.c.gacha_set_id, func.count())
+        .select_from(won_prize_totals)
+        .group_by(won_prize_totals.c.gacha_set_id)
+    )
+    return {int(set_id): int(count) for set_id, count in rows.all()}
+
+
 async def get_target_gacha_summary(
     db: AsyncSession,
     gacha_set_id: int,
@@ -2122,13 +2148,16 @@ async def get_target_gacha_summary(
     """Get a target's gacha summary for a set. 数は SQL で数え、rolls は limit 行ずつ（next_offset で続き）。"""
     from sqlalchemy import case
     L = roll_store.lines()
+    distinct_prize_counts = await _distinct_won_prize_counts(db, target_id, gacha_set_id)
+    distinct_prize_count = int(distinct_prize_counts.get(gacha_set_id, 0))
     total, loses = (await db.execute(
         select(roll_store.total(L), func.coalesce(func.sum(case((GachaPrize.is_lose == True, L.c.n), else_=0)), 0))  # noqa: E712
         .join(GachaPrize, L.c.gacha_prize_id == GachaPrize.id)
         .where(L.c.gacha_set_id == gacha_set_id, L.c.target_id == target_id)
     )).one()
     if not total:
-        return {"total_rolls": 0, "wins": 0, "loses": 0, "file_ids": [], "rolls": [], "next_offset": None}
+        return {"total_rolls": 0, "wins": 0, "loses": 0, "distinct_prize_count": 0, "duplicate_count": 0,
+                "file_ids": [], "rolls": [], "next_offset": None}
     file_ids = [r[0] for r in (await db.execute(
         select(GachaPrize.file_id).join(L, L.c.gacha_prize_id == GachaPrize.id)
         .where(L.c.gacha_set_id == gacha_set_id, L.c.target_id == target_id,
@@ -2136,7 +2165,9 @@ async def get_target_gacha_summary(
         .distinct()
     )).all()]
     rolls, nxt = await history_rolls_page(db, target_id, gacha_set_id, "all", offset, limit, with_file=True)
-    return {"total_rolls": int(total), "wins": int(total) - int(loses), "loses": int(loses),
+    wins = int(total) - int(loses)
+    return {"total_rolls": int(total), "wins": wins, "loses": int(loses),
+            "distinct_prize_count": distinct_prize_count, "duplicate_count": wins - distinct_prize_count,
             "file_ids": file_ids, "rolls": rolls, "next_offset": nxt}
 
 
@@ -2152,6 +2183,7 @@ async def get_all_gacha_history_for_target(
     """
     from sqlalchemy import case
     L = roll_store.lines()
+    distinct_prize_counts = await _distinct_won_prize_counts(db, target_id)
     groups = (await db.execute(
         select(
             L.c.gacha_set_id, GachaSet.name, roll_store.total(L),
@@ -2167,12 +2199,16 @@ async def get_all_gacha_history_for_target(
     out = []
     for gs_id, name, total, loses, pity in groups:
         rolls, nxt = await history_rolls_page(db, target_id, gs_id, "all", 0, limit)
+        wins = int(total) - int(loses)
+        distinct_prize_count = int(distinct_prize_counts.get(gs_id, 0))
         out.append({
             "gacha_set_id": gs_id,
             "gacha_set_name": name if name is not None else "Unknown",
             "total_rolls": int(total),
-            "wins": int(total) - int(loses),
+            "wins": wins,
             "loses": int(loses),
+            "distinct_prize_count": distinct_prize_count,
+            "duplicate_count": wins - distinct_prize_count,
             "pity_count": int(pity),
             "rolls": rolls,
             "next_offset": nxt,
