@@ -169,7 +169,7 @@ async function imported() { await load(); await nextTick(); impBtn.value?.focus(
             <dl class="gc-stats">
               <div><dt>景品</dt><dd><strong class="num">{{ num(wins(s).length) }}</strong><span class="gc-u">件</span></dd></div>
               <div><dt>1 回</dt><dd><template v-if="s.pt_per_roll != null"><strong class="num">{{ num(s.pt_per_roll) }}</strong><span class="gc-u">pt</span></template><strong v-else class="gc-none">未設定</strong><span v-if="s.bundles[0]" class="gc-sub num">{{ s.bundles[0].rolls }}連 {{ num(s.bundles[0].pt) }}pt</span></dd></div>
-              <div><dt>抽選</dt><dd><strong class="num">{{ num(s.roll_count) }}</strong><span class="gc-u">回</span></dd></div>
+              <div><dt>抽選</dt><dd><strong class="num">{{ num(s.roll_count) }}</strong><span class="gc-u">回</span><span v-if="s.duplicate_count > 0" class="gc-sub num">被り {{ num(s.duplicate_count) }}</span></dd></div>
               <div><dt>引き方</dt><dd><strong class="gc-mode">{{ modeLabel(s.draw_mode) }}</strong></dd></div>
             </dl>
             <RouterLink v-if="!draft && s.prizes.length && s.status !== 'distributed'" class="btn gc-run" :to="`/p/${pid}/g/${s.id}/run`" :aria-label="`${s.name} を実行`"><Icon name="play" size="sm" />実行</RouterLink>
@@ -184,7 +184,7 @@ async function imported() { await load(); await nextTick(); impBtn.value?.focus(
       <details v-if="ended.length" class="card g-ended">
         <summary><Icon name="chevron" size="sm" class="chev" /><span class="grow">終了したガチャ</span><span class="small muted num">{{ num(ended.length) }} 個</span></summary>
         <ul class="g-rows">
-          <li v-for="s in ended" :key="s.id"><RouterLink class="g-row" :to="`/p/${pid}/g/${s.id}`"><span class="g-row-t">{{ s.name }}</span><span class="small muted num">景品 {{ num(wins(s).length) }} 件 · 抽選 {{ num(s.roll_count) }} 回</span></RouterLink></li>
+          <li v-for="s in ended" :key="s.id"><RouterLink class="g-row" :to="`/p/${pid}/g/${s.id}`"><span class="g-row-t">{{ s.name }}</span><span class="small muted num">景品 {{ num(wins(s).length) }} 件 · 抽選 {{ num(s.roll_count) }} 回<template v-if="s.duplicate_count > 0"> · 被り {{ num(s.duplicate_count) }}</template></span></RouterLink></li>
         </ul>
       </details>
     </template>

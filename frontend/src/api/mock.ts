@@ -15,7 +15,7 @@ import { itemsOf } from '../domain/rollItems.ts'
 interface DBDraw { id: number; gacha_set_id: number; target_id: number; kind: Draw['kind']; pt_spent: number; paid_rolls: number; haipos_rolls: number; created_at: string; results: { prize_id: number | null; is_pity: boolean; pity_rule_index: number | null }[] }
 interface DBTarget { id: number; project_id: number; name: string; dl_token: string; is_archived: boolean; archived_at: string | null; archived_name: string | null; created_at: string; updated_at: string | null; receive_last_opened_at: string | null; common: { file_id: number; added_at: string }[] }
 // sort_order が無い古い保存は 0 として id 順に並ぶ
-type DBSet = Omit<GachaSet, 'prizes' | 'roll_count' | 'has_rolls' | 'can_edit' | 'sort_order' | 'last_rolled_at'> & { sort_order?: number }
+type DBSet = Omit<GachaSet, 'prizes' | 'roll_count' | 'duplicate_count' | 'has_rolls' | 'can_edit' | 'sort_order' | 'last_rolled_at'> & { sort_order?: number }
 interface LocalReceive { listener_local_id: string; opened_at: string | null; project_name: string; streamer_name: string | null; target_name: string; items: { id: number; name: string; tag: string | null; color: string | null; set: string; set_id: number; at: string; lose: boolean; pity: boolean }[] }
 interface DB {
   v: 2; seq: number; session: number | null
@@ -83,13 +83,21 @@ function projectOut(p: DB['projects'][number]): Project {
     file_count: db.files.filter((f) => f.project_id === p.id).length,
     gacha_set_count: db.sets.filter((s) => s.project_id === p.id).length }
 }
+/** 被り = 当たりの数 − 当たりの景品の種類（ハズレは数えない）。 */
+const dupOf = (wins: (string | number)[]) => wins.length - new Set(wins).size
 function setOut(s: DBSet): GachaSet {
   const prizes = db.prizes.filter((p) => p.gacha_set_id === s.id)
   const total = prizes.reduce((a, p) => a + p.weight, 0)
   const draws = db.draws.filter((d) => d.gacha_set_id === s.id)
   const rolls = draws.reduce((a, d) => a + d.results.length, 0)
+  const wonBy = new Map<number, number[]>()
+  for (const d of draws) for (const r of d.results) {
+    const p = r.prize_id ? prizes.find((x) => x.id === r.prize_id) : undefined
+    if (p && !p.is_lose) wonBy.set(d.target_id, [...(wonBy.get(d.target_id) ?? []), p.id])
+  }
+  const duplicate_count = [...wonBy.values()].reduce((a, w) => a + dupOf(w), 0)
   const last = draws.reduce<string | null>((a, d) => (a && a > d.created_at ? a : d.created_at), null)
-  return { ...structuredClone(s), sort_order: s.sort_order ?? 0, last_rolled_at: last, prizes: prizes.map((p) => ({ ...p, calculated_probability: total ? Math.round((p.weight / total) * 10000) / 100 : 0 })), roll_count: rolls, has_rolls: rolls > 0, can_edit: true }
+  return { ...structuredClone(s), sort_order: s.sort_order ?? 0, last_rolled_at: last, prizes: prizes.map((p) => ({ ...p, calculated_probability: total ? Math.round((p.weight / total) * 10000) / 100 : 0 })), roll_count: rolls, duplicate_count, has_rolls: rolls > 0, can_edit: true }
 }
 const nextOrder = (pid: number) => Math.max(-1, ...db.sets.filter((x) => x.project_id === pid).map((x) => x.sort_order ?? 0)) + 1
 // コピー: レアリティと景品を写し、そのイベントの並びの最後に入れる
@@ -891,24 +899,32 @@ export const api: Api = {
     if (t) {
       if (t.is_archived) return { target_name: t.archived_name ?? '', is_archived: true, sets: [] }
       const m = new Map<number, DLHistorySet>()
+      const won = new Map<number, (string | number)[]>()
       for (const r of historyRows(t.project_id).filter((x) => x.target_id === t.id).reverse()) {
-        const s = m.get(r.gacha_set_id) ?? { gacha_set_id: r.gacha_set_id, gacha_set_name: r.gacha_set_name ?? '', total_rolls: 0, wins: 0, loses: 0, pity_count: 0, rolls: [] }
-        s.total_rolls++; if (r.is_lose) s.loses++; else s.wins++; if (r.is_pity) s.pity_count++
+        const s = m.get(r.gacha_set_id) ?? { gacha_set_id: r.gacha_set_id, gacha_set_name: r.gacha_set_name ?? '', total_rolls: 0, wins: 0, loses: 0, pity_count: 0, distinct_prizes: 0, duplicates: 0, rolls: [] }
+        s.total_rolls++; if (r.is_lose) s.loses++; else { s.wins++; won.set(r.gacha_set_id, [...(won.get(r.gacha_set_id) ?? []), r.prize_id ?? r.prize_name ?? ""]) } if (r.is_pity) s.pity_count++
         s.rolls.push({ roll_number: r.roll_number, prize_name: r.prize_name ?? '', is_lose: r.is_lose, is_pity: r.is_pity, rolled_at: r.rolled_at })
         m.set(r.gacha_set_id, s)
       }
-      return { target_name: t.name, is_archived: false, sets: [...m.values()].map((s) => ({ ...s, next_offset: null })) }
+      return { target_name: t.name, is_archived: false, sets: [...m.values()].map((s) => {
+        const w = won.get(s.gacha_set_id) ?? []
+        return { ...s, distinct_prizes: new Set(w).size, duplicates: dupOf(w), next_offset: null }
+      }) }
     }
     const l = db.local[tok]
     if (!l) noLink()
     const m = new Map<number, DLHistorySet>()
+    const won = new Map<number, string[]>()  // ローカルの記録は景品の ID を持たないので名前で種類を数える
     l.items.forEach((x, i) => {
-      const s = m.get(x.set_id) ?? { gacha_set_id: x.set_id, gacha_set_name: x.set, total_rolls: 0, wins: 0, loses: 0, pity_count: 0, rolls: [] }
-      s.total_rolls++; if (x.lose) s.loses++; else s.wins++; if (x.pity) s.pity_count++
+      const s = m.get(x.set_id) ?? { gacha_set_id: x.set_id, gacha_set_name: x.set, total_rolls: 0, wins: 0, loses: 0, pity_count: 0, distinct_prizes: 0, duplicates: 0, rolls: [] }
+      s.total_rolls++; if (x.lose) s.loses++; else { s.wins++; won.set(x.set_id, [...(won.get(x.set_id) ?? []), x.name]) } if (x.pity) s.pity_count++
       s.rolls.push({ roll_number: i + 1, prize_name: x.name, is_lose: x.lose, is_pity: x.pity, rolled_at: x.at })
       m.set(x.set_id, s)
     })
-    return { target_name: l.target_name, is_archived: false, sets: [...m.values()].map((s) => ({ ...s, next_offset: null })) }
+    return { target_name: l.target_name, is_archived: false, sets: [...m.values()].map((s) => {
+      const w = won.get(s.gacha_set_id) ?? []
+      return { ...s, distinct_prizes: new Set(w).size, duplicates: dupOf(w), next_offset: null }
+    }) }
   },
   async dlHistoryRolls(tok, sid, kind, offset) {
     const s = (await api.dlHistory(tok)).sets.find((x) => x.gacha_set_id === sid)
