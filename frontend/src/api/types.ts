@@ -69,7 +69,7 @@ export interface GachaPrize {
 export interface GachaSet {
   id: number; project_id: number; name: string; description: string | null; draw_mode: DrawMode; probability_mode: ProbabilityMode
   status: 'draft' | 'active' | 'distributed'; source_set_id: number | null; pity_enabled: boolean; pity_count: number | null
-  created_at: Iso; prizes: GachaPrize[]; roll_count: number; has_rolls: boolean; can_edit: boolean
+  created_at: Iso; prizes: GachaPrize[]; roll_count: number; /** メンバーごとの被り（当たり − 景品の種類）の合計 */ duplicate_count: number; has_rolls: boolean; can_edit: boolean
   // 仕様 3 章（#7・#8）・3.1（#18〜#23）
   pt_per_roll: number | null; bundles: Bundle[]; comp_pt: number | null; haipos_free_rolls: number | null; pity_rules: ServerPityRule[]
   show_rates: boolean // 受け取りページに排出率を出す（#109）
@@ -197,7 +197,7 @@ export interface DLPage { target_name: string; is_archived: boolean; files: DLFi
 /** 仕様 4 章: info に project_name・streamer_name を足す。 */
 export interface DownloadInfo { target_name: string; is_archived: boolean; message?: string; project_name: string | null; streamer_name: string | null; file_count?: number
   /** 広告を出すか（配信者のプランで決まる、無ければ出す）・デザイン（2026-11-24 有料化） */ ads?: boolean; theme?: import('../domain/theme.ts').PageTheme }
-export interface DLHistorySet { gacha_set_id: number; gacha_set_name: string; total_rolls: number; wins: number; loses: number; pity_count: number; rolls: { roll_number: number; prize_name: string; is_lose: boolean; is_pity: boolean; rolled_at: Iso }[]; next_offset?: number | null }
+export interface DLHistorySet { gacha_set_id: number; gacha_set_name: string; total_rolls: number; wins: number; loses: number; pity_count: number; /** 当たりの景品の種類の数 */ distinct_prizes: number; /** 被り（当たり − 景品の種類） */ duplicates: number; rolls: { roll_number: number; prize_name: string; is_lose: boolean; is_pity: boolean; rolled_at: Iso }[]; next_offset?: number | null }
 /** 等級の色はタグ名から（受け取りの応答は tag_name だけ）。 */
 export interface DLTagColor { [tag_name: string]: string }
 

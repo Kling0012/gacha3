@@ -261,7 +261,7 @@ const adsOff = computed(() => info.value?.ads === false)
               </fieldset>
               <div v-for="s in hist" :key="s.gacha_set_id" class="hset">
                 <h3 :id="`hs-${s.gacha_set_id}`" class="hname">{{ s.gacha_set_name }}</h3>
-                <p class="muted small num">{{ s.total_rolls.toLocaleString('ja-JP') }} 回 · 当たり {{ s.wins.toLocaleString('ja-JP') }} · ハズレ {{ s.loses.toLocaleString('ja-JP') }} · 天井 {{ s.pity_count.toLocaleString('ja-JP') }}</p>
+                <p class="muted small num">{{ s.total_rolls.toLocaleString('ja-JP') }} 回 · 当たり {{ s.wins.toLocaleString('ja-JP') }} · ハズレ {{ s.loses.toLocaleString('ja-JP') }} · 天井 {{ s.pity_count.toLocaleString('ja-JP') }}<template v-if="s.duplicates > 0"> · 被り {{ s.duplicates.toLocaleString('ja-JP') }}</template></p>
                 <ul v-if="histRolls(s).length" class="rows">
                   <li v-for="r in histRolls(s)" :key="r.roll_number + r.rolled_at" class="roll">
                     <time class="muted small num" :datetime="r.rolled_at">{{ time(r.rolled_at) }}</time>

@@ -111,7 +111,7 @@ export function setFromServer(s: Json, tags: PrizeTag[]): GachaSet {
     draw_mode: draw as GachaSet['draw_mode'], probability_mode: s.probability_mode as GachaSet['probability_mode'],
     status: s.status as GachaSet['status'], source_set_id: (s.source_set_id as number) ?? null,
     pity_enabled: s.pity_count != null, pity_count: (s.pity_count as number) ?? null, created_at: s.created_at as string,
-    prizes, roll_count: (s.roll_count as number) ?? 0, has_rolls: !!s.has_rolls, can_edit: s.can_edit !== false,
+    prizes, roll_count: (s.roll_count as number) ?? 0, duplicate_count: (s.duplicate_count as number) ?? 0, has_rolls: !!s.has_rolls, can_edit: s.can_edit !== false,
     pt_per_roll: (s.pt_per_roll as number) ?? null, bundles: ((s.bundles as Bundle[]) ?? []).map((b) => ({ pt: b.pt, rolls: b.rolls })),
     comp_pt: (s.completion_pt as number) ?? null, haipos_free_rolls: (s.free_roll_count as number) || null, show_rates: !!s.show_rates,
     sort_order: (s.sort_order as number) ?? 0, last_rolled_at: (s.last_rolled_at as string) ?? null,

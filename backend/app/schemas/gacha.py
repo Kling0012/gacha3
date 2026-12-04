@@ -210,6 +210,7 @@ class GachaSetResponse(GachaSetBase):
     prizes: List[GachaPrizeResponse] = []
     total_weight: Optional[int] = None
     roll_count: Optional[int] = None
+    duplicate_count: int = 0  # リスナーごとの被り（当たり − 景品の種類）の合計
     has_rolls: bool = False  # Whether this set has any rolls (for edit permission)
     last_rolled_at: Optional[datetime] = None
     can_edit: bool = True  # Whether this set can be edited

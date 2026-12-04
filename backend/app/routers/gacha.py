@@ -170,6 +170,7 @@ def _build_set_response(gs, prizes_list=None, prizes_copied: int = None) -> Gach
         prizes=prizes,
         total_weight=total_weight,
         roll_count=roll_count,
+        duplicate_count=int(getattr(gs, "_duplicate_count", 0) or 0),
         has_rolls=has_rolls,
         can_edit=not has_rolls,
         prizes_copied=prizes_copied,
@@ -282,9 +283,28 @@ async def list_gacha_sets(
         filters.append(GachaSet.name.ilike(f"%{q.strip()}%"))
 
     roll_stats = roll_store.set_stats()
+    # 被り = リスナーごとの（当たり − 景品の種類）の合計。COUNT(DISTINCT (a, b)) は SQLite で通らないので 2 段で数える
+    dup_lines = roll_store.lines(name="dup_lines", cols=("gacha_set_id", "target_id", "gacha_prize_id"))
+    per_listener = (
+        select(
+            dup_lines.c.gacha_set_id,
+            (roll_store.total(dup_lines) - func.count(func.distinct(dup_lines.c.gacha_prize_id))).label("dup"),
+        )
+        .join(GachaPrize, dup_lines.c.gacha_prize_id == GachaPrize.id)
+        .where(GachaPrize.is_lose == False)  # noqa: E712
+        .group_by(dup_lines.c.gacha_set_id, dup_lines.c.target_id)
+        .subquery()
+    )
+    dup_stats = (
+        select(per_listener.c.gacha_set_id, func.sum(per_listener.c.dup).label("duplicate_count"))
+        .group_by(per_listener.c.gacha_set_id)
+        .subquery()
+    )
     filtered = (
-        select(GachaSet, func.coalesce(roll_stats.c.roll_count, 0).label("roll_count"), roll_stats.c.last_rolled_at)
+        select(GachaSet, func.coalesce(roll_stats.c.roll_count, 0).label("roll_count"), roll_stats.c.last_rolled_at,
+               func.coalesce(dup_stats.c.duplicate_count, 0).label("duplicate_count"))
         .outerjoin(roll_stats, roll_stats.c.gacha_set_id == GachaSet.id)
+        .outerjoin(dup_stats, dup_stats.c.gacha_set_id == GachaSet.id)
         .where(*filters)
     )
     status_counts_rows = (await db.execute(
@@ -313,9 +333,9 @@ async def list_gacha_sets(
     else:
         rows = (await db.execute(filtered)).all()
     sets = [row[0] for row in rows]
-    stats = {row[0].id: (int(row[1] or 0), row[2]) for row in rows}
+    stats = {row[0].id: (int(row[1] or 0), row[2], int(row[3] or 0)) for row in rows}
     for gacha_set in sets:
-        gacha_set._roll_count, gacha_set._last_rolled_at = stats[gacha_set.id]
+        gacha_set._roll_count, gacha_set._last_rolled_at, gacha_set._duplicate_count = stats[gacha_set.id]
 
     items = []
     for gacha_set in sets:
