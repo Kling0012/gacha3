@@ -164,7 +164,8 @@
 .pv-list { display: grid; gap: var(--s2); }
 .pv-list li { display: flex; align-items: center; gap: var(--s2); font-size: var(--text-sm); font-weight: 600; }
 @media (min-width: 1024px) { .design { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; } }
-.plan-wrap { overflow-x: auto; }
+/* 表は枠の中で横スクロールする。読み上げ用の文字（絶対配置）の基準をこの枠にして、枠の外（画面の外）へ出さない */
+.plan-wrap { position: relative; overflow-x: auto; }
 .plan { width: 100%; min-width: 0; border-collapse: collapse; font-size: var(--text-sm); }
 .plan th, .plan td { padding: var(--s3); border-bottom: 1px solid var(--color-border); text-align: left; vertical-align: top; }
 .plan thead th { font-size: var(--text-md); }

@@ -42,6 +42,12 @@ test('モック: 本文に重ねる固定の帯がない（ガチャ実行の操
   assert.doesNotMatch(rule(css('pages.css'), '.dock'), /position: (fixed|sticky)/)
 })
 
+test('モック: プラン比較の表は枠の中で横スクロールし、読み上げ用の文字が画面外へ出ない', () => {
+  const w = rule(css('screens.css'), '.plan-wrap')
+  assert.match(w, /position: relative/)
+  assert.match(w, /overflow-x: auto/)
+})
+
 test('モック: 手元の PC のパスを含めない', () => {
   const bad = files(DIR).filter((f) => /\.(html|css|js)$/.test(f) && /file:\/\/\/|[A-Z]:\\Users\\|AppData/.test(readFileSync(join(DIR, f), 'utf8')))
   assert.deepEqual(bad, [])
