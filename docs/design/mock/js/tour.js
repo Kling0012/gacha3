@@ -79,7 +79,7 @@ const TOURS = {
   history: [
     { sel: '.hist-kind', t: '抽選と pt', b: '全体の数字を確認する画面です。「抽選」ですべての抽選を、「pt」ですべての pt の付与と使用を表示します。' },
     { sel: '[data-fk="pick-hist"]', t: 'イベントを選ぶ', b: 'すべてのイベントの抽選を一覧で表示します。押すと、名前で検索したり最近使ったイベントから選んだりでき、その中だけになります。' },
-    { sel: '.hist-f', t: '絞り込み', b: 'ガチャ・参加者・状態（有効／取り消し）で絞り込めます。' },
+    { sel: 'details.filt[data-f="hist"]', t: '絞り込み', b: 'ガチャ・参加者・状態（有効／取り消し）で絞り込めます。' },
     { sel: '#hlist', t: '抽選の一覧', b: '新しい順に並びます。1 件ずつ取り消しや受け取りリンクのコピーができます。' },
   ],
 };
@@ -90,7 +90,12 @@ const tourOn = () => !!DB.tour.cur && !!S.uid;
 const tStep = () => tourOn() && TOURS[DB.tour.cur.id][DB.tour.cur.i];
 function tourFind(st) {
   const list = Array.isArray(st.sel) ? st.sel : [st.sel];
-  for (const q of list) { const el = q && document.querySelector(q); if (el && el.getClientRects().length) return el; }
+  for (const q of list) {
+    const el = q && document.querySelector(q); if (!el) continue;
+    /* 折りたたんだ絞り込みの中の部品なら、先に開く */
+    const d = el.closest('details.filt'); if (d && !d.open) d.open = true;
+    if (el.getClientRects().length) return el;
+  }
   return null;
 }
 function tourStart(id) {

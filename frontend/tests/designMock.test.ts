@@ -10,6 +10,8 @@ const DIR = fileURLToPath(new URL('../../docs/design/mock/', import.meta.url))
 const html = readFileSync(join(DIR, 'index.html'), 'utf8')
 const refs = [...html.matchAll(/<(?:script|link)\b[^>]*\b(?:src|href)="([^"#:]+)"/g)].map((m) => m[1])
 const files = (d: string): string[] => readdirSync(d).flatMap((n) => { const p = join(d, n); return statSync(p).isDirectory() ? files(p) : [relative(DIR, p).split(sep).join('/')] })
+const css = (f: string) => readFileSync(join(DIR, 'css', f), 'utf8')
+const rule = (src: string, sel: string) => { const i = src.indexOf(`\n${sel} {`); assert.ok(i >= 0, `${sel} がある`); return src.slice(i, src.indexOf('}', i)) }
 
 test('モック: index.html が読む css・js がすべてある', () => {
   assert.ok(refs.length > 0)
@@ -33,6 +35,11 @@ test('モック: css・js が見る画像がすべてある', () => {
   const imgs = new Set(refs.flatMap((r) => [...readFileSync(join(DIR, r), 'utf8').matchAll(/assets\/[\w./-]+/g)].map((m) => m[0])))
   assert.ok(imgs.size > 0)
   assert.deepEqual([...imgs].filter((r) => !existsSync(join(DIR, r))), [])
+})
+
+test('モック: 本文に重ねる固定の帯がない（ガチャ実行の操作帯・デモツール）', () => {
+  assert.doesNotMatch(rule(css('screens.css'), '.actionbar'), /position: (fixed|sticky)/)
+  assert.doesNotMatch(rule(css('pages.css'), '.dock'), /position: (fixed|sticky)/)
 })
 
 test('モック: 手元の PC のパスを含めない', () => {

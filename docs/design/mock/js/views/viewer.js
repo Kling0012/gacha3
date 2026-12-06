@@ -29,7 +29,7 @@ function viewWatch() {
       <ul class="rows">${ds.slice(1, 12).map((d) => { const x = head(d); const top = drawRowsOf(x.g, d).find((e) => !e.z.lose); return `<li><span class="row-main"><span class="row-title od-truncate">${esc(x.m ? x.m.name : '')} さん</span><span class="row-sub num">${esc(x.g.name)} · ${d.n}連 · ${hm(d.at)}</span></span>${top ? `${rarZ(top.z)}<span class="small od-truncate" style="max-width: 9em">${esc(top.z.name)}</span>` : '<span class="small muted">当たりなし</span>'}</li>`; }).join('')}</ul></section>`;
   }
   return `<div class="rcv">${bar}<main id="main" tabindex="-1" class="rcv-main watch-main">
-    <header class="card rcv-head"><p class="small muted od-truncate">${esc(p.name)} · ${esc(p.streamer)}</p><div class="od-row"><h1 tabindex="-1" class="od-fill">ガチャの結果</h1><span class="tag hot"><span class="dot"></span>配信中</span></div><p class="hint">新しく実行すると、自動で最上部に表示されます。</p></header>
+    <header class="card rcv-head"><p class="small muted od-truncate">${esc(p.name)} · ${esc(p.streamer)}</p><div class="od-row"><h1 tabindex="-1" class="od-fill">ガチャの結果</h1><span class="tag hot"><span class="dot"></span>配信中</span></div></header>
     ${main}</main></div>`;
 }
 function viewReceiveAll() {
@@ -40,12 +40,12 @@ function viewReceiveAll() {
   const all = per.flatMap((x) => x.groups.flatMap((y) => y.list));
   const files = all.filter((e) => e.z.fileId);
   const pvLock = rcvLock(p0);
-  const saveLbl = pvLock ? `${icon('download', 'sm')}一括保存` : S.savingAll === 'busy' ? '保存しています…' : S.savingAll === 'done' ? `${icon('check', 'sm')}保存しました` : `${icon('download', 'sm')}一括保存`;
+  const saveLbl = pvLock ? 'プレビューでは保存できません' : S.savingAll === 'busy' ? '保存しています…' : S.savingAll === 'done' ? `${icon('check', 'sm')}保存しました` : `${icon('download', 'sm')}一括保存`;
   return `<div class="rcv" style="${themeStyle(p0.theme)}">${bar}<main id="main" tabindex="-1" class="rcv-main rcv-2">
     <div class="rcv-side${hasAd(p0) ? ' has-ad' : ''}"><header class="card rcv-head"><p class="small muted">すべてのイベント</p><h1 tabindex="-1">${esc(m0.name)} さんの景品</h1>
       <div class="rcv-sum"><div class="od-stat"><span class="small muted">イベント</span><strong class="num">${per.length} 件</strong></div><div class="od-stat"><span class="small muted">景品</span><strong class="num">${all.length} 件</strong></div></div>
-      <p class="hint">このリンクに期限はありません。新しいイベントで当たると、ここにも増えます。</p></header>
-    ${files.length ? `<div class="rcv-act show-lg"><div class="card card-b rcv-save"><button type="button" class="btn primary big block" data-act="save-all" data-fk="save-all-s" ${pvLock ? 'disabled' : S.savingAll === 'busy' ? 'disabled aria-busy="true"' : ''}>${saveLbl}</button><span class="xs muted num">${pvLock ? 'プレビューのため保存できません · ' : ''}ファイル ${files.length} 件</span></div></div>` : ''}${adSlot(p0, 'rect')}</div>
+      </header>
+    ${files.length ? `<div class="rcv-act show-lg"><div class="card card-b rcv-save"><button type="button" class="btn primary big block" data-act="save-all" data-fk="save-all-s" ${pvLock ? 'disabled' : S.savingAll === 'busy' ? 'disabled aria-busy="true"' : ''}>${saveLbl}</button><span class="xs muted num">ファイル ${files.length} 件</span></div></div>` : ''}${adSlot(p0, 'rect')}</div>
     <div class="rcv-content">
     ${per.length ? per.map((x) => useTags(x.pp, () => `<section class="card" aria-labelledby="ra-${x.pp.id}"><div class="card-h"><h2 id="ra-${x.pp.id}" class="od-truncate">${esc(x.pp.name)}</h2><span class="small muted od-nowrap">${esc(x.pp.streamer)}</span></div>
       <ul class="rows">${x.groups.map((y) => y.list.map((e) => { const f = e.z.fileId && fileOf(x.pp, e.z.fileId); return `<li>${rarZ(e.z)}<span class="kind" aria-hidden="true">${icon(e.z.text ? (isUrl(e.z.body) ? 'link' : 'copy') : e.z.ship ? 'gift' : kindIcon(f ? f.kind : 'file'), 'sm')}</span><span class="row-main"><span class="row-title od-truncate">${esc(e.z.name)}</span><span class="row-sub num">${esc(y.g.name)}${e.n > 1 ? ` · ${e.n} 回当たり` : ''}</span></span></li>`; }).join('')).join('')}</ul></section>`)).join('')
@@ -53,7 +53,7 @@ function viewReceiveAll() {
     ${adSlot(p0, 'banner')}
     </div>
   </main>
-  ${files.length ? `<div class="rcv-bar hide-lg"><div class="rcv-bar-in"><button type="button" class="btn primary big block" data-act="save-all" data-fk="save-all" ${pvLock ? 'disabled' : S.savingAll === 'busy' ? 'disabled aria-busy="true"' : ''}>${saveLbl}</button><span class="xs muted num">${pvLock ? 'プレビューのため保存できません · ' : ''}ファイル ${files.length} 件</span></div></div>` : ''}</div>`;
+  ${files.length ? `<div class="rcv-bar hide-lg"><div class="rcv-bar-in"><button type="button" class="btn primary big block" data-act="save-all" data-fk="save-all" ${pvLock ? 'disabled' : S.savingAll === 'busy' ? 'disabled aria-busy="true"' : ''}>${saveLbl}</button><span class="xs muted num">ファイル ${files.length} 件</span></div></div>` : ''}</div>`;
 }
 function viewShort() {
   return `<div class="pub"><main id="main" tabindex="-1" class="auth"><div class="card"><div class="card-b od-stack" style="--od-gap: var(--s4); justify-items: center; text-align: center" role="status">
@@ -84,7 +84,7 @@ function meNavHTML(ss, sfx = '') {
   return `<ul class="rows me-nav">${row('all', `<span class="me-av sm me-av-all" aria-hidden="true">${icon('users', 'sm')}</span>`, 'すべての配信者', q ? `検索に合う配信者 ${num(base.length)} 人` : `配信者 ${num(base.length)} 人`)}${list.map((st) => row(st.id, `<span class="me-av sm" aria-hidden="true">${esc([...st.name][0] || '?')}</span>`, esc(st.name), `イベント ${st.evs.length} · 景品 ${st.kinds} 種類`)).join('')}${list.length ? '' : `<li class="me-nav-none small muted">${sq ? `「${esc(sq)}」に合う配信者はいません` : '検索に合う配信者はいません'}</li>`}</ul>`;
 }
 function mePickerHTML(ss, sfx) {
-  const tools = `<div class="me-nav-tools"><label for="me-stq${sfx}" class="sr-only">配信者を名前で絞り込む</label><input id="me-stq${sfx}" type="search" autocomplete="off" placeholder="配信者の名前で絞り込む" value="${esc(S.meStQ || '')}" data-in="me-stq">
+  const tools = `<div class="me-nav-tools"><label for="me-stq${sfx}" class="sr-only">配信者を名前で絞り込む</label><input id="me-stq${sfx}" class="inp" type="search" autocomplete="off" placeholder="配信者の名前で絞り込む" value="${esc(S.meStQ || '')}" data-in="me-stq">
     <div class="me-sort" role="group" aria-label="並び順">${[['recent', '最近当たった順'], ['name', '名前順']].map(([k, l]) => `<button type="button" class="chip" data-act="me-sort" data-k="${k}" data-fk="ms-${k}${sfx}" aria-pressed="${(S.meSort || 'recent') === k}">${l}</button>`).join('')}</div></div>`;
   return `${tools}<div class="me-nav-box${sfx ? ' me-nav-box-m' : ''}" data-me-nav="${sfx}">${meNavHTML(ss, sfx)}</div>`;
 }
@@ -127,7 +127,7 @@ function viewMe() {
     <div class="me2-grid">
       <aside class="me2-side">
         <section class="card" aria-labelledby="ma-h"><div class="card-h"><h2 id="ma-h">受け取りリンクを登録する</h2></div><div class="card-b stack-md">
-          ${field({ id: 'me-url', label: '受け取りリンク', attrs: 'type="url" inputmode="url" placeholder="https://…/s/…" autocomplete="off" data-enter="me-add"', value: S.meFill || '', hint: '配信者から届いた受け取りページのアドレスです', after: `<button type="button" class="btn primary" data-act="me-add" data-fk="me-add">${icon('plus', 'sm')}追加</button>` })}
+          ${field({ id: 'me-url', label: '受け取りリンク', attrs: 'type="url" inputmode="url" placeholder="https://…/s/…" autocomplete="off" data-enter="me-add"', value: S.meFill || '', after: `<button type="button" class="btn primary" data-act="me-add" data-fk="me-add">${icon('plus', 'sm')}追加</button>` })}
         </div></section>
         <section class="card me-side-card" aria-labelledby="mst-h"><div class="card-h"><h2 id="mst-h">配信者</h2><span class="small muted num">${num(ss.length)} 人</span></div>
           ${ss.length ? mePickerHTML(ss, '') : '<p class="small muted card-b">まだいません</p>'}</section>

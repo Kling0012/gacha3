@@ -31,12 +31,11 @@ function openMore() {
 more.addEventListener('click', (e) => { if (e.target === more) more.close(); });
 more.addEventListener('close', () => { const t = document.querySelector('[data-fk="tab-more"]'); const a = document.activeElement; if (t && (!a || a === document.body)) t.focus(); });
 
-/* ===== デモツール（受信箱・データの戻し） ===== */
+/* ===== デモツール（受信箱・データの戻し）。本文に重ねず、ページの一番下に置く ===== */
 const dock = $('#dock'); const mbox = $('#mbox');
 function renderDock() {
   const n = DB.mails.filter((m) => !m.read).length;
-  dock.innerHTML = `<button type="button" class="btn dock-b" data-act="mbox" data-fk="dock-mail">${icon('mail', 'sm')}受信箱<span class="sr-only">（ダミー）</span>${n ? `<span class="badge num"><span class="sr-only">未読 </span>${n}<span class="sr-only"> 件</span></span>` : ''}</button><button type="button" class="btn dock-b" data-act="sample-menu" data-fk="dock-menu">${icon('sliders', 'sm')}<span class="hide-sm">デモデータ</span><span class="sr-only">の操作</span></button>`;
-  /* 位置は CSS（--dock-b）で、下のタブ・受け取りバーの上に置く */
+  dock.innerHTML = `<span class="small muted">デモツール</span><button type="button" class="btn" data-act="mbox" data-fk="dock-mail">${icon('mail', 'sm')}受信箱<span class="sr-only">（ダミー）</span>${n ? `<span class="badge num"><span class="sr-only">未読 </span>${n}<span class="sr-only"> 件</span></span>` : ''}</button><button type="button" class="btn" data-act="sample-menu" data-fk="dock-menu" aria-label="デモデータの操作">${icon('sliders', 'sm')}<span class="hide-sm" aria-hidden="true">デモデータ</span></button>`;
 }
 function mailBody(m) {
   return `<div class="mail-b"><p class="small muted">差出人 ガチャボックス &lt;no-reply@gacha-dev.klinglab.app&gt;</p><p class="mail-t">${esc(m.body)}</p>
@@ -57,7 +56,8 @@ function openMbox() {
   const f = (un && mbox.querySelector(`[data-fk="ml-${un.id}"]`)) || mbox.querySelector('.row-link') || mbox.querySelector('button'); if (f) f.focus();
 }
 mbox.addEventListener('click', (e) => { if (e.target === mbox) mbox.close(); });
-mbox.addEventListener('close', () => { const el = document.querySelector('[data-fk="dock-mail"]'); const a = document.activeElement; if (el && (!a || a === document.body)) el.focus(); });
+/* 受信箱を開いたときにデモツールを描き直すので、元のボタンは消えている。閉じたあとは必ずボタンへ戻す */
+mbox.addEventListener('close', () => { const el = document.querySelector('[data-fk="dock-mail"]'); const a = document.activeElement; if (el && (!a || a === document.body || mbox.contains(a))) el.focus(); });
 function fake(el, label, ms, fn) {
   const b = el && el.tagName === 'BUTTON' ? el : null;
   if (b) { b.disabled = true; b.setAttribute('aria-busy', 'true'); b.dataset.lbl = b.innerHTML; b.innerHTML = `<span class="spin sm" aria-hidden="true"></span>${esc(label)}`; }
