@@ -66,6 +66,9 @@ watch(() => props.sid, async () => {
   } catch (e) { loadErr.value = e }
 }, { immediate: true })
 api.getProject(props.pid).then((p) => { evName.value = p.name }).catch(() => {})
+// 「新しく取った景品だけ送る」（#385）は Bot をつないだ配信者にだけ出す
+const discordOn = ref(false)
+api.discordState().then((s) => { discordOn.value = s.enabled && !!s.guilds?.length }).catch(() => {})
 
 const sortedTags = computed(() => byRank(tags.value))
 const tagMap = computed(() => new Map(tags.value.map((t) => [t.id, t])))
@@ -634,6 +637,13 @@ async function del() {
               <summary>排出率の公開<span class="val">{{ g.show_rates ? '表示' : '非表示' }}</span></summary>
               <div class="body">
                 <label class="check"><input type="checkbox" :checked="g.show_rates" @change="patch({ show_rates: ($event.target as HTMLInputElement).checked })" /><span class="grow">受け取りページに排出率を表示</span></label>
+              </div>
+            </details>
+
+            <details v-if="discordOn" class="fold">
+              <summary>Discord に送る景品<span class="val">{{ g.discord_new_only ? '新しい景品だけ' : 'すべて' }}</span></summary>
+              <div class="body">
+                <label class="check"><input type="checkbox" role="switch" :checked="g.discord_new_only" @change="patch({ discord_new_only: ($event.target as HTMLInputElement).checked })" /><span class="grow">新しく取った景品だけ送る</span></label>
               </div>
             </details>
 

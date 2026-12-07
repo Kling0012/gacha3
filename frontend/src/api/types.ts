@@ -85,6 +85,7 @@ export interface GachaSet {
   pt_per_roll: number | null; bundles: Bundle[]; comp_pt: number | null; haipos_free_rolls: number | null; pity_rules: ServerPityRule[]
   show_rates: boolean // 受け取りページに排出率を出す（#109）
   pickup_rate: number // ピックアップの倍率（百分率、150・200・300・500、#381）
+  discord_new_only: boolean // Discord の個人チャンネルには新しく取った景品だけ送る（#385）
   sort_order: number; last_rolled_at: Iso | null // 配信者が決めた並び（#356）と最後に回した時
 }
 /** 取り込める既存のガチャ（#356）。単体のガチャは move（記録ごと移す）、ほかのイベントのガチャは copy */
@@ -92,7 +93,7 @@ export interface ImportSource {
   gacha_set_id: number; name: string; status: GachaSet['status']; mode: 'move' | 'copy'; project_id: number; project_name: string | null
   last_rolled_at: Iso | null; roll_count: number; tag_names: string[]; new_tag_names: string[]
 }
-export type GachaSetPatch = Partial<Pick<GachaSet, 'name' | 'description' | 'draw_mode' | 'probability_mode' | 'pity_enabled' | 'pity_count' | 'pt_per_roll' | 'bundles' | 'comp_pt' | 'haipos_free_rolls' | 'pity_rules' | 'show_rates' | 'pickup_rate'>>
+export type GachaSetPatch = Partial<Pick<GachaSet, 'name' | 'description' | 'draw_mode' | 'probability_mode' | 'pity_enabled' | 'pity_count' | 'pt_per_roll' | 'bundles' | 'comp_pt' | 'haipos_free_rolls' | 'pity_rules' | 'show_rates' | 'pickup_rate' | 'discord_new_only'>>
 export type PrizeCreate = { name?: string; weight: number; is_lose?: boolean; lose_message?: string | null; file_id?: number | null; tag_id?: number | null
   /** ファイル無しの仮置きのまま作る（名前だけのテキストを作らない）。受け取りページでは名前と「準備中」 */ placeholder?: boolean }
 export type PrizePatch = Partial<PrizeCreate> & { is_pickup?: boolean; comp_eligible?: boolean }

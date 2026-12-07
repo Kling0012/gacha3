@@ -115,14 +115,14 @@ export function setFromServer(s: Json, tags: PrizeTag[]): GachaSet {
     pity_enabled: s.pity_count != null, pity_count: (s.pity_count as number) ?? null, created_at: s.created_at as string,
     prizes, roll_count: (s.roll_count as number) ?? 0, duplicate_count: (s.duplicate_count as number) ?? 0, has_rolls: !!s.has_rolls, can_edit: s.can_edit !== false,
     pt_per_roll: (s.pt_per_roll as number) ?? null, bundles: ((s.bundles as Bundle[]) ?? []).map((b) => ({ pt: b.pt, rolls: b.rolls })),
-    comp_pt: (s.completion_pt as number) ?? null, haipos_free_rolls: (s.free_roll_count as number) || null, show_rates: !!s.show_rates, pickup_rate: (s.pickup_rate as number) ?? 200,
+    comp_pt: (s.completion_pt as number) ?? null, haipos_free_rolls: (s.free_roll_count as number) || null, show_rates: !!s.show_rates, pickup_rate: (s.pickup_rate as number) ?? 200, discord_new_only: !!s.discord_new_only,
     sort_order: (s.sort_order as number) ?? 0, last_rolled_at: (s.last_rolled_at as string) ?? null,
     pity_rules: ((s.pity_rules as BackRule[]) ?? []).map((r) => ruleFromServer(r, tags)),
   }
 }
 async function setToServer(pid: number, b: GachaSetPatch, current?: Pick<GachaSet, 'id' | 'pity_count' | 'pity_rules'>): Promise<Json> {
   const out: Json = {}
-  for (const k of ['name', 'description', 'draw_mode', 'probability_mode', 'pt_per_roll', 'bundles', 'show_rates', 'pickup_rate'] as const) if (k in b) out[k] = b[k]
+  for (const k of ['name', 'description', 'draw_mode', 'probability_mode', 'pt_per_roll', 'bundles', 'show_rates', 'pickup_rate', 'discord_new_only'] as const) if (k in b) out[k] = b[k]
   if ('comp_pt' in b) out.completion_pt = b.comp_pt
   if ('haipos_free_rolls' in b) out.free_roll_count = b.haipos_free_rolls
   if ('bundles' in b) out.bundles = b.bundles && b.bundles.length ? b.bundles : null

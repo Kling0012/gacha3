@@ -53,6 +53,9 @@ before(async () => {
 
 const prize = (id: number, name: string, tag_id: number | null, is_lose = false) => ({ id, gacha_set_id: 1, name, description: null, weight: 10 * id, is_lose, lose_message: is_lose ? '残念' : null, file_id: null, tag_id, created_at: '', calculated_probability: 50 })
 
+// 連携した Discord のサーバー。空なら Bot を使わない配信者
+let guilds: unknown[] = []
+
 /** SetEdit を開き、景品の行と「排出率をまとめて変更」を開いた状態にする */
 async function open(can_edit: boolean, extra: Record<string, unknown> = {}, stubs: Record<string, unknown> = {}) {
   const saved: unknown[] = []
@@ -69,6 +72,8 @@ async function open(can_edit: boolean, extra: Record<string, unknown> = {}, stub
     listFiles: async () => ({ items: [], total: 0, page: 1, page_size: 200, pages: 1 }),
     updatePrize: async (...a: unknown[]) => { saved.push(a.slice(2)) },
     listPrizeOverrides: async () => [],
+    updateSet: async (_p: number, _s: number, body: object) => { saved.push(body); return { ...structuredClone(set), ...body } },
+    discordState: async () => ({ enabled: true, guild: null, invite_url: null, can_create: false, guilds: guilds }),
     ...stubs,
   })
   const router = m.createRouter({ history: m.createMemoryHistory(), routes: [{ path: '/:x(.*)*', component: { render: () => null } }] })
@@ -193,5 +198,29 @@ test('景品の削除を元に戻すと、メンバーごとのファイルも�
   m.toasts.find((t: any) => t.action?.label === '元に戻す').action.run()
   await tick()
   assert.deepEqual(set, [[1, 1, 99, 70, 40]])
+  v.app.unmount()
+})
+
+const newOnly = (v: Awaited<ReturnType<typeof open>>) => v.find((n) => n.tag === 'label' && textOf(n).trim() === '新しく取った景品だけ送る').flatMap(all).filter((n) => n.tag === 'input')
+
+test('Discord を連携していなければ「新しく取った景品だけ送る」を出さない', async () => {
+  guilds = []
+  const v = await open(true)
+  assert.equal(newOnly(v).length, 0)
+  assert.ok(!v.text().includes('Discord'))
+  v.app.unmount()
+})
+
+test('Discord を連携していれば抽選済みでも切り替えて保存できる', async () => {
+  guilds = [{ id: '9', name: 'サーバー' }]
+  const v = await open(false, { discord_new_only: false })
+  const [box] = newOnly(v)
+  assert.ok(box, '切り替え')
+  assert.match(v.text(), /Discord に送る景品すべて/)
+  box.props.onChange({ target: { checked: true } })
+  await tick()
+  assert.deepEqual(v.saved.at(-1), { discord_new_only: true })
+  assert.match(v.text(), /Discord に送る景品新しい景品だけ/)
+  guilds = []
   v.app.unmount()
 })
