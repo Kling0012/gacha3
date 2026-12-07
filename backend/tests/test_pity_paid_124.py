@@ -1,4 +1,5 @@
-"""#124 の 5・6: 天井の累計は「有料の 1 回」の数。確定枠で置き換えた有料の行も数え、コンプ・天井のおまけ・配ポスは数えない。"""
+"""#124 の 1・5・6: 天井の累計は「有料の 1 回」の数。確定枠で置き換えた有料の行も数え、コンプ・天井のおまけ・配ポスは数えない。
+残り全部確定の「持っている物」はそのガチャで絞る。"""
 from datetime import datetime, timezone
 
 import pytest
@@ -137,3 +138,20 @@ async def test_swap_mark_survives_edit_and_export(client, db_session, test_user_
     assert sum(i.count for i in items if i.is_swap) == 1
     assert await roll_store.count_paid(db_session, new_sid, items[0].target_id) == 4
 
+
+async def test_pity_all_owned_is_per_gacha(client, db_session, test_user_token, test_project, test_target):
+    """#124-1: 同じファイルを別のガチャで当てていても、このガチャの残り全部確定ではそのファイルの景品を渡す。"""
+    h = H(test_user_token)
+    pid = test_project.id
+    _, other, oids = await _gacha(client, h, pid, [("X", 1)], name="別")
+    await _activate(client, h, other)
+    r = await client.post(f"{other}/roll", json={"target_id": test_target.id, "count": 1}, headers=h)
+    assert r.status_code == 200, r.text
+
+    _, base, ids = await _gacha(client, h, pid, [("A", 1), ("X2", 0, oids["fX"])], name="本")
+    await _activate(client, h, base, pity_enabled=True, pity_count=2)
+    r = await client.post(f"{base}/roll?detail=rolls", json={"target_id": test_target.id, "count": 2}, headers=h)
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["is_pity"] is True
+    assert [x["prize_id"] for x in body["results"] if x["is_pity"]] == [ids["X2"]]
