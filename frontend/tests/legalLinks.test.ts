@@ -29,6 +29,13 @@ test('表記の画面は PubShell の doc-grid（規約と同じ系統）。404 
   assert.match(t, /<LoadError v-else-if="loadErr"/)
 })
 
+test('表記を出せない時（読み込み中と 404）も見出しの h1 を出す（axe の page-has-heading-one）', () => {
+  const t = tpl('views/Legal.vue')
+  const rest = t.slice(t.indexOf('<template v-else>'))
+  assert.ok(t.includes('<template v-else>'), '表記の無い時の枝がある')
+  assert.match(rest, /<h1>特定商取引法に基づく表記<\/h1>[\s\S]*<LoadError v-else-if="loadErr"/)
+})
+
 test('API の口: 404 の時は ApiError、features に tokushoho を持つ', () => {
   const s = read('api/legal.ts')
   assert.match(s, /\/api\/legal\/tokushoho/)
