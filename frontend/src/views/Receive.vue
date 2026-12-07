@@ -9,7 +9,9 @@ import { themeStyle } from '../domain/theme.ts'
 import Icon from '../components/Icon.vue'
 import Rarity from '../components/Rarity.vue'
 import { api, ApiError, type DLHistorySet, type DLPage, type DLTagColor, type DownloadInfo } from '../api/index.ts'
-import { fmtSize, groupItems, isUrl, kindIcon, saveBlob, type RecvGroup, type RecvRow } from '../domain/receive.ts'
+import { fmtSize, groupItems, isUrl, kindIcon, mediaOf, saveBlob, type RecvGroup, type RecvRow } from '../domain/receive.ts'
+import MediaPlayer from '../components/MediaPlayer.vue'
+import { deviceRecord, listDeviceLinks, markDeviceLinkInvalid, rememberDeviceLink } from '../domain/deviceLinks.ts'
 import RcvBox from '../components/RcvBox.vue'
 import { copyText, toast } from '../toast.ts'
 import { middleName } from '../domain/middle.ts'
@@ -31,12 +33,27 @@ const added = ref(false)
 const q = ref('')
 const hist = ref<DLHistorySet[] | null>(null)
 const histTab = ref<'all' | 'win' | 'lose' | 'pity'>('all')
+// 再生の部品は押した行にだけ出す（#386）。別の行を押すと前の部品は閉じる
+const playing = ref<string | null>(null)
+const media = (r: RecvRow) => (r.text == null && !r.pending ? mediaOf(r.kind, r.mime) : null)
+
+// この端末の所持一覧（#388）。記録に失敗しても受け取りは止めない
+const deviceCount = ref(0)
+async function keep(work: Promise<void>) {
+  try {
+    await work
+    deviceCount.value = (await listDeviceLinks()).length
+  } catch (e) {
+    console.warn('端末の所持一覧を更新できませんでした', e)
+  }
+}
 
 watch(() => props.token, async (t) => {
   loading.value = true
   error.value = ''
   errStatus.value = null
   info.value = page.value = hist.value = null
+  playing.value = null
   try {
     // info を先に反映する（プランが分かった時点で読み込み中の広告の枠を決める、#309）
     const pp = api.dlPage(t)
@@ -44,9 +61,12 @@ watch(() => props.token, async (t) => {
     info.value = await api.downloadInfo(t)
     page.value = await pp
     colors.value = api.tagColors(t)
+    const i = info.value, d = page.value!
+    void keep(i.is_archived || d.is_archived ? markDeviceLinkInvalid(t, true) : rememberDeviceLink(deviceRecord(t, i, d, new Date().toISOString())))
   } catch (e) {
     error.value = e instanceof ApiError ? e.message : '読み込めませんでした'
     errStatus.value = e instanceof ApiError ? e.status : null
+    if (errStatus.value === 404) void keep(markDeviceLinkInvalid(t, true))
   } finally {
     loading.value = false
   }
@@ -187,7 +207,7 @@ const hint = useAdsHint(() => `/dl/${props.token}`, () => !!info.value && !archi
             <button class="btn primary big block" type="button" @click="saveAll(() => api.downloadZip(token), page.total_files)"><Icon name="download" size="sm" />一括保存</button>
             <span class="xs muted num">ファイル {{ page.total_files.toLocaleString('ja-JP') }} 件<template v-if="page.total_size"> · {{ fmtSize(page.total_size) }}</template></span>
           </div>
-          <RcvBox sfx="-s" :added="added" @add="addMine" />
+          <RcvBox sfx="-s" :added="added" :device="deviceCount" @add="addMine" />
         </div>
         <AdSlot name="rect" variant="rect" :off="adsOff" />
       </div>
@@ -218,7 +238,7 @@ const hint = useAdsHint(() => `/dl/${props.token}`, () => !!info.value && !archi
             <details v-for="t in tagRows(g)" :key="t.name ?? '_none'" class="rcv-grp" open>
               <summary><Icon name="chevron" class="chev" /><Rarity v-if="t.name" box :name="t.name" :color="colors[t.name] ?? null" /><span v-else class="rar rar-none">等級なし</span><span class="od-fill" /><span class="small muted num">{{ t.rows.length.toLocaleString('ja-JP') }} 件</span></summary>
               <ul class="rows">
-                <li v-for="r in t.rows" :key="r.key">
+                <li v-for="r in t.rows" :key="r.key" :class="{ playing: playing === r.key }">
                   <Rarity v-if="t.name" box class="row-rar" :name="t.name" :color="colors[t.name] ?? null" />
                   <span class="kind" aria-hidden="true"><Icon :name="r.pending ? 'gift' : r.text == null ? kindIcon(r.mime) : isUrl(r.text) ? 'link' : 'text'" size="sm" /></span>
                   <span class="row-main">
@@ -229,8 +249,10 @@ const hint = useAdsHint(() => `/dl/${props.token}`, () => !!info.value && !archi
                   <span v-if="r.pending" class="tag">準備中</span>
                   <a v-if="r.text != null && isUrl(r.text)" class="btn sm" :href="r.text" target="_blank" rel="noopener" :aria-label="`${r.name} を開く`"><Icon name="external" size="sm" /><span class="lbl">開く</span></a>
                   <button v-else-if="r.text != null" class="btn icon quiet" type="button" :aria-label="`${r.name} をコピー`" @click="copy(r)"><span :key="st[r.key] ?? 'idle'" class="morph"><Icon :name="st[r.key] === 'done' ? 'check' : 'copy'" /></span></button>
+                  <button v-if="media(r)" class="btn sm play" type="button" :aria-label="playing === r.key ? `${r.name} を閉じる` : `${r.name} を再生`" :aria-expanded="playing === r.key" @click="playing = playing === r.key ? null : r.key"><Icon :name="playing === r.key ? 'x' : 'play'" size="sm" /><span class="lbl">{{ playing === r.key ? '閉じる' : '再生' }}</span></button>
                   <button v-if="r.text == null && !r.pending && isRing(r)" class="btn icon quiet" type="button" :aria-label="`${r.name} を試着`" @click="tryOn(r)"><Icon name="user" /></button>
                   <button v-if="r.text == null && !r.pending" class="btn icon quiet" type="button" :aria-label="`${r.name} を保存`" :aria-busy="st[r.key] === 'busy'" @click="save(r.key, () => api.downloadFile(token, r.id))"><span :key="st[r.key] ?? 'idle'" class="morph"><Icon :name="st[r.key] === 'done' ? 'check' : 'download'" /></span></button>
+                  <MediaPlayer v-if="playing === r.key" :kind="media(r)!" :mime="r.mime" :label="r.name" :src="api.mediaUrl(token, r.id)" @save="save(r.key, () => api.downloadFile(token, r.id))" />
                 </li>
               </ul>
             </details>
@@ -241,14 +263,14 @@ const hint = useAdsHint(() => `/dl/${props.token}`, () => !!info.value && !archi
                   <li v-for="t in rateOf(g.set_id)!.tags" :key="'t' + t.name" class="od-row"><Rarity box :name="t.name" :color="t.color" /><span class="od-fill" /><span class="num small">{{ pct(t.percent) }}</span></li>
                 </ul>
                 <ul class="rows rates-rows">
-                  <li v-for="p in rateOf(g.set_id)!.prizes" :key="'p' + p.name"><span class="row-main"><span class="row-title">{{ p.name }}</span><span v-if="p.tag_name" class="row-sub">{{ p.tag_name }}</span></span><span class="num small">{{ pct(p.percent) }}</span></li>
+                  <li v-for="p in rateOf(g.set_id)!.prizes" :key="'p' + p.name"><span class="row-main"><span class="row-title">{{ p.name }}</span><span v-if="p.tag_name" class="row-sub">{{ p.tag_name }}</span></span><span v-if="p.is_pickup" class="gtag">ピックアップ</span><span class="num small">{{ pct(p.percent) }}</span></li>
                 </ul>
               </div>
             </details>
           </section>
         </template>
 
-        <div class="hide-lg rcv-box-n"><RcvBox sfx="" :added="added" @add="addMine" /></div>
+        <div class="hide-lg rcv-box-n"><RcvBox sfx="" :added="added" :device="deviceCount" @add="addMine" /></div>
 
         <details v-if="total" class="card rcv-fold hist" @toggle="openHist">
           <summary><Icon name="chevron" class="chev" /><span class="od-fill">抽選した記録</span><span class="small muted num">{{ histTotal != null ? `${histTotal.toLocaleString('ja-JP')} 回` : '' }}</span></summary>
@@ -310,6 +332,8 @@ const hint = useAdsHint(() => `/dl/${props.token}`, () => !!info.value && !archi
 .grp h2 { flex: 1 1 0; min-width: 0; font-size: var(--text-md); scroll-margin-top: var(--space-4); }
 .grp h2:focus { outline: none; }
 .gsave { flex: none; }
+.rows li.playing { flex-wrap: wrap; }
+.play { flex: none; min-height: 44px; }
 .txt { overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .rates-rows li { min-height: 44px; }
 .hset { display: grid; gap: var(--space-2); }
@@ -323,8 +347,9 @@ const hint = useAdsHint(() => `/dl/${props.token}`, () => !!info.value && !archi
 @media (max-width: 767px) and (orientation: portrait) {
   .rows li { gap: var(--space-2); }
   .rcv-content a.btn, .rcv-content .btn { min-width: 48px; }
-  .toc-a { min-height: 40px; }
   .aux-count { display: none; }
+  .rcv-content .btn.play { padding: 0; }
+  .play .lbl { display: none; }
 }
 @media (max-width: 379px) and (orientation: portrait) {
   .rcv-grp .rows .kind { display: none; }

@@ -10,6 +10,16 @@
     { "name": "固定の合計が 100 未満は割り戻す", "mode": "fixed", "tags": { "1": 20, "2": 30 }, "prizes": [{ "id": 1, "tag": 1, "weight": 1 }, { "id": 2, "tag": 2, "weight": 1 }, { "id": 3, "tag": 2, "weight": 1 }],
       "expected": { "1": 0.4, "2": 0.3, "3": 0.3 } },
     { "name": "固定で確率の無いレアリティ・レアリティの無い景品は出ない", "mode": "fixed", "tags": { "1": 10, "2": null }, "prizes": [{ "id": 1, "tag": 1, "weight": 1 }, { "id": 2, "tag": 2, "weight": 1 }, { "id": 3, "tag": null, "weight": 1 }],
-      "expected": { "1": 1, "2": 0, "3": 0 } }
+      "expected": { "1": 1, "2": 0, "3": 0 } },
+    { "name": "重みのピックアップは同じ等級の中で配り直す", "mode": "weight", "pickup_rate": 200, "tags": {}, "prizes": [{ "id": 1, "tag": 1, "weight": 10, "pickup": true }, { "id": 2, "tag": 1, "weight": 10 }, { "id": 3, "tag": 2, "weight": 80 }],
+      "expected": { "1": 0.13333333333333333, "2": 0.06666666666666667, "3": 0.8 } },
+    { "name": "等級の無い景品は 1 つの組", "mode": "weight", "pickup_rate": 300, "tags": {}, "prizes": [{ "id": 1, "tag": null, "weight": 30, "pickup": true }, { "id": 2, "tag": null, "weight": 30 }, { "id": 3, "tag": 1, "weight": 40 }],
+      "expected": { "1": 0.45, "2": 0.15, "3": 0.4 } },
+    { "name": "組の全部がピックアップなら変わらない", "mode": "weight", "pickup_rate": 500, "tags": {}, "prizes": [{ "id": 1, "tag": 1, "weight": 70, "pickup": true }, { "id": 2, "tag": 1, "weight": 30, "pickup": true }],
+      "expected": { "1": 0.7, "2": 0.3 } },
+    { "name": "固定のピックアップは等級の確率を倍率で分ける", "mode": "fixed", "pickup_rate": 500, "tags": { "1": 10, "2": 90 }, "prizes": [{ "id": 1, "tag": 1, "weight": 1, "pickup": true }, { "id": 2, "tag": 1, "weight": 1 }, { "id": 3, "tag": 2, "weight": 1 }],
+      "expected": { "1": 0.08333333333333333, "2": 0.016666666666666666, "3": 0.9 } },
+    { "name": "ハズレは等級の無い景品と別の組で、ピックアップに取られない", "mode": "weight", "pickup_rate": 200, "tags": {}, "prizes": [{ "id": 1, "tag": null, "weight": 10, "pickup": true }, { "id": 2, "tag": null, "weight": 10 }, { "id": 3, "tag": null, "weight": 80, "lose": true }],
+      "expected": { "1": 0.13333333333333333, "2": 0.06666666666666667, "3": 0.8 } }
   ]
 }

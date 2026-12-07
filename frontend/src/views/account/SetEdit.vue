@@ -10,6 +10,7 @@ import { weightsFor } from '../../domain/rateExamples.ts'
 import FilePicker from '../../components/account/FilePicker.vue'
 import LoadError from '../../components/account/LoadError.vue'
 import MenuImage from '../../components/account/MenuImage.vue'
+import PrizeOverrides from '../../components/account/PrizeOverrides.vue'
 import { allFiles } from '../../domain/files.ts'
 import { canAddPrizes, usedFileIds } from '../../domain/prizeImport.ts'
 import { api, type FileItem, type GachaPrize, type GachaSet, type GachaSetPatch, type PrizeTag, type ServerPityRule } from '../../api/index.ts'
@@ -65,6 +66,9 @@ watch(() => props.sid, async () => {
   } catch (e) { loadErr.value = e }
 }, { immediate: true })
 api.getProject(props.pid).then((p) => { evName.value = p.name }).catch(() => {})
+// 「新しく取った景品だけ送る」（#385）は Bot をつないだ配信者にだけ出す
+const discordOn = ref(false)
+api.discordState().then((s) => { discordOn.value = s.enabled && !!s.guilds?.length }).catch(() => {})
 
 const sortedTags = computed(() => byRank(tags.value))
 const tagMap = computed(() => new Map(tags.value.map((t) => [t.id, t])))
@@ -102,12 +106,18 @@ function setTag(p: GachaPrize, v: string) {
   void updatePrize(p, v === LOSE ? { is_lose: true, tag_id: null, file_id: null, lose_message: p.lose_message ?? loseMessage.value ?? null } : { is_lose: false, tag_id: v ? Number(v) : null })
   if (v === LOSE && p.file_id) toast('ハズレにして、ファイルを解除しました')
 }
+// ピックアップの倍率（#381）。サーバーは百分率で 150・200・300・500 だけ受け付ける
+const PICKUP_RATES = [150, 200, 300, 500]
+const pickupLabel = (r: number) => `${r / 100} 倍`
+const checked = (e: Event) => (e.target as HTMLInputElement).checked
 function rename(p: GachaPrize, v: string) {
   if (v.trim() && v.trim() !== p.name) void updatePrize(p, { name: v.trim() })
 }
 async function removePrize(p: GachaPrize) {
   const body = { name: p.name, weight: p.weight, is_lose: p.is_lose, lose_message: p.lose_message, file_id: p.file_id, tag_id: p.tag_id }
   try {
+    // メンバーごとのファイルは景品と一緒に消えるので、元に戻せるように先に控える（#383）
+    const own = p.is_lose ? [] : await api.listPrizeOverrides(props.pid, props.sid, p.id)
     await api.removePrize(props.pid, props.sid, p.id)
     // 天井で名指ししていた景品は外す（サーバーには残らない id になるため）
     const before = g.value!.pity_rules
@@ -123,6 +133,7 @@ async function removePrize(p: GachaPrize) {
         before.forEach((r, i) => { if (named(r)) now.splice(Math.min(i, now.length), 0, { ...r, reward: { ...r.reward, prize_id: np.id } } as typeof r) })
         await patch({ pity_rules: now })
       } else await reload()
+      for (const o of own) await api.setPrizeOverride(props.pid, props.sid, np.id, o.target_id, o.file_id)
     }
     toast(`「${p.name}」を削除しました`, { label: '元に戻す', run: () => void undo().catch((e) => toast(errText(e, '戻せませんでした'))) })
   } catch (e) { toast(errText(e, '削除できませんでした')) }
@@ -464,6 +475,7 @@ async function del() {
                   <span class="ge-rm"><span class="ge-rt">{{ p.name }}</span><span class="ge-rs">{{ subText(p) }}</span></span>
                   <span v-if="p.is_pending" class="gtag bad">未設定</span>
                   <span v-else-if="p.file_id && fileStock(p.file_id) === 0" class="gtag bad">在庫切れ</span>
+                  <span v-if="p.is_pickup" class="gtag">ピックアップ</span>
                   <span class="ge-rate num">{{ fmtRate(p.calculated_probability ?? 0) }}%</span>
                 </button>
                 <div v-if="selId === p.id" :id="`pe-${p.id}`" class="ge-edit">
@@ -476,6 +488,8 @@ async function del() {
                   <div v-else class="field">レアリティ<span class="ge-ro"><Rarity box :name="tagMap.get(p.tag_id ?? 0)?.name ?? null" :color="tagMap.get(p.tag_id ?? 0)?.color" :lose="p.is_lose" /></span></div>
                   <label v-if="g.can_edit" class="field">重み<input :value="p.weight" inputmode="numeric" @change="setWeight(p, val($event))" /></label>
                   <div v-else class="field">重み<span class="ge-ro num">{{ num(p.weight) }}</span></div>
+                  <label v-if="g.can_edit && !p.is_lose" class="check"><input type="checkbox" :checked="!!p.is_pickup" @change="updatePrize(p, { is_pickup: checked($event) })" /><span class="grow">ピックアップ</span></label>
+                  <label v-if="g.comp_pt != null && !p.is_lose" class="check"><input type="checkbox" :checked="p.comp_eligible !== false" @change="updatePrize(p, { comp_eligible: checked($event) })" /><span class="grow">コンプの対象</span></label>
                   <label v-if="p.file_id" class="field">ファイルの在庫<input :value="fileStock(p.file_id) ?? ''" inputmode="numeric" placeholder="無制限" @change="setStock(p.file_id!, val($event))" /></label>
                   <div v-if="!p.is_lose" class="field ge-file">ファイル
                     <span class="ge-fl"><span class="grow small"><span v-if="p.is_pending" class="gtag bad">未設定</span><template v-else>{{ fileName(p.file_id) ?? 'なし' }}</template></span>
@@ -485,6 +499,7 @@ async function del() {
                     <FilePicker :pid="pid" :label="`${p.name} のファイル`" @pick="attach(p, $event)" />
                     <button v-if="p.file_id" class="btn quiet danger" type="button" @click="attach(p, null)">ファイルを解除</button>
                   </div>
+                  <PrizeOverrides v-if="!p.is_lose" :pid="pid" :sid="sid" :prize-id="p.id" />
                   <div class="ge-editf">
                     <span class="small muted num">確率 {{ fmtRate(p.calculated_probability ?? 0) }}%</span>
                     <button v-if="g.can_edit" class="btn quiet danger" type="button" @click="removePrize(p); selId = null"><Icon name="trash" size="sm" />削除</button>
@@ -606,10 +621,29 @@ async function del() {
               </div>
             </details>
 
+            <details v-if="g.prizes.some((p) => p.is_pickup)" class="fold">
+              <summary>ピックアップの倍率<span class="val num">{{ pickupLabel(g.pickup_rate) }}</span></summary>
+              <div class="body">
+                <label v-if="g.can_edit" class="field">同じレアリティの中での出やすさ
+                  <select :value="String(g.pickup_rate)" @change="patch({ pickup_rate: Number(val($event)) })">
+                    <option v-for="r in PICKUP_RATES" :key="r" :value="String(r)">{{ pickupLabel(r) }}</option>
+                  </select>
+                </label>
+                <div v-else class="field">同じレアリティの中での出やすさ<span class="ge-ro">{{ pickupLabel(g.pickup_rate) }}<span class="gtag">抽選済み</span></span></div>
+              </div>
+            </details>
+
             <details class="fold">
               <summary>排出率の公開<span class="val">{{ g.show_rates ? '表示' : '非表示' }}</span></summary>
               <div class="body">
                 <label class="check"><input type="checkbox" :checked="g.show_rates" @change="patch({ show_rates: ($event.target as HTMLInputElement).checked })" /><span class="grow">受け取りページに排出率を表示</span></label>
+              </div>
+            </details>
+
+            <details v-if="discordOn" class="fold">
+              <summary>個人チャンネルに送る景品<span class="val">{{ g.discord_new_only ? '新しい景品だけ' : 'すべて' }}</span></summary>
+              <div class="body">
+                <label class="check"><input type="checkbox" role="switch" :checked="g.discord_new_only" @change="patch({ discord_new_only: ($event.target as HTMLInputElement).checked })" /><span class="grow">新しく取った景品だけ送る</span></label>
               </div>
             </details>
 

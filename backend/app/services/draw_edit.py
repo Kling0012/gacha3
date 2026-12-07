@@ -391,10 +391,32 @@ async def detail(db: AsyncSession, pid: int, ref: str) -> dict:
     }
 
 
+async def new_prize_ids(db: AsyncSession, pid: int, ref: str) -> set:
+    """この引きの時点で初めて持った景品（再送信の #385）。今ある記録（取り消しは除く）のこの引きより前と、取り込みの開始値が持っていた物。
+    回した時と同じくファイル単位（ファイルの無い景品は景品単位）。"""
+    draw, roll, gs = await resolve(db, pid, ref)
+    mine = (lambda r: r.draw_id == draw.id) if draw is not None else (lambda r: r.id == roll.id)
+    tid = draw.target_id if draw is not None else roll.target_id
+    rolls = (await roll_store.rolls_for(db, gacha_set_ids=[gs.id], target_id=tid, order="new"))[::-1]  # 古い順
+    first = next((k for k, r in enumerate(rolls) if mine(r)), len(rolls))
+    keys = {p.id: p.file_id or f"p{p.id}" for p in (await db.scalars(
+        select(GachaPrize).where(GachaPrize.gacha_set_id == gs.id, GachaPrize.is_lose == False))).all()}  # noqa: E712
+    start = (await roll_store.tally(db, gs.id, tid)).prizes
+    owned = {keys.get(i) for i in [*start, *(r.gacha_prize_id for r in rolls[:first])]}
+    new = set()
+    for r in rolls[first:]:
+        key = keys.get(r.gacha_prize_id)
+        if mine(r) and key is not None and key not in owned:
+            new.add(r.gacha_prize_id)
+            if not r.is_comp:  # コンプは同じファイルの景品も両方が新しい（回した時と同じ）
+                owned.add(key)
+    return new
+
+
 def message_for(d: dict) -> dict:
     """再送信の本文（回した時と同じ形）。"""
     results = []
     for it in d["items"]:
         for k in range(it["count"]):
-            results.append({"prize_name": it["prize_name"], "is_lose": it["is_lose"], "tag": it["tag"], "is_pity": k < it["pity_count"]})
+            results.append({"prize_id": it["prize_id"], "prize_name": it["prize_name"], "is_lose": it["is_lose"], "tag": it["tag"], "is_pity": k < it["pity_count"]})
     return {"results": results, "pt_spent": d["pt_spent"], "gacha_set_name": d["gacha_set_name"], "target_name": d["target_name"]}

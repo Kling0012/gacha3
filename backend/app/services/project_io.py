@@ -32,8 +32,8 @@ VERSION = 1
 
 SET_FIELDS = ["name", "description", "draw_mode", "probability_mode", "pity_enabled", "pity_count", "point_ceiling_enabled",
               "point_ceiling_count", "pt_per_roll", "bundle_count", "bundle_price", "show_rates", "bundles", "completion_pt",
-              "free_roll_count", "status"]
-PRIZE_FIELDS = ["name", "description", "weight", "is_lose", "lose_message", "point_value", "is_placeholder"]
+              "free_roll_count", "status", "pickup_rate", "discord_new_only"]
+PRIZE_FIELDS = ["name", "description", "weight", "is_lose", "lose_message", "point_value", "is_placeholder", "is_pickup", "comp_eligible"]
 
 
 def _iso(d: Optional[datetime]) -> Optional[str]:
@@ -228,6 +228,8 @@ async def import_project(db: AsyncSession, user_id: int, doc: dict, include_part
             fields["free_roll_count"] = 0
         if fields.get("show_rates") is None:
             fields["show_rates"] = False
+        if fields.get("discord_new_only") is None:
+            fields["discord_new_only"] = False
         # ひな形だけ（記録なし）なら、終えたガチャも回せる形にする
         if not include_records and fields.get("status") == GachaSetStatus.DISTRIBUTED.value:
             fields["status"] = GachaSetStatus.ACTIVE.value

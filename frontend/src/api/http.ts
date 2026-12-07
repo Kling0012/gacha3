@@ -8,7 +8,7 @@ import { tagsForServer } from '../domain/tags.ts'
 import { savedTallies } from '../domain/tally.ts'
 import {
   ApiError, type Api, type AuthUser, type DLPage, type DLTagColor, type FileItem, type GachaPrize, type GachaSet, type GachaSetPatch, type ImportSource,
-  type MyLink, type PityGrant, type PrizeTag, type Project, type PublicProject, type RollBody, type RollResponse, type ServerPityRule, type Target, type Person, type PersonDetail, type PtEntry, type Dashboard,
+  type MyLink, type PityGrant, type PrizeOverride, type PrizeTag, type Project, type PublicProject, type RollBody, type RollResponse, type ServerPityRule, type Target, type Person, type PersonDetail, type PtEntry, type Dashboard,
 } from './types.ts'
 import type { RollItem, UiTour } from './types.ts'
 
@@ -105,6 +105,7 @@ export function setFromServer(s: Json, tags: PrizeTag[]): GachaSet {
     id: p.id, gacha_set_id: p.gacha_set_id, name: p.name, description: p.description ?? null, weight: p.weight, is_lose: p.is_lose,
     lose_message: p.lose_message ?? null, file_id: p.file_id ?? null, tag_id: p.tag_id ?? null, created_at: p.created_at,
     calculated_probability: p.calculated_probability ?? null, is_pending: p.is_pending === true,
+    is_pickup: p.is_pickup === true, comp_eligible: p.comp_eligible !== false,
   })) as GachaPrize[]
   const draw = s.draw_mode === 'exhaustible' ? 'exhaustible_set' : s.draw_mode
   return {
@@ -114,14 +115,14 @@ export function setFromServer(s: Json, tags: PrizeTag[]): GachaSet {
     pity_enabled: s.pity_count != null, pity_count: (s.pity_count as number) ?? null, created_at: s.created_at as string,
     prizes, roll_count: (s.roll_count as number) ?? 0, duplicate_count: (s.duplicate_count as number) ?? 0, has_rolls: !!s.has_rolls, can_edit: s.can_edit !== false,
     pt_per_roll: (s.pt_per_roll as number) ?? null, bundles: ((s.bundles as Bundle[]) ?? []).map((b) => ({ pt: b.pt, rolls: b.rolls })),
-    comp_pt: (s.completion_pt as number) ?? null, haipos_free_rolls: (s.free_roll_count as number) || null, show_rates: !!s.show_rates,
+    comp_pt: (s.completion_pt as number) ?? null, haipos_free_rolls: (s.free_roll_count as number) || null, show_rates: !!s.show_rates, pickup_rate: (s.pickup_rate as number) ?? 200, discord_new_only: !!s.discord_new_only,
     sort_order: (s.sort_order as number) ?? 0, last_rolled_at: (s.last_rolled_at as string) ?? null,
     pity_rules: ((s.pity_rules as BackRule[]) ?? []).map((r) => ruleFromServer(r, tags)),
   }
 }
 async function setToServer(pid: number, b: GachaSetPatch, current?: Pick<GachaSet, 'id' | 'pity_count' | 'pity_rules'>): Promise<Json> {
   const out: Json = {}
-  for (const k of ['name', 'description', 'draw_mode', 'probability_mode', 'pt_per_roll', 'bundles', 'show_rates'] as const) if (k in b) out[k] = b[k]
+  for (const k of ['name', 'description', 'draw_mode', 'probability_mode', 'pt_per_roll', 'bundles', 'show_rates', 'pickup_rate', 'discord_new_only'] as const) if (k in b) out[k] = b[k]
   if ('comp_pt' in b) out.completion_pt = b.comp_pt
   if ('haipos_free_rolls' in b) out.free_roll_count = b.haipos_free_rolls
   if ('bundles' in b) out.bundles = b.bundles && b.bundles.length ? b.bundles : null
@@ -353,6 +354,12 @@ export const http: Api = {
   async roll(pid, sid, body) { await ensureActive(pid, sid); return rollOut(await post(`/api/projects/${pid}/gacha-sets/${sid}/roll`, rollBody(body))) },
   async testRoll(pid, sid, body) { await ensureActive(pid, sid); return rollOut(await post(`/api/projects/${pid}/gacha-sets/${sid}/test-roll`, rollBody(body))) },
 
+  // メンバーごとのファイル・メンバー分の保存
+  listPrizeOverrides: (pid, sid, prizeId) => get(`/api/projects/${pid}/gacha-sets/${sid}/prizes/${prizeId}/overrides`),
+  setPrizeOverride: (pid, sid, prizeId, target_id, file_id) => post(`/api/projects/${pid}/gacha-sets/${sid}/prizes/${prizeId}/overrides`, { target_id, file_id }),
+  removePrizeOverride: (pid, sid, prizeId, id) => del(`/api/projects/${pid}/gacha-sets/${sid}/prizes/${prizeId}/overrides/${id}`),
+  memberZip: (pid, tid, range = {}) => blobOf(`/api/projects/${pid}/targets/${tid}/prizes.zip${qs(range)}`, 'prizes.zip'),
+
   // リスナー
   progress: (pid, sid, tid) => get(`/api/projects/${pid}/gacha-sets/${sid}/progress${qs({ target_id: tid ?? undefined })}`),
   async listTargets(pid, include_archived = false) { const r = await get<{ items: Json[] }>(`/api/projects/${pid}/targets${qs({ include_archived: include_archived || undefined })}`); return r.items.map(targetFromServer) },
@@ -387,6 +394,8 @@ export const http: Api = {
   async projectDiscordGuild(pid) { return (await get<{ guild_id: string | null }>(`/api/projects/${pid}/discord/guild`)).guild_id },
   async saveProjectDiscordGuild(pid, gid) { await req('PUT', `/api/projects/${pid}/discord/guild`, { guild_id: gid }) },
   discordGuildMembers: () => get('/api/discord/guild-members'),
+  async discordMessage(pid) { return (await get<{ template: string | null }>(`/api/projects/${pid}/discord/message`)).template },
+  async saveDiscordMessage(pid, template) { return (await put<{ template: string | null }>(`/api/projects/${pid}/discord/message`, { template })).template },
   discordFeed: (pid) => get(`/api/projects/${pid}/discord/feed`),
   saveDiscordFeed: (pid, body) => req('PUT', `/api/projects/${pid}/discord/feed`, body),
   watchState: (pid) => get(`/api/projects/${pid}/watch`),
@@ -414,6 +423,7 @@ export const http: Api = {
   dlHistoryRolls: (token, sid, kind, offset) => get(`/api/download/${encodeURIComponent(token)}/gacha-history/rolls?gacha_set_id=${sid}&kind=${kind}&offset=${offset}`),
   downloadZip: (token, gacha_set_id) => blobOf(`/api/download/${encodeURIComponent(token)}${qs({ gacha_set_id })}`, 'gachabox.zip'),
   downloadFile: (token, fid) => blobOf(`/api/download/${encodeURIComponent(token)}/file/${fid}`, 'file'),
+  mediaUrl: (token, fid) => `/api/download/${encodeURIComponent(token)}/file/${fid}`,
   tagColors: (token) => colorCache.get(token) ?? {},
 
   // 公開一覧

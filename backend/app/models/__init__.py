@@ -4,7 +4,7 @@ Database models.
 from app.models.user import User
 from app.models.project import Project
 from app.models.file import File
-from app.models.gacha import GachaSet, GachaPrize, GachaDraw, GachaDrawItem, GachaDrawLog, GachaRoll, DeferredPityGrant, GachaPityGrant, GachaTargetTally, DrawMode, GachaSetStatus
+from app.models.gacha import GachaSet, GachaPrize, GachaDraw, GachaDrawItem, GachaDrawLog, GachaRoll, DeferredPityGrant, GachaPityGrant, GachaTargetTally, PrizeFileOverride, DrawMode, GachaSetStatus
 from app.models.prize_tag import PrizeTag
 from app.models.distribution import Distribution
 from app.models.distribution import DistributionBonusUse
@@ -34,6 +34,7 @@ __all__ = [
     "DeferredPityGrant",
     "GachaPityGrant",
     "GachaTargetTally",
+    "PrizeFileOverride",
     "DrawMode",
     "GachaSetStatus",
     "PrizeTag",

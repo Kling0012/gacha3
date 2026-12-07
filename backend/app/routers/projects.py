@@ -27,6 +27,7 @@ from app.schemas.project import (
 from app.schemas.project import LocalImportPayload
 from app.schemas.project import LocalProjectImportPayload
 from app.services.project import verify_project_access
+from app.services.roll_store import draw_key_conds as _draw_key_conds
 from app.services.project import (
     create_project,
     get_project_by_id,
@@ -455,6 +456,9 @@ async def get_project_gacha_history(
     items_q = _from(select(I.draw_id, I.gacha_prize_id, I.is_pity, I.is_free_draw, I.is_comp, I.count, I.created_at).select_from(I), I, I.created_at)
     rolls = await roll_store.page_new_first(db, legacy_q, items_q, (page - 1) * page_size, page_size)
     await roll_store.hydrate(db, rolls, target=True, gacha_set=True)
+    # その人が受け取るファイル（割当があれば割当、#383）
+    from app.services import prize_override
+    own = await prize_override.file_ids_of(db, {(r.target_id, r.gacha_prize_id) for r in rolls})
 
     # 新しい形の引き: その回の pt（値段×連数・割引込み）と、残高から消費した分（A-3）
     from app.models.listener import ListenerPtEntry
@@ -487,7 +491,7 @@ async def get_project_gacha_history(
         "prize_name": roll.prize.name if roll.prize else None,
         "is_lose": roll.prize.is_lose if roll.prize else False,
         "is_pity": bool(roll.is_pity),
-        "file_id": roll.prize.file_id if roll.prize and not roll.prize.is_lose else None,
+        "file_id": own.get((roll.target_id, roll.gacha_prize_id), roll.prize.file_id) if roll.prize and not roll.prize.is_lose else None,
         "roll_number": roll.roll_number,
         "rolled_at": roll.rolled_at.isoformat() if roll.rolled_at else None,
         "draw_id": roll.draw_id,
@@ -498,24 +502,6 @@ async def get_project_gacha_history(
     } for roll in rolls]
     return {"items": items, "total": total, "page": page, "page_size": page_size,
             "pages": math.ceil(total / page_size) if total > 0 else 0}
-
-
-def _draw_key_conds(draw_key: Optional[str], R, at) -> list:
-    """1 回の引きの key（d<引き> か、引きの無い古い 1 連 1 行の束の r<最初の行>）の条件。R は GachaRoll・GachaDrawItem・lines の列。"""
-    if not draw_key:
-        return []
-    from sqlalchemy import false
-    try:
-        kind, n = draw_key[0], int(draw_key[1:])
-    except (ValueError, IndexError):
-        return [false()]
-    if kind == "d":
-        return [R.draw_id == n]
-    if kind == "r":
-        one = lambda col: select(col).where(GachaRoll.id == n).scalar_subquery()  # noqa: E731
-        return [R.draw_id.is_(None), R.gacha_set_id == one(GachaRoll.gacha_set_id), R.target_id == one(GachaRoll.target_id),
-                at == one(GachaRoll.rolled_at)]
-    return [false()]
 
 
 async def _get_gacha_history_draws(

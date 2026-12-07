@@ -71,8 +71,12 @@ export interface GachaProgress { target_id: number | null; rolls: number; pt_spe
 export interface GachaPrize {
   id: number; gacha_set_id: number; name: string; description: string | null; weight: number; is_lose: boolean; lose_message: string | null
   file_id: number | null; tag_id: number | null; created_at: Iso; calculated_probability: number | null
+  /** 同じ等級の中で出やすくする（#381） */ is_pickup?: boolean
+  /** コンプで渡す（#382）。無ければ渡す */ comp_eligible?: boolean
   /** 仮置き（ファイル未設定）。受け取りページでは名前と「準備中」 */ is_pending?: boolean
 }
+/** 景品をメンバーごとに差し替えるファイル（#383） */
+export interface PrizeOverride { id: number; target_id: number; target_name: string; file_id: number; file_name: string; file_type: 'file' | 'text' }
 export interface GachaSet {
   id: number; project_id: number; name: string; description: string | null; draw_mode: DrawMode; probability_mode: ProbabilityMode
   status: 'draft' | 'active' | 'distributed'; source_set_id: number | null; pity_enabled: boolean; pity_count: number | null
@@ -80,6 +84,8 @@ export interface GachaSet {
   // 仕様 3 章（#7・#8）・3.1（#18〜#23）
   pt_per_roll: number | null; bundles: Bundle[]; comp_pt: number | null; haipos_free_rolls: number | null; pity_rules: ServerPityRule[]
   show_rates: boolean // 受け取りページに排出率を出す（#109）
+  pickup_rate: number // ピックアップの倍率（百分率、150・200・300・500、#381）
+  discord_new_only: boolean // Discord の個人チャンネルには新しく取った景品だけ送る（#385）
   sort_order: number; last_rolled_at: Iso | null // 配信者が決めた並び（#356）と最後に回した時
 }
 /** 取り込める既存のガチャ（#356）。単体のガチャは move（記録ごと移す）、ほかのイベントのガチャは copy */
@@ -87,10 +93,10 @@ export interface ImportSource {
   gacha_set_id: number; name: string; status: GachaSet['status']; mode: 'move' | 'copy'; project_id: number; project_name: string | null
   last_rolled_at: Iso | null; roll_count: number; tag_names: string[]; new_tag_names: string[]
 }
-export type GachaSetPatch = Partial<Pick<GachaSet, 'name' | 'description' | 'draw_mode' | 'probability_mode' | 'pity_enabled' | 'pity_count' | 'pt_per_roll' | 'bundles' | 'comp_pt' | 'haipos_free_rolls' | 'pity_rules' | 'show_rates'>>
+export type GachaSetPatch = Partial<Pick<GachaSet, 'name' | 'description' | 'draw_mode' | 'probability_mode' | 'pity_enabled' | 'pity_count' | 'pt_per_roll' | 'bundles' | 'comp_pt' | 'haipos_free_rolls' | 'pity_rules' | 'show_rates' | 'pickup_rate' | 'discord_new_only'>>
 export type PrizeCreate = { name?: string; weight: number; is_lose?: boolean; lose_message?: string | null; file_id?: number | null; tag_id?: number | null
   /** ファイル無しの仮置きのまま作る（名前だけのテキストを作らない）。受け取りページでは名前と「準備中」 */ placeholder?: boolean }
-export type PrizePatch = Partial<PrizeCreate>
+export type PrizePatch = Partial<PrizeCreate> & { is_pickup?: boolean; comp_eligible?: boolean }
 
 // ---- 回す（仕様 3 章の本文。count・pt・haipos・comp）
 // target_id が null は試しでまだいない人（name で引く、D16）。本当に引くときは必ず ID
@@ -197,7 +203,7 @@ export interface GlobalHistoryQuery extends Omit<HistoryQuery, 'draw_key'> { pro
 // ---- 受け取り（GET /api/dl/{token} の TargetDLPageResponse、GET /api/download/{token}/info・gacha-history）
 export interface DLFile { id: number; original_name: string; file_size: number; mime_type: string | null; item_kind?: ItemKind | null; won_at: Iso | null; gacha_set_name: string | null; gacha_set_id: number | null; tag_id: number | null; tag_name: string | null; is_common: boolean; added_at: Iso | null }
 export interface DLText { id: number; original_name: string; text_content: string; won_at: Iso | null; gacha_set_name: string | null; gacha_set_id: number | null; tag_id: number | null; tag_name: string | null; is_common: boolean; added_at: Iso | null }
-export interface DLRate { gacha_set_id: number; tags: { name: string; color: string | null; percent: number }[]; prizes: { name: string; tag_name: string | null; tag_color: string | null; is_lose: boolean; percent: number }[] }
+export interface DLRate { gacha_set_id: number; tags: { name: string; color: string | null; percent: number }[]; prizes: { name: string; tag_name: string | null; tag_color: string | null; is_lose: boolean; is_pickup?: boolean; percent: number }[] }
 /** 仮置きの景品（ファイル未設定）。名前と「準備中」だけを出す */
 export interface DLPending { id: number; original_name: string; won_at: Iso | null; gacha_set_name: string | null; gacha_set_id: number | null; tag_id: number | null; tag_name: string | null }
 export interface DLPage { target_name: string; is_archived: boolean; files: DLFile[]; text_entries: DLText[]; pending_entries?: DLPending[]; common_files: DLFile[]; common_text_entries: DLText[]; total_files: number; total_size: number; rates?: DLRate[] }
@@ -209,7 +215,9 @@ export interface DLHistorySet { gacha_set_id: number; gacha_set_name: string; to
 export interface DLTagColor { [tag_name: string]: string }
 
 // ---- 自分の景品（仕様 4 章 #28〜#30）
-export interface MyLink { id: number; project_name: string; streamer_name: string | null; target_name: string; file_count: number | null; dl_url: string | null; status: 'ok' | 'rotated' | 'archived' }
+export interface MyLink { id: number; project_name: string; streamer_name: string | null; target_name: string; file_count: number | null; dl_url: string | null; status: 'ok' | 'rotated' | 'archived'
+  /** 登録した時のトークン。端末の記録と重ならないようにする（#388）。人ごとのリンク（/dl/all）の行には無い */ token?: string
+  /** アカウントに登録していない、この端末で開いたリンクの記録（#388）。外すときは端末から消す */ device?: import('../domain/deviceLinks.ts').DeviceLink }
 
 export interface Api {
   // アカウント
@@ -278,6 +286,16 @@ export interface Api {
   /** POST /api/projects/{pid}/gacha-sets/{sid}/roll */ roll(pid: number, sid: number, body: RollBody): Promise<RollResponse>
   /** POST /api/projects/{pid}/gacha-sets/{sid}/test-roll（#16、何も書かない） */ testRoll(pid: number, sid: number, body: RollBody): Promise<RollResponse>
 
+  // メンバーごとのファイル（#383）・メンバー分の保存（#387）
+  /** GET /api/projects/{pid}/gacha-sets/{sid}/prizes/{prize_id}/overrides */
+  listPrizeOverrides(pid: number, sid: number, prizeId: number): Promise<PrizeOverride[]>
+  /** POST /api/projects/{pid}/gacha-sets/{sid}/prizes/{prize_id}/overrides */
+  setPrizeOverride(pid: number, sid: number, prizeId: number, target_id: number, file_id: number): Promise<PrizeOverride>
+  /** DELETE /api/projects/{pid}/gacha-sets/{sid}/prizes/{prize_id}/overrides/{override_id} */
+  removePrizeOverride(pid: number, sid: number, prizeId: number, id: number): Promise<void>
+  /** GET /api/projects/{pid}/targets/{tid}/prizes.zip?gacha_set_id= または ?draw= */
+  memberZip(pid: number, tid: number, range?: { gacha_set_id?: number; draw?: string }): Promise<{ blob: Blob; filename: string }>
+
   // リスナー
   /** GET /api/projects/{pid}/targets?include_archived= */ listTargets(pid: number, include_archived?: boolean): Promise<Target[]>
   /** POST /api/projects/{pid}/targets（listenerId: 既にいる人をこのイベントに参加させる） */ createTarget(pid: number, name: string, discord?: DiscordForTarget | null, listenerId?: number): Promise<Target>
@@ -311,6 +329,8 @@ export interface Api {
   /** GET /api/projects/{pid}/discord/guild */ projectDiscordGuild(pid: number): Promise<string | null>
   /** PUT /api/projects/{pid}/discord/guild: null = 送らない */ saveProjectDiscordGuild(pid: number, guildId: string | null): Promise<void>
   /** GET /api/discord/guild-members: つないだサーバーのメンバーの名前（回す画面の候補）。読めなければ error に理由 */ discordGuildMembers(): Promise<{ names: string[]; error: string | null }>
+  /** GET /api/projects/{pid}/discord/message（結果の本文の 1 行目、null は既定の文面） */ discordMessage(pid: number): Promise<string | null>
+  /** PUT /api/projects/{pid}/discord/message */ saveDiscordMessage(pid: number, template: string | null): Promise<string | null>
   /** GET /api/projects/{pid}/discord/feed */ discordFeed(pid: number): Promise<DiscordFeed>
   /** PUT /api/projects/{pid}/discord/feed: channel_id が null = 流さない */ saveDiscordFeed(pid: number, body: { channel_id: string | null; guild_id?: string }): Promise<DiscordFeed>
   /** GET /api/projects/{pid}/watch */ watchState(pid: number): Promise<WatchState>
@@ -341,6 +361,7 @@ export interface Api {
   /** GET /api/download/{token}/gacha-history/rolls（続き・タブで絞る、#167） */ dlHistoryRolls(token: string, gacha_set_id: number, kind: 'all' | 'win' | 'lose' | 'pity', offset: number): Promise<{ rolls: DLHistorySet['rolls']; next_offset: number | null }>
   /** GET /api/download/{token}?gacha_set_id= （ZIP） */ downloadZip(token: string, gacha_set_id?: number): Promise<{ blob: Blob; filename: string }>
   /** GET /api/download/{token}/file/{fid} */ downloadFile(token: string, fid: number): Promise<{ blob: Blob; filename: string }>
+  /** 同じ道の URL。audio・video の src に使い、Range で少しずつ読む（#386） */ mediaUrl(token: string, fid: number): string
   /** 等級の色（受け取りの応答に無いので、本物は tag_name に色を足すか固定の表）。 */ tagColors(token: string): DLTagColor
 
   // 好きな物と交換（GET …/pity-grants?status=pending・POST …/pity-grants/{gid}/choose）

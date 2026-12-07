@@ -31,3 +31,4 @@ class ReceiveLinkListItem(BaseModel):
     file_count: Optional[int]
     dl_url: Optional[str]
     status: str
+    token: str  # 本人が登録した時のトークン。端末の記録と重ねないために使う（#388）

@@ -204,14 +204,16 @@ async def get_target_prize_stats(
     target_ids,
     project_id: Optional[int] = None,
 ) -> dict:
-    """対象者 1 人分、または対象者 ID の一覧の当たり数を返す。"""
+    """対象者 1 人分、または対象者 ID の一覧の当たり数を返す。ファイルはその人の割当で解決する（#383）。"""
+    from app.services import prize_override
+    fid = prize_override.file_id()
     if isinstance(target_ids, int):
         target_id = target_ids
         L = roll_store.lines(cols=("target_id", "gacha_prize_id"))
         prize_count = int(await db.scalar(select(roll_store.total(L)).where(L.c.target_id == target_id)) or 0)
         file_ids = set((await db.execute(
-            select(GachaPrize.file_id).join(L, L.c.gacha_prize_id == GachaPrize.id)
-            .where(L.c.target_id == target_id, GachaPrize.is_lose == False, GachaPrize.file_id.isnot(None))  # noqa: E712
+            prize_override.join(select(fid).select_from(L), L)
+            .where(L.c.target_id == target_id, GachaPrize.is_lose == False, fid.isnot(None))  # noqa: E712
             .distinct()
         )).scalars().all())
         return {"prize_count": prize_count, "file_count": len(file_ids), "file_ids": list(file_ids)}
@@ -229,13 +231,11 @@ async def get_target_prize_stats(
         .where(*filters)
         .group_by(L.c.target_id)
     )).all()
-    file_filters = [L.c.target_id.in_(ids), GachaPrize.is_lose == False, GachaPrize.file_id.isnot(None)]  # noqa: E712
+    file_filters = [L.c.target_id.in_(ids), GachaPrize.is_lose == False, fid.isnot(None)]  # noqa: E712
     if project_id is not None:
         file_filters.append(Target.project_id == project_id)
     file_rows = (await db.execute(
-        select(L.c.target_id, GachaPrize.file_id)
-        .join(Target, Target.id == L.c.target_id)
-        .join(GachaPrize, GachaPrize.id == L.c.gacha_prize_id)
+        prize_override.join(select(L.c.target_id, fid).select_from(L).join(Target, Target.id == L.c.target_id), L)
         .where(*file_filters)
         .distinct()
     )).all()
@@ -256,9 +256,11 @@ async def get_project_target_prize_stats(
     project_id: int,
     target_ids: Optional[List[int]] = None,
 ) -> dict[int, dict]:
-    """対象者ごとの当たり数をまとめて数える（一覧の N+1 を避ける）。"""
+    """対象者ごとの当たり数をまとめて数える（一覧の N+1 を避ける）。ファイルはその人の割当で解決する（#383）。"""
     if target_ids is False or (isinstance(target_ids, list) and not target_ids):
         return {}
+    from app.services import prize_override
+    fid = prize_override.file_id()
     L = roll_store.lines(cols=("target_id", "gacha_prize_id"))
     prize_filters = [Target.project_id == project_id]
     if target_ids is not None:
@@ -269,13 +271,11 @@ async def get_project_target_prize_stats(
         .where(*prize_filters)
         .group_by(L.c.target_id)
     )).all()
-    file_filters = [Target.project_id == project_id, GachaPrize.is_lose == False, GachaPrize.file_id.isnot(None)]  # noqa: E712
+    file_filters = [Target.project_id == project_id, GachaPrize.is_lose == False, fid.isnot(None)]  # noqa: E712
     if target_ids is not None:
         file_filters.append(L.c.target_id.in_(target_ids))
     file_rows = (await db.execute(
-        select(L.c.target_id, GachaPrize.file_id)
-        .join(Target, Target.id == L.c.target_id)
-        .join(GachaPrize, GachaPrize.id == L.c.gacha_prize_id)
+        prize_override.join(select(L.c.target_id, fid).select_from(L).join(Target, Target.id == L.c.target_id), L)
         .where(*file_filters)
         .distinct()
     )).all()
@@ -352,6 +352,12 @@ async def get_target_dl_page_data(
     _far = _dt.min.replace(tzinfo=_tz.utc)
     rolls.sort(key=lambda r: roll_store._aware(r.rolled_at) or _far, reverse=True)
     await roll_store.hydrate(db, rolls, gacha_set=True)
+    # この人が受け取るファイル（割当があれば割当、#383）
+    from app.services import prize_override
+    own = await prize_override.files_of(db, target.id)
+
+    def _file(prize):
+        return own.get(prize.id) or prize.file
 
     # Build the entry list per won column (gacha set × tag).
     # 同一ファイルを別タグ/別セットで獲得した場合、それぞれの欄に表示する
@@ -369,13 +375,13 @@ async def get_target_dl_page_data(
         tag_name = prize.tag.name if prize.tag else None
         tag_color = prize.tag.color if prize.tag else None
 
-        if prize.file:
-            key = (roll.gacha_set_id, prize.tag_id, prize.file_id)
+        f = _file(prize)
+        if f:
+            key = (roll.gacha_set_id, prize.tag_id, f.id)
             if key in seen_entries:
                 continue
             seen_entries.add(key)
 
-            f = prize.file
             entry = {
                 "id": f.id,
                 "original_name": f.original_name,
@@ -442,9 +448,9 @@ async def get_target_dl_page_data(
 
     # 合計（件数・サイズ）はユニークファイル基準に保つ（DL全体の実態と一致）
     unique_downloadable = {
-        roll.prize.file_id: roll.prize.file.file_size
-        for roll in rolls
-        if roll.prize.file and roll.prize.file.file_type != 'text'
+        f.id: f.file_size
+        for f in (_file(roll.prize) for roll in rolls)
+        if f and f.file_type != 'text'
     }
     total_size = sum(unique_downloadable.values())
 

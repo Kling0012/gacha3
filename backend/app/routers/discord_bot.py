@@ -472,6 +472,24 @@ async def save_feed(pid: int, data: FeedBody, user: User = Depends(get_current_u
     return _feed_out(p)
 
 
+class MessageBody(BaseModel):
+    """結果の本文の 1 行目（#384）。null・空白だけ = 既定の文面。"""
+    template: Optional[str] = Field(..., max_length=1000)
+
+
+@router.get("/projects/{pid}/discord/message")
+async def get_message(pid: int, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    return {"template": (await _project(db, user, pid)).discord_message_template}
+
+
+@router.put("/projects/{pid}/discord/message")
+async def save_message(pid: int, data: MessageBody, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    p = await _project(db, user, pid)
+    p.discord_message_template = data.template if data.template and data.template.strip() else None
+    await db.commit()
+    return {"template": p.discord_message_template}
+
+
 async def channel_for_new_target(db: AsyncSession, pid: int, name: str, opt: DiscordForTarget) -> tuple[str, str]:
     """メンバーを作る前に送り先を決める（targets の作成から）。サーバーの指定が無ければ、このイベントが送るサーバー。"""
     p = await db.get(Project, pid)

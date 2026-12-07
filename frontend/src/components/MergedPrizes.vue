@@ -4,43 +4,63 @@
 import { computed, ref, watch } from 'vue'
 import Icon from './Icon.vue'
 import Rarity from './Rarity.vue'
-import { api, type MyLink } from '../api/index.ts'
+import { api, ApiError, type MyLink } from '../api/index.ts'
+import { filterKind, kindFromMime, kindsOf, KIND_LABEL, type ItemKind } from '../domain/prizeKind.ts'
 import { fmtSize, isUrl, kindIcon, saveBlob } from '../domain/receive.ts'
 import { copyText, toast } from '../toast.ts'
 import { middleName } from '../domain/middle.ts'
 import { useActState } from '../composables/actState.ts'
 import RingTry from './RingTry.vue'
+import { reloadKey } from '../domain/deviceLinks.ts'
 import { isRing } from '../domain/ringtry.ts'
 
-const props = defineProps<{ links: MyLink[] }>()
-const emit = defineEmits<{ count: [n: number] }>()
-interface Row { key: string; token: string; id: number; name: string; tag: string | null; color: string | null; text: string | null; mime: string | null; size: number | null; kind?: string | null; at: string | null; from: string; ev: string; st: string; pending?: boolean }
+// filter は種類の絞り込みを出す（#388、自分の景品の画面）。invalid はこの端末の記録のリンクが無効だった時
+const props = defineProps<{ links: MyLink[]; filter?: boolean }>()
+const emit = defineEmits<{ count: [n: number]; invalid: [token: string] }>()
+interface Row { key: string; token: string; id: number; name: string; tag: string | null; color: string | null; text: string | null; mime: string | null; size: number | null; kind?: ItemKind | null; at: string | null; from: string; ev: string; st: string; pending?: boolean; dead?: boolean }
 const rows = ref<Row[] | null>(null)
 const failed = ref(0)
 const q = ref('')
 
 const tokenOf = (u: string) => decodeURIComponent(new URL(u, location.origin).pathname.split('/dl/')[1] ?? '')
-watch(() => props.links.map((l) => l.dl_url).join(), async () => {
+// 無効になったリンクは、端末の記録に残した名前を並べる（開く・保存はできない）
+const deadRows = (l: MyLink): Row[] => (l.device?.items ?? []).map((x, i): Row => ({ key: `${l.token}:d${i}`, token: l.token!, id: 0, name: x.name, tag: x.tag, color: null, text: null, mime: x.mime, size: x.size, kind: x.kind, at: x.at,
+  from: `${l.streamer_name ?? '配信者'} · ${l.project_name}`, ev: l.project_name, st: l.streamer_name ?? '配信者', dead: true }))
+
+let run = 0
+watch(() => reloadKey(props.links), async () => {
+  const mine = ++run
   rows.value = null; failed.value = 0
-  const ok = props.links.filter((l) => l.status === 'ok' && l.dl_url)
+  const ok = props.links.filter((l) => (l.status === 'ok' && l.dl_url) || l.device)
   const pages = await Promise.allSettled(ok.map(async (l) => {
-    const token = tokenOf(l.dl_url!)
-    const p = await api.dlPage(token)
+    if (l.device && l.status !== 'ok') return deadRows(l)
+    const token = l.token ?? tokenOf(l.dl_url!)
+    const p = await api.dlPage(token).catch((e: unknown) => {
+      if (l.device && e instanceof ApiError && e.status === 404) return null
+      throw e
+    })
+    if (!p || (l.device && p.is_archived)) { emit('invalid', token); return deadRows(l) }
     const colors = api.tagColors(token)
     const st = l.streamer_name ?? '配信者', ev = l.project_name
     const from = `${st} · ${ev}`
-    return [...p.files, ...p.common_files].map((f): Row => ({ key: `${token}:f${f.id}`, token, id: f.id, name: f.original_name, tag: f.tag_name, color: f.tag_name ? colors[f.tag_name] ?? null : null, text: null, mime: f.mime_type, size: f.file_size, kind: f.item_kind, at: f.won_at ?? f.added_at, from, ev, st }))
-      .concat([...p.text_entries, ...p.common_text_entries].map((t): Row => ({ key: `${token}:t${t.id}`, token, id: t.id, name: t.original_name, tag: t.tag_name, color: t.tag_name ? colors[t.tag_name] ?? null : null, text: t.text_content, mime: null, size: null, at: t.won_at ?? t.added_at, from, ev, st })))
+    return [...p.files, ...p.common_files].map((f): Row => ({ key: `${token}:${f.is_common ? 'c' : 'f'}${f.id}:${f.gacha_set_id ?? ''}:${f.tag_id ?? ''}`, token, id: f.id, name: f.original_name, tag: f.tag_name, color: f.tag_name ? colors[f.tag_name] ?? null : null, text: null, mime: f.mime_type, size: f.file_size, kind: f.item_kind, at: f.won_at ?? f.added_at, from, ev, st }))
+      .concat([...p.text_entries, ...p.common_text_entries].map((t): Row => ({ key: `${token}:${t.is_common ? 'ct' : 't'}${t.id}:${t.gacha_set_id ?? ''}:${t.tag_id ?? ''}`, token, id: t.id, name: t.original_name, tag: t.tag_name, color: t.tag_name ? colors[t.tag_name] ?? null : null, text: t.text_content, mime: null, size: null, at: t.won_at ?? t.added_at, from, ev, st })))
       .concat((p.pending_entries ?? []).map((t): Row => ({ key: `${token}:p${t.id}`, token, id: t.id, name: t.original_name, tag: t.tag_name, color: t.tag_name ? colors[t.tag_name] ?? null : null, text: null, mime: null, size: null, at: t.won_at, from, ev, st, pending: true })))
   }))
+  if (mine !== run) return // 絞り込みや削除で一覧が変わった後の、古い読み込みは捨てる
   failed.value = pages.filter((p) => p.status === 'rejected').length
   rows.value = pages.flatMap((p) => (p.status === 'fulfilled' ? p.value : [])).sort((a, b) => (b.at ?? '').localeCompare(a.at ?? ''))
   emit('count', rows.value.length)
 }, { immediate: true })
 
+// 種類の絞り込み。今ある種類だけ出し、1 種類しか無ければ出さない
+const kindOf = (r: Row) => filterKind(r.kind ?? kindFromMime(r.mime))
+const kinds = computed(() => (props.filter ? kindsOf((rows.value ?? []).map(kindOf)) : []))
+const picked = ref<ItemKind | ''>('')
+const cur = computed(() => (picked.value && kinds.value.includes(picked.value) ? picked.value : ''))
 const shown = computed(() => {
   const s = q.value.trim().toLowerCase()
-  return (rows.value ?? []).filter((r) => !s || r.name.toLowerCase().includes(s) || r.from.toLowerCase().includes(s))
+  return (rows.value ?? []).filter((r) => (!cur.value || kindOf(r) === cur.value) && (!s || r.name.toLowerCase().includes(s) || r.from.toLowerCase().includes(s)))
 })
 // イベントごとにまとめる（並びは新しく当たった順のまま）
 const evs = computed(() => {
@@ -67,8 +87,13 @@ const tryOn = (r: Row) => ringTry.value?.open(r.name, () => api.downloadFile(r.t
     <label v-if="rows.length > 20" class="field pub-q">景品を検索
       <input v-model="q" type="search" placeholder="景品・配信者の名前" autocomplete="off" enterkeyhint="search" />
     </label>
+    <fieldset v-if="kinds.length > 1" class="chips">
+      <legend class="sr-only">種類</legend>
+      <label class="fchip"><input type="radio" name="ra-kind" value="" :checked="!cur" @change="picked = ''" />すべて</label>
+      <label v-for="k in kinds" :key="k" class="fchip"><input type="radio" name="ra-kind" :value="k" :checked="cur === k" @change="picked = k" />{{ KIND_LABEL[k] }}</label>
+    </fieldset>
     <section v-for="e in evs" :key="e.token" class="card" :aria-labelledby="`ra-${e.token}`">
-      <div class="card-h"><h2 :id="`ra-${e.token}`" class="od-truncate">{{ e.ev }}</h2><span class="small muted od-nowrap">{{ e.st }}</span></div>
+      <div class="card-h"><h2 :id="`ra-${e.token}`" class="od-truncate">{{ e.ev }}</h2><span class="small muted od-nowrap">{{ e.st }}</span><span v-if="e.rows[0].dead" class="tag">リンクが無効です</span></div>
       <ul class="rows">
         <li v-for="r in e.rows" :key="r.key">
           <Rarity v-if="r.tag" box class="row-rar" :name="r.tag" :color="r.color" />
@@ -81,8 +106,8 @@ const tryOn = (r: Row) => ringTry.value?.open(r.name, () => api.downloadFile(r.t
           <span v-if="r.pending" class="tag">準備中</span>
           <a v-if="r.text != null && isUrl(r.text)" class="btn sm" :href="r.text" target="_blank" rel="noopener" :aria-label="`${r.name} を開く`"><Icon name="external" size="sm" />開く</a>
           <button v-else-if="r.text != null" class="btn icon quiet" type="button" :aria-label="`${r.name} をコピー`" @click="copy(r)"><span :key="st[r.key] ?? 'idle'" class="morph"><Icon :name="st[r.key] === 'done' ? 'check' : 'copy'" /></span></button>
-          <button v-if="r.text == null && !r.pending && isRing(r)" class="btn icon quiet" type="button" :aria-label="`${r.name} を試着`" @click="tryOn(r)"><Icon name="user" /></button>
-          <button v-if="r.text == null && !r.pending" class="btn icon quiet" type="button" :aria-label="`${r.name} を保存`" :aria-busy="st[r.key] === 'busy'" @click="save(r)"><span :key="st[r.key] ?? 'idle'" class="morph"><Icon :name="st[r.key] === 'done' ? 'check' : 'download'" /></span></button>
+          <button v-if="r.text == null && !r.pending && !r.dead && isRing(r)" class="btn icon quiet" type="button" :aria-label="`${r.name} を試着`" @click="tryOn(r)"><Icon name="user" /></button>
+          <button v-if="r.text == null && !r.pending && !r.dead" class="btn icon quiet" type="button" :aria-label="`${r.name} を保存`" :aria-busy="st[r.key] === 'busy'" @click="save(r)"><span :key="st[r.key] ?? 'idle'" class="morph"><Icon :name="st[r.key] === 'done' ? 'check' : 'download'" /></span></button>
         </li>
       </ul>
     </section>

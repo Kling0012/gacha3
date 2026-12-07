@@ -262,7 +262,9 @@ async def copy_gacha_set(
         bundle_price=source_set.bundle_price,
         bundles=copy.deepcopy(source_set.bundles),
         show_rates=bool(source_set.show_rates),
+        discord_new_only=bool(source_set.discord_new_only),
         completion_pt=source_set.completion_pt,
+        pickup_rate=source_set.pickup_rate or 200,
         free_roll_count=source_set.free_roll_count or 0,
         status=GachaSetStatus.DRAFT.value
     )
@@ -287,6 +289,8 @@ async def copy_gacha_set(
             lose_message=prize.lose_message,
             point_value=prize.point_value,
             is_placeholder=bool(prize.is_placeholder),
+            is_pickup=bool(prize.is_pickup),
+            comp_eligible=bool(prize.comp_eligible),
         )
         db.add(new_prize)
 
@@ -342,7 +346,7 @@ async def copy_loaded_set_across(
     fixed = bool(src.is_fixed_probability)
     weights = {p.id: p.weight for p in prizes}
     if fixed:
-        probs = calculate_prize_probabilities(src, prizes, src_tags)
+        probs = calculate_prize_probabilities(src, prizes, src_tags, pickup=False)  # ピックアップは写した先でも掛かる（#381）
         if probs and sum(probs.values()) > 0:
             weights = {p.id: int(round(float(probs.get(p.id, 0)) * 10000)) for p in prizes}
 
@@ -381,7 +385,9 @@ async def copy_loaded_set_across(
         bundle_price=src.bundle_price,
         bundles=copy.deepcopy(src.bundles),
         show_rates=bool(src.show_rates),
+        discord_new_only=bool(src.discord_new_only),
         completion_pt=src.completion_pt,
+        pickup_rate=src.pickup_rate or 200,
         free_roll_count=src.free_roll_count or 0,
         status=GachaSetStatus.DRAFT.value,
     )
@@ -393,7 +399,8 @@ async def copy_loaded_set_across(
     for p in prizes:
         db.add(GachaPrize(gacha_set_id=new_set.id, file_id=file_map.get(p.file_id), tag_id=tag_map.get(p.tag_id),
                           name=p.name, description=p.description, weight=weights.get(p.id, p.weight), is_lose=p.is_lose,
-                          lose_message=p.lose_message, point_value=p.point_value, is_placeholder=bool(p.is_placeholder)))
+                          lose_message=p.lose_message, point_value=p.point_value, is_placeholder=bool(p.is_placeholder),
+                          is_pickup=bool(p.is_pickup), comp_eligible=bool(p.comp_eligible)))
     await db.flush()
     return new_set
 
@@ -416,6 +423,7 @@ async def update_gacha_set(
     free_roll_count: Optional[int] = None,
     pity_rules: Optional[List[Dict]] = None,
     project_id: Optional[int] = None,
+    pickup_rate: Optional[int] = None,
     bundles=None,
     explicit: Optional[set] = None,
 ) -> GachaSet:
@@ -430,7 +438,7 @@ async def update_gacha_set(
 
     # 回した後でも値段（1 回の pt・まとめ買い・コンプ）と見せ方は変えられる（#143、11/21 16:12 利用者決定）。
     # pt は引いたときに GachaRoll.pt_spent へ記録するので、前に引いた人の記録は変わらない。
-    PRICE_OK = {"name", "description", "show_rates", "pt_per_roll", "bundle_count", "bundle_price", "bundles", "completion_pt"}
+    PRICE_OK = {"name", "description", "show_rates", "discord_new_only", "pt_per_roll", "bundle_count", "bundle_price", "bundles", "completion_pt"}
     price_only = bool(explicit) and set(explicit) <= PRICE_OK
 
     # Check if there are any rolls
@@ -484,6 +492,8 @@ async def update_gacha_set(
         gacha_set.completion_pt = completion_pt
     if free_roll_count is not None:
         gacha_set.free_roll_count = free_roll_count
+    if pickup_rate is not None:
+        gacha_set.pickup_rate = pickup_rate
 
     # PATCH で null を明示した項目は外す（None は「送られていない」と区別できないため）
     for field in explicit or ():
@@ -1179,10 +1189,11 @@ async def _yield_loop() -> None:
     await asyncio.sleep(0)
 
 
-def _pick(candidates: List[GachaPrize]) -> Optional[GachaPrize]:
+def _pick(candidates: List[GachaPrize], pickup_rate: int = 200) -> Optional[GachaPrize]:
     if not candidates:
         return None
-    weights = [max(0, p.weight or 0) for p in candidates]
+    # ピックアップは w·f（#381）。ピックアップが無ければ今と同じ整数の重み
+    weights = [max(0, p.weight or 0) * (pickup_rate / 100 if p.is_pickup and not p.is_lose else 1) for p in candidates]
     if sum(weights) <= 0:  # 重み 0 だけ（天井で名指し）なら等しく
         return random.choice(candidates)
     return random.choices(candidates, weights=weights)[0]
@@ -1226,7 +1237,7 @@ def apply_pity_rules(
         return out
 
     def take(rule):
-        p = _pick(candidates(rule))
+        p = _pick(candidates(rule), gacha_set.pickup_rate or 200)
         if p is not None and gacha_set.is_exhaustible:
             taken.add(p.id)
         return p
@@ -1519,7 +1530,7 @@ async def roll_gacha(
         comp_prizes: List[GachaPrize] = []
         seen_prize_ids = set()
         for prize in gacha_set.prizes:
-            if prize.is_lose or prize.id in seen_prize_ids:
+            if prize.is_lose or not prize.comp_eligible or prize.id in seen_prize_ids:  # コンプの対象だけ（#382）
                 continue
             if gacha_set.is_exhaustible and prize.id in already_won_prize_ids:
                 continue
@@ -1977,6 +1988,13 @@ async def roll_gacha(
             pity_roll_number += 1
             actual_rolls += 1
 
+    # 天井の置き換えで中身が変わるので、is_new は確定した並びで付け直す（同じファイルの置き換え・ファイルの無い天井の景品）
+    held = already_owned_file_ids | {f"p{i}" for i in already_owned_prize_ids}
+    for r in results:
+        key = r["file_id"] or f"p{r['prize_id']}"
+        r["is_new"] = not r["is_lose"] and key not in held
+        held.add(key)
+
     if not is_test:
         if roll_objs:
             # 古い形で create_draw=False（"legacy" の pt の口）は引きの行が無く、累計に数えていた。kind を入れた引きも数えるので同じ
@@ -2064,7 +2082,7 @@ async def history_rolls_page(
     """その人のそのガチャの引いた行を何連目かの順に limit 行。続きがあれば次の offset、無ければ None。
     古い形（gacha_rolls）と新しい形（gacha_draws の seq）を何連目かの順に合わせる。"""
     need = offset + limit + 1
-    cols = [GachaRoll.roll_number, GachaRoll.id, GachaPrize.name, GachaPrize.is_lose, GachaRoll.is_pity, GachaRoll.rolled_at, GachaPrize.file_id]
+    cols = [GachaRoll.roll_number, GachaRoll.id, GachaPrize.name, GachaPrize.is_lose, GachaRoll.is_pity, GachaRoll.rolled_at, GachaPrize.file_id, GachaPrize.id]
     q = (
         select(*cols)
         .join(GachaPrize, GachaRoll.gacha_prize_id == GachaPrize.id)
@@ -2073,8 +2091,11 @@ async def history_rolls_page(
     cond = _history_kind(kind)
     if cond is not None:
         q = q.where(cond)
-    rows = [((rn, 0, rid, 0), name, is_lose, is_pity, at, fid)
-            for rn, rid, name, is_lose, is_pity, at, fid in (await db.execute(q.order_by(GachaRoll.roll_number, GachaRoll.id).limit(need))).all()]
+    # その人が受け取るファイル（割当があれば割当、#383）
+    from app.services import prize_override
+    own = {pid: f.id for pid, f in (await prize_override.files_of(db, target_id)).items()} if with_file else {}
+    rows = [((rn, 0, rid, 0), name, is_lose, is_pity, at, own.get(pid, fid))
+            for rn, rid, name, is_lose, is_pity, at, fid, pid in (await db.execute(q.order_by(GachaRoll.roll_number, GachaRoll.id).limit(need))).all()]
     draws = (await db.scalars(select(GachaDraw).where(
         GachaDraw.gacha_set_id == gacha_set_id, GachaDraw.target_id == target_id, GachaDraw.seq.isnot(None),
         GachaDraw.voided_at.is_(None)))).all()
@@ -2087,7 +2108,7 @@ async def history_rolls_page(
                 is_lose = bool(pz.is_lose) if pz else False
                 if not _history_keep(kind, is_lose, r.is_pity):
                     continue
-                rows.append(((r.roll_number, 1, d.id, r.draw_index), pz.name if pz else None, is_lose, r.is_pity, r.rolled_at, pz.file_id if pz else None))
+                rows.append(((r.roll_number, 1, d.id, r.draw_index), pz.name if pz else None, is_lose, r.is_pity, r.rolled_at, own.get(pz.id, pz.file_id) if pz else None))
         rows.sort(key=lambda x: x[0])
     rows = rows[offset:offset + limit + 1]
     more = len(rows) > limit
@@ -2122,10 +2143,12 @@ async def get_target_gacha_summary(
     if not total:
         return {"total_rolls": 0, "wins": 0, "loses": 0, "distinct_prizes": 0, "duplicates": 0,
                 "file_ids": [], "rolls": [], "next_offset": None}
+    from app.services import prize_override
+    fid = prize_override.file_id()  # その人が受け取るファイル（割当があれば割当、#383）
     file_ids = [r[0] for r in (await db.execute(
-        select(GachaPrize.file_id).join(L, L.c.gacha_prize_id == GachaPrize.id)
+        prize_override.join(select(fid).select_from(L), L)
         .where(L.c.gacha_set_id == gacha_set_id, L.c.target_id == target_id,
-               GachaPrize.is_lose == False, GachaPrize.file_id.isnot(None))  # noqa: E712
+               GachaPrize.is_lose == False, fid.isnot(None))  # noqa: E712
         .distinct()
     )).all()]
     rolls, nxt = await history_rolls_page(db, target_id, gacha_set_id, "all", offset, limit, with_file=True)

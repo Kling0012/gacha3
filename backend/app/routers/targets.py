@@ -6,7 +6,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from app.models.target import Target
 from app.models.listener import Listener
-from typing import List
+from typing import List, Optional
 
 from app.database import get_db
 from app.models.user import User
@@ -306,6 +306,44 @@ async def rotate_token(
     )
 
 
+@router.get("/projects/{project_id}/targets/{target_id}/prizes.zip")
+async def download_member_prizes(
+    project_id: int,
+    target_id: int,
+    gacha_set_id: Optional[int] = Query(None),
+    draw: Optional[str] = Query(None, pattern=r"^[dr][0-9]+$"),
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db)
+):
+    """配信者がメンバー 1 人分の景品を ZIP で保存する（#387）。範囲は全部・ガチャ別（gacha_set_id）・1 回の引き別
+    （draw、履歴と同じ d<引き>・r<行>）。イベントの持ち主だけ。他人のイベント・他のイベントのメンバーは 404。
+    受け取りリンクは出さず、メンバーの受け取り済みの印も付けない。受け取りページと同じくストリームで流す。"""
+    import urllib.parse
+    from fastapi.responses import StreamingResponse
+    from app.services.download import get_files_for_target
+    from app.utils.zip_generator import generate_zip_stream
+
+    if gacha_set_id is not None and draw is not None:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="範囲は 1 つだけ選んでください")
+    if not await is_project_owner(db, current_user.id, project_id):
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="イベントが見つかりません")
+    target = await db.get(Target, target_id)
+    if not target or target.project_id != project_id:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="メンバーが見つかりません")
+    files = await get_files_for_target(db, target.id, gacha_set_id=gacha_set_id, draw=draw)
+    if not files:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="保存する景品がありません")
+
+    name = target.archived_name if target.is_archived and target.archived_name else target.name
+    part = f"_{draw}" if draw else f"_set{gacha_set_id}" if gacha_set_id is not None else ""
+    filename = urllib.parse.quote(f"{name}{part}_prizes.zip")
+    return StreamingResponse(
+        generate_zip_stream(files),
+        media_type="application/zip",
+        headers={"Content-Disposition": f"attachment; filename*=UTF-8''{filename}"},
+    )
+
+
 # ============== Public DL Page Endpoint ==============
 
 @router.get("/dl/{dl_token}", response_model=TargetDLPageResponse)
@@ -433,7 +471,7 @@ async def _rates_for(db: AsyncSession, set_ids: set) -> list:
             pct = round(float(prob.get(p.id, 0)) * 100, 3)
             tag = p.tag if not p.is_lose else None
             rows.append({"name": p.name, "tag_name": tag.name if tag else None, "tag_color": tag.color if tag else None,
-                         "is_lose": p.is_lose, "percent": pct, "_order": (tag.sort_order if tag else (-2 if p.is_lose else -1))})
+                         "is_lose": p.is_lose, "is_pickup": bool(p.is_pickup), "percent": pct, "_order": (tag.sort_order if tag else (-2 if p.is_lose else -1))})
             key = tag.name if tag else ("ハズレ" if p.is_lose else None)
             if key:
                 t = by_tag.setdefault(key, {"name": key, "color": tag.color if tag else None, "percent": 0.0, "_order": rows[-1]["_order"]})

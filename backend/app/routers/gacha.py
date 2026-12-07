@@ -29,6 +29,8 @@ from app.schemas.gacha import (
     GachaPrizeCreate,
     GachaPrizeResponse,
     GachaPrizeUpdate,
+    PrizeOverrideCreate,
+    PrizeOverrideResponse,
     GachaRollRequest,
     GachaRollResponse,
     DistributionBonusRequest,
@@ -59,7 +61,7 @@ from app.services.gacha_engine import (
     get_set_drawn_prize_ids,
     get_target_won_prize_ids,
 )
-from app.services.probability_service import calculate_prize_probabilities, validate_gacha_set_probability
+from app.services.probability_service import calculate_prize_probabilities, fixed_shares, pickup_weights, validate_gacha_set_probability
 from app.services.pt import convert_pt_to_rolls, cost_for_rolls
 from app.services.gacha_engine import effective_bundles
 from app.services.project import is_project_owner, refuse_solo, touch_project_used
@@ -104,12 +106,16 @@ def _build_prize_response(p, calculated_probability: Optional[float] = None) -> 
         file=file_dict,
         calculated_probability=calculated_probability,
         is_pending=bool(getattr(p, "is_pending", False)),
+        is_pickup=bool(p.is_pickup),
+        comp_eligible=p.comp_eligible is not False,
     )
 
 
-def _calc_fixed_probabilities(prizes_orm) -> dict:
-    """Calculate per-prize probabilities for fixed probability mode (tag probability divided equally)."""
+def _calc_fixed_probabilities(gs, prizes_orm) -> dict:
+    """Calculate per-prize probabilities for fixed probability mode (tag probability divided equally).
+    ピックアップのある等級は probability_service.fixed_shares の割り方（#381）。"""
     from collections import defaultdict
+    from decimal import Decimal
     prizes_by_tag = defaultdict(list)
     for p in prizes_orm:
         if p.tag_id and p.tag and p.tag.probability is not None:
@@ -117,6 +123,10 @@ def _calc_fixed_probabilities(prizes_orm) -> dict:
     prob_map = {}
     for tag_prizes in prizes_by_tag.values():
         tag_prob = float(tag_prizes[0].tag.probability)
+        if any(p.is_pickup for p in tag_prizes):
+            for pid, share in fixed_shares(gs, tag_prizes, Decimal(str(tag_prizes[0].tag.probability))).items():
+                prob_map[pid] = float(share)
+            continue
         per = tag_prob / len(tag_prizes)
         for p in tag_prizes:
             prob_map[p.id] = per
@@ -131,12 +141,13 @@ def _build_set_response(gs, prizes_list=None, prizes_copied: int = None) -> Gach
         prizes_orm = gs.prizes or []
         is_fixed = gs.probability_mode and getattr(gs.probability_mode, 'value', gs.probability_mode) == 'fixed'
         if is_fixed:
-            prob_map = _calc_fixed_probabilities(prizes_orm)
+            prob_map = _calc_fixed_probabilities(gs, prizes_orm)
             prizes = [_build_prize_response(p, calculated_probability=prob_map.get(p.id)) for p in prizes_orm]
         else:
             total_weight = sum(p.weight for p in prizes_orm)
+            eff = pickup_weights(gs, prizes_orm)  # ピックアップが無ければ重みそのもの（#381）
             if total_weight:
-                prob_map = {p.id: (p.weight / total_weight) * 100 for p in prizes_orm}
+                prob_map = {p.id: (float(eff[p.id]) / total_weight) * 100 for p in prizes_orm}
             else:
                 prob_map = {}
             prizes = [_build_prize_response(p, calculated_probability=prob_map.get(p.id)) for p in prizes_orm]
@@ -163,6 +174,8 @@ def _build_set_response(gs, prizes_list=None, prizes_copied: int = None) -> Gach
         bundles=effective_bundles(gs),
         show_rates=bool(getattr(gs, "show_rates", False)),
         completion_pt=gs.completion_pt,
+        pickup_rate=gs.pickup_rate or 200,
+        discord_new_only=bool(getattr(gs, "discord_new_only", False)),
         free_roll_count=gs.free_roll_count,
         distributed_at=gs.distributed_at,
         sort_order=gs.sort_order or 0,
@@ -216,8 +229,9 @@ async def create_new_gacha_set(
         bundles=gacha_data.bundles,
         tags=[t.model_dump() for t in gacha_data.tags] if gacha_data.tags is not None else None,
     )
-    if gacha_data.show_rates:
-        gacha_set.show_rates = True
+    if gacha_data.show_rates or gacha_data.discord_new_only:
+        gacha_set.show_rates = bool(gacha_data.show_rates)
+        gacha_set.discord_new_only = gacha_data.discord_new_only
         await db.commit()
 
     return GachaSetResponse(
@@ -240,6 +254,8 @@ async def create_new_gacha_set(
         bundles=effective_bundles(gacha_set),
         show_rates=bool(gacha_set.show_rates),
         completion_pt=gacha_set.completion_pt,
+        pickup_rate=gacha_set.pickup_rate or 200,
+        discord_new_only=bool(getattr(gacha_set, "discord_new_only", False)),
         free_roll_count=gacha_set.free_roll_count,
         distributed_at=gacha_set.distributed_at,
         sort_order=gacha_set.sort_order or 0,
@@ -389,6 +405,11 @@ async def bulk_gacha_sets(
         for i, set_id in enumerate(processed):
             sets_by_id[set_id].project_id = data.to_project_id
             sets_by_id[set_id].sort_order = (-1 if top is None else top) + 1 + i
+        # メンバーごとのファイル（#383）は移す前のイベントのメンバーの物なので外す（メンバーは移らない）
+        from sqlalchemy import delete as _delete
+        from app.models.gacha import PrizeFileOverride
+        await db.execute(_delete(PrizeFileOverride).where(PrizeFileOverride.gacha_prize_id.in_(
+            select(GachaPrize.id).where(GachaPrize.gacha_set_id.in_(processed)))))
 
     if data.action == "delete":
         for set_id in processed:
@@ -533,8 +554,8 @@ async def update_gacha_set_detail(
             detail="この操作にはイベントオーナー権限が必要です"
         )
 
-    # 見せ方だけの項目（排出率の表示・名前・説明）は抽選に関係しないので、回した後でも変えられる（D11）
-    LOOKS = {"show_rates", "name", "description"}
+    # 見せ方だけの項目（排出率の表示・名前・説明・Discord に送る範囲）は抽選に関係しないので、回した後でも変えられる（D11・#385）
+    LOOKS = {"show_rates", "name", "description", "discord_new_only"}
     fields = gacha_data.model_fields_set - LOOKS
     if gacha_data.model_fields_set & LOOKS:
         gs = await get_gacha_set_by_id(db, gacha_set_id, project_id)
@@ -546,6 +567,8 @@ async def update_gacha_set_detail(
             gs.name = gacha_data.name
         if "description" in gacha_data.model_fields_set:
             gs.description = gacha_data.description
+        if gacha_data.discord_new_only is not None:
+            gs.discord_new_only = gacha_data.discord_new_only
         await db.commit()
         if not fields:
             await db.refresh(gs, attribute_names=["prizes", "rolls"])
@@ -570,6 +593,7 @@ async def update_gacha_set_detail(
         completion_pt=gacha_data.completion_pt,
         free_roll_count=gacha_data.free_roll_count,
         bundles=gacha_data.bundles,
+        pickup_rate=gacha_data.pickup_rate,
         explicit=gacha_data.model_fields_set,
     )
 
@@ -703,7 +727,7 @@ async def fixed_to_weight(
     prizes = list(gs.prizes)
     tag_ids = {p.tag_id for p in prizes if p.tag_id is not None}
     tags = {t.id: t for t in (await db.execute(select(PrizeTag).where(PrizeTag.id.in_(tag_ids)))).scalars().all()} if tag_ids else {}
-    probs = calculate_prize_probabilities(gs, prizes, tags)
+    probs = calculate_prize_probabilities(gs, prizes, tags, pickup=False)  # ピックアップは重みに写した後も掛かる（#381）
     if not probs or sum(probs.values()) <= 0:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="今の確率が決まっていないので、重みに写せません")
     for p in prizes:
@@ -907,7 +931,8 @@ async def update_prize(
             sent == {"file_id"} and prize_data.file_id is not None
             and not prize.is_lose and prize.file_id is None
         )
-        if not attach_only:
+        # コンプの対象は確率に効かないので、引いた後も変えられる（#382）
+        if not attach_only and sent != {"comp_eligible"}:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="既にガチャ実行履歴があるため景品を編集できません"
@@ -925,6 +950,14 @@ async def update_prize(
         prize.lose_message = prize_data.lose_message
     if prize_data.point_value is not None:
         prize.point_value = prize_data.point_value
+    if prize_data.is_pickup is True and prize.is_lose:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="ハズレはピックアップにできません")
+    if prize_data.is_pickup is not None:
+        prize.is_pickup = prize_data.is_pickup
+    if prize_data.comp_eligible is not None:
+        prize.comp_eligible = prize_data.comp_eligible
+    if prize.is_lose:
+        prize.is_pickup = False
     if prize_data.file_id is not None:
         from app.models.file import File as _File
         f = await db.get(_File, prize_data.file_id)
@@ -963,6 +996,76 @@ async def update_prize(
     await db.commit()
     await db.refresh(prize)
     return _build_prize_response(prize)
+
+
+# ---- メンバーごとのファイル（#383）。確率に効かないので抽選済みのガチャでも追加・削除できる
+
+async def _own_prize(db: AsyncSession, user: User, project_id: int, gacha_set_id: int, prize_id: int) -> GachaPrize:
+    if not await is_project_owner(db, user.id, project_id):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="この操作にはイベントオーナー権限が必要です")
+    await _set_in_project(db, project_id, gacha_set_id)
+    prize = await db.get(GachaPrize, prize_id)
+    if not prize or prize.gacha_set_id != gacha_set_id:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="景品が見つかりません")
+    return prize
+
+
+@router.get("/projects/{project_id}/gacha-sets/{gacha_set_id}/prizes/{prize_id}/overrides", response_model=List[PrizeOverrideResponse])
+async def list_prize_overrides(
+    project_id: int,
+    gacha_set_id: int,
+    prize_id: int,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db)
+):
+    from app.services import prize_override
+    prize = await _own_prize(db, current_user, project_id, gacha_set_id, prize_id)
+    return await prize_override.list_for_prize(db, prize.id)
+
+
+@router.post("/projects/{project_id}/gacha-sets/{gacha_set_id}/prizes/{prize_id}/overrides", response_model=PrizeOverrideResponse)
+async def set_prize_override(
+    project_id: int,
+    gacha_set_id: int,
+    prize_id: int,
+    data: PrizeOverrideCreate,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db)
+):
+    """この人はこの景品でこのファイル（テキストも可）を受け取る。同じ人に既にあれば置き換える。"""
+    from app.models.file import File as _File
+    from app.services import prize_override
+    prize = await _own_prize(db, current_user, project_id, gacha_set_id, prize_id)
+    if prize.is_lose:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="ハズレには設定できません")
+    target = await db.get(Target, data.target_id)
+    if not target or target.project_id != project_id:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="メンバーが見つかりません")
+    f = await db.get(_File, data.file_id)
+    owner = await db.scalar(select(Project.created_by).where(Project.id == project_id))
+    if f is None or f.owner_id != owner:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="ファイルが見つかりません")
+    return await prize_override.set_file(db, prize.id, target, f)
+
+
+@router.delete("/projects/{project_id}/gacha-sets/{gacha_set_id}/prizes/{prize_id}/overrides/{override_id}",
+               status_code=status.HTTP_204_NO_CONTENT)
+async def remove_prize_override(
+    project_id: int,
+    gacha_set_id: int,
+    prize_id: int,
+    override_id: int,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db)
+):
+    """割当を外す。その人は景品のファイルに戻る。"""
+    from app.models.gacha import PrizeFileOverride
+    prize = await _own_prize(db, current_user, project_id, gacha_set_id, prize_id)
+    o = await db.get(PrizeFileOverride, override_id)
+    if not o or o.gacha_prize_id != prize.id:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="割当が見つかりません")
+    await db.delete(o)
+    await db.commit()
 
 
 @router.get("/projects/{project_id}/gacha-sets/{gacha_set_id}/validate-probability")
@@ -1187,16 +1290,23 @@ async def roll_gacha_for_target(
         result["balance_used"], result["balance_short"] = (-e.pt if e else 0), short
         await db.commit()
 
+    project = await db.get(Project, project_id)
+    template = project.discord_message_template  # 本文の 1 行目（#384）
     # リスナーの Discord に結果を送る（応答を返した後。失敗しても抽選は取り消さない）
     # Bot: リスナーを作るときに付けた個人チャンネルへ（#115）。試し引きは別の口なので送らない
     if target.listener_id and not target.is_archived and discord_bot.enabled():
-        background.add_task(discord_bot.send_if_set, project_id, target.id, discord.roll_message(result, discord.full_url(result["share_url"])), discord.roll_message(result, None))
+        # 「新しく取った景品だけ」（#385）は個人チャンネルだけ。新しい物が無ければ送らない
+        new_only = (await db.get(GachaSet, gacha_set_id)).discord_new_only
+        listed = discord.new_wins(result) if new_only else result["results"]
+        if listed or not new_only:
+            background.add_task(discord_bot.send_if_set, project_id, target.id,
+                                discord.roll_message(result, discord.full_url(result["share_url"]), listed=listed, template=template),
+                                discord.roll_message(result, None, listed=listed, template=template))
     # イベントで選んだチャンネルにも流す（A-2、既定はなし。リンクは付けない）
     if discord_bot.enabled():
-        background.add_task(discord_bot.send_feed, project_id, discord.roll_message(result, None))
+        background.add_task(discord_bot.send_feed, project_id, discord.roll_message(result, None, template=template))
     # ウォッチパーティー（C-9、既定はオフ）。試しの引きは別の口なので流さない
-    project = await db.get(Project, project_id)
-    if project is not None and project.watch_on and project.watch_code:
+    if project.watch_on and project.watch_code:
         background.add_task(watch.publish, project.watch_code, watch.payload(result, summarize_roll_results(result.get("results") or [])))
     await touch_project_used(db, project_id)
 

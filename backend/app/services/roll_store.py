@@ -82,6 +82,23 @@ def total(L):
     return func.coalesce(func.sum(L.c.n), 0)
 
 
+def draw_key_conds(draw_key: Optional[str], R, at) -> list:
+    """1 回の引きの key（d<引き> か、引きの無い古い 1 連 1 行の束の r<最初の行>）の条件。R は GachaRoll・GachaDrawItem・lines の列。"""
+    if not draw_key:
+        return []
+    try:
+        kind, n = draw_key[0], int(draw_key[1:])
+    except (ValueError, IndexError):
+        return [false()]
+    if kind == "d":
+        return [R.draw_id == n]
+    if kind == "r":
+        one = lambda col: select(col).where(GachaRoll.id == n).scalar_subquery()  # noqa: E731
+        return [R.draw_id.is_(None), R.gacha_set_id == one(GachaRoll.gacha_set_id), R.target_id == one(GachaRoll.target_id),
+                at == one(GachaRoll.rolled_at)]
+    return [false()]
+
+
 async def count_rolls(db: AsyncSession, *conds, cum_only: bool = False, no_pity: bool = False, paid_only: bool = False) -> int:
     L = lines()
     where = [c(L) if callable(c) else c for c in conds]

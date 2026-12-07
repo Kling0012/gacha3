@@ -3,22 +3,42 @@ import type { GachaSet, PrizeTag } from '../api/types.ts'
 import type { Gacha, PityRule, Prize, ProbabilityMode, Tag, Workspace } from './types.ts'
 import { roll, type Rng } from './draw.ts'
 
-export interface RatePrize { id: string; tag: string | null; weight: number }
+export interface RatePrize { id: string; tag: string | null; weight: number; pickup?: boolean; lose?: boolean }
+
+/** ピックアップ（#381）: 等級ごと（等級なしは 1 つの組、ハズレは別の組）に w·f·W/Σw·f で配り直す。組の合計は変わらない。
+ * 組の全部が同じ倍率・合計 0 なら重みのまま。backend の probability_service.pickup_weights と同じ式。 */
+export function pickupWeights(prizes: RatePrize[], pickupRate = 200): Map<string, number> {
+  const out = new Map<string, number>()
+  const groups = new Map<string, RatePrize[]>()
+  for (const p of prizes) {
+    const k = `${p.lose ? 'L' : 'H'}:${p.tag ?? ''}`
+    groups.set(k, [...(groups.get(k) ?? []), p])
+  }
+  for (const g of groups.values()) {
+    const f = (p: RatePrize) => (p.pickup && !p.lose ? pickupRate / 100 : 1)
+    const w = g.reduce((s, p) => s + p.weight, 0), s = g.reduce((a, p) => a + p.weight * f(p), 0)
+    const same = new Set(g.map(f)).size === 1
+    for (const p of g) out.set(p.id, w <= 0 || same ? p.weight : (p.weight * f(p) * w) / s)
+  }
+  return out
+}
 
 /** 1 回の確率（0〜1）。backend の probability_service.calculate_prize_probabilities と同じ決まり。 */
-export function baseRates(mode: ProbabilityMode, prizes: RatePrize[], tagProb: Map<string, number | null>): Map<string, number> {
+export function baseRates(mode: ProbabilityMode, prizes: RatePrize[], tagProb: Map<string, number | null>, pickupRate = 200): Map<string, number> {
   const out = new Map<string, number>()
   if (mode === 'fixed') {
-    // レアリティの確率を、そのレアリティの景品で等分。確率の無いレアリティ・レアリティの無い景品は出ない
+    // レアリティの確率を、そのレアリティの景品で倍率の比に分ける（ピックアップが無ければ等分）。確率の無いレアリティ・レアリティの無い景品は出ない
     const byTag = new Map<string, RatePrize[]>()
     for (const p of prizes) if (p.tag != null) byTag.set(p.tag, [...(byTag.get(p.tag) ?? []), p])
     for (const [t, ps] of byTag) {
       const tp = tagProb.get(t)
       if (tp == null) continue
-      for (const p of ps) out.set(p.id, tp / ps.length)
+      const f = (p: RatePrize) => (p.pickup ? pickupRate / 100 : 1)
+      const sum = ps.reduce((s, p) => s + f(p), 0)
+      for (const p of ps) out.set(p.id, (tp * f(p)) / sum)
     }
   } else {
-    for (const p of prizes) out.set(p.id, p.weight)
+    for (const [id, w] of pickupWeights(prizes, pickupRate)) out.set(id, w)
   }
   const total = [...out.values()].reduce((s, v) => s + v, 0)
   if (total <= 0) return new Map()
@@ -73,8 +93,8 @@ export async function simulate(g: Gacha, tags: Tag[], n: number, trials: number,
 /** サーバーのガチャを試算用のローカルの形に。重みはサーバーの 1 回の確率にして、固定確率もそのまま回せるようにする。 */
 export function fromServerSet(s: GachaSet, tags: PrizeTag[], stock: (fileId: number | null) => number | null): { gacha: Gacha; tags: Tag[] } {
   const tl = (id: number) => `t${id}`, pl = (id: number) => `p${id}`
-  const rates = baseRates(s.probability_mode, s.prizes.map((p) => ({ id: pl(p.id), tag: p.tag_id == null ? null : tl(p.tag_id), weight: p.weight })),
-    new Map(tags.map((t) => [tl(t.id), t.probability])))
+  const rates = baseRates(s.probability_mode, s.prizes.map((p) => ({ id: pl(p.id), tag: p.tag_id == null ? null : tl(p.tag_id), weight: p.weight, pickup: !!p.is_pickup && !p.is_lose, lose: p.is_lose })),
+    new Map(tags.map((t) => [tl(t.id), t.probability])), s.pickup_rate)
   // shortcut: 天井で出す景品の選び方はサーバーでは重みのまま。固定確率で重みと確率の比が違うと天井の分だけずれる、気になったら天井用の重みも渡す
   const prizes: Prize[] = s.prizes.map((p) => ({ local_id: pl(p.id), name: p.name, tag_local_id: p.tag_id == null ? null : tl(p.tag_id), weight: rates.get(pl(p.id)) ?? 0,
     is_lose: p.is_lose, lose_message: p.lose_message, stock_quantity: stock(p.file_id) }))

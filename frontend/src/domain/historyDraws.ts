@@ -17,6 +17,9 @@ export function rollsText(d: Pick<DrawRow, 'rolls' | 'draw_rolls'>): string {
   return d.draw_rolls != null && d.draw_rolls !== d.rolls ? `${n(d.rolls)}/${n(d.draw_rolls)}連` : `${n(d.rolls)}連`
 }
 
+/** その回の景品をまとめて保存できるか（#387）。取り消した回とハズレだけの回は出さない */
+export const canSaveDraw = (d: Pick<DrawRow, 'voided' | 'items'>) => !d.voided && d.items.some((x) => !x.is_lose)
+
 /** 1 連 1 行を 1 回の引きにまとめる（デモの偽サーバー用）。サーバーの /gacha-history/draws と同じ形 */
 export function groupDraws(rows: HistoryItem[]): DrawRow[] {
   const m = new Map<string, DrawRow>()

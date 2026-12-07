@@ -8,8 +8,10 @@ import FilePicker from '../../components/account/FilePicker.vue'
 import { addEach } from '../../domain/pickMany.ts'
 import LoadError from '../../components/account/LoadError.vue'
 import { api, type DLPage, type DLTagColor, type FileItem, type Target } from '../../api/index.ts'
+import { saveBlob, saveRanges } from '../../domain/receive.ts'
 import { copyText, toast } from '../../toast.ts'
 import { openPreview } from '../../composables/adsHint.ts'
+import { useActState } from '../../composables/actState.ts'
 import { errText, fileIcon, fmtBytes, isUrl, num } from '../../components/account/util.ts'
 
 const props = defineProps<{ pid: number; tid: number }>()
@@ -85,6 +87,20 @@ const won = computed(() => {
   for (const x of page.value.text_entries) push(x.gacha_set_name, { key: `t${x.id}:${x.gacha_set_id}`, name: x.original_name, tag: x.tag_name, sub: '', text: x.text_content, icon: 'text' })
   return [...m.values()]
 })
+
+// まとめて保存（#387）: この人の景品を ZIP で出す。範囲は全部（個別の景品も入る）か、当てたガチャのどれか。保存できるファイルが無い人には出さない
+const ranges = computed(() => saveRanges(page.value))
+const zipSets = computed(() => ranges.value.sets)
+const canZip = computed(() => ranges.value.any)
+const zipOpen = ref<HTMLDetailsElement>()
+const { st: zipState, act: zipAct } = useActState()
+async function saveZip(range?: { gacha_set_id?: number }) {
+  if (!t.value) return
+  zipOpen.value!.open = false
+  zipOpen.value!.querySelector('summary')?.focus()
+  const note = toast('保存中…')
+  try { await zipAct('zip', async () => saveBlob(await api.memberZip(props.pid, t.value!.id, range))); note.update('保存しました') } catch (e) { note.update(errText(e, '保存できませんでした')) }
+}
 </script>
 
 <template>
@@ -121,7 +137,17 @@ const won = computed(() => {
       </section>
 
       <section class="card" aria-labelledby="won-h" :aria-busy="page == null">
-        <div class="card-h"><h2 id="won-h">当たった景品</h2><span v-if="page" class="pe-count">{{ num(won.reduce((a, g) => a + g.items.length, 0)) }} 件</span></div>
+        <div class="card-h"><h2 id="won-h">当たった景品</h2><span v-if="page" class="pe-count">{{ num(won.reduce((a, g) => a + g.items.length, 0)) }} 件</span>
+          <details v-if="canZip" ref="zipOpen" class="pe-pick">
+            <summary class="btn"><Icon name="download" size="sm" />まとめて保存<Icon name="chevron" size="sm" class="pe-chev" /></summary>
+            <div class="pe-menu pe-menu-r">
+              <div class="pe-opts">
+                <button class="btn quiet" type="button" :disabled="zipState.zip === 'busy'" @click="saveZip()">すべて</button>
+                <button v-for="g in zipSets" :key="g.id" class="btn quiet" type="button" :disabled="zipState.zip === 'busy'" @click="saveZip({ gacha_set_id: g.id })">{{ g.name }}</button>
+              </div>
+            </div>
+          </details>
+        </div>
         <ul v-if="page == null" class="pe-rows" aria-hidden="true"><li v-for="i in 3" :key="i"><span class="pe-sk pe-w60" /></li></ul>
         <div v-else-if="!won.length" class="pe-empty"><Icon name="gift" /><p class="small muted">まだ当たった景品はありません。</p></div>
         <ul v-else class="pe-rows">

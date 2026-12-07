@@ -30,5 +30,7 @@ function submit() {
 
 <style scoped>
 .paste { margin-top: var(--space-2); }
+.paste > summary { padding-block: 10px; margin-block: -10px; }
+.paste[open] > summary { margin-bottom: 0; }
 textarea { width: 100%; font: inherit; resize: vertical; }
 </style>

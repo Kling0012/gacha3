@@ -1,10 +1,13 @@
 // 受け取りページの並べ方（ガチャごとの組）。画面に依らない計算だけ。
 import type { DLFile, DLPage, DLPending, DLText } from '../api/types.ts'
 
-export interface RecvRow { key: string; id: number; name: string; tag: string | null; size: number | null; mime: string | null; kind?: string | null; text: string | null; pending?: boolean }
+import type { ItemKind } from './prizeKind.ts'
+
+export interface RecvRow { key: string; id: number; name: string; tag: string | null; size: number | null; mime: string | null; kind?: ItemKind | null; text: string | null; pending?: boolean }
 export interface RecvGroup { key: string; set_id: number | null; name: string; at: string | null; rows: RecvRow[] }
 
-const fileRow = (g: string, f: DLFile): RecvRow => ({ key: `${g}:f${f.id}`, id: f.id, name: f.original_name, tag: f.tag_name, size: f.file_size, mime: f.mime_type, kind: f.item_kind, text: null })
+// キーに等級も入れる。同じファイルを別の等級で当てた行が、再生や保存の状態を共有しないように
+const fileRow = (g: string, f: DLFile): RecvRow => ({ key: `${g}:f${f.id}:${f.tag_id ?? ''}`, id: f.id, name: f.original_name, tag: f.tag_name, size: f.file_size, mime: f.mime_type, kind: f.item_kind, text: null })
 const textRow = (g: string, t: DLText): RecvRow => ({ key: `${g}:t${t.id}`, id: t.id, name: t.original_name, tag: t.tag_name, size: null, mime: null, text: t.text_content })
 const pendingRow = (g: string, t: DLPending): RecvRow => ({ key: `${g}:p${t.id}`, id: t.id, name: t.original_name, tag: t.tag_name, size: null, mime: null, text: null, pending: true })
 
@@ -29,6 +32,13 @@ export function groupItems(p: DLPage): RecvGroup[] {
 
 export const isUrl = (s: string) => /^https?:\/\/\S+$/.test(s.trim())
 
+/** 再生の部品を出す行（音声・動画）。mime が先、種類は mime で分からない時の目安 */
+export function mediaOf(kind: RecvRow['kind'], mime: string | null): 'voice' | 'video' | null {
+  if (mime?.startsWith('audio/')) return 'voice'
+  if (mime?.startsWith('video/')) return 'video'
+  return kind === 'voice' || kind === 'video' ? kind : null
+}
+
 export function kindIcon(mime: string | null): 'image' | 'music' | 'video' | 'file' {
   if (mime?.startsWith('image/')) return 'image'
   if (mime?.startsWith('audio/')) return 'music'
@@ -39,6 +49,14 @@ export function kindIcon(mime: string | null): 'image' | 'music' | 'video' | 'fi
 export function fmtSize(n: number): string {
   if (n >= 1024 * 1024) return `${(n / 1024 / 1024).toLocaleString('ja-JP', { maximumFractionDigits: 1 })} MB`
   return `${Math.max(1, Math.round(n / 1024)).toLocaleString('ja-JP')} KB`
+}
+
+/** メンバー分の保存（#387）の範囲: ZIP に入るファイルを当てたガチャと、何か保存できる物（個別の景品を含む）があるか。テキストは ZIP に入らない */
+export function saveRanges(p: Pick<DLPage, 'files' | 'common_files'> | null) {
+  const m = new Map<number, string>()
+  for (const f of p?.files ?? []) if (f.gacha_set_id != null) m.set(f.gacha_set_id, f.gacha_set_name ?? 'ガチャ')
+  const sets = [...m].map(([id, name]) => ({ id, name }))
+  return { sets, any: sets.length > 0 || (p?.common_files.length ?? 0) > 0 }
 }
 
 export function saveBlob({ blob, filename }: { blob: Blob; filename: string }) {

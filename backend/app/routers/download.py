@@ -171,6 +171,7 @@ async def download_single_file(
     from fastapi.responses import FileResponse
     import os
 
+    # 再生の Range 要求も保存と同じ枠で数える。bytes=0- はファイル全体を返せるので、Range の有無で上限を緩めない（#386）
     await check_rate_limit(request, settings.DOWNLOAD_RATE_LIMIT_PER_MINUTE, "download")
 
     target = await get_target_by_dl_token(db, dl_token)
@@ -198,6 +199,8 @@ async def download_single_file(
         )
 
     encoded_filename = urllib.parse.quote(file_obj.original_name)
+    # 依存の後始末は本文を送り終えた後なので、先に接続を返す。再生は応答が長く開いたままになる（#386）
+    await db.close()
     return FileResponse(
         path=file_path,
         media_type=file_obj.mime_type or "application/octet-stream",

@@ -13,6 +13,8 @@
 .pe-rows > li:first-child { border-top: 0; }
 .pe-rows > li.pe-rowbtn { padding: 0; }
 .pe-rows > li.pe-wrap { flex-wrap: wrap; }
+/* 履歴の行: 狭い画面では操作のボタンを本文の下の段に回す（ボタンの数だけ本文が細くならないように） */
+@media (max-width: 767px) { .pe-rows > li.pe-dlrow > .pe-link { flex-basis: 100%; } .pe-rows > li.pe-dlrow > .pe-ops { margin-left: auto; } }
 .card > .pe-rows:last-child > li:last-child, .card > .pe-rows:last-child > li:last-child > .pe-link { border-radius: 0 0 var(--radius-lg) var(--radius-lg); }
 .pe-link { display: flex; align-items: center; gap: var(--space-3); flex: 1 1 0; width: 100%; min-width: 0; min-height: 64px; padding: var(--space-3) var(--space-4); border: 0; background: none; color: inherit; font: inherit; text-align: left; text-decoration: none; }
 .pe-link > svg:last-child { color: var(--color-muted-foreground); flex: none; }
@@ -85,6 +87,8 @@
 .pe-pick { position: relative; }
 .pe-pick > summary { list-style: none; }
 .pe-pick > summary::-webkit-details-marker { display: none; }
+/* カードの見出しの右のボタンから開く窓は右端に揃える（左揃えだと画面の外へ出る） */
+.pe-menu.pe-menu-r { left: auto; right: 0; }
 /* 開く印は下向き、開いている間は上向き */
 .pe-chev { flex: none; transform: rotate(90deg); transition: transform var(--dur-press) ease; }
 .pe-pick[open] > summary .pe-chev, [aria-expanded="true"] > .pe-chev { transform: rotate(-90deg); }

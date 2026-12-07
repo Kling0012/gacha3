@@ -25,7 +25,7 @@
 .gc { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-4) var(--space-8); padding: var(--space-4) var(--space-6); }
 .gc-main { display: grid; gap: var(--space-3); flex: 1 1 320px; min-width: 0; }
 .gc-top { display: flex; align-items: center; gap: var(--space-3); min-width: 0; }
-.gc-name { min-width: 0; font-size: var(--text-xl); font-weight: 700; line-height: 1.35; color: var(--color-primary-text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gc-name { min-width: 44px; padding-block: 6px; margin-block: -6px; font-size: var(--text-xl); font-weight: 700; line-height: 1.35; color: var(--color-primary-text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .gc-prizes { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-4); }
 .gc-prizes > li { display: inline-flex; align-items: center; gap: var(--space-2); min-width: 0; max-width: 100%; font-weight: 500; }
 .gc-pn { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -115,7 +115,9 @@
 .ge-rt { font-weight: 600; overflow-wrap: anywhere; }
 .ge-rs { font-size: var(--text-sm); color: var(--color-muted-foreground); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ge-edit { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: var(--space-3); padding: var(--space-3) var(--space-4) var(--space-4); background: var(--color-primary-soft); }
-.ge-edit > .ge-file, .ge-edit > .ge-pick, .ge-edit > .ge-editf { grid-column: 1 / -1; }
+.ge-edit > .ge-file, .ge-edit > .ge-pick, .ge-edit > .ge-ovr, .ge-edit > .ge-editf { grid-column: 1 / -1; }
+.ge-edit > .check { display: flex; align-items: center; gap: var(--space-2); min-height: var(--tap); }
+.ge-edit > .ge-ovr { min-width: 0; border-radius: var(--radius-md); }
 .ge-ro { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); min-height: var(--tap); min-width: 0; overflow-wrap: anywhere; font-weight: 400; }
 .ge-fl { display: flex; align-items: center; gap: var(--space-2); }
 .ge-fl .grow { flex: 1 1 0; min-width: 0; overflow-wrap: anywhere; }
@@ -136,6 +138,7 @@
 @media (max-width: 359px) { .ge-base { grid-template-columns: minmax(0, 1fr); } }
 .ge-folds details.fold { border: 0; border-top: 1px solid var(--color-border); border-radius: 0; background: none; }
 .ge-folds details.fold:last-child { border-radius: 0 0 var(--radius-lg) var(--radius-lg); }
+.ge-folds .check { display: flex; align-items: center; gap: var(--space-2); min-height: var(--tap); }
 .ge-bundle { display: grid; gap: var(--space-1); }
 .ge-stock { width: 120px; flex: none; }
 .ge-start { justify-self: start; }

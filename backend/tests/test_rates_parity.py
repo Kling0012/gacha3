@@ -12,8 +12,9 @@ CASES = json.loads((Path(__file__).resolve().parents[2] / "frontend/tests/fixtur
 
 @pytest.mark.parametrize("case", CASES, ids=[c["name"] for c in CASES])
 def test_same_rates_as_frontend(case):
-    gs = SimpleNamespace(is_fixed_probability=case["mode"] == "fixed")
-    prizes = [SimpleNamespace(id=p["id"], tag_id=p["tag"], weight=p["weight"], name=f"p{p['id']}") for p in case["prizes"]]
+    gs = SimpleNamespace(is_fixed_probability=case["mode"] == "fixed", pickup_rate=case.get("pickup_rate", 200))
+    prizes = [SimpleNamespace(id=p["id"], tag_id=p["tag"], weight=p["weight"], name=f"p{p['id']}", is_lose=p.get("lose", False), is_pickup=p.get("pickup", False))
+              for p in case["prizes"]]
     tags = {int(k): SimpleNamespace(id=int(k), name=f"t{k}", probability=v) for k, v in case["tags"].items()}
     got = calculate_prize_probabilities(gs, prizes, tags)
     for pid, want in case["expected"].items():

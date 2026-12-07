@@ -63,10 +63,29 @@ def sanitize_zip_entry_name(original_name: str) -> str:
     return name
 
 
+class _Sink(io.RawIOBase):
+    """zipfile が書いた分を溜め、take() で渡して空にする書き込み先（seek できないので zipfile は data descriptor で書く）。"""
+
+    def __init__(self):
+        self._buf = bytearray()
+
+    def writable(self) -> bool:
+        return True
+
+    def write(self, b) -> int:
+        self._buf += b
+        return len(b)
+
+    def take(self) -> bytes:
+        out = bytes(self._buf)
+        self._buf.clear()
+        return out
+
+
 def generate_zip_stream(files: List[File]) -> Iterator[bytes]:
     """
     Generate ZIP content as a streaming iterator.
-    Creates the ZIP in memory then yields it in chunks.
+    ファイルを _CHUNK_SIZE ずつ読んで書いた分から流す（ZIP 全体をメモリに載せない、#387）。
 
     Args:
         files: List of File model instances
@@ -74,10 +93,10 @@ def generate_zip_stream(files: List[File]) -> Iterator[bytes]:
     Yields:
         Bytes chunks of the ZIP archive
     """
-    buf = io.BytesIO()
+    sink = _Sink()
     used_names: set = set()
 
-    with zipfile.ZipFile(buf, mode="w", compression=zipfile.ZIP_DEFLATED, allowZip64=True) as zf:
+    with zipfile.ZipFile(sink, mode="w", compression=zipfile.ZIP_DEFLATED, allowZip64=True) as zf:
         for file in files:
             original_name = file.original_name
 
@@ -86,19 +105,22 @@ def generate_zip_stream(files: List[File]) -> Iterator[bytes]:
             used_names.add(unique_name)
 
             file_path = Path(file.file_path)
-            if not file_path.exists():
+            # 実体のファイルだけ（無い物と、パスが空のテキストの行＝「.」のようなフォルダは飛ばす）
+            if not file_path.is_file():
                 continue
 
             # Write file into ZIP
-            zf.write(file_path, unique_name)
-
-    # Now yield the complete ZIP in chunks
-    buf.seek(0)
-    while True:
-        chunk = buf.read(_CHUNK_SIZE)
-        if not chunk:
-            break
-        yield chunk
+            info = zipfile.ZipInfo.from_file(file_path, unique_name)
+            info.compress_type = zipfile.ZIP_DEFLATED
+            with open(file_path, "rb") as src, zf.open(info, "w") as dest:
+                while chunk := src.read(_CHUNK_SIZE):
+                    dest.write(chunk)
+                    if out := sink.take():
+                        yield out
+            if out := sink.take():
+                yield out
+    if out := sink.take():
+        yield out
 
 
 async def create_zip_from_files(files: List[File]) -> io.BytesIO:

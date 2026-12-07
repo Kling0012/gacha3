@@ -65,10 +65,13 @@ class GachaSet(Base):
     show_rates = Column(Boolean, default=False, nullable=False, server_default="0")  # 受け取りページに排出率を出す（#109）
     bundles = Column(JSON, nullable=True)  # まとめ買い [{pt, rolls}]（最大 5 個）。bundle_count/price は 1 個目の旧い形
     completion_pt = Column(Integer, nullable=True)
+    pickup_rate = Column(Integer, default=200, nullable=False, server_default="200")  # ピックアップの倍率（百分率、#381）
     free_roll_count = Column(Integer, default=0, nullable=False)
     distributed_at = Column(DateTime(timezone=True), nullable=True)
     # イベントの中の並び（#356）。小さい順。作った時は before_insert でイベントの最後
     sort_order = Column(Integer, nullable=False, server_default="0")
+    # Discord の個人チャンネルには今回初めて取った景品だけを送る
+    discord_new_only = Column(Boolean, nullable=False, default=False, server_default=false())
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     updated_at = Column(DateTime(timezone=True), onupdate=func.now())
 
@@ -127,6 +130,8 @@ class GachaPrize(Base):
     # 仮置き: ファイル無しで作った当たりの景品。ファイルが無い間、受け取りページで「準備中」と出す。
     # 古い作りのファイル無しの景品は false のまま（見え方を変えない）
     is_placeholder = Column(Boolean, default=False, nullable=False, server_default="false")
+    is_pickup = Column(Boolean, default=False, nullable=False, server_default="false")  # 同じ等級の中で出やすくする（#381）
+    comp_eligible = Column(Boolean, default=True, nullable=False, server_default="true")  # コンプで渡す（#382）
     created_at = Column(DateTime(timezone=True), server_default=func.now())
 
     # Relationships
@@ -227,6 +232,20 @@ class GachaTargetTally(Base):
 
     def __repr__(self):
         return f"<GachaTargetTally(gacha_set_id={self.gacha_set_id}, target_id={self.target_id}, paid_rolls={self.paid_rolls})>"
+
+
+class PrizeFileOverride(Base):
+    """メンバーごとのファイル（#383）。その人がこの景品で受け取るファイルを景品のファイルから差し替える。
+    解決は services/prize_override.py の 1 か所。景品・メンバー・ファイルを消すと一緒に消える。"""
+
+    __tablename__ = "prize_file_overrides"
+    __table_args__ = (UniqueConstraint("gacha_prize_id", "target_id", name="uq_prize_file_overrides_prize_target"),)
+
+    id = Column(Integer, primary_key=True)
+    gacha_prize_id = Column(Integer, ForeignKey("gacha_prizes.id", ondelete="CASCADE"), nullable=False, index=True)
+    target_id = Column(Integer, ForeignKey("targets.id", ondelete="CASCADE"), nullable=False, index=True)
+    file_id = Column(Integer, ForeignKey("files.id", ondelete="CASCADE"), nullable=False)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
 
 
 class GachaRoll(Base):
