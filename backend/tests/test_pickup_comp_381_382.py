@@ -142,6 +142,16 @@ async def test_pickup_refused_after_rolls_and_on_lose(client, test_user_token, t
     assert (await client.patch(base, json={"pickup_rate": 300}, headers=h)).status_code == 400
 
 
+async def test_pickup_prize_turned_lose_drops_pickup(client, test_user_token, test_project):
+    """ピックアップの景品をハズレに変えると、ピックアップは外れる（断らない）。"""
+    h, pid = H(test_user_token), test_project.id
+    base, _ = await _set(client, h, pid)
+    a = await _prize(client, h, pid, base, "a", 10)
+    assert (await client.patch(f"{base}/prizes/{a}", json={"is_pickup": True}, headers=h)).status_code == 200
+    r = await client.patch(f"{base}/prizes/{a}", json={"is_lose": True}, headers=h)
+    assert r.status_code == 200 and r.json()["is_lose"] is True and r.json()["is_pickup"] is False
+
+
 async def test_comp_gives_only_eligible_and_can_change_after_rolls(client, test_user_token, test_project, test_target):
     """comp_eligible=false の景品はコンプで渡らない。抽選済みでも comp_eligible は変えられ、過去の記録は変わらない。"""
     h, pid = H(test_user_token), test_project.id

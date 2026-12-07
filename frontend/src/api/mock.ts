@@ -98,7 +98,7 @@ function setOut(s: DBSet): GachaSet {
   }
   const duplicate_count = [...wonBy.values()].reduce((a, w) => a + dupOf(w), 0)
   const last = draws.reduce<string | null>((a, d) => (a && a > d.created_at ? a : d.created_at), null)
-  const eff = pickupWeights(prizes.map((p) => ({ id: String(p.id), tag: p.tag_id == null ? null : String(p.tag_id), weight: p.weight, pickup: !!p.is_pickup && !p.is_lose })), s.pickup_rate ?? 200)
+  const eff = pickupWeights(prizes.map((p) => ({ id: String(p.id), tag: p.tag_id == null ? null : String(p.tag_id), weight: p.weight, pickup: !!p.is_pickup && !p.is_lose, lose: p.is_lose })), s.pickup_rate ?? 200)
   return { ...structuredClone(s), pickup_rate: s.pickup_rate ?? 200, sort_order: s.sort_order ?? 0, last_rolled_at: last, prizes: prizes.map((p) => ({ ...p, calculated_probability: total ? Math.round(((eff.get(String(p.id)) ?? 0) / total) * 10000) / 100 : 0 })), roll_count: rolls, duplicate_count, has_rolls: rolls > 0, can_edit: true }
 }
 const nextOrder = (pid: number) => Math.max(-1, ...db.sets.filter((x) => x.project_id === pid).map((x) => x.sort_order ?? 0)) + 1
@@ -655,7 +655,7 @@ export const api: Api = {
     if (body.weight != null) body.weight = Math.max(1, Math.round(body.weight))
     if (body.is_pickup && (body.is_lose ?? p.is_lose)) throw new ApiError(400, 'ハズレはピックアップにできません')
     Object.assign(p, body)
-    if (p.is_lose) p.file_id = null
+    if (p.is_lose) { p.file_id = null; p.is_pickup = false }
     save(); return p
   },
   async removePrize(pid, sid, prid) { await wait(60); setOf(pid, sid); db.prizes = db.prizes.filter((p) => !(p.id === prid && p.gacha_set_id === sid)); save() },

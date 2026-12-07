@@ -3,16 +3,19 @@ import type { GachaSet, PrizeTag } from '../api/types.ts'
 import type { Gacha, PityRule, Prize, ProbabilityMode, Tag, Workspace } from './types.ts'
 import { roll, type Rng } from './draw.ts'
 
-export interface RatePrize { id: string; tag: string | null; weight: number; pickup?: boolean }
+export interface RatePrize { id: string; tag: string | null; weight: number; pickup?: boolean; lose?: boolean }
 
-/** ピックアップ（#381）: 等級ごと（等級なしは 1 つの組）に w·f·W/Σw·f で配り直す。組の合計は変わらない。
+/** ピックアップ（#381）: 等級ごと（等級なしは 1 つの組、ハズレは別の組）に w·f·W/Σw·f で配り直す。組の合計は変わらない。
  * 組の全部が同じ倍率・合計 0 なら重みのまま。backend の probability_service.pickup_weights と同じ式。 */
 export function pickupWeights(prizes: RatePrize[], pickupRate = 200): Map<string, number> {
   const out = new Map<string, number>()
-  const groups = new Map<string | null, RatePrize[]>()
-  for (const p of prizes) groups.set(p.tag, [...(groups.get(p.tag) ?? []), p])
+  const groups = new Map<string, RatePrize[]>()
+  for (const p of prizes) {
+    const k = `${p.lose ? 'L' : 'H'}:${p.tag ?? ''}`
+    groups.set(k, [...(groups.get(k) ?? []), p])
+  }
   for (const g of groups.values()) {
-    const f = (p: RatePrize) => (p.pickup ? pickupRate / 100 : 1)
+    const f = (p: RatePrize) => (p.pickup && !p.lose ? pickupRate / 100 : 1)
     const w = g.reduce((s, p) => s + p.weight, 0), s = g.reduce((a, p) => a + p.weight * f(p), 0)
     const same = new Set(g.map(f)).size === 1
     for (const p of g) out.set(p.id, w <= 0 || same ? p.weight : (p.weight * f(p) * w) / s)
@@ -90,7 +93,7 @@ export async function simulate(g: Gacha, tags: Tag[], n: number, trials: number,
 /** サーバーのガチャを試算用のローカルの形に。重みはサーバーの 1 回の確率にして、固定確率もそのまま回せるようにする。 */
 export function fromServerSet(s: GachaSet, tags: PrizeTag[], stock: (fileId: number | null) => number | null): { gacha: Gacha; tags: Tag[] } {
   const tl = (id: number) => `t${id}`, pl = (id: number) => `p${id}`
-  const rates = baseRates(s.probability_mode, s.prizes.map((p) => ({ id: pl(p.id), tag: p.tag_id == null ? null : tl(p.tag_id), weight: p.weight, pickup: !!p.is_pickup && !p.is_lose })),
+  const rates = baseRates(s.probability_mode, s.prizes.map((p) => ({ id: pl(p.id), tag: p.tag_id == null ? null : tl(p.tag_id), weight: p.weight, pickup: !!p.is_pickup && !p.is_lose, lose: p.is_lose })),
     new Map(tags.map((t) => [tl(t.id), t.probability])), s.pickup_rate)
   // shortcut: 天井で出す景品の選び方はサーバーでは重みのまま。固定確率で重みと確率の比が違うと天井の分だけずれる、気になったら天井用の重みも渡す
   const prizes: Prize[] = s.prizes.map((p) => ({ local_id: pl(p.id), name: p.name, tag_local_id: p.tag_id == null ? null : tl(p.tag_id), weight: rates.get(pl(p.id)) ?? 0,

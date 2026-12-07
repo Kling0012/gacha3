@@ -6,7 +6,7 @@ import { prizeRates } from '../src/domain/draw.ts'
 import { emptyWorkspace, fromTemplate } from '../src/domain/templates.ts'
 import type { Gacha } from '../src/domain/types.ts'
 
-type Case = { name: string; mode: 'weight' | 'fixed'; pickup_rate?: number; tags: Record<string, number | null>; prizes: { id: number; tag: number | null; weight: number; pickup?: boolean }[]; expected: Record<string, number> }
+type Case = { name: string; mode: 'weight' | 'fixed'; pickup_rate?: number; tags: Record<string, number | null>; prizes: { id: number; tag: number | null; weight: number; pickup?: boolean; lose?: boolean }[]; expected: Record<string, number> }
 const { cases } = JSON.parse(readFileSync(new URL('./fixtures/rates.json', import.meta.url), 'utf8')) as { cases: Case[] }
 
 function seeded(seed: number) {
@@ -16,7 +16,7 @@ const near = (a: number, b: number, eps: number, msg?: string) => assert.ok(Math
 
 for (const c of cases) {
   test(`サーバーと同じ排出率: ${c.name}`, () => {
-    const got = baseRates(c.mode, c.prizes.map((p) => ({ id: String(p.id), tag: p.tag == null ? null : String(p.tag), weight: p.weight, pickup: p.pickup })), new Map(Object.entries(c.tags)), c.pickup_rate)
+    const got = baseRates(c.mode, c.prizes.map((p) => ({ id: String(p.id), tag: p.tag == null ? null : String(p.tag), weight: p.weight, pickup: p.pickup, lose: p.lose })), new Map(Object.entries(c.tags)), c.pickup_rate)
     for (const [id, want] of Object.entries(c.expected)) near(got.get(id) ?? 0, want, 1e-9, id)
   })
 }

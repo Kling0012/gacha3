@@ -18,6 +18,8 @@
     { "name": "組の全部がピックアップなら変わらない", "mode": "weight", "pickup_rate": 500, "tags": {}, "prizes": [{ "id": 1, "tag": 1, "weight": 70, "pickup": true }, { "id": 2, "tag": 1, "weight": 30, "pickup": true }],
       "expected": { "1": 0.7, "2": 0.3 } },
     { "name": "固定のピックアップは等級の確率を倍率で分ける", "mode": "fixed", "pickup_rate": 500, "tags": { "1": 10, "2": 90 }, "prizes": [{ "id": 1, "tag": 1, "weight": 1, "pickup": true }, { "id": 2, "tag": 1, "weight": 1 }, { "id": 3, "tag": 2, "weight": 1 }],
-      "expected": { "1": 0.08333333333333333, "2": 0.016666666666666666, "3": 0.9 } }
+      "expected": { "1": 0.08333333333333333, "2": 0.016666666666666666, "3": 0.9 } },
+    { "name": "ハズレは等級の無い景品と別の組で、ピックアップに取られない", "mode": "weight", "pickup_rate": 200, "tags": {}, "prizes": [{ "id": 1, "tag": null, "weight": 10, "pickup": true }, { "id": 2, "tag": null, "weight": 10 }, { "id": 3, "tag": null, "weight": 80, "lose": true }],
+      "expected": { "1": 0.13333333333333333, "2": 0.06666666666666667, "3": 0.8 } }
   ]
 }

@@ -24,10 +24,11 @@ def pickup_factor(gacha_set: GachaSet, prize: GachaPrize) -> Decimal:
 def pickup_weights(gacha_set: GachaSet, prizes: List[GachaPrize]) -> Dict[int, Decimal]:
     """重みモードのピックアップ（#381）。等級（tag_id、等級なしは 1 つの組）ごとに
     e_i = w_i·f_i·W_g / Σ w_j·f_j で配り直す。組の合計の重みは変わらない。
-    組の全部がピックアップ・どれも違う・W_g=0 なら w_i のまま（今とまったく同じ値）。prizes は今引ける景品だけを渡す。"""
-    groups: Dict[Optional[int], List[GachaPrize]] = defaultdict(list)
+    組の全部がピックアップ・どれも違う・W_g=0 なら w_i のまま（今とまったく同じ値）。prizes は今引ける景品だけを渡す。
+    ハズレは等級なしの当たりとは別の組に分ける。"""
+    groups: Dict[Tuple[bool, Optional[int]], List[GachaPrize]] = defaultdict(list)
     for p in prizes:
-        groups[p.tag_id].append(p)
+        groups[(bool(p.is_lose), p.tag_id)].append(p)
     out: Dict[int, Decimal] = {}
     for g in groups.values():
         f = {p.id: pickup_factor(gacha_set, p) for p in g}

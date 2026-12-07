@@ -938,12 +938,14 @@ async def update_prize(
         prize.lose_message = prize_data.lose_message
     if prize_data.point_value is not None:
         prize.point_value = prize_data.point_value
+    if prize_data.is_pickup is True and prize.is_lose:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="ハズレはピックアップにできません")
     if prize_data.is_pickup is not None:
         prize.is_pickup = prize_data.is_pickup
     if prize_data.comp_eligible is not None:
         prize.comp_eligible = prize_data.comp_eligible
-    if prize.is_lose and prize.is_pickup:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="ハズレはピックアップにできません")
+    if prize.is_lose:
+        prize.is_pickup = False
     if prize_data.file_id is not None:
         from app.models.file import File as _File
         f = await db.get(_File, prize_data.file_id)
