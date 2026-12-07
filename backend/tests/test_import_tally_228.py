@@ -204,3 +204,16 @@ async def test_start_owned_prize_is_not_new_and_not_given_again(client, test_use
     _use_rng(monkeypatch, [0])  # q1（開始値で持っている）
     r = await client.post(f"{base}/roll?detail=rolls", json=body, headers=h)
     assert r.json()["results"][0]["is_new"] is False
+
+
+@pytest.mark.parametrize("mode", ["exhaustible_target", "exhaustible_set"])
+async def test_history_edit_counts_start_values_in_exhaustible(client, test_user_token, monkeypatch, mode):
+    """引切: 開始値で出ている景品は、履歴の直しでも足せない。"""
+    h = H(test_user_token)
+    out = await _import(client, h, _one_gacha_body(mode, ["q1", "q2", "q3"], {"q1": 1}))
+    pid, m = out["project_id"], out["id_mappings"]
+    r = await client.post(f"/api/projects/{pid}/gacha-sets/{m['gachas']['g2']}/roll", json={"target_id": m["listeners"]["l1"], "count": 1}, headers=h)
+    assert r.status_code == 200, r.text
+    d = f"/api/projects/{pid}/draws/d{r.json()['draw_id']}"
+    r = await client.post(f"{d}/adjust", json={"prize_id": m["prizes"]["q1"], "count": 1}, headers=h)
+    assert r.status_code == 409, r.text

@@ -148,15 +148,16 @@ async def _log(db: AsyncSession, pid: int, user_id: int, action: str, draw: Opti
 
 
 async def _exhaust_check(db: AsyncSession, gs: GachaSet, target_id: int, prize_id: int, draw: GachaDraw) -> None:
-    """引切型: その景品がもう出ているなら足せない（この引きの中の分は除く）。"""
+    """引切型: その景品がもう出ているなら足せない（この引きの中の分は除く）。取り込みの開始値で出た分も（#228）。"""
     if not gs.is_exhaustible:
         return
+    start = await roll_store.tally(db, gs.id, target_id, everyone=not gs.is_exhaustible_target)
     L = roll_store.lines(cols=("gacha_set_id", "target_id", "gacha_prize_id", "draw_id"))
     q = select(L.c.gacha_prize_id).where(L.c.gacha_set_id == gs.id, L.c.gacha_prize_id == prize_id,
                                          (L.c.draw_id != draw.id) | L.c.draw_id.is_(None))
     if gs.is_exhaustible_target:
         q = q.where(L.c.target_id == target_id)
-    if (await db.execute(q.limit(1))).first() is not None:
+    if prize_id in start.prizes or (await db.execute(q.limit(1))).first() is not None:
         _bad("引切型なので、この景品はもう出ています", status.HTTP_409_CONFLICT)
 
 
