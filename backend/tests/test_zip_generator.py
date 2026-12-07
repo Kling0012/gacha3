@@ -312,3 +312,20 @@ class TestGetZipFilename:
 
         assert "verylongt" not in result
         assert "verylong" in result
+
+
+def test_zip_stream_yields_while_writing(tmp_path):
+    """ZIP 全体を作ってから流すのではなく、書いた分から出す（メモリに全部を載せない、#387）。"""
+    from app.utils.zip_generator import generate_zip_stream
+
+    files = []
+    for i in range(3):
+        p = tmp_path / f"f{i}.bin"
+        p.write_bytes(bytes([i]) * 1000)
+        files.append(MagicMock(original_name=p.name, file_path=str(p)))
+
+    chunks = list(generate_zip_stream(files))
+    assert len(chunks) >= len(files)
+    z = zipfile.ZipFile(io.BytesIO(b"".join(chunks)))
+    assert z.namelist() == ["f0.bin", "f1.bin", "f2.bin"]
+    assert z.read("f2.bin") == bytes([2]) * 1000
