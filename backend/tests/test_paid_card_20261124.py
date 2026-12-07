@@ -72,3 +72,22 @@ async def test_shared_rejects_non_png_and_big(client, test_user_token, billing_o
     assert (await client.post("/api/shared-cards", headers=H(test_user_token), files={"file": ("c.png", b"GIF89a....", "image/png")})).status_code == 422
     big = b"\x89PNG\r\n\x1a\n" + b"0" * (2 * 1024 * 1024)
     assert (await client.post("/api/shared-cards", headers=H(test_user_token), files={"file": ("c.png", big, "image/png")})).status_code == 413
+
+
+async def test_lapsed_save_keeps_500_values(client, test_user, test_user_token, db_session, billing_on):
+    """#408: 500 が切れた人の保存は、伏せて返した既定値で 500 の値を上書きしない。プランが戻ったら前の値を使う。"""
+    await _grant(db_session, test_user, 500)
+    img = (await client.post("/api/design-images", headers=H(test_user_token), files={"file": ("a.png", png(), "image/png")})).json()["id"]
+    saved = {"watermark_show": False, "watermark_text": "あおいの景品", "image_id": img, "tags": ["IRIAM"]}
+    assert (await client.put("/api/card-design", headers=H(test_user_token), json=saved)).status_code == 200
+    ent = (await db_session.execute(select(Entitlement).where(Entitlement.user_id == test_user.id))).scalars().one()
+    ent.ends_at = datetime.now(timezone.utc) - timedelta(minutes=1)
+    await db_session.commit()
+    # 画面は GET の答え（切れた間は 500 の値を伏せた物）をそのまま送り返す
+    lapsed = (await client.get("/api/card-design", headers=H(test_user_token))).json()
+    r = await client.put("/api/card-design", headers=H(test_user_token), json={**lapsed, "template": "knight"})
+    assert r.status_code == 200 and r.json()["template"] == "knight" and r.json()["image_id"] is None
+    ent.ends_at = datetime.now(timezone.utc) + timedelta(days=1)
+    await db_session.commit()
+    back = (await client.get("/api/card-design", headers=H(test_user_token))).json()
+    assert (back["template"], back["watermark_show"], back["watermark_text"], back["image_id"], back["tags"]) == ("knight", False, "あおいの景品", img, ["IRIAM"])
