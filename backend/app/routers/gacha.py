@@ -1290,6 +1290,8 @@ async def roll_gacha_for_target(
         result["balance_used"], result["balance_short"] = (-e.pt if e else 0), short
         await db.commit()
 
+    project = await db.get(Project, project_id)
+    template = project.discord_message_template  # 本文の 1 行目（#384）
     # リスナーの Discord に結果を送る（応答を返した後。失敗しても抽選は取り消さない）
     # Bot: リスナーを作るときに付けた個人チャンネルへ（#115）。試し引きは別の口なので送らない
     if target.listener_id and not target.is_archived and discord_bot.enabled():
@@ -1298,14 +1300,13 @@ async def roll_gacha_for_target(
         listed = discord.new_wins(result) if new_only else result["results"]
         if listed or not new_only:
             background.add_task(discord_bot.send_if_set, project_id, target.id,
-                                discord.roll_message(result, discord.full_url(result["share_url"]), listed=listed),
-                                discord.roll_message(result, None, listed=listed))
+                                discord.roll_message(result, discord.full_url(result["share_url"]), listed=listed, template=template),
+                                discord.roll_message(result, None, listed=listed, template=template))
     # イベントで選んだチャンネルにも流す（A-2、既定はなし。リンクは付けない）
     if discord_bot.enabled():
-        background.add_task(discord_bot.send_feed, project_id, discord.roll_message(result, None))
+        background.add_task(discord_bot.send_feed, project_id, discord.roll_message(result, None, template=template))
     # ウォッチパーティー（C-9、既定はオフ）。試しの引きは別の口なので流さない
-    project = await db.get(Project, project_id)
-    if project is not None and project.watch_on and project.watch_code:
+    if project.watch_on and project.watch_code:
         background.add_task(watch.publish, project.watch_code, watch.payload(result, summarize_roll_results(result.get("results") or [])))
     await touch_project_used(db, project_id)
 

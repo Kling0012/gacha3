@@ -86,14 +86,16 @@ async def resend_draw(pid: int, ref: str, user: User = Depends(get_current_user)
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="このメンバーには Discord の送り先がありません")
     if d["voided"]:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="取り消した記録は送れません")
+    from app.models.project import Project
     from app.models.target import Target
     from app.services import discord, discord_bot
     from app.utils.short_code import share_path
     t = await db.get(Target, d["target_id"])
+    template = (await db.get(Project, pid)).discord_message_template
     res = draw_edit.message_for(d)
     link = discord.full_url(share_path(t.short_code)) if t and not t.is_archived and t.short_code else None
     draw, _, _ = await draw_edit.resolve(db, pid, ref)
     await draw_edit._log(db, pid, user.id, "resend", draw, {"rolls": d["rolls"]}, target_id=d["target_id"])
     await db.commit()
-    await discord_bot.send_if_set(pid, d["target_id"], discord.roll_message(res, link), discord.roll_message(res, None))
+    await discord_bot.send_if_set(pid, d["target_id"], discord.roll_message(res, link, template=template), discord.roll_message(res, None, template=template))
     return {"ok": True}
