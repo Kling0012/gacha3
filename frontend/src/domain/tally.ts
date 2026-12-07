@@ -26,9 +26,13 @@ function slot<T extends object>(obj: Rec, key: string, make: () => T): T {
   return v
 }
 
+/** 保存の累計の有料の連数。#225 の保存には paid が無いので rolls を使う */
+// shortcut: 配ポス分だけ多く数える、#225〜この直しの間に 1000 件を越えて配ポスを使った端末だけ
+const paidOf = (v: Rec): number => pos(has(v, 'paid') ? v.paid : v.rolls)
+
 /** 記録 1 件分を累計に足す。コンプは天井の累計に数えない。配ポスは使ったときだけ。出た景品は全部数える */
 function addInto(t: Rec, d: Draw): void {
-  if (d.kind !== 'comp') { t.rolls = pos(t.rolls) + pos(d.paid_rolls) + pos(d.haipos_rolls); t.paid = pos(t.paid) + pos(d.paid_rolls); t.pt = pos(t.pt) + pos(d.pt_spent) }
+  if (d.kind !== 'comp') { t.paid = paidOf(t) + pos(d.paid_rolls); /* rolls を足す前に読む（#225 の累計には paid が無い） */ t.rolls = pos(t.rolls) + pos(d.paid_rolls) + pos(d.haipos_rolls); t.pt = pos(t.pt) + pos(d.pt_spent) }
   else t.comp_pt = pos(t.comp_pt) + pos(d.pt_spent) // 天井の数え・表示には使わない。取り込みでサーバーの pt（コンプを含む）にそろえるため（#228）
   if (pos(d.haipos_rolls) > 0) t.haipos = pos(t.haipos) + 1
   const prizes = slot(t, 'prizes', () => ({}) as Record<string, number>)
@@ -46,10 +50,6 @@ export function talliesOf(v: unknown): Tallies {
  * rolls は有料と配ポスの連数（一覧の「N 回」）、paid は有料の連数（天井の累計。#124）。
  */
 export interface Tally { rolls: number; paid: number; pt: number; comp_pt: number; haipos: number; prizes: Rec }
-
-/** 保存の累計の有料の連数。#225 の保存には paid が無いので rolls を使う */
-// shortcut: 配ポス分だけ多く数える、#225〜この直しの間に 1000 件を越えて配ポスを使った端末だけ
-const paidOf = (v: Rec): number => pos(has(v, 'paid') ? v.paid : v.rolls)
 
 export function tallyOf(ws: Workspace, gachaId: string, listenerId: string | null): Tally {
   const t = { rolls: 0, paid: 0, pt: 0, comp_pt: 0, haipos: 0, prizes: {} as Rec }

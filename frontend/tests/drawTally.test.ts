@@ -130,3 +130,12 @@ test('有料の連数を持たない保存の累計（#225 の形）は、連数
   addDraw(line('l1', { paid: 2, prizes: ['pA', 'pA'] }))
   assert.equal(listenerState(ws, g.local_id, 'l1').paid, 1002)
 })
+
+test('#225 の形の累計に古い記録が足されても、有料の累計は戻らない', () => {
+  const g = reset()
+  ws.tallies = { g1: { l1: { rolls: 500, pt: 0, haipos: 0, prizes: {} } } }
+  for (let i = 0; i < MAX_DRAWS; i++) addDraw(line('l1', { paid: 1, prizes: ['pA'] }))
+  assert.equal(listenerState(ws, g.local_id, 'l1').paid, 1500)
+  addDraw(line('l1', { paid: 1, prizes: ['pA'] })) // いちばん古い 1 件が累計へ移る
+  assert.equal(listenerState(ws, g.local_id, 'l1').paid, 1501)
+})
