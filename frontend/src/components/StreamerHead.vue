@@ -3,12 +3,13 @@
 import Icon from './Icon.vue'
 import type { DLProfile } from '../api/types.ts'
 import { PROFILE_LINK_ICON, profileLinkKind, profileLinkLabel } from '../domain/profile.ts'
+import { weekdayOf, WEEKDAYS } from '../domain/schedule.ts'
 
 withDefaults(defineProps<{ name: string; profile?: DLProfile | null; /** 見本では見出しにしない */ heading?: string }>(), { heading: 'h1' })
 
-// '12月10日木 21:00〜23:00'（API の ISO の時差をそのまま見せる）
+// '12月10日木 21:00〜23:00'（API の ISO の日付と時差をそのまま見せる。曜日も ISO の日付から）
 const nextWhen = (s: string, e: string) =>
-  `${Number(s.slice(5, 7))}月${Number(s.slice(8, 10))}日${'月火水木金土日'[(new Date(s).getDay() + 6) % 7]} ${s.slice(11, 16)}〜${e.slice(11, 16)}`
+  `${Number(s.slice(5, 7))}月${Number(s.slice(8, 10))}日${WEEKDAYS[weekdayOf(s.slice(0, 10))]} ${s.slice(11, 16)}〜${e.slice(11, 16)}`
 </script>
 
 <template>
