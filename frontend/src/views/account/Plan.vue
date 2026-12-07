@@ -54,7 +54,7 @@ async function load() {
 }
 onMounted(async () => {
   // サイト管理の利用状況に出す表示の数（#379）。数えられなくてもこの画面は止めない
-  if (planViewToday()) api.planView().catch(() => {})
+  try { if (planViewToday()) api.planView().catch(() => {}) } catch { /* localStorage が使えない・満杯 */ }
   if (route.query.checkout === 'done') toast('お申し込みを受け付けました。反映まで少しかかる場合があります')
   await load()
   // 外部ログインの作成でその場で付いたチケット: 「今すぐ使用」を 1 回だけ出す（再読み込みでは出さない）
