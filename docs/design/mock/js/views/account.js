@@ -11,18 +11,18 @@ function acctShell(content) {
     <div class="acct-main">${content}</div></div>`, false);
 }
 /* 表示形式はアカウントの設定。画面ごとには切り替えない */
-const VIEW_PREFS = [['p', 'イベント', 'イベントの画面に使います。カードは最後の抽選まで、一覧は 1 行ずつ表示します。'], ['g', 'ガチャ', '「ガチャ」の画面と、イベントのガチャに使います。カードは景品の中身まで、一覧は 1 行ずつ表示します。']];
+const VIEW_PREFS = [['p', 'イベント'], ['g', 'ガチャ']];
 const viewOf = (k) => (ACCT && ACCT.view && ACCT.view[k]) || 'card';
 function viewAcct() {
   return `<div class="ph"><div class="ph-t"><h1 tabindex="-1">アカウント</h1><p class="muted">ログインに使う情報・表示される名前・一覧の表示です。</p></div></div>
   <div class="stack-lg">
     <section class="card" aria-labelledby="ac-h"><div class="card-h"><h2 id="ac-h">ユーザー名</h2></div><div class="card-b stack-md">
-      ${field({ id: 'ac-name', label: 'ユーザー名', value: ACCT.name, req: true, attrs: 'maxlength="30" autocomplete="nickname" data-enter="acct-save"', hint: '参加者には表示されません。招待や運営の画面で使います' })}
+      ${field({ id: 'ac-name', label: 'ユーザー名', value: ACCT.name, req: true, attrs: 'maxlength="30" autocomplete="nickname" data-enter="acct-save"' })}
       <button type="button" class="btn primary" style="align-self: flex-start" data-act="acct-save" data-fk="ac-save">保存</button></div></section>
     <section class="card" aria-labelledby="am-h"><div class="card-h"><h2 id="am-h">メールアドレス</h2></div><div class="card-b od-row" style="flex-wrap: wrap">
       <span class="od-fill od-truncate">${esc(ACCT.email)}</span><button type="button" class="btn" data-act="acct-mail" data-fk="ac-mail">変更する</button></div></section>
     <section class="card" aria-labelledby="av-h"><div class="card-h"><h2 id="av-h">一覧の表示</h2></div><div class="card-b stack-md">
-      ${VIEW_PREFS.map(([k, l, where]) => `<fieldset class="seg" aria-describedby="av-${k}-h"><legend class="lbl" style="margin-bottom: var(--s1)">${l}</legend>${[['card', 'カード'], ['list', '一覧']].map(([v, vl]) => `<label><input type="radio" name="av-${k}" value="${v}" data-in="acct-view" data-k="${k}" ${viewOf(k) === v ? 'checked' : ''}>${vl}</label>`).join('')}</fieldset><p id="av-${k}-h" class="hint">${where}</p>`).join('')}
+      ${VIEW_PREFS.map(([k, l]) => `<fieldset class="seg"><legend class="lbl" style="margin-bottom: var(--s1)">${l}</legend>${[['card', 'カード'], ['list', '一覧']].map(([v, vl]) => `<label><input type="radio" name="av-${k}" value="${v}" data-in="acct-view" data-k="${k}" ${viewOf(k) === v ? 'checked' : ''}>${vl}</label>`).join('')}</fieldset>`).join('')}
     </div></section>
     <section class="card danger-card" aria-labelledby="ad-h"><div class="card-h"><h2 id="ad-h">アカウントの削除</h2></div><div class="card-b stack-md">
       <p class="small">すべてのイベント・景品ファイル・抽選の記録が削除され、配布した受け取りリンクも開けなくなります。</p>
@@ -39,8 +39,7 @@ function viewSecurity() {
     </section>
     <section class="card" aria-labelledby="pw-h"><div class="card-h"><h2 id="pw-h">パスワード</h2>${ACCT.pw ? '<span class="tag ok"><span class="dot"></span>使用中</span>' : '<span class="tag">使わない</span>'}</div>
       <div class="card-b stack-md">
-        ${ACCT.pw ? `<p class="small muted">パスキーがあれば、パスワードを無効にしてパスキーだけでログインできます。</p>
-        <div class="od-cluster"><button type="button" class="btn" data-act="pw-change" data-fk="pw-change">パスワードを変更する</button><button type="button" class="btn" data-act="pw-off" data-fk="pw-off" ${k.length ? '' : 'disabled aria-describedby="pw-why"'}>パスワードを無効にする</button></div>
+        ${ACCT.pw ? `<div class="od-cluster"><button type="button" class="btn" data-act="pw-change" data-fk="pw-change">パスワードを変更する</button><button type="button" class="btn" data-act="pw-off" data-fk="pw-off" ${k.length ? '' : 'disabled aria-describedby="pw-why"'}>パスワードを無効にする</button></div>
         ${k.length ? '' : '<p id="pw-why" class="hint">パスキーを 1 つ以上追加すると無効にできます。</p>'}`
         : `<p class="small muted">いまはパスキーだけでログインしています。</p><button type="button" class="btn" style="align-self: flex-start" data-act="pw-change" data-fk="pw-change">パスワードを設定する</button>`}
       </div></section>
@@ -58,19 +57,17 @@ function viewInviteAcct() {
     <section class="card" aria-labelledby="iv-h"><div class="card-h"><h2 id="iv-h">自分の招待コード</h2><span class="small muted num">${n} / ${INV_MAX} 人</span></div><div class="card-b stack-md">
       <p class="inv-code num">${x.code}</p>
       <div class="od-cluster"><button type="button" class="btn" data-act="copy-text" data-t="${x.code}" data-fk="iv-copy">${icon('copy', 'sm')}コードをコピー</button><button type="button" class="btn" data-act="copy-text" data-t="${invLink(x.code)}" data-fk="iv-link">${icon('link', 'sm')}リンクをコピー</button></div>
-      <p class="small muted">リンクを開くと、アカウント作成の画面にコードが入ります。1 つのコードは ${INV_MAX} 人まで使えます。${n >= INV_MAX ? '<strong>このコードは上限に達しました。</strong>' : ''}</p>
+      ${n >= INV_MAX ? '<p class="warn">' + icon('alert', 'sm') + '<span>このコードは上限に達しました。</span></p>' : ''}
     </div>
     <ul class="rows" aria-label="このコードで登録した人">${n ? x.uses.slice().reverse().map((w) => `<li><span class="kind" aria-hidden="true">${icon('user', 'sm')}</span><span class="row-main"><span class="row-title">${esc(w.name)}</span><span class="row-sub num">${w.at ? `${w.at} に登録 · ` : ''}チケット 1 枚</span></span></li>`).join('') : '<li><span class="small muted">まだ使われていません。</span></li>'}</ul></section>
     <section class="card" aria-labelledby="tk2-h"><div class="card-h"><h2 id="tk2-h">チケット</h2><span class="small muted num">${tk} 枚</span></div><div class="card-b stack-md">
       <p class="small">1 枚で 2 週間、プロ（500 円）のプランを利用できます。チケットに期限はありません。</p>
       ${ACCT.tk ? `<p class="small okline">${icon('check', 'sm')}${tkNow(ACCT)}</p>` : ''}
-      <p class="small muted">${tkHow(ACCT)}</p>
       <button type="button" class="btn primary" style="align-self: flex-start" data-act="ticket-ask" data-fk="tk-use" ${tk ? '' : 'disabled'}>1 枚使う</button>
     </div></section>
     <section class="card" aria-labelledby="ivin-h"><div class="card-h"><h2 id="ivin-h">招待コードを入力</h2></div><div class="card-b stack-md">
-      ${ACCT.invitedBy ? `<p class="okline">${icon('check', 'sm')}${esc(ACCT.invFromName || '運営')}の招待を受けました${ACCT.invCode ? `（<span class="num">${ACCT.invCode}</span>）` : ''}</p><p class="small muted">招待を受けられるのは 1 アカウント 1 回だけです。</p>`
-      : `<p class="small muted">アカウント作成のときに入力しなかった場合は、ここで入力できます。期限はありません。受けられるのは 1 アカウント 1 回だけです。</p>
-      ${field({ id: 'ivin', label: '招待コード', value: S.ivIn || '', attrs: 'autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="12" class="num" style="max-width: 16em" data-enter="inv-enter"', hint: '8 文字' })}
+      ${ACCT.invitedBy ? `<p class="okline">${icon('check', 'sm')}${esc(ACCT.invFromName || '運営')}の招待を受けました${ACCT.invCode ? `（<span class="num">${ACCT.invCode}</span>）` : ''}</p>`
+      : `${field({ id: 'ivin', label: '招待コード（8 文字）', value: S.ivIn || '', attrs: 'autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="12" class="num" style="max-width: 16em" data-enter="inv-enter"' })}
       <button type="button" class="btn primary" style="align-self: flex-start" data-act="inv-enter" data-fk="ivin-ok">受け取る</button>`}
     </div></section>
   </div>`;
@@ -81,7 +78,7 @@ function viewPlan() {
   const cell = (v) => (v === 'Y' ? `${icon('check', 'sm')}<span class="sr-only">あり</span>` : v === '—' ? '<span aria-label="なし">—</span>' : v);
   return `<div class="ph"><div class="ph-t"><h1 tabindex="-1">プラン</h1><p class="muted">今ある機能はすべて無料で使えます。容量や連携を増やしたい場合に選んでください。</p></div></div>
   <div class="stack-lg">
-    ${+ACCT.ticket ? `<section class="card ticket" aria-labelledby="tk-h"><div class="card-b od-row-top" style="flex-wrap: wrap"><span class="kind" aria-hidden="true">${icon('gift', 'sm')}</span><div class="od-fill" style="flex-basis: 220px"><h2 id="tk-h" style="font-size: var(--text-md)">チケット <span class="num">${+ACCT.ticket}</span> 枚</h2><p class="small muted">1 枚で 2 週間、プロ（500 円）のプランを利用できます。${tkHow(ACCT)}チケットに期限はありません。招待は設定の「招待」から送れます。</p></div><div class="od-cluster"><button type="button" class="btn primary" data-act="ticket-ask" data-fk="tk-use">1 枚使う</button></div></div></section>` : ''}
+    ${+ACCT.ticket ? `<section class="card ticket" aria-labelledby="tk-h"><div class="card-b od-row-top" style="flex-wrap: wrap"><span class="kind" aria-hidden="true">${icon('gift', 'sm')}</span><div class="od-fill" style="flex-basis: 220px"><h2 id="tk-h" style="font-size: var(--text-md)">チケット <span class="num">${+ACCT.ticket}</span> 枚<span class="small muted"> · 1 枚で 2 週間、プロ（500 円）</span></h2></div><div class="od-cluster"><button type="button" class="btn primary" data-act="ticket-ask" data-fk="tk-use">1 枚使う</button></div></div></section>` : ''}
     <section class="card" aria-labelledby="pc-h"><div class="card-h"><h2 id="pc-h">現在のプラン</h2>${cur === 'free' ? '' : ACCT.tk ? `<span class="small muted num">チケット · ${mdISO(ACCT.tk.until)} まで</span>` : `<span class="small muted num">次回の請求日 ${mdISO(billAt(ACCT))}</span>`}</div>
       <div class="card-b stack-md">
         <div class="od-row" style="flex-wrap: wrap"><strong class="od-fill" style="font-size: var(--text-xl)">${info.name}</strong>${cur === 'free' || (ACCT.tk && ACCT.tk.base === 'free') ? '' : '<button type="button" class="btn" data-act="say" data-t="お支払いの管理を開きます" data-fk="pay">お支払いの管理</button>'}</div>${ACCT.tk ? `<p class="small">${tkNow(ACCT)}</p>` : ''}
@@ -110,7 +107,6 @@ function viewDesign() {
             <button type="button" class="btn" data-act="theme-reset" data-fk="th-reset">標準に戻す</button>
             ${ACCT.people.length ? `<button type="button" class="btn" data-act="open-receive" data-mid="${ACCT.people[0].id}" data-fk="th-open">${icon('eye', 'sm')}参加者の見え方を表示</button>` : ''}
           </div>
-          ${ACCT.plan === 'free' ? `<p class="hint">フリープランでは標準のデザインで表示されます。スタンダードプラン以上で、ここでの設定が受け取りページに反映されます。</p>` : ''}
         </div>
         <section id="th-pv" class="th-pv" aria-label="プレビュー" style="${themeStyle(t)}">
           <div class="pv-card">
@@ -130,8 +126,7 @@ function viewDiscord() {
   if (!DC.on) return `${head}<div class="stack-lg">
     <section class="card" aria-labelledby="dn-h"><div class="card-h"><h2 id="dn-h">はじめに</h2><span class="tag">未連携</span></div><div class="card-b stack-md">
       <ol class="how">${['Discord のアカウントと連携', '特典配布用のサーバーに Bot を招待する', '参加者ごとに送り先のチャンネルを設定する'].map((x, i) => `<li><span class="step-n num">${i + 1}</span><span>${x}</span></li>`).join('')}</ol>
-      <button type="button" class="btn primary" style="align-self: flex-start" data-act="discord-connect" data-fk="dc-connect">${icon('msg', 'sm')}Discord と連携</button>
-      <p class="hint">Discord の画面に移り、許可すると戻ってきます。</p></div></section></div>`;
+      <button type="button" class="btn primary" style="align-self: flex-start" data-act="discord-connect" data-fk="dc-connect">${icon('msg', 'sm')}Discord と連携</button></div></section></div>`;
   return `${head}<div class="stack-lg">
     <section class="card" aria-labelledby="da-h"><div class="card-h"><h2 id="da-h">アカウント</h2><span class="tag ok"><span class="dot"></span>連携中</span></div>
       <div class="card-b od-row" style="flex-wrap: wrap"><span class="kind" aria-hidden="true">${icon('msg', 'sm')}</span><span class="od-fill od-truncate">${esc(DC.user)} と連携しています</span><button type="button" class="btn danger" data-act="discord-off" data-fk="dc-off">連携を外す</button></div></section>
@@ -163,8 +158,8 @@ function viewAdminUsers() {
 }
 function viewAdminInvites() {
   return `<div class="ph"><div class="ph-t"><h1 tabindex="-1">招待</h1><p class="muted">配信者ごとの招待コードと、運営が作成した招待コードです。1 つのコードは ${INV_MAX} 人まで使えます。</p></div><button type="button" class="btn primary" data-act="inv-new" data-fk="inv-new">${icon('plus', 'sm')}招待を作成する</button></div>
-  <section class="card" aria-label="招待の一覧"><ul class="rows">${INVITES.slice().reverse().map((x) => { const full = x.uses.length >= INV_MAX; return `<li><span class="kind" aria-hidden="true">${icon(x.own ? 'user' : 'mail', 'sm')}</span><span class="row-main"><span class="row-title num">${x.code}</span><span class="row-sub num od-truncate">${esc(x.own ? `${invByName(x)}のコード` : '運営')} · ${x.at} に作成${x.to ? ` · ${esc(x.to)} 宛` : ''} · ${x.uses.length} / ${INV_MAX} 人${x.uses.length ? `（${x.uses.slice(-3).map((w) => esc(w.name)).join('、')}${x.uses.length > 3 ? ' ほか' : ''}）` : ''}</span></span>
-    ${full ? '<span class="tag ok">上限</span>' : `<button type="button" class="btn icon quiet" data-act="copy-text" data-t="${invLink(x.code)}" aria-label="${x.code} のリンクをコピー">${icon('link')}</button><button type="button" class="btn sm quiet" data-act="inv-mail" data-id="${x.code}" data-fk="im-${x.code}">メールで送る</button>${x.own ? '' : `<button type="button" class="btn sm quiet" data-act="inv-del" data-id="${x.code}">取り消す</button>`}`}</li>`; }).join('')}</ul></section>`;
+  <section class="card" aria-label="招待の一覧"><ul class="rows inv-rows">${INVITES.slice().reverse().map((x) => { const full = x.uses.length >= INV_MAX; return `<li><span class="kind" aria-hidden="true">${icon(x.own ? 'user' : 'mail', 'sm')}</span><span class="row-main"><span class="row-title num">${x.code}</span><span class="row-sub num od-truncate">${esc(x.own ? `${invByName(x)}のコード` : '運営')} · ${x.at} に作成${x.to ? ` · ${esc(x.to)} 宛` : ''} · ${x.uses.length} / ${INV_MAX} 人${x.uses.length ? `（${x.uses.slice(-3).map((w) => esc(w.name)).join('、')}${x.uses.length > 3 ? ' ほか' : ''}）` : ''}</span></span>
+    ${full ? '<span class="tag ok">上限</span>' : `<span class="inv-act"><button type="button" class="btn icon quiet" data-act="copy-text" data-t="${invLink(x.code)}" aria-label="${x.code} のリンクをコピー">${icon('link')}</button><button type="button" class="btn sm quiet" data-act="inv-mail" data-id="${x.code}" data-fk="im-${x.code}">メールで送る</button>${x.own ? '' : `<button type="button" class="btn sm quiet" data-act="inv-del" data-id="${x.code}">取り消す</button>`}</span>`}</li>`; }).join('')}</ul></section>`;
 }
 function viewAdminDiscord() {
   const servers = [['ことりの部屋', 'ことり', 6, true], ['ねむの工房', 'ねむの', 12, true], ['みかん箱の倉庫', 'みかん箱', 3, false]];

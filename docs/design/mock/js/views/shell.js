@@ -125,6 +125,8 @@ document.addEventListener('toggle', (e) => {
   } else if (d.classList.contains('res-all')) S.resAll = d.open;
   else if (d.classList.contains('fguide')) { DB.fgOpen = d.open; saveDB(); }
 }, true);
+/* 絞り込みの開閉は、人が押したときだけ覚える（絞り込み中で自動的に開いたときや、案内で自動的に開いたときは覚えない） */
+document.addEventListener('click', (e) => { const s = e.target.closest && e.target.closest('.filt > summary'); if (!s) return; const d = s.parentElement; S.fOpen[d.dataset.f] = !d.open; }, true);
 
 /* ===== 数が多い一覧の共通部品 =====
    一度に出すのは 50 件ほど（「さらに表示」で追加）。一括操作は「選択」で始める。

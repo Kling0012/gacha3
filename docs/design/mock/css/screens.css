@@ -5,7 +5,7 @@
 .stat-top { display: flex; align-items: center; gap: var(--s2); }
 .stat-l { flex: 1 1 0; min-width: 0; font-size: var(--text-sm); font-weight: 600; color: var(--color-muted-foreground); }
 .stat-ic { display: grid; place-items: center; width: 36px; height: 36px; border-radius: var(--r-md); background: var(--color-muted); color: var(--color-muted-foreground); }
-.stat-n { font-size: clamp(28px, 3vw, 36px); font-weight: 700; line-height: 1.1; white-space: nowrap; }
+.stat-n { font-size: var(--text-xl); font-weight: 700; line-height: 1.1; white-space: nowrap; }
 .stat-n small { margin-left: 4px; font-size: var(--text-sm); font-weight: 600; color: var(--color-muted-foreground); }
 @media (hover: hover) { button.stat:hover { border-color: var(--color-input); } }
 
@@ -79,7 +79,8 @@
 .fold > summary .chev { transition: transform var(--dur-enter) var(--ease-out); }
 .fold[open] > summary .chev { transform: rotate(90deg); }
 .fold-b { padding: 0 var(--s5) var(--s5); display: grid; gap: var(--s3); }
-.actionbar { position: sticky; bottom: 0; z-index: var(--z-bar); margin-top: var(--s6); padding: var(--s3) var(--s4); background: var(--color-card); border: 1px solid var(--color-border); border-radius: var(--r-lg); box-shadow: 0 -4px 16px rgb(0 0 0 / .06); }
+/* 抽選のボタンは、固定せずに流れの中に置く（本文に重ねない）。置き場所は responsive.css */
+.actionbar { padding: var(--s3) var(--s4); background: var(--color-card); border: 1px solid var(--color-border); border-radius: var(--r-lg); }
 .actionbar-in { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s3); }
 .conv { display: grid; gap: 0; flex: 1 1 200px; min-width: 0; }
 .conv > * { display: block; }
@@ -150,7 +151,6 @@
 .srcs { display: grid; max-height: 260px; overflow-y: auto; padding: var(--s1) var(--s3); border: 1px solid var(--color-border); border-radius: var(--r-lg); background: var(--color-card); }
 .src { display: flex; align-items: center; gap: var(--s3); min-height: 56px; border-top: 1px solid var(--color-border); cursor: pointer; }
 .src:first-child { border-top: 0; }
-.src input { flex: none; width: 18px; height: 18px; accent-color: var(--color-primary); }
 .dlg.wide { max-width: 600px; }
 .design { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s6); }
 .colors { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s2) var(--s4); margin: 0; padding: 0; border: 0; }
@@ -164,7 +164,8 @@
 .pv-list { display: grid; gap: var(--s2); }
 .pv-list li { display: flex; align-items: center; gap: var(--s2); font-size: var(--text-sm); font-weight: 600; }
 @media (min-width: 1024px) { .design { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; } }
-.plan-wrap { overflow-x: auto; }
+/* 表は枠の中で横スクロールする。読み上げ用の文字（絶対配置）の基準をこの枠にして、枠の外（画面の外）へ出さない */
+.plan-wrap { position: relative; overflow-x: auto; }
 .plan { width: 100%; min-width: 0; border-collapse: collapse; font-size: var(--text-sm); }
 .plan th, .plan td { padding: var(--s3); border-bottom: 1px solid var(--color-border); text-align: left; vertical-align: top; }
 .plan thead th { font-size: var(--text-md); }
@@ -221,10 +222,19 @@
 /* 上のバーはガチャ側・ボックス側・公開ページで同じ高さ・幅・余白にする（切り替えてもロゴが動かない） */
 .pub-top .wrap { display: flex; align-items: center; gap: var(--s3); height: var(--top-h); max-width: 1360px; }
 .hero { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s8); align-items: center; padding-top: var(--s12); padding-bottom: var(--s12); }
-.hero h1 { font-size: clamp(32px, 4.4vw, 52px); line-height: 1.35; letter-spacing: 0; }
+.hero h1 { font-size: var(--text-2xl); line-height: 1.35; letter-spacing: 0; }
 .lead { font-size: var(--text-lg); color: var(--color-muted-foreground); max-width: 34em; }
 .cta { --od-gap: var(--s3); padding-top: var(--s2); }
-.shot { border: 1px solid var(--color-border); border-radius: var(--r-lg); background: var(--color-card); }
+/* トップの図解（ファイルを置く → 抽選する → 受け取る）。押せる物に見えないよう、枠・角丸・影・背景は使わない */
+.flow { display: grid; justify-items: start; gap: var(--s2); width: 100%; max-width: 440px; margin: 0 auto; }
+.flow-step { display: grid; grid-template-columns: 56px minmax(0, 1fr); align-items: center; column-gap: var(--s4); }
+.flow-ic { display: grid; place-items: center; width: 56px; height: 56px; color: var(--color-muted-foreground); }
+.flow-ar { display: grid; place-items: center; width: 56px; height: 32px; color: var(--color-input); }
+.flow-tx { display: grid; gap: var(--s2); }
+.flow-t { display: block; font-size: var(--text-xl); font-weight: 600; line-height: 1.4; }
+.flow-each { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s3); }
+.flow-main { color: var(--color-primary-text); }
+.flow-main .flow-ic { color: inherit; }
 .sec { display: grid; gap: var(--s6); padding-top: var(--s12); padding-bottom: var(--s12); border-top: 1px solid var(--color-border); }
 .sec > h2 { font-size: var(--text-2xl); line-height: 1.35; }
 .grid3 { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s4); }

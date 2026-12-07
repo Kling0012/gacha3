@@ -45,16 +45,19 @@ function render(o = {}) {
   else if (P()?.solo) html = hubShell(viewProject(r));
   else html = appShell(viewProject(r), true);
   app.innerHTML = html; fillBulk();
-  /* 受け取りページの下のバーの高さに合わせて、左下のボタンをその上に置く */
-  document.body.classList.toggle('has-tabs', !!app.querySelector('.tabs')); document.body.classList.toggle('has-rcv', !!app.querySelector('.rcv-bar'));
-  { const rb = app.querySelector('.rcv-bar'); const setH = () => { if (rb && rb.offsetHeight) document.documentElement.style.setProperty('--rcv-h', `${rb.offsetHeight}px`); };
-    if (window.ResizeObserver) { (window.rcvRO ||= new ResizeObserver(setH)).disconnect(); if (rb) window.rcvRO.observe(rb); } setH(); }
+  /* 下のタブがある画面では、ページ下のデモツールがタブに隠れないようにする（css/pages.css） */
+  document.body.classList.toggle('has-tabs', !!app.querySelector('.tabs'));
   S.anim = false;
   renderDock(); saveDB(); tourPaint();
   { const nv = app.querySelector('.acct-nav'); const cur = nv && nv.querySelector('[aria-current="page"]'); if (cur && nv.scrollWidth > nv.clientWidth) nv.scrollLeft = Math.max(0, cur.offsetLeft - nv.offsetLeft - 24); }
   document.title = `${TITLES[r] || ''}${r === 'top' ? '' : ' — ガチャボックス'}`;
   if (o.focus || o.y !== undefined) window.scrollTo(0, o.y || 0);
   if (o.focus) { const h = $('#main h1'); if (h) h.focus({ preventScroll: true }); }
-  else if (o.focusSel) { const el = $(o.focusSel); if (el) el.focus({ preventScroll: true }); }
+  else if (o.focusSel) {
+    const el = $(o.focusSel);
+    /* 折りたたんだ絞り込みの中の部品にfocusSelで戻るときは、先に開く */
+    const d = el && el.closest('details.filt'); if (d && !d.open) d.open = true;
+    if (el) el.focus({ preventScroll: true });
+  }
   else if (fk) { const el = document.querySelector(`[data-fk="${CSS.escape(fk)}"]`); if (el) el.focus({ preventScroll: true }); }
 }

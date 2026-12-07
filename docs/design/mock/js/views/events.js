@@ -45,7 +45,6 @@ function libHTML() {
   const list = (xs, k, d) => { xs.slice(0, LIM(k, d)).forEach((x) => ids.push(`${x.p.id}:${x.g.id}`)); return gListHTML(xs, { k, d, sel: 'lg', lib: true, view: viewOf('g'), ord: gOrdOk('lib') }); };
   const so = gFilter(solos().flatMap(pairsOf), q, F.st, F.sort);
   const groups = evOrder(lp ? [lp] : projs().filter((p) => !p.done)).map((p) => ({ p, xs: gFilter(pairsOf(p), q, F.st, F.sort) })).filter((x) => x.xs.length);
-  const hidden = lp ? 0 : projs().filter((p) => p.done && p.gachas.length).length;
   const soloSec = lp ? '' : `<section class="lib-sec" aria-labelledby="lb-solo"><h2 id="lb-solo" class="lib-h">単体のガチャ<span class="small muted num">${num(so.length)}</span></h2>
     ${so.length ? list(so, 'lb-solo', 20)
       : `<div class="card empty">${icon('gift')}<p class="muted small">${q || F.st !== 'all' ? '合う単体のガチャはありません。' : '単体のガチャはまだありません。「新しいガチャ」で作成すると、イベントに追加せずに有効にして実行できます。'}</p></div>`}
@@ -55,8 +54,7 @@ function libHTML() {
     return `<details class="lib-sec lib-grp" data-pid="${p.id}" ${open ? 'open' : ''}><summary>${icon('chevR', 'sm chev')}<h2 class="lib-h"><span class="od-truncate">${esc(p.name)}</span><span class="small muted num">${num(xs.length)}${no ? ` · 有効 ${num(no)}` : ''}</span></h2><button type="button" class="linkish small lib-ev" data-act="lib-ev" data-pid="${p.id}">イベントの画面で表示</button></summary>
     ${open ? list(xs, `lb-${p.id}`, 10) : ''}</details>`; }).join('');
   const body = `${soloSec}${grp}${groups.length > gl ? moreBar('lb-grp', gl, groups.length, 20, 'イベント') : ''}
-  ${!groups.length && projs().length ? `<p class="hint">${q ? `「${esc(q)}」に合うイベントのガチャはありません。` : F.st !== 'all' ? 'この絞り込みに合うイベントのガチャはありません。' : 'イベントのガチャはまだありません。'}</p>` : ''}
-  ${hidden ? `<p class="hint">終了したイベントのガチャ（${num(hidden)} イベント分）は、上の「イベント」で選ぶと確認できます。</p>` : ''}`;
+  ${!groups.length && projs().length ? `<p class="hint">${q ? `「${esc(q)}」に合うイベントのガチャはありません。` : F.st !== 'all' ? 'この絞り込みに合うイベントのガチャはありません。' : 'イベントのガチャはまだありません。'}</p>` : ''}`;
   return `${gOrdHint('lib')}${bulkBar('lg', ids, G_BULK)}${body}`;
 }
 function viewLib() {
@@ -71,16 +69,16 @@ function placeHTML(p, g) {
   if (p.solo) {
     const ps = projs();
     return `<section class="card" aria-labelledby="pl-h"><div class="card-h"><h2 id="pl-h">置き場所</h2><span class="tag">単体</span></div>
-      <div class="card-b stack-md"><p class="small muted">どのイベントにも入っていない単体のガチャです。このまま有効にして実行できます。pt と抽選の記録は、このガチャの中だけで数えます。</p>
-      ${ps.length ? `<div class="fld"><p class="lbl">追加先のイベント</p><input type="hidden" id="gp-pid" value="${(evOrder(ps.filter((x) => !x.done))[0] || ps[0]).id}">${evPick('gp', { cur: (evOrder(ps.filter((x) => !x.done))[0] || ps[0]).id, act: 'pick-set', target: 'gp-pid', label: '追加先のイベント' })}<p class="hint">等級・景品・天井・抽選の記録・pt も併せて移ります。</p></div>
+      <div class="card-b stack-md">
+      ${ps.length ? `<div class="fld"><p class="lbl">追加先のイベント</p><input type="hidden" id="gp-pid" value="${(evOrder(ps.filter((x) => !x.done))[0] || ps[0]).id}">${evPick('gp', { cur: (evOrder(ps.filter((x) => !x.done))[0] || ps[0]).id, act: 'pick-set', target: 'gp-pid', label: '追加先のイベント' })}</div>
       <div><button type="button" class="btn" data-act="gacha-to-proj" data-gid="${g.id}" data-fk="g-move">${icon('box', 'sm')}イベントに追加</button></div>`
         : '<p class="small muted">イベントがまだありません。イベントを作成すると、ここから追加できます。</p>'}
       <div class="od-cluster"><button type="button" class="btn quiet sm" data-act="solo-del" data-fk="g-del">${icon('x', 'sm')}このガチャを削除</button></div></div></section>`;
   }
   const used = p.draws.some((d) => d.gid === g.id);
   return `<section class="card" aria-labelledby="pl-h"><div class="card-h"><h2 id="pl-h">置き場所</h2><span class="tag">イベント</span></div>
-    <div class="card-b stack-md"><p class="small muted">「${esc(p.name)}」のガチャです。イベントから外すと、単体のガチャとして「ガチャ（すべて）」に移ります。</p>
-    <div><button type="button" class="btn" data-act="gacha-release" data-gid="${g.id}" data-fk="g-release" ${used ? 'disabled aria-describedby="rel-why"' : ''}>イベントから外す</button></div>
+    <div class="card-b stack-md">
+    <div><button type="button" class="btn" data-act="gacha-release" data-gid="${g.id}" data-fk="g-release" ${used ? 'disabled aria-describedby="rel-why"' : ''}>イベントから外して単体にする</button></div>
     ${used ? '<p id="rel-why" class="small muted">抽選の記録があるので外せません。他で使う場合は「新しいガチャ」の「コピーする」で複製してください。</p>' : ''}</div></section>`;
 }
 
@@ -105,11 +103,11 @@ function viewDash(p) {
   const dashG = p.gachas.length > 6 ? gFilter(p.gachas.map((g) => ({ p, g })), '', 'all', 'used').slice(0, 6).map((x) => x.g) : p.gachas;
   const nx = nextAction(p);
   const steps = [
-    ['ガチャを作成する', '景品をまとめる箱を用意します', p.gachas.length > 0],
-    ['景品と排出率を設定する', '天井（必ず当たる回数）もここで設定します', p.gachas.some((g) => g.prizes.some((z) => !z.lose))],
-    ['参加者を登録する', 'ガチャ実行画面からその場で追加もできます', p.members.length > 0],
-    ['配信中に実行', '名前と連数を選んで抽選します', live(p).length > 0],
-    ['受け取りリンクを渡す', 'リンクを送るか、Discord で自動で届けます', !!p.shared || !!p.discord],
+    ['ガチャを作成する', p.gachas.length > 0],
+    ['景品と排出率を設定する', p.gachas.some((g) => g.prizes.some((z) => !z.lose))],
+    ['参加者を登録する', p.members.length > 0],
+    ['配信中に実行', live(p).length > 0],
+    ['受け取りリンクを渡す', !!p.shared || !!p.discord],
   ];
   const done = steps.filter((s) => s[2]).length;
   const firstTodo = steps.findIndex((s) => !s[2]);
@@ -127,7 +125,7 @@ function viewDash(p) {
     </div></section>
     <div class="cols2">
       <section class="card" aria-labelledby="steps-h"><div class="card-h"><h2 id="steps-h">進め方</h2><span class="small muted num">${done} / ${steps.length} 済み</span></div>
-        <ol class="rows steps">${steps.map(([t, d, ok], i) => `<li class="${ok ? 'step-done' : ''}"><span class="step-n num" aria-hidden="true">${ok ? icon('check', 'sm') : i + 1}</span><span class="row-main"><span class="row-title">${t}</span><span class="row-sub">${d}</span></span>${ok ? '<span class="tag ok">済み</span>' : i === firstTodo ? '<span class="tag hot">ここから</span>' : ''}</li>`).join('')}</ol>
+        <ol class="rows steps">${steps.map(([t, ok], i) => `<li class="${ok ? 'step-done' : ''}"><span class="step-n num" aria-hidden="true">${ok ? icon('check', 'sm') : i + 1}</span><span class="row-main"><span class="row-title">${t}</span></span>${ok ? '<span class="tag ok">済み</span>' : i === firstTodo ? '<span class="tag hot">ここから</span>' : ''}</li>`).join('')}</ol>
       </section>
       <section class="card" aria-labelledby="recent-h"><div class="card-h"><h2 id="recent-h">最近の抽選</h2><button type="button" class="btn quiet sm" data-act="go" data-to="history">履歴をすべて表示</button></div>
         ${recent.length ? `<ul class="rows">${recent.map((d) => drawRow(p, d)).join('')}</ul>` : `<div class="empty">${icon('clock')}<p class="muted small">まだ抽選していません。ガチャ実行画面で抽選すると、ここに表示されます。</p></div>`}
@@ -156,8 +154,7 @@ const G_BULK = [['bg-open', '有効にする'], ['bg-stop', '無効にする'], 
 const gf = (k) => S.gf[k] || (S.gf[k] = { q: '', st: 'all', sort: k === 'lib' ? 'used' : 'own' });
 /* 手動に並べ替える。検索・絞り込みを外して「手動」の場合のみ動かせる */
 const gOrdOk = (k) => { const F = gf(k); return !!S.gOrd[k] && F.sort === 'own' && F.st === 'all' && !(k === 'lib' ? (S.lq || '').trim() : F.q.trim()); };
-const gOrdHint = (k) => (!S.gOrd[k] ? '' : gOrdOk(k)
-  ? '<p class="hint g-ord-hint">「上へ」「下へ」を押すか、ハンドルをドラッグします。この順が、ガチャ実行画面と公開ページのガチャの並びになります。</p>'
+const gOrdHint = (k) => (!S.gOrd[k] || gOrdOk(k) ? ''
   : `<p class="hint g-ord-hint">並べ替える場合は、検索・有効／無効の絞り込みを外して、並びを「手動」にします。<button type="button" class="linkish inline" data-act="g-ord" data-g="${k}" data-on="1">切り替える</button></p>`);
 /* 動かす。単体のガチャは単体どうしの並び、イベントのガチャはそのイベントの中の並び。新しい位置を返す */
 function gMove(pid, gid, to) {
@@ -296,7 +293,7 @@ function viewGacha(p, g) {
   </div>
   <div class="cols2">
     <section class="card" aria-labelledby="pz-h"><div class="card-h"><h2 id="pz-h">景品と排出率</h2><button type="button" class="btn sm" data-act="add-prize" data-gid="${g.id}" data-fk="add-prize">${icon('plus', 'sm')}景品を追加</button></div>
-      <div class="card-b rate-adj"><span class="lbl">確率の調整</span><div class="od-cluster"><button type="button" class="btn sm" data-act="go" data-to="tags" data-fk="g-tags">${icon('tag', 'sm')}等級を編集</button><button type="button" class="btn sm" data-act="rate-bulk" data-fk="rate-bulk" ${g.prizes.length ? '' : 'disabled'}>${icon('check', 'sm')}排出率をまとめて変更</button></div><span class="small muted">等級ごとの合計は右の %</span></div>
+      <div class="card-b rate-adj"><span class="lbl">確率の調整</span><div class="od-cluster"><button type="button" class="btn sm" data-act="go" data-to="tags" data-fk="g-tags">${icon('tag', 'sm')}等級を編集</button><button type="button" class="btn sm" data-act="rate-bulk" data-fk="rate-bulk" ${g.prizes.length ? '' : 'disabled'}>${icon('check', 'sm')}排出率をまとめて変更</button></div><span class="rate small muted">排出率</span></div>
       ${(() => { const n = g.prizes.filter((z) => !z.lose && !z.text && !z.ship && !(z.fileId && fileOf(p, z.fileId))).length; return n ? `<div class="card-b pz-need od-row"><span class="tag bad">未設定</span><span class="small od-fill">ファイルが選ばれていない景品が ${num(n)} 個あります。当たった人の受け取りページでは「準備中」と表示されます。</span><button type="button" class="btn sm quiet" data-act="go" data-to="files" data-fk="pz-need-files">${icon('folder', 'sm')}ファイルを表示</button></div>` : ''; })()}
       ${Math.abs(sum - 100) > 0.001 && g.prizes.length ? `<p class="warn">${icon('alert', 'sm')}<span>排出率の合計が ${sum}% です。100% になるように修正すると、表示の割合と同じになります（今は合計に合わせて再計算して表示しています）。</span></p>` : g.prizes.length ? `<p class="okline">${icon('check', 'sm')}排出率の合計 100%</p>` : ''}
       ${g.prizes.length ? `${`<div class="card-b pz-tools"><div class="fld"><label for="pzq">景品の名前で検索</label><input id="pzq" type="search" autocomplete="off" value="${esc(S.pzG === g.id ? S.pzq : '')}" data-in="pzq"></div><div class="hp-tabs">${bulkBtn('pz')}</div><span class="small muted num">${num(g.prizes.length)} 件</span>${bulkSlot('pz')}</div>`}<div id="pzlist">${pzListHTML(p, g)}</div>`
@@ -317,9 +314,8 @@ function viewGacha(p, g) {
       </section>
       <section class="card" aria-labelledby="sim-h"><div class="card-h"><h2 id="sim-h">排出率の目安</h2></div>
         <div class="card-b stack-md">
-          <div class="od-cluster"><label class="unit"><span class="sr-only">連数</span><input class="inp num" type="number" min="1" max="10000" value="${S.simN}" data-in="sim-n" aria-describedby="sim-cap"><span>連抽選した場合</span></label>
+          <div class="od-cluster"><label class="unit"><span class="sr-only">連数</span><input class="inp num" type="number" min="1" max="10000" value="${S.simN}" data-in="sim-n"><span>連で、各等級が 1 つ以上出る確率</span></label>
             <span class="quick">${[1, unitRolls(g), 50, 100].map((n) => `<button type="button" class="btn sm" data-act="sim-quick" data-n="${n}" data-fk="sq-${n}" aria-pressed="${S.simN === n}">${n}連</button>`).join('')}</span></div>
-          <p id="sim-cap" class="small muted">それぞれの等級が 1 つ以上排出される確率</p>
           <div id="sim">${simHTML(g)}</div>
         </div>
       </section>
@@ -339,7 +335,7 @@ function simHTML(g) {
   const notes = [];
   if (g.pity.per.on && tagOf(g.pity.per.tag) && N >= g.pity.per.n) notes.push(`天井があるので、${tagOf(g.pity.per.tag).name} 以上は ${g.pity.per.n} 連ごとに必ず 1 つ排出されます。`);
   if (g.pity.total.on && tagOf(g.pity.total.tag) && N >= g.pity.total.n) notes.push(`同じ人が続けて ${g.pity.total.n} 回抽選すると、${tagOf(g.pity.total.tag).name} が必ず排出されます。`);
-  return rows ? `<ul class="od-stack" style="--od-gap: var(--s3)">${rows}</ul>${notes.length ? `<ul class="od-stack small" style="margin-top: var(--s4)">${notes.map((n) => `<li class="od-row-top">${icon('check', 'sm')}<span>${n}</span></li>`).join('')}</ul>` : '<p class="small muted" style="margin-top: var(--s4)">上の確率は天井を設けない場合です。</p>'}` : '<p class="small muted">等級の付いた景品を追加すると、ここに確率が表示されます。</p>';
+  return rows ? `<ul class="od-stack" style="--od-gap: var(--s3)">${rows}</ul>${notes.length ? `<ul class="od-stack small" style="margin-top: var(--s4)">${notes.map((n) => `<li class="od-row-top">${icon('check', 'sm')}<span>${n}</span></li>`).join('')}</ul>` : ''}` : '<p class="small muted">等級の付いた景品を追加すると、ここに確率が表示されます。</p>';
 }
 
 /* ===== 実行 ===== */
@@ -355,10 +351,10 @@ function viewRun(p) {
     <div class="fld" style="min-width: 240px"><p class="lbl">ガチャ</p>${gachaPick('rg', { pairs: open.map((x) => ({ p, g: x })), act: 'run-gp', cur: g.id, label: '実行するガチャを選ぶ', head: `有効（${num(open.length)} 個）· 最近実行した順` })}</div>
   </div>
   <div class="run-cols">
-    <div class="stack-lg">
+    <div class="stack-lg run-form">
       <section class="card" aria-labelledby="who-h"><div class="card-h"><h2 id="who-h">抽選する参加者</h2><span id="who-now" class="small muted od-truncate" style="max-width: 50%">${S.run.mid ? `${esc(M(p, S.run.mid)?.name || '')} さんを選択中` : ''}</span></div>
         <div class="card-b stack-md">
-          <div class="fld"><label for="run-q">名前で検索・新規追加</label><input id="run-q" type="search" autocomplete="off" enterkeyhint="done" value="${esc(S.run.q)}" data-in="run-q" aria-describedby="run-q-h"><p id="run-q-h" class="hint">Enter で、候補が 1 人ならその人を選び、いなければ参加者に追加します。</p></div>
+          <div class="fld"><label for="run-q">名前で検索・新規追加</label><input id="run-q" type="search" autocomplete="off" enterkeyhint="done" value="${esc(S.run.q)}" data-in="run-q"></div>
           <div id="picker">${pickerHTML()}</div>
         </div>
       </section>
@@ -374,12 +370,17 @@ function viewRun(p) {
       </section>
       <details class="card fold" id="sess"${tr ? ' open' : ''}><summary>${icon('chevR', 'sm chev')}<span class="od-fill">配信中の設定</span><span class="small muted">${tr ? 'テストモード' : '記録する'} · 演出 ${S.session.reveal === 'off' ? 'なし' : '標準'}</span></summary>
         <div class="fold-b">
-          <label class="switch"><input type="checkbox" role="switch" data-in="trial" data-fk="trial" ${tr ? 'checked' : ''} aria-describedby="trial-h"><span class="od-fill"><span class="row-title" style="display: block">テストモード</span><span id="trial-h" class="hint" style="display: block">オンの間は、抽選しても記録されません。配信前の確認に使います。</span></span></label>
+          <label class="switch"><input type="checkbox" role="switch" data-in="trial" data-fk="trial" ${tr ? 'checked' : ''}><span class="od-fill"><span class="row-title" style="display: block">テストモード</span></span></label>
           <div class="fld"><label for="reveal">結果の演出</label><select id="reveal" class="sel" data-in="reveal"><option value="normal" ${S.session.reveal === 'normal' ? 'selected' : ''}>標準（1 件ずつ順に出す）</option><option value="off" ${S.session.reveal === 'off' ? 'selected' : ''}>なし（すべて一度に表示）</option></select></div>
         </div>
       </details>
     </div>
-    <div class="stack-lg">
+    <div class="actionbar"><div class="actionbar-in">
+      <p id="conv" class="conv" aria-live="polite">${convHTML(p, g)}</p>
+      <button type="button" id="draw" class="btn big ${tr ? 'trial' : 'primary'}" data-act="draw" data-fk="draw" ${S.busy ? 'disabled aria-busy="true"' : ''}>${S.busy ? '抽選しています…' : tr ? `${icon('flask', 'sm')}テスト抽選（記録しない）` : `${icon('play', 'sm')}抽選する`}</button>
+      <p id="run-err" class="ferr run-err" role="alert" hidden></p>
+    </div></div>
+    <div class="stack-lg run-out">
       <section class="card ${curDraw && curDraw.voided ? 'void' : ''}" id="result" aria-labelledby="res-h">${resultHTML(p)}</section>
       <section class="card" aria-labelledby="hist-h"><div class="card-h"><h2 id="hist-h">直前に抽選した</h2><span class="small muted">受け取りリンクの再送</span></div>
         ${recent.length ? `<ul class="rows">${recent.map((d) => { const m = M(p, d.mid); return `<li><span class="row-main"><span class="row-title od-truncate">${esc(m ? m.name : '—')} さん</span><span class="row-sub num">${d.n}連 · ${hm(d.at)}</span></span>
@@ -388,12 +389,7 @@ function viewRun(p) {
           : `<div class="empty">${icon('clock')}<p class="muted small">このガチャはまだ抽選されていません。</p></div>`}
       </section>
     </div>
-  </div>
-  <div class="actionbar"><div class="actionbar-in">
-    <p id="conv" class="conv" aria-live="polite">${convHTML(p, g)}</p>
-    <button type="button" id="draw" class="btn big ${tr ? 'trial' : 'primary'}" data-act="draw" data-fk="draw" ${S.busy ? 'disabled aria-busy="true"' : ''}>${S.busy ? '抽選しています…' : tr ? `${icon('flask', 'sm')}テスト抽選（記録しない）` : `${icon('play', 'sm')}抽選する`}</button>
-    <p id="run-err" class="ferr run-err" role="alert" hidden></p>
-  </div></div>`;
+  </div>`;
 }
 function pickerHTML() {
   const p = P(); const q = S.run.q.trim(); const ppl = p.members;
@@ -411,12 +407,11 @@ function pickerHTML() {
   for (let i = p.draws.length - 1; i >= 0 && td.length + rc.length < 16; i--) { const d = p.draws[i]; if (seen.has(d.mid)) continue; seen.add(d.mid); const m = M(p, d.mid); if (!m) continue; (new Date(d.at).toDateString() === today ? td : rc).push(m); }
   const ot = ppl.filter((m) => !seen.has(m.id)).slice(0, Math.max(0, 16 - td.length - rc.length));
   const sel = S.run.mid && !td.concat(rc, ot).some((m) => m.id === S.run.mid) ? M(p, S.run.mid) : null;
-  const shown = td.length + rc.length + ot.length + (sel ? 1 : 0); const rest = ppl.length - shown;
-  return `${sel ? chips([sel], '選んでいる人') : ''}${chips(td, '今日このイベントで抽選した参加者')}${chips(rc, td.length ? 'その前に抽選した参加者' : 'このイベントで最近抽選した参加者')}${chips(ot, td.length || rc.length ? 'まだこのイベントで抽選していない参加者' : '参加者')}<p class="small muted pk-lbl">${rest > 0 ? `他の ${num(rest)} 人は、上の欄に名前を入力すると表示されます（全 ${num(ppl.length)} 人）。` : `全 ${num(ppl.length)} 人。上の欄に名前を入力すると検索できます。`}</p>`;
+  return `${sel ? chips([sel], '選んでいる人') : ''}${chips(td, '今日このイベントで抽選した参加者')}${chips(rc, td.length ? 'その前に抽選した参加者' : 'このイベントで最近抽選した参加者')}${chips(ot, td.length || rc.length ? 'まだこのイベントで抽選していない参加者' : '参加者')}`;
 }
 function ptcHTML(g) {
   const v = Math.floor(Number(S.run.ptIn));
-  if (!S.run.ptIn || !(v >= 0)) return '<p class="small muted">pt を入力すると、抽選できる連数を出します。</p>';
+  if (!S.run.ptIn || !(v >= 0)) return '';
   let n = 0; while (cost(g, n + 1) <= v && n < 10000) n++;
   if (!n) return `<p class="small muted num">あと ${num(g.ptPerRoll - v)}pt で 1 連</p>`;
   return `<button type="button" class="btn" data-act="apply-pt" data-n="${n}" data-fk="apply-pt"><span class="num">${n}連にする</span></button><p class="small muted num" style="margin-top: var(--s2)">使う ${num(cost(g, n))}pt · 余り ${num(v - cost(g, n))}pt</p>`;
@@ -434,8 +429,7 @@ function resList(rows, isNew) {
   const tg = new Map();
   rows.forEach((e) => { const k = e.z.lose ? '_lose' : tagOf(e.z.tag) ? e.z.tag : '_none'; const x = tg.get(k) || { z: e.z, kinds: 0, n: 0, nw: 0, pity: false }; x.kinds++; x.n += e.n; if (isNew(e)) x.nw++; if (e.pity) x.pity = true; tg.set(k, x); });
   const sh = rows.slice(0, LIM('res'));
-  return `<p class="small muted">${num(rows.length)} 種類が出ました。等級ごとのまとめです。</p>
-    <ul class="rows res-list ${anim}" style="margin: 0 calc(-1 * var(--s5))">${[...tg.values()].map((x, i) => `<li class="${x.z.lose ? 'lose' : ''}" style="--i: ${i}">${rarZ(x.z)}<span class="row-main"><span class="row-title">${x.z.lose ? 'ハズレ' : `${num(x.kinds)} 種類`}</span>${x.nw ? `<span class="row-sub">NEW ${num(x.nw)} 種類</span>` : ''}</span>${x.pity ? '<span class="tag hot">天井</span>' : ''}<span class="cnt num">×${num(x.n)}</span></li>`).join('')}</ul>
+  return `<ul class="rows res-list ${anim}" style="margin: 0 calc(-1 * var(--s5))">${[...tg.values()].map((x, i) => `<li class="${x.z.lose ? 'lose' : ''}" style="--i: ${i}">${rarZ(x.z)}<span class="row-main"><span class="row-title">${x.z.lose ? 'ハズレ' : `${num(x.kinds)} 種類`}</span>${x.nw ? `<span class="row-sub">NEW ${num(x.nw)} 種類</span>` : ''}</span>${x.pity ? '<span class="tag hot">天井</span>' : ''}<span class="cnt num">×${num(x.n)}</span></li>`).join('')}</ul>
     <details class="card fold res-all" ${S.resAll ? 'open' : ''}><summary data-fk="res-all">${icon('chevR', 'sm chev')}<span class="od-fill">すべて表示</span><span class="small muted num">${num(rows.length)} 種類</span></summary><ul class="rows" style="margin: 0">${sh.map(line).join('')}</ul>${rows.length > sh.length ? moreBar('res', sh.length, rows.length, 50, '種類') : ''}</details>`;
 }
 function resultHTML(p) {
@@ -454,8 +448,7 @@ function resultHTML(p) {
   <div class="card-b stack-md">
     <div class="od-stat"><strong class="od-truncate" style="font-size: var(--text-lg)">${esc(m ? m.name : '')} さん</strong><span class="muted num small">${num(d.n)}連 · ${num(d.pt)}pt · 当たり ${num(wins)} 件</span></div>
     ${resList(rows, isNew)}
-    ${r.trial ? '<p class="small muted">テスト抽選の結果は記録されず、受け取りページにも表示されません。</p>'
-      : d.voided ? '<p class="small muted">この抽選は取り消しました。受け取りページには表示されません。</p>'
+    ${r.trial || d.voided ? ''
       : `<div class="od-cluster"><button type="button" class="btn primary" data-act="copy-link" data-mid="${d.mid}" data-fk="res-copy">${icon('link', 'sm')}受け取りリンクをコピー</button><button type="button" class="btn" data-act="open-receive" data-mid="${d.mid}">${icon('eye', 'sm')}受け取りページを表示</button></div>
       <button type="button" class="linkish" style="color: var(--color-destructive); align-self: flex-start" data-act="void-draw" data-did="${d.id}" data-fk="res-void">この抽選を取り消す</button>`}
   </div>`;

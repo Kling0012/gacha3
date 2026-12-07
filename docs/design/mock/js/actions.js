@@ -173,7 +173,7 @@ const acts = {
     location.reload();
   },
   'acct-save'() { const v = $('#ac-name').value.trim(); setErr('ac-name', v ? '' : 'ユーザー名を入力してください'); if (!v) { $('#ac-name').focus(); return; } fake($('[data-fk="ac-save"]'), '保存しています…', 500, () => { ACCT.name = v; render(); toast('ユーザー名を保存しました'); }); },
-  'acct-mail'() { openDlg({ title: 'メールアドレスを変更する', ok: '確認メールを送る', body: field({ id: 'am-new', label: '新しいメールアドレス', type: 'email', req: true, attrs: 'autocomplete="email" inputmode="email"', hint: '届いたメールのリンクを開くと変更されます' }),
+  'acct-mail'() { openDlg({ title: 'メールアドレスを変更する', ok: '確認メールを送る', body: field({ id: 'am-new', label: '新しいメールアドレス', type: 'email', req: true, attrs: 'autocomplete="email" inputmode="email"' }),
     onOk() { const v = $('#am-new').value.trim(); const e = !okMail(v) ? badMail : v.toLowerCase() === ACCT.email.toLowerCase() ? '今と同じメールアドレスです' : DB.users.some((u) => u.email.toLowerCase() === v.toLowerCase()) ? 'このメールアドレスは別のアカウントで使われています' : ''; setErr('am-new', e); if (e) { $('#am-new').focus(); return false; }
       setTimeout(() => sendMail(v, '【ガチャボックス】メールアドレスの確認', `${ACCT.name} さんのメールアドレスを、このアドレスに変更します。\n下のボタンを押すと変更が完了します。`, { link: { kind: 'mail', uid: ACCT.id, email: v }, linkLabel: 'このメールアドレスに変更する' })); } }); },
   'acct-delete'() { openDlg({ title: 'アカウントを削除しますか', ok: '削除する', okClass: 'danger', body: `<p>すべてのイベントと景品ファイルが削除され、配布した受け取りリンクも開けなくなります。この操作は取り消せません。</p>${ACCT.invitedBy ? '<p class="small muted">招待を受けたアカウントです。同じメールアドレスで作り直しても、招待はもう一度受けられません。残っているチケットもなくなります。</p>' : ''}${field({ id: 'ad-mail', label: '確認のため、メールアドレスを入力してください', type: 'email', req: true, attrs: 'autocomplete="off"' })}`,
@@ -183,7 +183,7 @@ const acts = {
   'pk-add'(el) { fake(el, '端末で確認しています…', 1000, () => { const d = new Date(); ACCT.keys.push({ id: uid('k'), name: `この端末（${/Mac|iPhone|iPad/.test(navigator.userAgent) ? 'Touch ID' : 'Windows Hello'}）`, at: `${d.getFullYear()}/${pad(d.getMonth() + 1)}/${pad(d.getDate())}` }); DB.lastUid = ACCT.id; render(); toast('パスキーを追加しました。ログイン画面の「パスキーでログイン」で使えます'); }); },
   'pk-del'(el) { if (!ACCT.pw && ACCT.keys.length === 1) { toast('パスワードを設定するまで、最後のパスキーは取り消せません'); return; } ACCT.keys = ACCT.keys.filter((k) => k.id !== el.dataset.id); render({ focusSel: '[data-fk="pk-add"]' }); toast('パスキーを取り消しました'); },
   'pw-off'() { openDlg({ title: 'パスワードを無効にしますか', ok: '無効にする', body: '<p>これからはパスキーだけでログインします。パスキーのある端末をなくすとログインできなくなるので、2 つ以上登録しておくと安心です。</p>', onOk() { ACCT.pw = false; setTimeout(() => { render(); toast('パスワードを無効にしました'); }); } }); },
-  'pw-change'() { openDlg({ title: ACCT.pw ? 'パスワードを変更する' : 'パスワードを設定する', ok: '保存', body: field({ id: 'pw-new', label: '新しいパスワード', type: 'password', req: true, attrs: 'autocomplete="new-password"', hint: '8 文字以上' }),
+  'pw-change'() { openDlg({ title: ACCT.pw ? 'パスワードを変更する' : 'パスワードを設定する', ok: '保存', body: field({ id: 'pw-new', label: '新しいパスワード（8 文字以上）', type: 'password', req: true, attrs: 'autocomplete="new-password"' }),
     onOk() { const v = $('#pw-new').value; if (v.length < 8) { setErr('pw-new', 'パスワードは 8 文字以上です'); $('#pw-new').focus(); return false; } ACCT.pw = true; ACCT.pass = v; setTimeout(() => { render(); toast('パスワードを保存しました'); }); } }); },
   'plan-set'(el) {
     const id = el.dataset.id; const x = PLAN_INFO[id];
@@ -204,7 +204,7 @@ const acts = {
   'discord-connect'() { go('discord-cb'); setTimeout(() => { DC.on = true; if (!DC.user) DC.user = ACCT.email.split('@')[0]; if (S.route.name === 'discord-cb') go('discord'); toast(`Discord の ${DC.user} と連携しました`); }, 1200); },
   'discord-off'() { openDlg({ title: 'Discord の連携を外しますか', ok: '外す', okClass: 'danger', body: '<p>これからの抽選結果は Discord に送られなくなります。これまでに送ったメッセージは消えません。</p>', onOk() { DC.on = false; setTimeout(() => { render({ focus: true }); toast('Discord の連携を外しました'); }); } }); },
   'inv-new'() {
-    openDlg({ title: '招待を作成する', ok: '作成する', body: field({ id: 'in-mail', label: '送り先のメールアドレス', type: 'email', attrs: 'autocomplete="off" inputmode="email"', hint: '8 文字の招待コードを作ります（運営のコード）。入力すると招待メールを送ります。空のままでも作成できます' }),
+    openDlg({ title: '招待を作成する', ok: '作成する', body: field({ id: 'in-mail', label: '送り先のメールアドレス（空でも作成できます）', type: 'email', attrs: 'autocomplete="off" inputmode="email"' }),
       onOk() { const v = $('#in-mail').value.trim(); const e = v && !okMail(v) ? badMail : v && DB.users.some((u) => u.email.toLowerCase() === v.toLowerCase()) ? 'このメールアドレスはもう登録されています' : ''; setErr('in-mail', e); if (e) { $('#in-mail').focus(); return false; }
         const c = invCode(); INVITES.push({ code: c, at: md(new Date()), to: v, by: null, uses: [] });
         setTimeout(() => { render(); toast(`招待コード ${c} を作成しました`); if (v) inviteMail(c); }); } });
@@ -218,9 +218,9 @@ const acts = {
     if (!ACCT.people.length) { toast('先に参加者を追加してください'); return; }
     const pid0 = el?.dataset.pid || (ps.some((p) => p.id === S.ptP) ? S.ptP : (P() && P().owner === S.uid ? P().id : ps[0].id));
     const mid0 = el?.dataset.mid || (S.ptM !== 'all' ? S.ptM : '');
-    openDlg({ title: 'pt を付与', ok: '付与する', body: `${evField('ga-p', pid0, 'イベント', ps, 'pt はイベントごとに数えます。')}
+    openDlg({ title: 'pt を付与', ok: '付与する', body: `${evField('ga-p', pid0, 'イベント', ps)}
       ${personField('ga-m', mid0, '参加者')}`
-      + field({ id: 'ga-pt', label: '付与する pt', type: 'number', req: true, attrs: 'inputmode="numeric" min="1" max="10000000"' }) + field({ id: 'ga-memo', label: 'メモ', attrs: 'maxlength="40" autocomplete="off"', hint: '例: スパチャ、メンバーシップ特典' }),
+      + field({ id: 'ga-pt', label: '付与する pt', type: 'number', req: true, attrs: 'inputmode="numeric" min="1" max="10000000"' }) + field({ id: 'ga-memo', label: 'メモ', attrs: 'maxlength="40" autocomplete="off" placeholder="例: スパチャ、メンバーシップ特典"' }),
       onOk() { const v = Math.floor(Number($('#ga-pt').value)); if (!(v >= 1 && v <= 1e7)) { setErr('ga-pt', '1〜10,000,000 の数で入力してください'); $('#ga-pt').focus(); return false; }
         const p = ps.find((x) => x.id === $('#ga-p').value); const m = ACCT.people.find((x) => x.id === $('#ga-m').value); if (!p) return false; if (!m) { toast('参加者を選んでください'); return false; }
         (p.grants || (p.grants = [])).push({ id: uid('pg'), mid: m.id, pt: v, memo: $('#ga-memo').value.trim(), at: new Date() });
@@ -415,9 +415,7 @@ const acts = {
     if (!w.length) { toast('ハズレの渡し方は変更できません'); return; }
     const cur = w.every((z) => pzKind(z) === pzKind(w[0])) ? pzKind(w[0]) : 'file';
     openDlg({ title: `${num(w.length)} 件の渡し方を変更する`, ok: '変更する', body: `${pzKindSeg('bz-k', cur)}
-      <div data-pzk="file" ${cur === 'file' ? '' : 'hidden'}><p class="hint">ファイルは、景品ごとに選び直してください（選ぶまでは「未設定」になります）。</p></div>
-      <div data-pzk="text" ${cur === 'text' ? '' : 'hidden'}><p class="hint">景品の名前をテキストとして渡します。</p><p class="free-note small">${icon('check', 'sm')}${TEXT_FREE}（容量 0）</p></div>
-      <div data-pzk="ship" ${cur === 'ship' ? '' : 'hidden'}><p class="hint">配信者が自分で送る景品になります。</p></div>${zs.length > w.length ? `<p class="hint">ハズレ ${num(zs.length - w.length)} 件はそのままです。</p>` : ''}`,
+      <div data-pzk="text" ${cur === 'text' ? '' : 'hidden'}><p class="free-note small">${icon('check', 'sm')}${TEXT_FREE}（容量 0）</p></div>${zs.length > w.length ? `<p class="hint">ハズレ ${num(zs.length - w.length)} 件はそのままです。</p>` : ''}`,
       onOk() {
         const kd = document.querySelector('input[name="bz-k"]:checked')?.value || 'file'; const L = Object.fromEntries(PZ_KINDS);
         w.forEach((z) => { if (pzKind(z) === kd) return; delete z.text; delete z.ship; delete z.body; if (kd !== 'file') z.fileId = null; if (kd === 'text') z.text = true; if (kd === 'ship') z.ship = true; });
@@ -436,7 +434,7 @@ const acts = {
     const ids = [...selOf('m')].filter((id) => ACCT.people.some((m) => m.id === id)); if (!ids.length) return;
     const ps = mine(); if (!ps.length) { toast('先にイベントを作成してください'); return; }
     const cur = (ps.find((p) => p.id === S.memP) || evOrder(ps.filter((p) => !p.done))[0] || ps[0]).id;
-    openDlg({ title: `${num(ids.length)} 人に pt を付与`, ok: '付与する', body: evField('bmg-p', cur, 'イベント', ps, 'pt はイベントごとに数えます。') + field({ id: 'bmg-pt', label: '1 人あたりの pt', type: 'number', req: true, attrs: 'inputmode="numeric" min="1" max="10000000"' }) + field({ id: 'bmg-memo', label: 'メモ', attrs: 'maxlength="40" autocomplete="off"', hint: '例: 参加賞、イベントの配布' }),
+    openDlg({ title: `${num(ids.length)} 人に pt を付与`, ok: '付与する', body: evField('bmg-p', cur, 'イベント', ps) + field({ id: 'bmg-pt', label: '1 人あたりの pt', type: 'number', req: true, attrs: 'inputmode="numeric" min="1" max="10000000"' }) + field({ id: 'bmg-memo', label: 'メモ', attrs: 'maxlength="40" autocomplete="off" placeholder="例: 参加賞、イベントの配布"' }),
       onOk() { const v = Math.floor(Number($('#bmg-pt').value)); if (!(v >= 1 && v <= 1e7)) { setErr('bmg-pt', '1〜10,000,000 の数で入力してください'); $('#bmg-pt').focus(); return false; }
         const p = ps.find((x) => x.id === $('#bmg-p').value); if (!p) return false; const at = new Date(); const memo = $('#bmg-memo').value.trim();
         ids.forEach((mid) => (p.grants || (p.grants = [])).push({ id: uid('pg'), mid, pt: v, memo, at })); selOf('m').clear();
@@ -519,7 +517,7 @@ const acts = {
   },
   'open-project'(el) { S.pid = el.dataset.pid; S.result = null; S.run.mid = null; S.run.q = ''; S.histG = 'all'; const p = P(); S.run.gid = p.gachas.find((g) => g.status === 'open')?.id || null; go('dash'); },
   'new-project'() {
-    openDlg({ title: '新しいイベント', ok: '作成する', body: field({ id: 'np-name', label: 'イベント名', req: true, attrs: 'maxlength="40" autocomplete="off"', hint: '例: 12月 クリスマス配信' }) + field({ id: 'np-st', label: '配信者名', req: true, value: P()?.streamer || ACCT.name, attrs: 'maxlength="30" autocomplete="off"' }),
+    openDlg({ title: '新しいイベント', ok: '作成する', body: field({ id: 'np-name', label: 'イベント名', req: true, attrs: 'maxlength="40" autocomplete="off" placeholder="例: 12月 クリスマス配信"' }) + field({ id: 'np-st', label: '配信者名', req: true, value: P()?.streamer || ACCT.name, attrs: 'maxlength="30" autocomplete="off"' }),
       onOk() { const n = $('#np-name').value.trim(), s = $('#np-st').value.trim(); setErr('np-name', n ? '' : 'イベント名を入力してください'); setErr('np-st', s ? '' : '配信者名を入力してください'); if (!n || !s) { $(!n ? '#np-name' : '#np-st').focus(); return false; }
         const p = { id: uid('p'), name: n, streamer: s, created: Date.now(), used: Date.now(), tags: defTags(), theme: ACCT.theme, owner: S.uid, discord: null, shared: false, members: ACCT.people, gachas: [], files: ACCT.lib, draws: [], grants: [] }; S.data.projects.push(p); S.pid = p.id; S.result = null; S.run.gid = null; S.run.mid = null; setTimeout(() => { go('dash'); toast('イベントを作成しました'); }); } });
   },
@@ -540,7 +538,7 @@ const acts = {
       </div>
       ${field({ id: 'ng-name', label: '名前', req: true, attrs: 'maxlength="40" autocomplete="off" placeholder="新しいガチャ"' })}
       <p id="cs-err" class="ferr" role="alert" hidden></p>`;
-    openDlg({ title: inLib ? '新しいガチャ（単体）' : '新しいガチャ', ok: '作成する', wide: true, body: (inLib ? '<p class="small muted">どのイベントにも追加せずに作成します。後から「イベントに追加」で移せます。</p>' : '') + body,
+    openDlg({ title: inLib ? '新しいガチャ（単体）' : '新しいガチャ', ok: '作成する', wide: true, body,
       onOk() {
         const tab = dlg.querySelector('[name="cs-tab"]:checked').value;
         const n = $('#ng-name').value.trim();
@@ -607,12 +605,12 @@ const acts = {
   'add-prize'(el) {
     const p = P(); const g = G(p, el.dataset.gid);
     openDlg({ title: '景品を追加', ok: '追加', body: `${field({ id: 'pz-name', label: '景品の名前', req: true, attrs: 'maxlength="40" autocomplete="off"' })}
-      <div class="fld"><label for="pz-tag">等級</label><select id="pz-tag" class="sel">${TAGS.map((t) => `<option value="${t.id}">${esc(t.name)}</option>`).join('')}<option value="">等級なし</option><option value="lose">ハズレ</option></select><p class="hint">等級は「等級」の画面で追加したり並べ替えたりできます。</p></div>
-      ${field({ id: 'pz-rate', label: '排出率（%）', type: 'number', req: true, attrs: 'min="0.01" max="100" step="0.01" inputmode="decimal"', hint: `今の合計は ${rateSum(g)}% です` })}
+      <div class="fld"><label for="pz-tag">等級</label><select id="pz-tag" class="sel">${TAGS.map((t) => `<option value="${t.id}">${esc(t.name)}</option>`).join('')}<option value="">等級なし</option><option value="lose">ハズレ</option></select></div>
+      ${field({ id: 'pz-rate', label: `排出率（%）· 今の合計 ${rateSum(g)}%`, type: 'number', req: true, attrs: 'min="0.01" max="100" step="0.01" inputmode="decimal"' })}
       ${pzKindSeg('pz-k', 'file')}
-      <div data-pzk="file">${fileField('pz-file', '渡すファイル')}<p class="hint">当たった人は、受け取りページからこのファイルを保存できます。新しいファイルは、上のバーの「ファイル」でアップロードします。</p></div>
-      <div data-pzk="text" hidden><div class="fld"><label for="pz-body">渡すテキスト</label><textarea id="pz-body" rows="3" maxlength="500" placeholder="例: シリアルコード、肩書き、メッセージ、共有リンク" data-in="pz-body"></textarea><p class="hint">空のときは景品の名前をそのまま渡します。当たった人は受け取りページでコピーできます。500 文字まで。</p></div><p class="free-note small">${icon('link', 'sm')}<span><b>大きなファイルは共有リンクで。</b>${CLOUD_EX} などの共有リンクを入れると、受け取りページに「開く」ボタンが表示されます。</span></p><p class="small pz-url-note" hidden>${icon('check', 'sm')} リンクとして渡します。共有の設定を「リンクを知っている全員が閲覧可」にしてください。</p><p class="free-note small">${icon('check', 'sm')}${TEXT_FREE}（容量 0）</p></div>
-      <div data-pzk="ship" hidden><p class="hint">配信者が自分で送る景品です。受け取りページには「配信者から発送されます」と表示されます。</p></div>`,
+      <div data-pzk="file">${fileField('pz-file', '渡すファイル')}</div>
+      <div data-pzk="text" hidden><div class="fld"><label for="pz-body">渡すテキスト（500 文字まで・空なら景品の名前）</label><textarea id="pz-body" rows="3" maxlength="500" placeholder="例: シリアルコード、肩書き、メッセージ、共有リンク" data-in="pz-body"></textarea></div><p class="free-note small">${icon('link', 'sm')}<span><b>大きなファイルは共有リンクで。</b>${CLOUD_EX} などの共有リンクを入れると、受け取りページに「開く」ボタンが表示されます。</span></p><p class="small pz-url-note" hidden>${icon('check', 'sm')} リンクとして渡します。共有の設定を「リンクを知っている全員が閲覧可」にしてください。</p><p class="free-note small">${icon('check', 'sm')}${TEXT_FREE}（容量 0）</p></div>
+      <div data-pzk="ship" hidden></div>`,
       onOk() {
         const n = $('#pz-name').value.trim(); const r = Number($('#pz-rate').value); const t = $('#pz-tag').value;
         setErr('pz-name', n ? '' : '景品の名前を入力してください');

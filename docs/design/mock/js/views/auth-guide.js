@@ -7,23 +7,22 @@ function viewSignup() {
   if (su.step === 'code') return pubShell(authCard('メールアドレスの登録', `${stepsMini(1)}
     <p class="small"><strong>${esc(su.email)}</strong> に 6 桁の確認コードを送りました。</p>${su.inv ? `<p class="small muted">確認が終わると、招待のチケットが 1 枚届きます（招待コード <span class="num">${su.inv}</span>）。</p>` : ''}
     <button type="button" class="btn" style="align-self: flex-start" data-act="mbox" data-fk="su-mbox">${icon('mail', 'sm')}受信箱（ダミー）を開く</button>
-    ${field({ id: 'su-code', label: '確認コード', req: true, attrs: 'inputmode="numeric" autocomplete="one-time-code" maxlength="6" data-enter="signup-verify"', hint: '受信箱（ダミー）に届いた 6 桁の数字です' })}
+    ${field({ id: 'su-code', label: '確認コード', req: true, attrs: 'inputmode="numeric" autocomplete="one-time-code" maxlength="6" data-enter="signup-verify"' })}
     <button type="button" class="btn primary big block" data-act="signup-verify" data-fk="su-verify">確認する</button>
     <div class="od-row" style="justify-content: space-between; flex-wrap: wrap"><button type="button" class="linkish" data-act="signup-back">メールアドレスを修正</button><button type="button" class="linkish" data-act="signup-resend">コードを再送</button></div>`, ['top', 'トップへ']), true);
   return pubShell(authCard('アカウント作成', `${stepsMini(0)}
     ${ivBanner(su.inv)}
     ${field({ id: 'su-email', label: 'メールアドレス', type: 'email', req: true, value: su.email, attrs: 'autocomplete="email" inputmode="email" data-enter="signup-send"' })}
-    ${field({ id: 'su-inv', label: '招待コード（任意）', value: su.inv || '', attrs: 'autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="12" class="num" data-enter="signup-send"', hint: '8 文字。ない場合は空のままで作成できます。あとから設定でも入力できます' })}
+    ${field({ id: 'su-inv', label: '招待コード（任意・8 文字）', value: su.inv || '', attrs: 'autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="12" class="num" data-enter="signup-send"' })}
     <button type="button" class="btn primary big block" data-act="signup-send" data-fk="su-send">確認コードを送信</button>
-    <p class="small muted">アカウントを作成すると、参加者に受け取りリンクを送れるようになります。今ある機能はすべて無料です。</p>
     <div class="od-row" style="justify-content: flex-end; flex-wrap: wrap"><button type="button" class="linkish" data-act="go" data-to="login">ログインはこちら</button></div>`, ['top', 'トップへ']), true);
 }
 function viewSignupTerms() {
   if (!S.su.verified) { S.su = { step: 'email', email: '', code: '', verified: false }; S.route = { name: 'signup' }; return viewSignup(); }
   return pubShell(authCard('アカウント作成', `${stepsMini(2)}
     <p class="small muted">${esc(S.su.email || 'name@example.com')} で作成します。${S.su.inv ? `招待コード <span class="num">${S.su.inv}</span>（${esc(invByName(invFind(S.su.inv)))}）のチケットは、作成すると届きます。` : ''}</p>
-    ${field({ id: 'st-name', label: 'ユーザー名', req: true, attrs: 'autocomplete="nickname" maxlength="30"', hint: '参加者には表示されません。後で変更できます' })}
-    ${field({ id: 'st-pass', label: 'パスワード', type: 'password', req: true, attrs: 'autocomplete="new-password"', hint: '8 文字以上' })}
+    ${field({ id: 'st-name', label: 'ユーザー名', req: true, attrs: 'autocomplete="nickname" maxlength="30"' })}
+    ${field({ id: 'st-pass', label: 'パスワード（8 文字以上）', type: 'password', req: true, attrs: 'autocomplete="new-password"' })}
     <div class="fld"><label class="check"><input type="checkbox" id="st-agree" aria-describedby="st-agree-e"><span><button type="button" class="linkish inline" data-act="go" data-to="terms">利用規約</button>と<button type="button" class="linkish inline" data-act="go" data-to="privacy">プライバシーポリシー</button>に同意する</span></label><p id="st-agree-e" class="ferr" hidden></p></div>
     <button type="button" class="btn primary big block" data-act="signup-done" data-fk="st-done">アカウント作成</button>`, ['signup', '戻る']), true);
 }
@@ -32,9 +31,7 @@ function viewForgot() {
     <p class="okline">${icon('check', 'sm')}再設定のメールを送りました</p>
     <p class="small"><strong>${esc(S.fgEmail)}</strong> に届いたメールのリンクから、新しいパスワードを設定してください。届かない場合は迷惑メールのフォルダも確認してください。</p>
     <button type="button" class="btn primary big block" data-act="mbox" data-fk="fg-next">${icon('mail', 'sm')}受信箱（ダミー）を開く</button>
-    <p class="hint">登録されていないメールアドレスには届きません。</p>
     <button type="button" class="linkish" style="align-self: flex-start" data-act="forgot-again">別のメールアドレスで送る</button>` : `
-    <p class="small muted">登録したメールアドレスに、パスワードを再設定するためのリンクを送ります。</p>
     ${field({ id: 'fg-email', label: 'メールアドレス', type: 'email', req: true, value: S.fgEmail, attrs: 'autocomplete="email" inputmode="email" data-enter="forgot-send"' })}
     <button type="button" class="btn primary big block" data-act="forgot-send" data-fk="fg-send">再設定のリンクを送る</button>`), true);
 }
@@ -43,9 +40,8 @@ function viewReset() {
   if (!u || !u.reset) return pubShell(authCard('パスワードの再設定', `<p class="small">再設定のリンクが正しくないか、もう使われています。もう一度メールを送ってください。</p>
     <button type="button" class="btn primary big block" data-act="go" data-to="forgot" data-fk="rs-again">再設定のメールを送る</button>`, ['login', 'ログインへ']), true);
   return pubShell(authCard('パスワードの再設定', `
-    <p class="small muted">${esc(u.email)} のパスワードを再設定します。メールに書かれた認証コードを入力してください。</p>
     ${field({ id: 'rs-code', label: '認証コード', req: true, attrs: 'inputmode="numeric" autocomplete="one-time-code" maxlength="6"' })}
-    ${field({ id: 'rs-pass', label: '新しいパスワード', type: 'password', req: true, attrs: 'autocomplete="new-password" data-enter="reset-done"', hint: '8 文字以上' })}
+    ${field({ id: 'rs-pass', label: '新しいパスワード（8 文字以上）', type: 'password', req: true, attrs: 'autocomplete="new-password" data-enter="reset-done"' })}
     <button type="button" class="btn primary big block" data-act="reset-done" data-fk="rs-done">変更してログイン</button>`, ['forgot', '戻る']), true);
 }
 /* ===== 案内・決まり ===== */
@@ -111,22 +107,22 @@ function prOut(g) {
     : '<p class="small prac-ng">' + icon('alert', 'sm') + '<span>合計 <b class="num">' + sum + '%</b>（' + (sum < 100 ? '100% まであと ' + r1(100 - sum) + '%' : '100% を ' + r1(sum - 100) + '% 超えています') + '）</span><button type="button" class="linkish inline" data-act="prac" data-op="fit" data-fk="pr-fit">比率を保って 100% に合わせる</button></p>';
   const rows = prTags(g).map((t) => { const p = Math.min(1, Math.max(0, (Number(g.rate[t.id]) || 0) / 100)); const q = 1 - Math.pow(1 - p, 11);
     return '<li class="sim-row">' + prRar(t.id) + '<span class="bar" aria-hidden="true"><i style="--w: ' + Math.max(q * 100, 1) + '%; --c: ' + esc(t.color) + '"></i></span><span class="num">' + pct(q) + '</span></li>'; }).join('');
-  return head + '<p class="small muted">11 連抽選した場合に、それぞれの等級が 1 つ以上出る確率</p><ul class="od-stack sim">' + rows + '</ul>';
+  return head + '<p class="lbl">11 連で、各等級が 1 つ以上出る確率</p><ul class="od-stack sim">' + rows + '</ul>';
 }
 function prStep(g) {
   const q = (n, t, b) => '<div class="prac-q"><h3 id="prac-t" tabindex="-1"><span class="num">' + n + '.</span> ' + t + '</h3><p class="small muted">' + b + '</p></div>';
-  if (g.i === 0) return q(1, '景品を登録', '景品を 2 つ以上追加し、それぞれに等級を付けます。実際の画面では、ガチャの中身の「景品を追加」から、ファイル・テキスト・共有リンクを登録します。')
+  if (g.i === 0) return q(1, '景品を登録', '景品を 2 つ以上追加し、それぞれに等級を付けます。')
     + '<ul class="prac-list">' + PRAC_Z.map((z) => { const on = !!g.on[z.id];
       return '<li class="' + (on ? 'on' : '') + '"><span class="kind" aria-hidden="true">' + icon(z.ic, 'sm') + '</span><span class="row-main"><span class="row-title">' + z.name + '</span><span class="row-sub small muted">' + z.kind + '</span></span>'
-        + '<label class="sr-only" for="pr-tag-' + z.id + '">' + z.name + 'の等級</label><select id="pr-tag-' + z.id + '" class="prac-sel" data-in="pr-tag" data-id="' + z.id + '" data-fk="pr-tag-' + z.id + '"' + (on ? '' : ' disabled') + '>' + TAGS0.map((t) => '<option value="' + t.id + '"' + (g.tag[z.id] === t.id ? ' selected' : '') + '>' + esc(t.name) + '</option>').join('') + '</select>'
+        + '<label class="sr-only" for="pr-tag-' + z.id + '">' + z.name + 'の等級</label><select id="pr-tag-' + z.id + '" class="sel prac-sel" data-in="pr-tag" data-id="' + z.id + '" data-fk="pr-tag-' + z.id + '"' + (on ? '' : ' disabled') + '>' + TAGS0.map((t) => '<option value="' + t.id + '"' + (g.tag[z.id] === t.id ? ' selected' : '') + '>' + esc(t.name) + '</option>').join('') + '</select>'
         + '<button type="button" class="btn sm' + (on ? '' : ' primary') + ' prac-pick" data-act="prac" data-op="pick" data-id="' + z.id + '" data-fk="pr-pick-' + z.id + '" aria-pressed="' + on + '">' + (on ? icon('check', 'sm') + '追加済み' : icon('plus', 'sm') + '追加') + '</button></li>'; }).join('') + '</ul>'
       + '<p class="small muted num">追加した景品 ' + prSel(g).length + ' / ' + PRAC_Z.length + '</p>';
-  if (g.i === 1) return q(2, '排出率を決める', '等級ごとの排出率を、合計が 100% になるように入力します。同じ等級の景品は同じ確率で出ます。下の確率は入力に合わせて変わります。')
+  if (g.i === 1) return q(2, '排出率を決める', '等級ごとの排出率を、合計が 100% になるように入力します。')
     + '<div class="prac-rates">' + prTags(g).map((t) => '<div class="prac-rate"><label for="pr-rate-' + t.id + '">' + prRar(t.id) + '<span class="sr-only">の排出率</span></label><span class="prac-in"><input id="pr-rate-' + t.id + '" type="number" inputmode="decimal" min="0" max="100" step="0.5" value="' + esc(g.rate[t.id]) + '" data-in="pr-rate" data-id="' + t.id + '" data-fk="pr-rate-' + t.id + '"><span>%</span></span><span class="small muted od-truncate">' + prSel(g).filter((z) => g.tag[z.id] === t.id).map((z) => z.name).join('・') + '</span></div>').join('') + '</div>'
       + '<div id="prac-out" class="prac-out" aria-live="polite">' + prOut(g) + '</div>';
   if (g.i === 2) {
     const tally = prTags(g).map((t) => t.name + ' ' + g.draws.filter((id) => g.tag[id] === t.id).length).join(' · ');
-    return q(3, '抽選する', '「1 連」か「11 連」を押して抽選します。実際の画面では、参加者を選んでから回数を決めて抽選し、結果は受け取りリンクや Discord で当たった人に届きます。')
+    return q(3, '抽選する', '「1 連」か「11 連」を押して抽選します。')
       + '<div class="od-cluster"><button type="button" class="btn primary" data-act="prac" data-op="draw" data-n="1" data-fk="pr-d1">' + icon('play', 'sm') + '1 連</button><button type="button" class="btn primary" data-act="prac" data-op="draw" data-n="11" data-fk="pr-d11">' + icon('play', 'sm') + '11 連</button>' + (g.draws.length ? '<span class="small muted num">これまで ' + g.draws.length + ' 回（' + tally + '）</span>' : '') + '</div>'
       + '<div aria-live="polite">' + (g.last.length ? '<ul class="prac-res">' + g.last.map((id, k) => { const z = PRAC_Z.find((x) => x.id === id);
         return '<li style="--d: ' + k * 45 + 'ms">' + prRar(g.tag[id]) + '<span class="small od-truncate">' + z.name + '</span></li>'; }).join('') + '</ul>' : '<p class="small muted prac-empty">まだ抽選していません。</p>') + '</div>';
@@ -143,13 +139,13 @@ function pbGroup(x, isNew) {
 }
 function pbStep(b) {
   const q = (n, t, x) => '<div class="prac-q"><h3 id="prac-t" tabindex="-1"><span class="num">' + n + '.</span> ' + t + '</h3><p class="small muted">' + x + '</p></div>';
-  if (b.i === 0) return q(1, '受け取りリンクを登録', '配信者から届いた受け取りリンクを貼り付けて「追加」を押します。練習用のリンクは「例のリンクを入れる」で入力できます。')
+  if (b.i === 0) return q(1, '受け取りリンクを登録', '配信者から届いた受け取りリンクを貼り付けて「追加」を押します。')
     + '<div class="prac-link"><span class="small muted">練習用のリンク</span><code class="num">' + PRAC_LINK + '</code><button type="button" class="btn sm" data-act="prac" data-op="fill" data-fk="pr-fill">例のリンクを入れる</button></div>'
     + '<div class="fld"><label for="pr-link">受け取りリンク</label><div class="prac-add"><input id="pr-link" type="url" value="' + esc(b.link) + '" placeholder="https://…/r/…" data-in="pr-link" data-fk="pr-link" autocomplete="off"' + (b.err ? ' aria-invalid="true"' : '') + ' aria-describedby="pr-link-msg"><button type="button" class="btn primary" data-act="prac" data-op="add" data-fk="pr-add">追加</button></div><p class="hint" id="pr-link-msg">' + esc(b.err) + '</p></div>';
-  if (b.i === 1) return q(2, 'ボックスに入る', 'リンクのイベントの景品が、配信者ごとにボックスに入りました。受け取りページを開き直さなくても、ここからいつでも見返せます。') + pbGroup(PRAC_NEW, true) + pbGroup(PRAC_OLD, false);
+  if (b.i === 1) return q(2, 'ボックスに入る', 'リンクのイベントの景品が、配信者ごとにボックスに入りました。') + pbGroup(PRAC_NEW, true) + pbGroup(PRAC_OLD, false);
   const sw = (k, l) => '<button type="button" class="sw" data-act="prac" data-op="who" data-id="' + k + '" data-fk="pr-who-' + k + '" aria-pressed="' + (b.who === k) + '">' + l + '</button>';
   const list = [[PRAC_NEW, true], [PRAC_OLD, false]].filter(([x]) => b.who === 'all' || x.s === b.who);
-  return q(3, '配信者で絞り込む', '配信者を選ぶと、その配信者の景品だけを表示します。景品が増えても、探したい景品をすぐに見つけられます。')
+  return q(3, '配信者で絞り込む', '配信者を選ぶと、その配信者の景品だけを表示します。')
     + '<div class="side-sw" role="group" aria-label="配信者">' + sw('all', 'すべて') + sw(PRAC_NEW.s, PRAC_NEW.s) + sw(PRAC_OLD.s, PRAC_OLD.s) + '</div>'
     + '<div class="stack-md" aria-live="polite">' + list.map(([x, n]) => pbGroup(x, n)).join('') + '</div>';
 }
@@ -157,9 +153,8 @@ function pracDone(box) {
   const cta = box ? '<button type="button" class="btn primary" data-act="go" data-to="me">' + icon('box', 'sm') + '自分の景品を開く</button>'
     : S.uid ? '<button type="button" class="btn primary" data-act="go" data-to="lib">' + icon('gift', 'sm') + 'ガチャ一覧を開く</button>'
     : '<button type="button" class="btn" data-act="try">登録せずに試用</button><button type="button" class="btn primary" data-act="go" data-to="signup">アカウント作成</button>';
-  return '<div class="prac-done"><span class="prac-done-ic" aria-hidden="true">' + icon('check') + '</span><h3 id="prac-t" tabindex="-1">体験を終えました</h3><p class="small muted">'
-    + (box ? '受け取りリンクを登録すると、配信者・イベントごとに景品がボックスに入ります。アカウントがなくても使えます。' : '景品の登録・排出率・抽選・受け取りの流れは、実際の画面でも同じです。' + (S.uid ? '' : 'アカウントがなくても、抽選までは試用できます。'))
-    + '</p><div class="od-cluster">' + cta + '<button type="button" class="btn quiet" data-act="prac" data-op="reset" data-fk="pr-again">もう一度試す</button></div></div>';
+  return '<div class="prac-done"><span class="prac-done-ic" aria-hidden="true">' + icon('check') + '</span><h3 id="prac-t" tabindex="-1">体験を終えました</h3>'
+    + '<div class="od-cluster">' + cta + '<button type="button" class="btn quiet" data-act="prac" data-op="reset" data-fk="pr-again">もう一度試す</button></div></div>';
 }
 function pracHTML() {
   const box = S.guideTab === 'box'; const st = box ? PR().b : PR().g; const names = box ? PRAC_B_T : PRAC_G_T;
@@ -170,7 +165,7 @@ function pracHTML() {
     + '<button type="button" class="btn primary" data-act="prac" data-op="next" data-fk="pr-next"' + (ok ? '' : ' disabled') + '>' + (st.i === names.length - 1 ? '完了' : '次へ') + icon('chevR', 'sm') + '</button></div>';
   return '<section class="card prac" aria-labelledby="prac-h"><div class="card-h"><h2 id="prac-h" tabindex="-1">' + icon('play', 'sm') + '操作して覚える</h2><span class="tag">練習用 · 保存されません</span><span class="od-fill"></span>'
     + (st.i > 0 && !done ? '<button type="button" class="btn sm quiet" data-act="prac" data-op="reset" data-fk="pr-reset">最初から</button>' : '') + '</div>'
-    + '<div class="card-b stack-md">' + (box ? '<p class="small muted">景品を受け取る人の操作を、3 段階で試せます。</p>' : '<p class="small muted">配信する人の操作を、4 段階で試せます。実際のガチャやファイルは変わりません。</p>') + steps + (done ? pracDone(box) : box ? pbStep(st) : prStep(st)) + foot + '</div></section>';
+    + '<div class="card-b stack-md">' + steps + (done ? pracDone(box) : box ? pbStep(st) : prStep(st)) + foot + '</div></section>';
 }
 function pracUpd(move) {
   const w = $('#prac'); if (!w) return;
@@ -196,12 +191,12 @@ function viewGuide() {
       <div class="side-sw guide-tabs" role="group" aria-label="説明する画面">${tab('gacha', 'ガチャ（配信する人）', 'gift')}${tab('box', 'ボックス（受け取る人）', 'box')}</div>
       <p class="lead">${box ? '配信のガチャで当たった景品を、ボックスにまとめて受け取る手順です。受け取りリンクを登録しておけば、配信者・イベントごとにいつでも見返せます。' : 'アカウント作成から景品の登録、ガチャの作成、配信での抽選、結果の確認までの手順です。景品のファイルを先に置いておけば、当たった人が自分で受け取ります。'}</p>
       <div id="prac">${pracHTML()}</div>
-      <div class="card card-b od-row" style="flex-wrap: wrap; --od-gap: var(--s4)"><div class="od-fill" style="flex-basis: 240px"><p class="row-title">画面上で使い方を表示</p><p class="small muted">実際の画面上で、操作箇所を強調表示しながら順に説明します。${box ? `「自分の景品」の画面で ${TOURS.box.length} 段階、1 分ほどです。` : `ガチャの画面から、ガチャを作成して抽選するまで ${TOURS.main.length} 段階、5 分ほどです。`}${!box && !S.uid ? 'ログインしていない場合は、試用の状態で始まります。' : ''}${DB.tour.done[tid] ? '（一度見終えています）' : ''}</p></div><button type="button" class="btn primary" data-act="tour" data-id="${tid}" data-fk="guide-tour">${icon('play', 'sm')}${DB.tour.cur?.id === tid ? '使い方の続きを表示' : '画面上で使い方を表示'}</button></div>
+      <div class="card card-b od-row" style="flex-wrap: wrap; --od-gap: var(--s4)"><div class="od-fill" style="flex-basis: 240px"><p class="row-title">操作を画面上で案内${DB.tour.done[tid] ? ' <span class="tag ok">見終えました</span>' : ''}</p></div><button type="button" class="btn primary" data-act="tour" data-id="${tid}" data-fk="guide-tour">${icon('play', 'sm')}${DB.tour.cur?.id === tid ? '使い方の続きを表示' : '画面上で使い方を表示'}</button></div>
       ${G.map(([id, t, todo, trip], i) => `<section aria-labelledby="${id}-h" class="doc-sec"><h2 id="${id}-h" tabindex="-1"><span class="step-n num">${i + 1}</span>${t}</h2>
         <h3>手順</h3><ol>${todo.map((x) => `<li>${x}</li>`).join('')}</ol>
         <h3>注意点</h3><ul>${trip.map((x) => `<li>${x}</li>`).join('')}</ul></section>`).join('')}
-      ${box ? `<div class="card card-b od-row doc-cta" style="flex-wrap: wrap; --od-gap: var(--s4)"><div class="od-fill" style="flex-basis: 240px"><p class="row-title">ボックスを開く</p><p class="small muted">アカウントがなくても、受け取りリンクを登録できます。</p></div><button type="button" class="btn primary" data-act="go" data-to="me">${icon('box', 'sm')}自分の景品を開く</button></div>`
-        : '<div class="card card-b od-row doc-cta" style="flex-wrap: wrap; --od-gap: var(--s4)"><div class="od-fill" style="flex-basis: 240px"><p class="row-title">作成を始める</p><p class="small muted">アカウントなしでも、抽選までは試用できます。</p></div><button type="button" class="btn" data-act="try">登録せずに試用</button><button type="button" class="btn primary" data-act="go" data-to="signup">アカウント作成</button></div>'}
+      ${box ? `<div class="card card-b od-row doc-cta" style="flex-wrap: wrap; --od-gap: var(--s4)"><div class="od-fill" style="flex-basis: 240px"><p class="row-title">ボックスを開く</p></div><button type="button" class="btn primary" data-act="go" data-to="me">${icon('box', 'sm')}自分の景品を開く</button></div>`
+        : '<div class="card card-b od-row doc-cta" style="flex-wrap: wrap; --od-gap: var(--s4)"><div class="od-fill" style="flex-basis: 240px"><p class="row-title">作成を始める</p></div><button type="button" class="btn" data-act="try">登録せずに試用</button><button type="button" class="btn primary" data-act="go" data-to="signup">アカウント作成</button></div>'}
     </article></div>`);
 }
 const TERMS = [

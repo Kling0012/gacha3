@@ -42,10 +42,8 @@ function viewTags(p) {
           <div class="fld"><label for="ta-color">色</label><input id="ta-color" type="color" class="tag-color" value="#64748b"></div>
         </div>
         <button type="button" class="btn primary" style="align-self: flex-start" data-act="tag-add" data-fk="tag-add">${icon('plus', 'sm')}等級を追加</button>
-        <p class="hint">追加した等級は、最上部に並びます。並びは一覧の矢印で変更できます。</p>
       </div>
     </section>
-    <p class="hint">並びは、天井の「〇〇以上」と、受け取りページで景品を並べる順に使われます。</p>
   </div>`;
 }
 function ptEntries(p) {

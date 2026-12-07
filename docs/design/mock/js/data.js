@@ -232,5 +232,5 @@ const uBytes = (u) => (u.lib || []).reduce((b, f) => b + f.size, 0) + (u.bytes0 
 function sendMail(to, subject, body, extra = {}) {
   DB.mails.push({ id: uid('ml'), to, subject, body, at: new Date(), read: false, ...extra });
   renderDock();
-  setTimeout(() => toast(`${to} にメールが届きました。左下の「受信箱」で確認できます`), 350);
+  setTimeout(() => toast(`${to} にメールが届きました。ページ下の「受信箱」で確認できます`), 350);
 }

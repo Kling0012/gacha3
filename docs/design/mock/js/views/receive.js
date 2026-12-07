@@ -48,7 +48,7 @@ function viewJoin() {
           <div class="od-stat"><span class="small muted">取り込む景品</span><strong class="num od-nowrap">${num(rows.length)} 件</strong></div>
         </div>
       </header>
-      <div class="card card-b join-cta show-lg">${cta('-s')}<p class="xs muted">アカウントは無料です。取り込まなくても、このリンクはこれまでどおり使えます。</p></div>
+      <div class="card card-b join-cta show-lg">${cta('-s')}</div>
       ${adSlot(p, 'rect')}
     </div>
     <div class="rcv-content">
@@ -78,7 +78,7 @@ function claimedHTML(p, m) {
 /* 受け取りページの広告枠。有料プラン（スタンダード・プロ）のイベントでは枠ごと出さない。読み込み前も同じ大きさを確保して、ボタンが動かないようにする */
 const ownerPlan = (p) => ((ACCT && p.owner === ACCT.id ? ACCT : DB.users.find((u) => u.id === p.owner)) || {}).plan || 'free';
 const hasAd = (p) => ownerPlan(p) === 'free';
-const adSlot = (p, kind) => (hasAd(p) ? `<aside class="ad-slot ad-${kind} ${kind === 'rect' ? 'show-lg' : 'hide-lg'}" aria-label="広告"><span class="ad-lbl xs">広告</span><div class="ad-box" aria-hidden="true"><span class="xs muted num">${kind === 'rect' ? '300 × 250' : '320 × 100'}</span></div>${isPv() ? `<p class="xs muted ad-pv">有料プランでは表示されません（参加者にはこの説明は出ません）。 <button type="button" class="linkish inline" data-act="go" data-to="plan">プランを表示</button></p>` : ''}</aside>` : '');
+const adSlot = (p, kind) => (hasAd(p) ? `<aside class="ad-slot ad-${kind} ${kind === 'rect' ? 'show-lg' : 'hide-lg'}" aria-label="広告"><span class="ad-lbl xs">広告</span><div class="ad-box" aria-hidden="true"><span class="xs muted num">${kind === 'rect' ? '300 × 250' : '320 × 100'}</span></div>${isPv() ? `<p class="ad-pv"><button type="button" class="linkish inline" data-act="go" data-to="plan">有料プランでは表示されません</button></p>` : ''}</aside>` : '');
 /* 受け取りページの案内。アカウントあり＝ボックスにインポート、なし＝ログインしてまとめて管理、配信者＝今まで通り */
 function rcvBoxCard(p, m, sfx) {
   const who = rcvWho(p);
@@ -87,7 +87,7 @@ function rcvBoxCard(p, m, sfx) {
     const inBox = S.meLinks.some((x) => x.pid === p.id && x.mid === m.id);
     return `<section class="card card-b rcv-box" aria-labelledby="rbx-h${sfx}"><h2 id="rbx-h${sfx}" class="row-title">${icon('box', 'sm')}ボックスにインポート</h2>
       ${inBox ? `<p class="small okline">${icon('check', 'sm')}この景品はボックスに入っています。新しく当たった景品も自動で増えます。</p><button type="button" class="btn block" data-act="go" data-to="me" data-fk="rbx-open${sfx}">${icon('box', 'sm')}ボックスで開く</button>`
-        : `<p class="small muted">このイベントの景品を、自分のボックス（自分の景品）にまとめて保存します。新しく当たった景品も自動で増えます。</p><button type="button" class="btn primary block" data-act="rcv-import" data-mid="${m.id}" data-fk="rbx-imp${sfx}">${icon('download', 'sm')}ボックスにインポート</button>`}</section>`;
+        : `<button type="button" class="btn primary block" data-act="rcv-import" data-mid="${m.id}" data-fk="rbx-imp${sfx}">${icon('download', 'sm')}ボックスにインポート</button>`}</section>`;
   }
   return `<section class="card card-b rcv-box" aria-labelledby="rbx-h${sfx}"><h2 id="rbx-h${sfx}" class="row-title">${icon('box', 'sm')}ログインしてまとめて管理</h2>
     <ul class="rbx-pts small">${['配信者・イベントをまたいで 1 つの一覧に', '新しく当たると自動で増える', 'どの端末でも同じ一覧'].map((t) => `<li>${icon('check', 'sm')}<span>${t}</span></li>`).join('')}</ul>
@@ -115,7 +115,7 @@ function viewReceive() {
   const files = allItems.filter((e) => e.z.fileId && fileOf(p, e.z.fileId));
   const size = allItems.reduce((s, e) => { const f = e.z.fileId && fileOf(p, e.z.fileId); return s + (f ? f.size : 0); }, 0);
   const pvLock = rcvLock(p);
-  const saveLbl = pvLock ? `${icon('download', 'sm')}一括保存` : S.savingAll === 'busy' ? '保存しています…' : S.savingAll === 'done' ? `${icon('check', 'sm')}保存しました` : `${icon('download', 'sm')}一括保存`;
+  const saveLbl = pvLock ? 'プレビューでは保存できません' : S.savingAll === 'busy' ? '保存しています…' : S.savingAll === 'done' ? `${icon('check', 'sm')}保存しました` : `${icon('download', 'sm')}一括保存`;
   const one = (x, e) => { const f = e.z.fileId && fileOf(p, e.z.fileId); const k = `${x.g.id}:${e.z.id}`; const done = S.saved.has(k); const many = e.n > 1 ? ` · ${e.n} 回当たり` : '';
         if (e.z.text && isUrl(e.z.body)) return `<li>${rarZ(e.z)}<span class="kind" aria-hidden="true">${icon('link', 'sm')}</span><span class="row-main"><span class="row-title od-truncate">${esc(e.z.name)}</span><span class="row-sub num od-truncate">リンク · ${esc(hostOf(e.z.body))}${many}</span></span><a class="btn sm" href="${esc(e.z.body.trim())}" target="_blank" rel="noopener" data-fk="ol-${k}" aria-label="${esc(e.z.name)} を開く（新しいタブ）">${icon('ext', 'sm')}開く</a></li>`;
         if (e.z.text) return `<li>${rarZ(e.z)}<span class="kind" aria-hidden="true">${icon('copy', 'sm')}</span><span class="row-main"><span class="row-title od-truncate">${esc(e.z.name)}</span>${e.z.body ? `<span class="row-sub txt-body">${esc(e.z.body)}</span>` : ''}<span class="row-sub num">テキスト${many}</span></span><button type="button" class="btn icon quiet" data-act="copy-text" data-t="${esc(e.z.body || e.z.name)}" data-fk="ct-${k}" aria-label="${esc(e.z.name)} をコピー">${icon('copy')}</button></li>`;
@@ -135,9 +135,8 @@ function viewReceive() {
         <div class="od-stat"><span class="small muted">受け取る人</span><strong class="od-truncate">${esc(m.name)} さん</strong></div>
         <div class="od-stat"><span class="small muted">景品</span><strong class="num od-nowrap">${allItems.length} 件</strong></div>
       </div>
-      <p class="hint">このリンクに期限はありません。いつでも再度開けます。</p>
     </header>
-    <div class="rcv-act show-lg">${files.length ? `<div class="card card-b rcv-save"><button type="button" class="btn primary big block" data-act="save-all" data-fk="save-all-s" ${pvLock ? 'disabled' : S.savingAll === 'busy' ? 'disabled aria-busy="true"' : ''}>${saveLbl}</button><span class="xs muted num">${pvLock ? 'プレビューのため保存できません · ' : ''}ファイル ${files.length} 件 · ${fmtSize(size)}</span></div>` : ''}
+    <div class="rcv-act show-lg">${files.length ? `<div class="card card-b rcv-save"><button type="button" class="btn primary big block" data-act="save-all" data-fk="save-all-s" ${pvLock ? 'disabled' : S.savingAll === 'busy' ? 'disabled aria-busy="true"' : ''}>${saveLbl}</button><span class="xs muted num">ファイル ${files.length} 件 · ${fmtSize(size)}</span></div>` : ''}
       ${rcvBoxCard(p, m, '-s')}</div>
     ${adSlot(p, 'rect')}
     </div>
@@ -152,7 +151,7 @@ function viewReceive() {
     ${adSlot(p, 'banner')}
     </div>
   </main>
-  ${files.length ? `<div class="rcv-bar hide-lg"><div class="rcv-bar-in"><button type="button" class="btn primary big block" data-act="save-all" data-fk="save-all" ${pvLock ? 'disabled' : S.savingAll === 'busy' ? 'disabled aria-busy="true"' : ''}>${saveLbl}</button><span class="xs muted num">${pvLock ? 'プレビューのため保存できません · ' : ''}ファイル ${files.length} 件 · ${fmtSize(size)}</span></div></div>` : ''}
+  ${files.length ? `<div class="rcv-bar hide-lg"><div class="rcv-bar-in"><button type="button" class="btn primary big block" data-act="save-all" data-fk="save-all" ${pvLock ? 'disabled' : S.savingAll === 'busy' ? 'disabled aria-busy="true"' : ''}>${saveLbl}</button><span class="xs muted num">ファイル ${files.length} 件 · ${fmtSize(size)}</span></div></div>` : ''}
   </div>`;
 }
 
