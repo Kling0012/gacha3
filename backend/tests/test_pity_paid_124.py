@@ -155,3 +155,23 @@ async def test_pity_all_owned_is_per_gacha(client, db_session, test_user_token, 
     body = r.json()
     assert body["is_pity"] is True
     assert [x["prize_id"] for x in body["results"] if x["is_pity"]] == [ids["X2"]]
+
+
+async def test_exhaustible_over_request_without_reaching_pity_is_rejected(client, db_session, test_user_token, test_project, test_target):
+    """引切: 引ける数では累計が n に届かないのに残りより多く頼んだら、今まで通り 400。pt を取って少なく渡さない。"""
+    h = H(test_user_token)
+    pid, tid = test_project.id, test_target.id
+    # B は重み 0（残り全部確定でだけ出る）。1 人が有料で引けるのは 1 回なので pity_count=10 には届かない
+    sid, base, ids = await _gacha(client, h, pid, [("A", 1), ("B", 0)], draw_mode="exhaustible_target", pt_per_roll=100)
+    await _activate(client, h, base, pity_enabled=True, pity_count=10)
+    r = await client.post(f"{base}/roll", json={"target_id": tid, "count": 10}, headers=h)
+    assert r.status_code == 400, r.text
+    assert await roll_store.count_paid(db_session, sid, tid) == 0
+
+    # 引ける数でちょうど n に届くなら、残りより多く頼んでも残り全部確定が出る（今まで通り）
+    sid, base, ids = await _gacha(client, h, pid, [("C", 1), ("D", 0)], name="G2", draw_mode="exhaustible_target")
+    await _activate(client, h, base, pity_enabled=True, pity_count=1)
+    r = await client.post(f"{base}/roll?detail=rolls", json={"target_id": tid, "count": 10}, headers=h)
+    assert r.status_code == 200, r.text
+    assert r.json()["is_pity"] is True
+    assert sorted(x["prize_id"] for x in r.json()["results"]) == sorted([ids["C"], ids["D"]])

@@ -1629,10 +1629,15 @@ async def roll_gacha(
     ]
 
     # Check pity (天井)
-    # 残り全部確定は累計が初めて n を越えた 1 回だけ（#124-1、端末の draw.ts と同じ）。ここは頼んだ有料の数で見る
+    # 残り全部確定は累計が初めて n を越えた 1 回だけ（#124-1、端末の draw.ts と同じ）。ここは引ける有料の数で見る。
+    # 引切は引ける景品の数まで（重み 0 はふだんの抽選に出ない）。届かないのに 400 を飛ばすと、pt を取って少なく渡す
     pity_triggered = False
     if gacha_set.pity_enabled and gacha_set.pity_count:
-        if paid_before < gacha_set.pity_count <= paid_before + (0 if is_free_draw else count):
+        paid_planned = 0 if is_free_draw else count
+        if gacha_set.is_exhaustible:
+            weighted = getattr(gacha_set.probability_mode, "value", gacha_set.probability_mode) == "weight"
+            paid_planned = min(paid_planned, sum(1 for p in available_prizes if not weighted or (p.weight or 0) > 0))
+        if paid_before < gacha_set.pity_count <= paid_before + paid_planned:
             pity_triggered = True
 
     point_ceiling_triggered = False
@@ -1862,7 +1867,7 @@ async def roll_gacha(
             _consume_stock(prize)
 
     if gacha_set.pity_enabled and gacha_set.pity_count:
-        # 引けた有料の数で決め直す（引切で頼んだより少なかったとき）
+        # 引けた有料の数で決め直す（在庫が尽きて頼んだより少なかったとき）
         pity_triggered = paid_before < gacha_set.pity_count <= paid_before + paid_drawn
     if gacha_set.point_ceiling_enabled and gacha_set.point_ceiling_count:
         if current_points + request_points >= gacha_set.point_ceiling_count:
