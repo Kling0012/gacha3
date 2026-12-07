@@ -523,6 +523,65 @@ async def test_delete_gacha_prize_unauthorized(
     assert response.status_code == 403
 
 
+# ============== 他のイベントの物は 404 (#406) ==============
+
+async def _own_world(db: AsyncSession, owner: User):
+    """別の配信者が持つ、自分のイベント・ガチャ・メンバー。"""
+    project = Project(name="Other Project", created_by=owner.id)
+    db.add(project)
+    await db.flush()
+    gacha_set = GachaSet(project_id=project.id, name="Other Set", draw_mode=DrawMode.REPEATABLE.value,
+                         status=GachaSetStatus.DRAFT.value)
+    target = Target(project_id=project.id, name="Other Viewer", dl_token="example-other-viewer")
+    db.add_all([gacha_set, target])
+    await db.commit()
+    return project, gacha_set, target
+
+
+@pytest.mark.asyncio
+async def test_target_summary_of_other_project_is_404(
+    client: AsyncClient,
+    db_session: AsyncSession,
+    test_other_user: User,
+    test_other_user_token: str,
+    test_gacha_set_with_prizes: GachaSet,
+    test_target: Target
+):
+    """自分のイベントの URL に、他人のメンバーやガチャを混ぜても読めない。"""
+    project, gacha_set, target = await _own_world(db_session, test_other_user)
+    theirs_set, theirs_target = test_gacha_set_with_prizes.id, test_target.id
+
+    for tid, sid in ((theirs_target, theirs_set), (theirs_target, gacha_set.id), (target.id, theirs_set)):
+        response = await client.get(
+            f"/api/projects/{project.id}/targets/{tid}/gacha-summary?gacha_set_id={sid}",
+            headers={"Authorization": f"Bearer {test_other_user_token}"},
+        )
+        assert response.status_code == 404, (tid, sid, response.text)
+
+
+@pytest.mark.asyncio
+async def test_delete_prize_of_other_project_is_404(
+    client: AsyncClient,
+    db_session: AsyncSession,
+    test_other_user: User,
+    test_other_user_token: str,
+    test_gacha_set: GachaSet,
+    test_gacha_prize: GachaPrize
+):
+    """自分のイベントの URL に他人のガチャを混ぜても、景品は消えない。"""
+    project, _, _ = await _own_world(db_session, test_other_user)
+    prize_id = test_gacha_prize.id
+
+    response = await client.delete(
+        f"/api/projects/{project.id}/gacha-sets/{test_gacha_set.id}/prizes/{prize_id}",
+        headers={"Authorization": f"Bearer {test_other_user_token}"},
+    )
+
+    assert response.status_code == 404, response.text
+    db_session.expire_all()
+    assert await db_session.get(GachaPrize, prize_id) is not None
+
+
 # ============== Gacha Set Get with File Info Tests ==============
 
 @pytest.mark.asyncio
