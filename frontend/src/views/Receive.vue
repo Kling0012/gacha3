@@ -18,6 +18,7 @@ import { middleName } from '../domain/middle.ts'
 import { histView, slotKey, type HistKind, type HistSlot } from '../domain/histPage.ts'
 import { useActState } from '../composables/actState.ts'
 import RingTry from '../components/RingTry.vue'
+import StreamerHead from '../components/StreamerHead.vue'
 import { isRing } from '../domain/ringtry.ts'
 
 const props = defineProps<{ token: string }>()
@@ -191,11 +192,11 @@ const hint = useAdsHint(() => `/dl/${props.token}`, () => !!info.value && !archi
     </template>
 
     <template v-else-if="info && page">
-      <div class="rcv-side" :class="{ 'has-ad': !adsOff }">
+      <div class="rcv-side" :class="{ 'has-ad': !adsOff, 'has-prof': !!info.profile }">
         <PlanHint kind="ads" :text="hint" />
         <header class="card rcv-head">
           <p v-if="info.project_name" class="small muted od-truncate">{{ info.project_name }}</p>
-          <h1 class="od-truncate">{{ info.streamer_name ?? '配信者' }}</h1>
+          <StreamerHead :name="info.streamer_name ?? '配信者'" :profile="info.profile" />
           <div class="rcv-sum">
             <div class="od-stat"><span class="small muted">受け取る人</span><strong class="od-truncate">{{ info.target_name }} さん</strong></div>
             <div class="od-stat"><span class="small muted">景品</span><strong class="num od-nowrap">{{ total.toLocaleString('ja-JP') }} 件</strong></div>

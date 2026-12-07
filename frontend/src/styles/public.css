@@ -188,6 +188,8 @@
   .pub .rcv-2 .rcv-side { position: sticky; top: calc(var(--top-h) + var(--space-4)); }
   /* 広告枠で左の列が画面より高くなる場合は追従させない（一括保存が隠れないように） */
   @media (max-height: 819px) { .pub .rcv-2 .rcv-side.has-ad { position: static; } }
+  /* 配信者欄（#390）で見出しが高くなる分も同じ */
+  @media (max-height: 959px) { .pub .rcv-2 .rcv-side.has-prof { position: static; } }
   .pub .rcv-2 .rcv-head h1 { font-size: var(--text-2xl); }
   .pub .rcv-2 .rcv-content .rows > li { padding-left: var(--space-4); padding-right: var(--space-4); }
   .pub .ad-rect { display: grid; }

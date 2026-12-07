@@ -11,6 +11,11 @@ export type TourId = 'main' | 'gacha' | 'run' | 'members' | 'history'
 // 画面の上の案内の進み具合（#350）。アカウントごとにサーバーに持つ
 export interface UiTour { offer: boolean; done: Partial<Record<TourId, boolean>>; cur: { id: TourId; i: number; ctx?: Record<string, unknown> | null } | null }
 export interface AuthUser { id: number; email: string; username: string | null; site_role?: string; last_mode?: string | null; ui_tour?: UiTour }
+// ---- 受け取りページの配信者欄（#390）
+/** 自分の設定（GET/PUT /api/me/profile）。どれも空なら受け取りページは今まで通り名前だけ */
+export interface Profile { handle: string | null; bio: string | null; links: { url: string }[]; icon_file_id: number | null; show_next: boolean }
+/** 受け取りページに出す物。profile は何か設定している時だけ現れる */
+export interface DLProfile { handle: string | null; bio: string | null; links: { url: string }[]; icon_url: string | null; next_stream?: { title: string; starts_at: Iso; ends_at: Iso } | null }
 // ---- サイト管理（super_admin）・招待・公開一覧
 export interface AdminUser { id: number; email: string; username: string | null; site_role: string; is_active: boolean; storage_quota_bytes: number | null; /** プランを含めた容量の上限 */ quota_bytes?: number | null; file_expiry_days: number | null; total_upload_bytes: number | null; created_at: Iso }
 /** サイト管理の Discord の値: 値は返らず、入っているか（configured）と画面から入れた値か（saved）だけ */
@@ -57,7 +62,7 @@ export interface FileItem {
 }
 export interface FileListSummary { total_files: number; uploaded_file_count: number; text_entry_count: number; total_bytes: number; unlimited_stock_count: number; out_of_stock_count: number }
 export interface FileList { items: FileItem[]; total: number; page: number; page_size: number; pages: number; summary: FileListSummary }
-export interface FileQuery { search?: string; file_type?: 'file' | 'text'; stock_status?: 'all' | 'unlimited' | 'finite' | 'out_of_stock'; sort_by?: 'created_at' | 'original_name' | 'file_size' | 'stock_quantity'; sort_order?: 'asc' | 'desc'; page?: number; page_size?: number }
+export interface FileQuery { search?: string; file_type?: 'file' | 'text'; media?: 'image' | 'video' | 'audio'; stock_status?: 'all' | 'unlimited' | 'finite' | 'out_of_stock'; sort_by?: 'created_at' | 'original_name' | 'file_size' | 'stock_quantity'; sort_order?: 'asc' | 'desc'; page?: number; page_size?: number }
 
 // ---- レアリティ（PrizeTagResponse）。sort_order は大きいほど上（既定 N=0…LR=5）
 /** レアリティ。gacha_set_id はそれを持つガチャ（ガチャごと、2026-11-27）。空はガチャに分ける前の残り */
@@ -209,7 +214,8 @@ export interface DLPending { id: number; original_name: string; won_at: Iso | nu
 export interface DLPage { target_name: string; is_archived: boolean; files: DLFile[]; text_entries: DLText[]; pending_entries?: DLPending[]; common_files: DLFile[]; common_text_entries: DLText[]; total_files: number; total_size: number; rates?: DLRate[] }
 /** 仕様 4 章: info に project_name・streamer_name を足す。 */
 export interface DownloadInfo { target_name: string; is_archived: boolean; message?: string; project_name: string | null; streamer_name: string | null; file_count?: number
-  /** 広告を出すか（配信者のプランで決まる、無ければ出す）・デザイン（2026-11-24 有料化） */ ads?: boolean; theme?: import('../domain/theme.ts').PageTheme }
+  /** 広告を出すか（配信者のプランで決まる、無ければ出す）・デザイン（2026-11-24 有料化） */ ads?: boolean; theme?: import('../domain/theme.ts').PageTheme
+  /** 配信者欄（#390）。何も設定していなければ無い */ profile?: DLProfile }
 export interface DLHistorySet { gacha_set_id: number; gacha_set_name: string; total_rolls: number; wins: number; loses: number; pity_count: number; /** 当たりの景品の種類の数 */ distinct_prizes: number; /** 被り（当たり − 景品の種類） */ duplicates: number; rolls: { roll_number: number; prize_name: string; is_lose: boolean; is_pity: boolean; rolled_at: Iso }[]; next_offset?: number | null }
 /** 等級の色はタグ名から（受け取りの応答は tag_name だけ）。 */
 export interface DLTagColor { [tag_name: string]: string }
@@ -226,6 +232,8 @@ export interface Api {
   /** POST /api/auth/login */ login(body: { email: string; password: string }): Promise<AuthUser>
   /** POST /api/auth/logout */ logout(): Promise<void>
   /** GET /api/auth/me */ me(): Promise<AuthUser | null>
+  /** GET /api/me/profile（#390） */ profile(): Promise<Profile>
+  /** PUT /api/me/profile（丸ごと置き換え、#390） */ saveProfile(body: Profile): Promise<Profile>
   /** POST /api/auth/forgot-password */ forgotPassword(body: { email: string }): Promise<{ message: string }>
   /** POST /api/auth/reset-password */ resetPassword(body: { email: string; code: string; new_password: string }): Promise<AuthUser>
   /** GET /api/auth/invite/validate?token= */ inviteValidate(token: string): Promise<InviteValidate>

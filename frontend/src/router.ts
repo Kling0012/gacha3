@@ -54,6 +54,7 @@ export const router = createRouter({
     { path: '/settings', redirect: '/settings/account' },
     { path: '/settings/account', component: () => import('./views/account/AccountSettings.vue'), meta: { auth: true, title: '設定', global: true } },
     { path: '/settings/login', component: () => import('./views/account/Security.vue'), meta: { auth: true, title: '設定', global: true } },
+    { path: '/settings/profile', component: () => import('./views/account/Profile.vue'), meta: { auth: true, title: '設定', global: true } },
     // 外部ログインの連携から戻る所（/security?oauth=…）も含めて、前の URL はログインのタブへ
     { path: '/security', redirect: (to) => ({ path: '/settings/login', query: to.query }) },
     { path: '/design', component: () => import('./views/account/Design.vue'), meta: { auth: true, title: 'デザイン', global: true } },

@@ -53,9 +53,10 @@ export interface MenuLink { to: string; label: string; icon: string; match: (pat
 export function accountMenu(o: { admin: boolean; billing: boolean; viewer: boolean }): MenuLink[] {
   const streamer = !o.viewer
   const out: (MenuLink | false)[] = [
-    { to: '/settings', label: 'アカウントの設定', icon: 'user', match: (p) => p.startsWith('/settings/') },
+    { to: '/settings', label: 'アカウントの設定', icon: 'user', match: (p) => p.startsWith('/settings/') && p !== '/settings/profile' },
     o.billing && streamer && { to: '/plan', label: 'プラン', icon: 'card', match: (p) => p === '/plan' },
     o.billing && streamer && { to: '/design', label: 'デザイン', icon: 'image', match: (p) => p === '/design' },
+    streamer && { to: '/settings/profile', label: '配信者欄', icon: 'pageUser', match: (p) => p === '/settings/profile' },
     streamer && { to: '/discord', label: 'Discord', icon: 'mail', match: (p) => p === '/discord' || p === '/discord/callback' },
     { to: '/me', label: '受け取った景品', icon: 'gift', match: (p) => p === '/me' },
     o.admin && { to: '/admin', label: '運営の画面', icon: 'shield', match: (p) => p === '/admin' || p.startsWith('/admin/') },

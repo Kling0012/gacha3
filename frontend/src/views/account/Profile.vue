@@ -1,0 +1,147 @@
+<script setup lang="ts">
+// 配信者欄（/settings/profile、#390）。何も設定しなければ受け取りページは今まで通り名前だけ。右（狭い画面は下）に見出しの見本
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import Icon from '../../components/Icon.vue'
+import SettingsTabs from '../../components/SettingsTabs.vue'
+import StreamerHead from '../../components/StreamerHead.vue'
+import { api, ApiError, type DLProfile, type FileItem, type Profile } from '../../api/index.ts'
+import { user } from '../../store/session.ts'
+import { toast } from '../../toast.ts'
+import { ICON_MAX_BYTES, ICON_TYPES, isHttpUrl } from '../../domain/profile.ts'
+
+const MAX_LINKS = 3
+const handle = ref('')
+const bio = ref('')
+const showNext = ref(false)
+const iconId = ref<number | null>(null)
+const links = ref<string[]>([])
+const images = ref<FileItem[]>([])
+const iconSrc = ref<string | null>(null)
+const busy = ref(false)
+const uploading = ref(false)
+const loading = ref(true)
+const error = ref('')
+const linkError = ref('')
+
+function apply(p: Profile) {
+  handle.value = p.handle ?? ''
+  bio.value = p.bio ?? ''
+  showNext.value = p.show_next
+  iconId.value = p.icon_file_id
+  links.value = p.links.map((l) => l.url)
+}
+onMounted(async () => {
+  try {
+    const [p, fs] = await Promise.all([
+      api.profile(),
+      // shortcut: 候補は新しい画像 200 件まで。足りない声が出たら検索の欄を足す
+      api.listFiles(null, { file_type: 'file', media: 'image', page: 1, page_size: 200 }),
+    ])
+    images.value = fs.items.filter((f) => ICON_TYPES.includes(f.mime_type ?? '') && f.file_size <= ICON_MAX_BYTES)
+    apply(p)
+  } catch (e) { error.value = e instanceof ApiError ? e.message : '読み込めませんでした' } finally { loading.value = false }
+})
+// 今の画像が候補の外でも、選んだままにできるようにする
+const unlisted = computed(() => iconId.value != null && !images.value.some((f) => f.id === iconId.value))
+
+function dropSrc() { if (iconSrc.value) URL.revokeObjectURL(iconSrc.value); iconSrc.value = null }
+watch(iconId, async (id) => {
+  dropSrc()
+  if (id == null) return
+  try {
+    const blob = await api.fileContent(id)
+    if (iconId.value === id) { dropSrc(); iconSrc.value = URL.createObjectURL(blob) }
+  } catch { /* 見本に画像が出ないだけ。保存の時にサーバーが確かめる */ }
+})
+onBeforeUnmount(dropSrc)
+
+const preview = computed<DLProfile | null>(() => {
+  const p = { handle: handle.value.trim() || null, bio: bio.value.trim() || null, icon_url: iconSrc.value,
+    links: links.value.filter(isHttpUrl).map((url) => ({ url: url.trim() })) }
+  return p.handle || p.bio || p.icon_url || p.links.length ? p : null
+})
+
+async function upload(e: Event) {
+  const input = e.target as HTMLInputElement
+  const f = input.files?.[0]
+  input.value = ''
+  if (!f) return
+  if (!ICON_TYPES.includes(f.type) || f.size > ICON_MAX_BYTES) { toast('10MB までの PNG・JPEG・WebP・GIF の画像を選んでください'); return }
+  uploading.value = true
+  try {
+    const file = await api.uploadFile(null, f)
+    images.value = [file, ...images.value]
+    iconId.value = file.id
+    toast('画像を追加しました')
+  } catch (err) { toast(err instanceof ApiError ? err.message : '画像を追加できませんでした') } finally { uploading.value = false }
+}
+
+async function save() {
+  const urls = links.value.map((u) => u.trim()).filter(Boolean)
+  linkError.value = urls.every(isHttpUrl) ? '' : 'リンクは http か https で始まる URL を入力してください'
+  if (linkError.value) return
+  busy.value = true
+  try {
+    apply(await api.saveProfile({ handle: handle.value.trim() || null, bio: bio.value.trim() || null, links: urls.map((url) => ({ url })), icon_file_id: iconId.value, show_next: showNext.value }))
+    toast('配信者欄を保存しました')
+  } catch (e) { toast(e instanceof ApiError ? e.message : '保存できませんでした') } finally { busy.value = false }
+}
+</script>
+
+<template>
+  <main id="main" class="page" tabindex="-1">
+    <SettingsTabs>
+      <header class="ph">
+        <div class="ph-t">
+          <h1>配信者欄</h1>
+          <p class="ph-lead">受け取りページの見出しに表示します。</p>
+        </div>
+      </header>
+      <p v-if="loading" class="card card-b" aria-busy="true">読み込み中…</p>
+      <p v-else-if="error" class="card card-b" role="alert">{{ error }}</p>
+      <div v-else class="ac-design">
+        <form class="card card-b stack acct-stack pf-form" novalidate @submit.prevent="save">
+          <div class="field">
+            <label for="pf-icon">アイコン</label>
+            <select id="pf-icon" v-model="iconId">
+              <option :value="null">設定しない</option>
+              <option v-if="unlisted" :value="iconId">現在の画像</option>
+              <option v-for="f in images" :key="f.id" :value="f.id">{{ f.original_name }}</option>
+            </select>
+            <label class="btn ac-up" :class="{ disabled: uploading }"><Icon name="upload" size="sm" />画像をアップロード
+              <input class="sr-only" type="file" :accept="ICON_TYPES.join(',')" :disabled="uploading" @change="upload" /></label>
+          </div>
+          <label class="field">ID<input v-model="handle" maxlength="50" autocomplete="off" autocapitalize="off" spellcheck="false" /></label>
+          <label class="field">ひとこと<textarea v-model="bio" maxlength="160" rows="3" /></label>
+          <fieldset class="pf-links">
+            <legend>リンク</legend>
+            <div v-for="(_, i) in links" :key="i" class="pf-link">
+              <input v-model="links[i]" type="url" maxlength="500" inputmode="url" placeholder="https://" :aria-label="`リンク ${i + 1}`" :aria-invalid="!!linkError && !!links[i].trim() && !isHttpUrl(links[i])" />
+              <button class="btn icon quiet" type="button" :aria-label="`リンク ${i + 1} を削除`" @click="links.splice(i, 1)"><Icon name="trash" /></button>
+            </div>
+            <p v-if="linkError" class="small pf-err" role="alert">{{ linkError }}</p>
+            <button v-if="links.length < MAX_LINKS" class="btn start" type="button" @click="links.push('')"><Icon name="plus" size="sm" />リンクを追加</button>
+          </fieldset>
+          <button class="btn primary start" type="submit" :disabled="busy || uploading">保存</button>
+        </form>
+        <section class="ac-pv themed" aria-label="見本">
+          <div class="ac-pv-card">
+            <StreamerHead :name="user?.username ?? '配信者'" :profile="preview" heading="p" />
+          </div>
+        </section>
+      </div>
+    </SettingsTabs>
+  </main>
+</template>
+
+<style scoped>
+.pf-form { align-content: start; gap: var(--space-4); }
+.pf-form .field select, .pf-form .field textarea { width: 100%; }
+.pf-form .ac-up { justify-self: start; }
+.pf-links { display: grid; gap: var(--space-2); min-width: 0; margin: 0; padding: 0; border: 0; }
+.pf-links legend { margin-bottom: var(--space-2); padding: 0; font-size: var(--text-sm); font-weight: 600; }
+.pf-link { display: flex; align-items: center; gap: var(--space-2); }
+.pf-link input { flex: 1 1 0; min-width: 0; }
+.pf-link .btn { flex: none; }
+.pf-err { margin: 0; color: var(--color-destructive); }
+</style>

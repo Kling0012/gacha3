@@ -245,6 +245,8 @@ export const http: Api = {
   async register(body) { const r = await post<Json>('/api/auth/register', body); return user(r.user as Json) },
   async login(body) { const r = await post<Json>('/api/auth/login', body); return user(r.user as Json) },
   async logout() { await post('/api/auth/logout') },
+  profile: () => get('/api/me/profile'),
+  saveProfile: (body) => put('/api/me/profile', body),
   async me() {
     try { const r = await get<Json>('/api/auth/me'); return user(r.user as Json) } catch (e) { if (e instanceof ApiError && e.status === 401) return null; throw e }
   },

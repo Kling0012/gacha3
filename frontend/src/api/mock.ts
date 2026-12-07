@@ -9,7 +9,7 @@ import { nameKey, sameName } from '../domain/names.ts'
 import { LOSE_TAG_ID, tagsForServer } from '../domain/tags.ts'
 import {
   ApiError, type Api, type AuthUser, type DLFile, type DLHistorySet, type DLPage, type DLText, type FileItem, type GachaPrize, type GachaSet,
-  type DiscordChannel, type DiscordChannels, type DiscordForTarget, type HistoryItem, type MyLink, type PrizeOverride, type PrizeTag, type Project, type RollBody, type RollResponse, type ServerPityRule, type Target,
+  type DiscordChannel, type DiscordChannels, type DiscordForTarget, type HistoryItem, type MyLink, type PrizeOverride, type PrizeTag, type Profile, type Project, type RollBody, type RollResponse, type ServerPityRule, type Target,
 } from './types.ts'
 import { itemsOf } from '../domain/rollItems.ts'
 import { pickupWeights } from '../domain/rateSim.ts'
@@ -22,7 +22,7 @@ type DBSet = Omit<GachaSet, 'prizes' | 'roll_count' | 'duplicate_count' | 'has_r
 interface LocalReceive { listener_local_id: string; opened_at: string | null; project_name: string; streamer_name: string | null; target_name: string; items: { id: number; name: string; tag: string | null; color: string | null; set: string; set_id: number; at: string; lose: boolean; pity: boolean }[] }
 interface DB {
   v: 2; seq: number; session: number | null
-  users: { id: number; email: string; password: string; username: string | null; pt_yen_rate?: number | null }[]
+  users: { id: number; email: string; password: string; username: string | null; pt_yen_rate?: number | null; profile?: Profile }[]
   // shortcut: solo（単体のガチャの隠れたイベント、#346 案 A）は取り込みだけが見る。デモは単体を作らないので、一覧から外す処理は入れていない
   projects: { id: number; owner: number; name: string; description: string | null; status: string; created_at: string; pinned?: boolean; last_used_at?: string | null; solo?: boolean }[]
   files: FileItem[]; tags: PrizeTag[]; sets: DBSet[]; prizes: GachaPrize[]; targets: DBTarget[]; draws: DBDraw[]
@@ -56,6 +56,13 @@ function me(): AuthUser {
   if (!u) throw new ApiError(401, 'ログインしてください')
   return { id: u.id, email: u.email, username: u.username }
 }
+/** ログイン中の行（設定を持つ方） */
+function meRow() {
+  const id = me().id
+  return db.users.find((x) => x.id === id)!
+}
+/** デモの受け取りページのアイコン（本物はサーバーが画像を縮めて返す） */
+const demoIcon = (fid: number) => `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64"><rect width="64" height="64" fill="hsl(${(fid * 47) % 360} 70% 70%)"/></svg>`)}`
 // 景品ライブラリ: 持ち主（無ければ上げたイベントの持ち主）が自分の景品ファイル
 function mineFile(f: FileItem) {
   const u = me()
@@ -366,6 +373,15 @@ export const api: Api = {
     return { id: u.id, email, username: u.username }
   },
   async logout() { db.session = null; save() },
+  async profile() { await wait(); return { handle: null, bio: null, links: [], icon_file_id: null, show_next: false, ...meRow().profile } },
+  async saveProfile(body) {
+    await wait()
+    if (body.links.length > 3) throw new ApiError(422, 'リンクは 3 つまでです')
+    for (const l of body.links) if (!/^https?:\/\/\S+$/.test(l.url)) throw new ApiError(422, 'リンクは http か https の URL を入れてください')
+    meRow().profile = { handle: body.handle || null, bio: body.bio || null, links: body.links.map((l) => ({ url: l.url.trim() })), icon_file_id: body.icon_file_id, show_next: body.show_next }
+    save()
+    return meRow().profile!
+  },
   async me() { db = load(); try { return me() } catch { return null } },
   async forgotPassword({ email }) {
     await wait()
@@ -485,6 +501,7 @@ export const api: Api = {
     const all = items
     if (q.search) items = items.filter((f) => f.original_name.toLowerCase().includes(q.search!.toLowerCase()))
     if (q.file_type) items = items.filter((f) => f.file_type === q.file_type)
+    if (q.media) items = items.filter((f) => f.mime_type?.startsWith(`${q.media}/`))
     if (q.stock_status === 'unlimited') items = items.filter((f) => f.stock_quantity == null)
     else if (q.stock_status === 'finite') items = items.filter((f) => f.stock_quantity != null && f.stock_quantity > 0)
     else if (q.stock_status === 'out_of_stock') items = items.filter((f) => f.stock_quantity === 0)
@@ -551,6 +568,7 @@ export const api: Api = {
     if (db.prizes.some((p) => p.file_id === fid)) throw new ApiError(400, 'ガチャの景品に使われているので消せません。先に景品から外してください')
     db.files = db.files.filter((f) => !(f.id === fid && mineFile(f)))
     db.overrides = db.overrides?.filter((x) => x.file_id !== fid)
+    for (const u of db.users) if (u.profile?.icon_file_id === fid) u.profile.icon_file_id = null
     for (const t of db.targets) t.common = t.common.filter((c) => c.file_id !== fid)
     save()
   },
@@ -972,7 +990,9 @@ export const api: Api = {
       const owner = db.users.find((u) => u.id === p?.owner)
       if (t.is_archived) return { target_name: t.archived_name ?? '', is_archived: true, message: 'このリンクは無効化されています', project_name: null, streamer_name: null }
       t.receive_last_opened_at = now(); save()
-      return { target_name: t.name, is_archived: false, project_name: p?.name ?? null, streamer_name: owner?.username ?? null, file_count: dlFrom(t).total_files }
+      const pf = owner?.profile
+      return { target_name: t.name, is_archived: false, project_name: p?.name ?? null, streamer_name: owner?.username ?? null, file_count: dlFrom(t).total_files,
+        ...(pf && (pf.handle || pf.bio || pf.links.length || pf.icon_file_id) ? { profile: { handle: pf.handle, bio: pf.bio, links: pf.links, icon_url: pf.icon_file_id ? demoIcon(pf.icon_file_id) : null } } : {}) }
     }
     const l = db.local[tok]
     if (l) { l.opened_at = now(); save(); return { target_name: l.target_name, is_archived: false, project_name: l.project_name, streamer_name: l.streamer_name } }
