@@ -11,6 +11,7 @@ import Rarity from '../components/Rarity.vue'
 import { api, ApiError, type DLHistorySet, type DLPage, type DLTagColor, type DownloadInfo } from '../api/index.ts'
 import { fmtSize, groupItems, isUrl, kindIcon, mediaOf, saveBlob, type RecvGroup, type RecvRow } from '../domain/receive.ts'
 import MediaPlayer from '../components/MediaPlayer.vue'
+import { deviceRecord, listDeviceLinks, markDeviceLinkInvalid, rememberDeviceLink } from '../domain/deviceLinks.ts'
 import RcvBox from '../components/RcvBox.vue'
 import { copyText, toast } from '../toast.ts'
 import { middleName } from '../domain/middle.ts'
@@ -36,6 +37,17 @@ const histTab = ref<'all' | 'win' | 'lose' | 'pity'>('all')
 const playing = ref<string | null>(null)
 const media = (r: RecvRow) => (r.text == null && !r.pending ? mediaOf(r.kind, r.mime) : null)
 
+// この端末の所持一覧（#388）。記録に失敗しても受け取りは止めない
+const deviceCount = ref(0)
+async function keep(work: Promise<void>) {
+  try {
+    await work
+    deviceCount.value = (await listDeviceLinks()).length
+  } catch (e) {
+    console.warn('端末の所持一覧を更新できませんでした', e)
+  }
+}
+
 watch(() => props.token, async (t) => {
   loading.value = true
   error.value = ''
@@ -49,9 +61,12 @@ watch(() => props.token, async (t) => {
     info.value = await api.downloadInfo(t)
     page.value = await pp
     colors.value = api.tagColors(t)
+    const i = info.value, d = page.value!
+    void keep(i.is_archived || d.is_archived ? markDeviceLinkInvalid(t, true) : rememberDeviceLink(deviceRecord(t, i, d, new Date().toISOString())))
   } catch (e) {
     error.value = e instanceof ApiError ? e.message : '読み込めませんでした'
     errStatus.value = e instanceof ApiError ? e.status : null
+    if (errStatus.value === 404) void keep(markDeviceLinkInvalid(t, true))
   } finally {
     loading.value = false
   }
@@ -192,7 +207,7 @@ const hint = useAdsHint(() => `/dl/${props.token}`, () => !!info.value && !archi
             <button class="btn primary big block" type="button" @click="saveAll(() => api.downloadZip(token), page.total_files)"><Icon name="download" size="sm" />一括保存</button>
             <span class="xs muted num">ファイル {{ page.total_files.toLocaleString('ja-JP') }} 件<template v-if="page.total_size"> · {{ fmtSize(page.total_size) }}</template></span>
           </div>
-          <RcvBox sfx="-s" :added="added" @add="addMine" />
+          <RcvBox sfx="-s" :added="added" :device="deviceCount" @add="addMine" />
         </div>
         <AdSlot name="rect" variant="rect" :off="adsOff" />
       </div>
@@ -255,7 +270,7 @@ const hint = useAdsHint(() => `/dl/${props.token}`, () => !!info.value && !archi
           </section>
         </template>
 
-        <div class="hide-lg rcv-box-n"><RcvBox sfx="" :added="added" @add="addMine" /></div>
+        <div class="hide-lg rcv-box-n"><RcvBox sfx="" :added="added" :device="deviceCount" @add="addMine" /></div>
 
         <details v-if="total" class="card rcv-fold hist" @toggle="openHist">
           <summary><Icon name="chevron" class="chev" /><span class="od-fill">抽選した記録</span><span class="small muted num">{{ histTotal != null ? `${histTotal.toLocaleString('ja-JP')} 回` : '' }}</span></summary>

@@ -5,7 +5,8 @@ import { useRoute } from 'vue-router'
 import Icon from './Icon.vue'
 import { registrationOpen, user } from '../store/session.ts'
 
-defineProps<{ sfx: string; added: boolean }>()
+// device はこの端末に記録のある受け取りリンクの数。2 つ以上で一覧への入口を出す（#388）
+defineProps<{ sfx: string; added: boolean; device: number }>()
 defineEmits<{ add: [] }>()
 const route = useRoute()
 </script>
@@ -20,9 +21,11 @@ const route = useRoute()
     <template v-else>
       <p class="small muted">このイベントの景品を、自分の景品の一覧にまとめます。新しく当たった景品も自動で増えます。</p>
       <button class="btn primary block" type="button" @click="$emit('add')"><Icon name="plus" size="sm" />自分の景品に追加</button>
+      <RouterLink v-if="device >= 2" class="btn block" to="/me"><Icon name="box" size="sm" />自分の景品を開く</RouterLink>
     </template>
   </section>
   <section v-else class="card card-b rcv-box" :aria-labelledby="`rbx-h${sfx}`">
+    <RouterLink v-if="device >= 2" class="btn block" to="/me"><Icon name="list" size="sm" />この端末の景品一覧</RouterLink>
     <h2 :id="`rbx-h${sfx}`" class="row-title"><Icon name="box" size="sm" />ログインしてまとめて管理</h2>
     <ul class="rbx-pts small">
       <li><Icon name="check" size="sm" /><span>配信者・イベントをまたいで 1 つの一覧に</span></li>

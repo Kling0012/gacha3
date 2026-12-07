@@ -215,7 +215,9 @@ export interface DLHistorySet { gacha_set_id: number; gacha_set_name: string; to
 export interface DLTagColor { [tag_name: string]: string }
 
 // ---- 自分の景品（仕様 4 章 #28〜#30）
-export interface MyLink { id: number; project_name: string; streamer_name: string | null; target_name: string; file_count: number | null; dl_url: string | null; status: 'ok' | 'rotated' | 'archived' }
+export interface MyLink { id: number; project_name: string; streamer_name: string | null; target_name: string; file_count: number | null; dl_url: string | null; status: 'ok' | 'rotated' | 'archived'
+  /** 登録した時のトークン。端末の記録と重ならないようにする（#388）。人ごとのリンク（/dl/all）の行には無い */ token?: string
+  /** アカウントに登録していない、この端末で開いたリンクの記録（#388）。外すときは端末から消す */ device?: import('../domain/deviceLinks.ts').DeviceLink }
 
 export interface Api {
   // アカウント

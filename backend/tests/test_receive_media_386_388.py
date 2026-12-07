@@ -1,4 +1,4 @@
-"""受け取りページの音声・動画の再生（#386）。"""
+"""受け取りページの再生（#386）と端末の所持一覧の重なりの判定（#388）。"""
 import pytest
 
 from app.config import settings
@@ -67,3 +67,17 @@ async def test_owner_can_set_voice_and_video_kind(client, test_project, test_fil
     r = await client.patch(f"/api/projects/{test_project.id}/files/{test_file.id}/kind", json={"item_kind": kind},
                            headers={"Authorization": f"Bearer {test_user_token}"})
     assert r.status_code == 200 and r.json()["item_kind"] == kind
+
+
+async def test_my_links_return_the_registered_token_even_when_rotated(client, db_session, test_other_user_token, test_target):
+    viewer = {"Authorization": f"Bearer {test_other_user_token}"}
+    old = test_target.dl_token
+    r = await client.post("/api/me/receive-links", json={"link": f"https://example.com/dl/{old}"}, headers=viewer)
+    assert r.status_code == 201, r.text
+    assert (await client.get("/api/me/receive-links", headers=viewer)).json()[0]["token"] == old
+    test_target.dl_token = "example-new-token"
+    await db_session.commit()
+    row = (await client.get("/api/me/receive-links", headers=viewer)).json()[0]
+    # 端末の記録と重ねないための値。新しいトークンは渡さない
+    assert row["status"] == "rotated" and row["token"] == old and row["dl_url"] is None
+    assert "example-new-token" not in str(row)

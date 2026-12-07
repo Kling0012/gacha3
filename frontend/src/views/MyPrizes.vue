@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
+import { useRouter } from 'vue-router'
 import PubShell from '../components/PubShell.vue'
 import Icon from '../components/Icon.vue'
 import { features } from '../store/features.ts'
@@ -10,8 +11,24 @@ import MergedPrizes from '../components/MergedPrizes.vue'
 import { api, ApiError, type MyLink } from '../api/index.ts'
 import { registrationOpen, sessionReady, user } from '../store/session.ts'
 import { toast } from '../toast.ts'
+import { asMyLink, deviceOnly, listDeviceLinks, markDeviceLinkInvalid, removeDeviceLink, type DeviceLink } from '../domain/deviceLinks.ts'
 
-const links = ref<MyLink[]>([])
+const account = ref<MyLink[]>([])
+// この端末で開いたリンク（#388）。アカウントに登録済みのトークンはアカウントの行を出す。サーバーへは送らない
+const router = useRouter()
+const device = ref<DeviceLink[]>([])
+const deviceErr = ref('')
+const deviceReady = ref(false)
+async function loadDevice() {
+  try { device.value = await listDeviceLinks() } catch { deviceErr.value = 'この端末の記録を読み込めませんでした' }
+  deviceReady.value = true
+}
+void loadDevice()
+const links = computed(() => [...account.value, ...deviceOnly(device.value, account.value).map((d, i) => asMyLink(d, i, router.resolve(`/dl/${encodeURIComponent(d.token)}`).href))])
+async function invalid(token: string) {
+  await markDeviceLinkInvalid(token, true)
+  await loadDevice()
+}
 const input = ref('')
 const error = ref('')
 const busy = ref(false)
@@ -20,7 +37,7 @@ const view = ref<'links' | 'all'>('links')
 const loadErr = ref('')
 watch(user, async (u) => {
   loadErr.value = ''
-  try { links.value = u ? await api.myLinks() : [] } catch (e) { links.value = []; loadErr.value = e instanceof ApiError ? e.message : '読み込めませんでした' }
+  try { account.value = u ? await api.myLinks() : [] } catch (e) { account.value = []; loadErr.value = e instanceof ApiError ? e.message : '読み込めませんでした' }
 }, { immediate: true })
 
 // 索引のデザイン（有料化、BILLING_ENABLED の設置だけ）: 登録した受け取りページのどれかに合わせる。選ばなければ標準
@@ -40,7 +57,7 @@ async function add() {
   busy.value = true
   try {
     const row = await api.addMyLink(input.value)
-    if (!links.value.some((l) => l.id === row.id)) links.value.unshift(row)
+    if (!account.value.some((l) => l.id === row.id)) account.value.unshift(row)
     input.value = ''
     toast('追加しました')
   } catch (e) {
@@ -51,10 +68,16 @@ async function add() {
 }
 async function remove(l: MyLink) {
   try {
-    await api.removeMyLink(l.id)
-    links.value = links.value.filter((x) => x.id !== l.id)
-    toast('外しました')
-  } catch (e) { toast(e instanceof ApiError ? e.message : '外せませんでした') }
+    if (l.device) {
+      await removeDeviceLink(l.device.token)
+      await loadDevice()
+      toast('この端末から削除しました')
+    } else {
+      await api.removeMyLink(l.id)
+      account.value = account.value.filter((x) => x.id !== l.id)
+      toast('外しました')
+    }
+  } catch (e) { toast(e instanceof ApiError ? e.message : l.device ? '削除できませんでした' : '外せませんでした') }
 }
 
 // 配信者ごとにまとめる（mock の meData）。並びは登録した順（新しい順）のまま
@@ -88,13 +111,15 @@ function pick(name: string) { cur.value = name; pickOpen.value = false }
       <div class="ph-t">
         <RouterLink class="linkish up" to="/"><Icon name="back" size="sm" />トップへ</RouterLink>
         <h1>自分の景品</h1>
-        <p class="ph-lead">{{ user ? '登録した受け取りリンクを、配信者ごと・イベントごとにまとめています。どの端末からでも同じ一覧です。' : 'ログインすると、受け取りリンクを登録して後で一覧から開けます。' }}</p>
+        <p class="ph-lead">{{ user ? '登録した受け取りリンクを、配信者ごと・イベントごとにまとめています。どの端末からでも同じ一覧です。' : links.length ? 'この端末で開いた受け取りリンクの一覧です。' : 'ログインすると、受け取りリンクを登録して後で一覧から開けます。' }}</p>
       </div>
     </header>
 
-    <div v-if="!sessionReady" class="sk me-sk" aria-busy="true"><span class="sr-only">読み込み中</span></div>
+    <p v-if="deviceErr" class="err" role="alert"><Icon name="alert" size="sm" />{{ deviceErr }}</p>
 
-    <div v-else-if="!user" class="card empty me-guest">
+    <div v-if="!sessionReady || !deviceReady" class="sk me-sk" aria-busy="true"><span class="sr-only">読み込み中</span></div>
+
+    <div v-else-if="!user && !links.length" class="card empty me-guest">
       <Icon name="gift" />
       <p class="row-title">ログインして景品をまとめる</p>
       <p class="small muted">配信者・イベントをまたいで、受け取りリンクを 1 つの一覧で確認できます。</p>
@@ -106,7 +131,7 @@ function pick(name: string) { cur.value = name; pickOpen.value = false }
 
     <div v-else class="me2-grid">
       <aside class="me2-side">
-        <section class="card" aria-labelledby="ma-h">
+        <section v-if="user" class="card" aria-labelledby="ma-h">
           <div class="card-h"><h2 id="ma-h">受け取りリンクを登録</h2></div>
           <form class="card-b me-add" novalidate @submit.prevent="add">
             <label class="field" for="dl-link">受け取りリンク</label>
@@ -118,6 +143,13 @@ function pick(name: string) { cur.value = name; pickOpen.value = false }
             <p id="add-err" class="err" role="alert"><template v-if="error"><Icon name="alert" size="sm" />{{ error }}</template></p>
           </form>
         </section>
+        <section v-else class="card card-b me-login" aria-labelledby="ml-h">
+          <h2 id="ml-h" class="row-title">ログインしてまとめて管理</h2>
+          <div class="od-cluster">
+            <RouterLink class="btn primary" :to="{ path: '/login', query: { next: '/me' } }">ログイン</RouterLink>
+            <RouterLink v-if="registrationOpen" class="btn" :to="{ path: '/signup', query: { next: '/me' } }">アカウント作成</RouterLink>
+          </div>
+        </section>
         <section v-if="streamers.length" class="card me-side-card" aria-labelledby="mst-h">
           <div class="card-h"><h2 id="mst-h">配信者</h2><span class="small muted num">{{ streamers.length.toLocaleString('ja-JP') }} 人</span></div>
           <ul class="rows me-nav">
@@ -125,11 +157,11 @@ function pick(name: string) { cur.value = name; pickOpen.value = false }
             <li v-for="x in streamers" :key="x.name"><button type="button" class="row-link" :aria-current="cur === x.name ? 'true' : undefined" @click="pick(x.name)"><span class="me-av sm" aria-hidden="true">{{ initial(x.name) }}</span><span class="row-main"><span class="row-title od-truncate">{{ x.name }}</span><span class="row-sub num">イベント {{ x.links.length.toLocaleString('ja-JP') }}</span></span></button></li>
           </ul>
         </section>
-        <section v-if="features.billing && links.length" class="card card-b">
+        <section v-if="user && features.billing && account.length" class="card card-b">
           <label class="field">一覧のデザイン
             <select :value="indexLink ?? ''" @change="pickIndex(($event.target as HTMLSelectElement).value)">
               <option value="">標準</option>
-              <option v-for="l in links" :key="l.id" :value="l.id">{{ nameOf(l) }} · {{ l.project_name }}</option>
+              <option v-for="l in account" :key="l.id" :value="l.id">{{ nameOf(l) }} · {{ l.project_name }}</option>
             </select>
           </label>
         </section>
@@ -150,7 +182,7 @@ function pick(name: string) { cur.value = name; pickOpen.value = false }
           <label class="field od-fill">検索
             <input v-model="q" type="search" placeholder="配信者・イベント・参加者の名前" autocomplete="off" enterkeyhint="search" />
           </label>
-          <fieldset v-if="links.length > 1" class="seg me-view">
+          <fieldset class="seg me-view">
             <legend class="sr-only">表示</legend>
             <label><input v-model="view" type="radio" name="me-view" value="links" />イベントごと</label>
             <label><input v-model="view" type="radio" name="me-view" value="all" />景品の一覧</label>
@@ -162,20 +194,20 @@ function pick(name: string) { cur.value = name; pickOpen.value = false }
         <div v-if="curSt" class="me-cur od-row"><span class="small od-fill"><b>{{ curSt.name }}</b> さんのイベントだけを表示しています</span><button type="button" class="btn sm" @click="pick('all')">すべての配信者を表示</button></div>
 
         <div class="stack-md" aria-live="polite">
-          <MergedPrizes v-if="view === 'all' && links.length > 1 && shownLinks.length" :links="shownLinks" />
+          <MergedPrizes v-if="view === 'all' && shownLinks.length" :links="shownLinks" filter @invalid="invalid" />
           <template v-else-if="shownSt.length">
             <section v-for="x in shownSt" :key="x.name" class="card me-st" :aria-label="x.name">
               <div class="card-h me-st-h"><span class="me-av sm" aria-hidden="true">{{ initial(x.name) }}</span><h2 class="od-truncate">{{ x.name }}</h2><span class="small muted num od-nowrap">イベント {{ x.links.length.toLocaleString('ja-JP') }}</span></div>
               <ul class="rows">
-                <li v-for="l in x.links" :key="l.id" class="me-ev">
+                <li v-for="l in x.links" :key="l.token ?? l.id" class="me-ev">
                   <a v-if="l.dl_url" class="row-link od-fill" :href="l.dl_url">
                     <span class="row-main"><span class="row-title od-truncate">{{ l.project_name }}</span>
-                      <span class="row-sub num">{{ l.target_name }} さん<template v-if="l.file_count != null"> · ファイル {{ l.file_count.toLocaleString('ja-JP') }} 件</template></span></span>
+                      <span class="row-sub num">{{ l.target_name }} さん<template v-if="l.file_count != null"> · {{ l.device ? '景品' : 'ファイル' }} {{ l.file_count.toLocaleString('ja-JP') }} 件</template><template v-if="user && l.device"> · この端末</template></span></span>
                     <Icon name="chevron" class="chev" />
                   </a>
                   <span v-else class="row-link od-fill muted"><span class="row-main"><span class="row-title od-truncate">{{ l.project_name }}</span>
-                    <span class="row-sub">{{ l.status === 'rotated' ? 'リンクが新しくなりました' : '終了しました' }}</span></span></span>
-                  <button class="btn icon quiet" type="button" :aria-label="`${nameOf(l)} の ${l.project_name} を一覧から外す`" @click="remove(l)"><Icon name="x" /></button>
+                    <span class="row-sub">{{ l.device ? 'リンクが無効です' : l.status === 'rotated' ? 'リンクが新しくなりました' : '終了しました' }}</span></span></span>
+                  <button class="btn icon quiet" type="button" :aria-label="`${nameOf(l)} の ${l.project_name} を${l.device ? 'この端末から削除' : '一覧から外す'}`" @click="remove(l)"><Icon name="x" /></button>
                 </li>
               </ul>
             </section>

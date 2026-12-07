@@ -104,6 +104,7 @@ async def list_receive_links(db: AsyncSession, user_id: int) -> list[dict]:
             "file_count": file_count,
             "dl_url": f"/dl/{target.dl_token}" if status == "ok" else None,
             "status": status,
+            "token": link.dl_token,
         })
     return out
 

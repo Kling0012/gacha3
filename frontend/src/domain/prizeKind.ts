@@ -29,6 +29,15 @@ export function kindFromMime(mime: string | null | undefined): ItemKind | null {
   return null
 }
 
+/** 一覧の絞り込みで使う種類。種類の無い物（テキスト・準備中・小さい画像）はその他 */
+export const filterKind = (kind: ItemKind | null): ItemKind => kind ?? 'other'
+
+/** 並びに種類がある物だけ（KINDS の順） */
+export function kindsOf(kinds: (ItemKind | null)[]): ItemKind[] {
+  const has = new Set(kinds.map(filterKind))
+  return KINDS.filter((k) => has.has(k))
+}
+
 // 上げる前に画像の大きさを読む。音声・動画は mime で決まる。読めない時は推定しない
 export async function kindOfFile(file: Blob): Promise<ItemKind | null> {
   if (!file.type.startsWith('image/')) return kindFromMime(file.type)
