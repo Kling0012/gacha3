@@ -241,7 +241,7 @@ const hint = useAdsHint(() => `/dl/${props.token}`, () => !!info.value && !archi
                   <li v-for="t in rateOf(g.set_id)!.tags" :key="'t' + t.name" class="od-row"><Rarity box :name="t.name" :color="t.color" /><span class="od-fill" /><span class="num small">{{ pct(t.percent) }}</span></li>
                 </ul>
                 <ul class="rows rates-rows">
-                  <li v-for="p in rateOf(g.set_id)!.prizes" :key="'p' + p.name"><span class="row-main"><span class="row-title">{{ p.name }}</span><span v-if="p.tag_name" class="row-sub">{{ p.tag_name }}</span></span><span class="num small">{{ pct(p.percent) }}</span></li>
+                  <li v-for="p in rateOf(g.set_id)!.prizes" :key="'p' + p.name"><span class="row-main"><span class="row-title">{{ p.name }}</span><span v-if="p.tag_name" class="row-sub">{{ p.tag_name }}</span></span><span v-if="p.is_pickup" class="gtag">ピックアップ</span><span class="num small">{{ pct(p.percent) }}</span></li>
                 </ul>
               </div>
             </details>

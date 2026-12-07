@@ -102,6 +102,10 @@ function setTag(p: GachaPrize, v: string) {
   void updatePrize(p, v === LOSE ? { is_lose: true, tag_id: null, file_id: null, lose_message: p.lose_message ?? loseMessage.value ?? null } : { is_lose: false, tag_id: v ? Number(v) : null })
   if (v === LOSE && p.file_id) toast('ハズレにして、ファイルを解除しました')
 }
+// ピックアップの倍率（#381）。サーバーは百分率で 150・200・300・500 だけ受け付ける
+const PICKUP_RATES = [150, 200, 300, 500]
+const pickupLabel = (r: number) => `${r / 100} 倍`
+const checked = (e: Event) => (e.target as HTMLInputElement).checked
 function rename(p: GachaPrize, v: string) {
   if (v.trim() && v.trim() !== p.name) void updatePrize(p, { name: v.trim() })
 }
@@ -464,6 +468,7 @@ async function del() {
                   <span class="ge-rm"><span class="ge-rt">{{ p.name }}</span><span class="ge-rs">{{ subText(p) }}</span></span>
                   <span v-if="p.is_pending" class="gtag bad">未設定</span>
                   <span v-else-if="p.file_id && fileStock(p.file_id) === 0" class="gtag bad">在庫切れ</span>
+                  <span v-if="p.is_pickup" class="gtag">ピックアップ</span>
                   <span class="ge-rate num">{{ fmtRate(p.calculated_probability ?? 0) }}%</span>
                 </button>
                 <div v-if="selId === p.id" :id="`pe-${p.id}`" class="ge-edit">
@@ -476,6 +481,8 @@ async function del() {
                   <div v-else class="field">レアリティ<span class="ge-ro"><Rarity box :name="tagMap.get(p.tag_id ?? 0)?.name ?? null" :color="tagMap.get(p.tag_id ?? 0)?.color" :lose="p.is_lose" /></span></div>
                   <label v-if="g.can_edit" class="field">重み<input :value="p.weight" inputmode="numeric" @change="setWeight(p, val($event))" /></label>
                   <div v-else class="field">重み<span class="ge-ro num">{{ num(p.weight) }}</span></div>
+                  <label v-if="g.can_edit && !p.is_lose" class="check"><input type="checkbox" :checked="!!p.is_pickup" @change="updatePrize(p, { is_pickup: checked($event) })" /><span class="grow">ピックアップ</span></label>
+                  <label v-if="g.comp_pt != null && !p.is_lose" class="check"><input type="checkbox" :checked="p.comp_eligible !== false" @change="updatePrize(p, { comp_eligible: checked($event) })" /><span class="grow">コンプの対象</span></label>
                   <label v-if="p.file_id" class="field">ファイルの在庫<input :value="fileStock(p.file_id) ?? ''" inputmode="numeric" placeholder="無制限" @change="setStock(p.file_id!, val($event))" /></label>
                   <div v-if="!p.is_lose" class="field ge-file">ファイル
                     <span class="ge-fl"><span class="grow small"><span v-if="p.is_pending" class="gtag bad">未設定</span><template v-else>{{ fileName(p.file_id) ?? 'なし' }}</template></span>
@@ -603,6 +610,18 @@ async function del() {
                   </li>
                 </ul>
                 <p v-else class="small muted">在庫はファイルを設定した景品ごとに設定します。</p>
+              </div>
+            </details>
+
+            <details v-if="g.prizes.some((p) => p.is_pickup)" class="fold">
+              <summary>ピックアップの倍率<span class="val num">{{ pickupLabel(g.pickup_rate) }}</span></summary>
+              <div class="body">
+                <label v-if="g.can_edit" class="field">同じレアリティの中での出やすさ
+                  <select :value="String(g.pickup_rate)" @change="patch({ pickup_rate: Number(val($event)) })">
+                    <option v-for="r in PICKUP_RATES" :key="r" :value="String(r)">{{ pickupLabel(r) }}</option>
+                  </select>
+                </label>
+                <div v-else class="field">同じレアリティの中での出やすさ<span class="ge-ro">{{ pickupLabel(g.pickup_rate) }}<span class="gtag">抽選済み</span></span></div>
               </div>
             </details>
 

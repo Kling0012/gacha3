@@ -71,6 +71,8 @@ export interface GachaProgress { target_id: number | null; rolls: number; pt_spe
 export interface GachaPrize {
   id: number; gacha_set_id: number; name: string; description: string | null; weight: number; is_lose: boolean; lose_message: string | null
   file_id: number | null; tag_id: number | null; created_at: Iso; calculated_probability: number | null
+  /** 同じ等級の中で出やすくする（#381） */ is_pickup?: boolean
+  /** コンプで渡す（#382）。無ければ渡す */ comp_eligible?: boolean
   /** 仮置き（ファイル未設定）。受け取りページでは名前と「準備中」 */ is_pending?: boolean
 }
 export interface GachaSet {
@@ -80,6 +82,7 @@ export interface GachaSet {
   // 仕様 3 章（#7・#8）・3.1（#18〜#23）
   pt_per_roll: number | null; bundles: Bundle[]; comp_pt: number | null; haipos_free_rolls: number | null; pity_rules: ServerPityRule[]
   show_rates: boolean // 受け取りページに排出率を出す（#109）
+  pickup_rate: number // ピックアップの倍率（百分率、150・200・300・500、#381）
   sort_order: number; last_rolled_at: Iso | null // 配信者が決めた並び（#356）と最後に回した時
 }
 /** 取り込める既存のガチャ（#356）。単体のガチャは move（記録ごと移す）、ほかのイベントのガチャは copy */
@@ -87,10 +90,10 @@ export interface ImportSource {
   gacha_set_id: number; name: string; status: GachaSet['status']; mode: 'move' | 'copy'; project_id: number; project_name: string | null
   last_rolled_at: Iso | null; roll_count: number; tag_names: string[]; new_tag_names: string[]
 }
-export type GachaSetPatch = Partial<Pick<GachaSet, 'name' | 'description' | 'draw_mode' | 'probability_mode' | 'pity_enabled' | 'pity_count' | 'pt_per_roll' | 'bundles' | 'comp_pt' | 'haipos_free_rolls' | 'pity_rules' | 'show_rates'>>
+export type GachaSetPatch = Partial<Pick<GachaSet, 'name' | 'description' | 'draw_mode' | 'probability_mode' | 'pity_enabled' | 'pity_count' | 'pt_per_roll' | 'bundles' | 'comp_pt' | 'haipos_free_rolls' | 'pity_rules' | 'show_rates' | 'pickup_rate'>>
 export type PrizeCreate = { name?: string; weight: number; is_lose?: boolean; lose_message?: string | null; file_id?: number | null; tag_id?: number | null
   /** ファイル無しの仮置きのまま作る（名前だけのテキストを作らない）。受け取りページでは名前と「準備中」 */ placeholder?: boolean }
-export type PrizePatch = Partial<PrizeCreate>
+export type PrizePatch = Partial<PrizeCreate> & { is_pickup?: boolean; comp_eligible?: boolean }
 
 // ---- 回す（仕様 3 章の本文。count・pt・haipos・comp）
 // target_id が null は試しでまだいない人（name で引く、D16）。本当に引くときは必ず ID
@@ -197,7 +200,7 @@ export interface GlobalHistoryQuery extends Omit<HistoryQuery, 'draw_key'> { pro
 // ---- 受け取り（GET /api/dl/{token} の TargetDLPageResponse、GET /api/download/{token}/info・gacha-history）
 export interface DLFile { id: number; original_name: string; file_size: number; mime_type: string | null; item_kind?: ItemKind | null; won_at: Iso | null; gacha_set_name: string | null; gacha_set_id: number | null; tag_id: number | null; tag_name: string | null; is_common: boolean; added_at: Iso | null }
 export interface DLText { id: number; original_name: string; text_content: string; won_at: Iso | null; gacha_set_name: string | null; gacha_set_id: number | null; tag_id: number | null; tag_name: string | null; is_common: boolean; added_at: Iso | null }
-export interface DLRate { gacha_set_id: number; tags: { name: string; color: string | null; percent: number }[]; prizes: { name: string; tag_name: string | null; tag_color: string | null; is_lose: boolean; percent: number }[] }
+export interface DLRate { gacha_set_id: number; tags: { name: string; color: string | null; percent: number }[]; prizes: { name: string; tag_name: string | null; tag_color: string | null; is_lose: boolean; is_pickup?: boolean; percent: number }[] }
 /** 仮置きの景品（ファイル未設定）。名前と「準備中」だけを出す */
 export interface DLPending { id: number; original_name: string; won_at: Iso | null; gacha_set_name: string | null; gacha_set_id: number | null; tag_id: number | null; tag_name: string | null }
 export interface DLPage { target_name: string; is_archived: boolean; files: DLFile[]; text_entries: DLText[]; pending_entries?: DLPending[]; common_files: DLFile[]; common_text_entries: DLText[]; total_files: number; total_size: number; rates?: DLRate[] }

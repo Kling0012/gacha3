@@ -499,7 +499,7 @@ const router = useRouter()
         <p id="conv" class="conv num" aria-live="polite">
           <strong>{{ chosenName ? `${chosenName} さん` : newName ? `${newName} さん` : '抽選する参加者を選択' }}</strong>
           <span class="muted">
-            <template v-if="mode === 'comp'">コンプ · 当たり {{ g.prizes.filter((p) => !p.is_lose).length }} 個 · {{ num(g.comp_pt ?? 0) }}pt</template>
+            <template v-if="mode === 'comp'">コンプ · 当たり {{ g.prizes.filter((p) => !p.is_lose && p.comp_eligible !== false).length }} 個 · {{ num(g.comp_pt ?? 0) }}pt</template>
             <template v-else-if="count">{{ num(count) }}連<template v-if="cost"> · {{ num(cost) }}pt</template></template>
             <template v-else>連数を入力する</template>
             <template v-if="haipos && mode !== 'comp'"> + 配ポス {{ g.haipos_free_rolls }}回</template>

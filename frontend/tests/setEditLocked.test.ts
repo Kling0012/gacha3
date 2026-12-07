@@ -53,13 +53,13 @@ before(async () => {
 const prize = (id: number, name: string, tag_id: number | null, is_lose = false) => ({ id, gacha_set_id: 1, name, description: null, weight: 10 * id, is_lose, lose_message: is_lose ? '残念' : null, file_id: null, tag_id, created_at: '', calculated_probability: 50 })
 
 /** SetEdit を開き、景品の行と「排出率をまとめて変更」を開いた状態にする */
-async function open(can_edit: boolean) {
+async function open(can_edit: boolean, extra: Record<string, unknown> = {}) {
   const saved: unknown[] = []
   const set = {
     id: 1, project_id: 1, name: 'ガチャ', description: null, draw_mode: 'repeatable', probability_mode: 'weight', status: 'active', source_set_id: null,
     pity_enabled: true, pity_count: 50, created_at: '', prizes: [prize(1, '壁紙', 7), prize(2, 'ハズレ券', null, true)], roll_count: can_edit ? 0 : 3, duplicate_count: 0, has_rolls: !can_edit, can_edit,
     pt_per_roll: 100, bundles: [], comp_pt: null, haipos_free_rolls: null, pity_rules: [{ type: 'total_count', n: 100, quantity: 2, reward: { kind: 'tag_at_least', tag_id: 7 } }],
-    show_rates: false, sort_order: 0, last_rolled_at: null,
+    show_rates: false, pickup_rate: 200, sort_order: 0, last_rolled_at: null, ...extra,
   }
   Object.assign(impl, {
     getSet: async () => structuredClone(set),
@@ -128,5 +128,37 @@ test('引いた記録の無いガチャ: 今まで通り確率を入力して保
   assert.equal(v.button('天井を追加').length, 1)
   assert.equal(v.button('削除').length, 1)
   assert.equal(v.button('複製して調整').length, 0)
+  v.app.unmount()
+})
+
+// ピックアップ（#381）とコンプの対象（#382）: 使う人にだけ出す。ピックアップは確率に効くので抽選済みでは出さない
+const check = (v: Awaited<ReturnType<typeof open>>, label: string) => v.field(label).filter((n) => n.props.type === 'checkbox')
+
+test('コンプ・ピックアップを使っていなければ、コンプの対象と倍率の欄を出さない', async () => {
+  const v = await open(true)
+  assert.equal(check(v, 'コンプの対象').length, 0)
+  assert.equal(v.field('同じレアリティの中での出やすさ').length, 0)
+  check(v, 'ピックアップ')[0].props.onChange({ target: { checked: true } })
+  await tick()
+  assert.deepEqual(v.saved, [[1, { is_pickup: true }]])
+  v.app.unmount()
+})
+
+test('ピックアップの景品があれば倍率を選べ、コンプを設定していればコンプの対象を切り替えられる', async () => {
+  const v = await open(true, { comp_pt: 9000, prizes: [{ ...prize(1, '壁紙', 7), is_pickup: true }, prize(2, 'ハズレ券', null, true)] })
+  const [rate] = v.field('同じレアリティの中での出やすさ')
+  assert.deepEqual(rate.children.filter((o: El) => o.tag === 'option').map((o: El) => textOf(o)), ['1.5 倍', '2 倍', '3 倍', '5 倍'])
+  check(v, 'コンプの対象')[0].props.onChange({ target: { checked: false } })
+  await tick()
+  assert.deepEqual(v.saved, [[1, { comp_eligible: false }]])
+  v.app.unmount()
+})
+
+test('抽選済み: ピックアップは切り替えられないが、コンプの対象は切り替えられる', async () => {
+  const v = await open(false, { comp_pt: 9000, prizes: [{ ...prize(1, '壁紙', 7), is_pickup: true }, prize(2, 'ハズレ券', null, true)] })
+  assert.equal(check(v, 'ピックアップ').length, 0)
+  assert.equal(v.find((n) => n.tag === 'select' && textOf(n).includes('倍')).length, 0)
+  assert.equal(check(v, 'コンプの対象').length, 1)
+  assert.match(v.text(), /ピックアップ/)
   v.app.unmount()
 })

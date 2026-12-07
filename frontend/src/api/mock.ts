@@ -11,6 +11,7 @@ import {
   type DiscordChannel, type DiscordChannels, type DiscordForTarget, type HistoryItem, type MyLink, type PrizeTag, type Project, type RollBody, type RollResponse, type ServerPityRule, type Target,
 } from './types.ts'
 import { itemsOf } from '../domain/rollItems.ts'
+import { pickupWeights } from '../domain/rateSim.ts'
 
 interface DBDraw { id: number; gacha_set_id: number; target_id: number; kind: Draw['kind']; pt_spent: number; paid_rolls: number; haipos_rolls: number; created_at: string; results: { prize_id: number | null; is_pity: boolean; pity_rule_index: number | null }[] }
 interface DBTarget { id: number; project_id: number; name: string; dl_token: string; is_archived: boolean; archived_at: string | null; archived_name: string | null; created_at: string; updated_at: string | null; receive_last_opened_at: string | null; common: { file_id: number; added_at: string }[] }
@@ -97,7 +98,8 @@ function setOut(s: DBSet): GachaSet {
   }
   const duplicate_count = [...wonBy.values()].reduce((a, w) => a + dupOf(w), 0)
   const last = draws.reduce<string | null>((a, d) => (a && a > d.created_at ? a : d.created_at), null)
-  return { ...structuredClone(s), sort_order: s.sort_order ?? 0, last_rolled_at: last, prizes: prizes.map((p) => ({ ...p, calculated_probability: total ? Math.round((p.weight / total) * 10000) / 100 : 0 })), roll_count: rolls, duplicate_count, has_rolls: rolls > 0, can_edit: true }
+  const eff = pickupWeights(prizes.map((p) => ({ id: String(p.id), tag: p.tag_id == null ? null : String(p.tag_id), weight: p.weight, pickup: !!p.is_pickup && !p.is_lose })), s.pickup_rate ?? 200)
+  return { ...structuredClone(s), pickup_rate: s.pickup_rate ?? 200, sort_order: s.sort_order ?? 0, last_rolled_at: last, prizes: prizes.map((p) => ({ ...p, calculated_probability: total ? Math.round(((eff.get(String(p.id)) ?? 0) / total) * 10000) / 100 : 0 })), roll_count: rolls, duplicate_count, has_rolls: rolls > 0, can_edit: true }
 }
 const nextOrder = (pid: number) => Math.max(-1, ...db.sets.filter((x) => x.project_id === pid).map((x) => x.sort_order ?? 0)) + 1
 // コピー: レアリティと景品を写し、そのイベントの並びの最後に入れる
@@ -293,7 +295,7 @@ function seed(): DB {
   F.forEach(([n, m, sz], i) => d.files.push({ id: 30 + i, project_id: 10, filename: `f${30 + i}`, original_name: n, file_size: sz, mime_type: m, uploaded_by: 1, file_type: 'file', text_content: null, stock_quantity: null, created_at: at(29) }))
   d.files.push({ id: 40, project_id: 10, filename: 't40', original_name: 'サイン入りチェキ（郵送）', file_size: 0, mime_type: null, uploaded_by: 1, file_type: 'text', text_content: '住所はDMで送ってください', stock_quantity: 3, created_at: at(29) })
   d.files.push({ id: 41, project_id: 10, filename: 't41', original_name: '高画質版（Google Drive）', file_size: 0, mime_type: null, uploaded_by: 1, file_type: 'text', text_content: 'https://drive.google.com/drive/folders/demo', stock_quantity: null, created_at: at(29) })
-  const base = { description: null, probability_mode: 'weight' as const, source_set_id: null, pity_enabled: false, pity_count: null, comp_pt: null, haipos_free_rolls: null, pity_rules: [] as ServerPityRule[], show_rates: false }
+  const base = { description: null, probability_mode: 'weight' as const, source_set_id: null, pity_enabled: false, pity_count: null, comp_pt: null, haipos_free_rolls: null, pity_rules: [] as ServerPityRule[], show_rates: false, pickup_rate: 200 }
   d.sets.push({ ...base, id: 50, project_id: 10, name: 'デジタルガチャ', draw_mode: 'repeatable', status: 'active', created_at: at(28), pt_per_roll: 300, bundles: [{ pt: 3000, rolls: 11 }], comp_pt: 30000, haipos_free_rolls: 1,
     pity_rules: [{ type: 'per_draw', n: 11, quantity: 1, reward: { kind: 'tag_at_least', tag_id: 22 } }], pity_enabled: true, pity_count: 50 })
   d.sets.push({ ...base, id: 51, project_id: 10, name: 'リアグガチャ', draw_mode: 'exhaustible_set', status: 'active', created_at: at(10), pt_per_roll: 500, bundles: [] })
@@ -439,7 +441,7 @@ export const api: Api = {
       const prizeIds: Record<string, number> = {}
       g.prizes.forEach((x) => (prizeIds[x.local_id] = nid()))
       db.sets.push({ id: sid, project_id: p.id, name: g.name, description: null, draw_mode: g.draw_mode, probability_mode: g.probability_mode, status: 'draft', source_set_id: null,
-        pity_enabled: g.pity_count != null, pity_count: g.pity_count, created_at: now(), pt_per_roll: g.pt.pt_per_roll, bundles: g.pt.bundles, comp_pt: g.pt.comp_pt, haipos_free_rolls: g.pt.haipos_free_rolls, show_rates: false,
+        pity_enabled: g.pity_count != null, pity_count: g.pity_count, created_at: now(), pt_per_roll: g.pt.pt_per_roll, bundles: g.pt.bundles, comp_pt: g.pt.comp_pt, haipos_free_rolls: g.pt.haipos_free_rolls, show_rates: false, pickup_rate: 200,
         pity_rules: g.pity_rules.map((r) => ({ type: r.type, n: r.n, quantity: r.quantity, reward: r.reward.kind === 'tag_at_least' ? { kind: 'tag_at_least', tag_id: tagIds[r.reward.tag_local_id] } : r.reward.kind === 'prize' ? { kind: 'prize', prize_id: prizeIds[r.reward.prize_local_id] } : { kind: 'choice' } })) })
       for (const x of g.prizes) db.prizes.push({ id: prizeIds[x.local_id], gacha_set_id: sid, name: x.name, description: null, weight: Math.max(1, Math.round(x.weight * 100)), is_lose: x.is_lose, lose_message: x.lose_message, file_id: null, tag_id: x.tag_local_id ? tagIds[x.tag_local_id] ?? null : null, created_at: now(), calculated_probability: null })
     }
@@ -591,7 +593,7 @@ export const api: Api = {
   async createSet(pid, body) {
     await wait(); owned(pid)
     const s: DBSet = { id: nid(), project_id: pid, description: null, draw_mode: 'repeatable', probability_mode: 'weight', status: 'draft', source_set_id: null,
-      pity_enabled: false, pity_count: null, created_at: now(), pt_per_roll: 300, bundles: [], comp_pt: null, haipos_free_rolls: null, pity_rules: [], ...body, show_rates: body.show_rates ?? false, name: body.name || '新しいガチャ' }
+      pity_enabled: false, pity_count: null, created_at: now(), pt_per_roll: 300, bundles: [], comp_pt: null, haipos_free_rolls: null, pity_rules: [], ...body, show_rates: body.show_rates ?? false, pickup_rate: body.pickup_rate ?? 200, name: body.name || '新しいガチャ' }
     delete (s as Partial<typeof s> & { tags?: unknown }).tags
     s.sort_order = nextOrder(pid)
     db.sets.push(s)
@@ -651,6 +653,7 @@ export const api: Api = {
     const p = db.prizes.find((x) => x.id === prid && x.gacha_set_id === sid)
     if (!p) throw new ApiError(404, '景品が見つかりません')
     if (body.weight != null) body.weight = Math.max(1, Math.round(body.weight))
+    if (body.is_pickup && (body.is_lose ?? p.is_lose)) throw new ApiError(400, 'ハズレはピックアップにできません')
     Object.assign(p, body)
     if (p.is_lose) p.file_id = null
     save(); return p
