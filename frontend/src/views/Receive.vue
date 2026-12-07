@@ -323,7 +323,6 @@ const hint = useAdsHint(() => `/dl/${props.token}`, () => !!info.value && !archi
 @media (max-width: 767px) and (orientation: portrait) {
   .rows li { gap: var(--space-2); }
   .rcv-content a.btn, .rcv-content .btn { min-width: 48px; }
-  .toc-a { min-height: 40px; }
   .aux-count { display: none; }
 }
 @media (max-width: 379px) and (orientation: portrait) {

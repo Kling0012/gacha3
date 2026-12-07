@@ -25,7 +25,7 @@
 .gc { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-4) var(--space-8); padding: var(--space-4) var(--space-6); }
 .gc-main { display: grid; gap: var(--space-3); flex: 1 1 320px; min-width: 0; }
 .gc-top { display: flex; align-items: center; gap: var(--space-3); min-width: 0; }
-.gc-name { min-width: 0; font-size: var(--text-xl); font-weight: 700; line-height: 1.35; color: var(--color-primary-text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gc-name { min-width: 44px; padding-block: 6px; margin-block: -6px; font-size: var(--text-xl); font-weight: 700; line-height: 1.35; color: var(--color-primary-text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .gc-prizes { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-4); }
 .gc-prizes > li { display: inline-flex; align-items: center; gap: var(--space-2); min-width: 0; max-width: 100%; font-weight: 500; }
 .gc-pn { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -137,6 +137,7 @@
 @media (max-width: 359px) { .ge-base { grid-template-columns: minmax(0, 1fr); } }
 .ge-folds details.fold { border: 0; border-top: 1px solid var(--color-border); border-radius: 0; background: none; }
 .ge-folds details.fold:last-child { border-radius: 0 0 var(--radius-lg) var(--radius-lg); }
+.ge-folds .check { display: flex; align-items: center; gap: var(--space-2); min-height: var(--tap); }
 .ge-bundle { display: grid; gap: var(--space-1); }
 .ge-stock { width: 120px; flex: none; }
 .ge-start { justify-self: start; }
