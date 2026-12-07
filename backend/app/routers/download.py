@@ -2,9 +2,11 @@
 Download router for file distribution downloads.
 Target-based download system.
 """
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import StreamingResponse
 from sqlalchemy.ext.asyncio import AsyncSession
+import os
 import urllib.parse
 from typing import Optional
 
@@ -19,6 +21,8 @@ from app.services.download import (
     prepare_target_download,
 )
 from app.services.gacha_engine import get_all_gacha_history_for_target, history_rolls_page
+from app.services.file_upload import get_file_by_id
+from app.services.profile import public_profile, render_icon
 
 
 router = APIRouter()
@@ -93,8 +97,28 @@ async def get_download_info(
     from app.services.receive_page import page_extras
     response.update(await page_extras(db, target.project.owner, target.project))
     if not target.is_archived:
+        profile = public_profile(target.project.owner, dl_token)
+        if profile:
+            response["profile"] = profile
         await mark_target_info_opened(db, target)
     return response
+
+
+@router.get("/{dl_token}/icon")
+async def get_streamer_icon(dl_token: str, request: Request, db: AsyncSession = Depends(get_db)):
+    """配信者欄のアイコン（#390）。有効な受け取りリンクを持つ人にだけ、縮めた画像を返す。"""
+    await check_rate_limit(request, settings.DOWNLOAD_RATE_LIMIT_PER_MINUTE, "download-icon")
+    target = await get_target_by_dl_token(db, dl_token)
+    owner = target.project.owner if target and not target.is_archived else None
+    f = await get_file_by_id(db, owner.profile_icon_file_id, owner_id=owner.id) if owner and owner.profile_icon_file_id else None
+    if f is None or f.file_type != "file" or not os.path.exists(f.file_path):
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="画像が見つかりません")
+    # shortcut: 開くたびに作り直す（ブラウザは 1 日持つ）。負荷が目立てば作った画像を保存する
+    try:
+        data = await run_in_threadpool(render_icon, f.file_path)
+    except ValueError:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="画像が見つかりません")
+    return Response(data, media_type="image/webp", headers={"Cache-Control": "private, max-age=86400"})
 
 
 @router.get("/{dl_token}/gacha-history")

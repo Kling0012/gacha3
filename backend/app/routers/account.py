@@ -2,8 +2,11 @@
 
 BILLING_ENABLED が false の設置では 404（今と同じ）。確かめていない人も今まで通り全部使える（k11）。
 """
+from typing import Annotated, Optional
+
 from fastapi import APIRouter, Depends, HTTPException, Request, status
-from pydantic import BaseModel
+from fastapi.concurrency import run_in_threadpool
+from pydantic import AnyUrl, BaseModel, ConfigDict, Field, UrlConstraints
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
@@ -14,6 +17,8 @@ from app.routers.auth import get_current_user
 from app.services import email_verify, hooks
 from app.services.email import send_verify_email
 from app.services.entitlements import billing_enabled
+from app.services.file_upload import get_file_by_id
+from app.services.profile import ICON_MAX_BYTES, render_icon
 
 router = APIRouter()
 
@@ -172,3 +177,55 @@ async def set_username(data: UsernameIn, user: User = Depends(get_current_user),
     user.username = name
     await db.commit()
     return {"username": user.username}
+
+
+# ==================== 受け取りページの配信者欄（#390） ====================
+# 自分の分だけを読み書きする（課金に依存しない）。PUT は丸ごと置き換え。
+
+class ProfileLink(BaseModel):
+    url: Annotated[AnyUrl, UrlConstraints(allowed_schemes=["http", "https"], host_required=True, max_length=500)]
+
+
+class ProfileIn(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+    handle: Optional[str] = Field(None, max_length=50)
+    bio: Optional[str] = Field(None, max_length=160)
+    links: list[ProfileLink] = Field(default_factory=list, max_length=3)
+    icon_file_id: Optional[int] = None
+    show_next: bool = False
+
+
+def _profile_out(user: User) -> dict:
+    return {"handle": user.profile_handle, "bio": user.profile_bio, "links": user.profile_links or [],
+            "icon_file_id": user.profile_icon_file_id, "show_next": user.profile_show_next}
+
+
+@router.get("/me/profile")
+async def get_profile(user: User = Depends(get_current_user)):
+    return _profile_out(user)
+
+
+async def _check_icon(db: AsyncSession, user: User, file_id: int) -> None:
+    f = await get_file_by_id(db, file_id, owner_id=user.id)
+    if f is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="ファイルが見つかりません")
+    if f.file_type != "file" or f.file_size > ICON_MAX_BYTES:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="アイコンには 10MB までの画像を選んでください")
+    try:
+        await run_in_threadpool(render_icon, f.file_path)
+    except ValueError:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="アイコンには PNG・JPEG・WebP・GIF の画像を選んでください")
+
+
+@router.put("/me/profile")
+async def put_profile(data: ProfileIn, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    if data.icon_file_id is not None and data.icon_file_id != user.profile_icon_file_id:
+        await _check_icon(db, user, data.icon_file_id)
+    user.profile_handle = data.handle or None
+    user.profile_bio = data.bio or None
+    user.profile_links = [{"url": str(x.url)} for x in data.links] or None
+    user.profile_icon_file_id = data.icon_file_id
+    user.profile_show_next = data.show_next
+    await db.commit()
+    return _profile_out(user)
