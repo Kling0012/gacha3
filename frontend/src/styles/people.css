@@ -93,6 +93,8 @@
 .pe-chev { flex: none; transform: rotate(90deg); transition: transform var(--dur-press) ease; }
 .pe-pick[open] > summary .pe-chev, [aria-expanded="true"] > .pe-chev { transform: rotate(-90deg); }
 .pe-menu { position: absolute; z-index: 20; left: 0; top: calc(100% + var(--space-1)); display: grid; gap: var(--space-2); width: min(420px, calc(100vw - 32px)); padding: var(--space-2); border: 1px solid var(--color-border); border-radius: var(--radius-lg); background: var(--color-card); box-shadow: 0 0 0 1px rgb(0 0 0 / .07), 0 4px 12px rgb(0 0 0 / .08); }
+/* 高さの無い画面（スマホ横）で重ねると、欄の末尾が文書の下を越えて下のタブの裏に入る。流れの中に置き、ページの下の余白で送れるようにする */
+@media (max-height: 499px) { .pe-chips .pe-menu { position: static; margin-top: var(--space-1); } }
 .pe-opts { display: grid; max-height: 320px; overflow-y: auto; }
 .pe-opt { display: flex; align-items: center; gap: var(--space-3); min-height: 48px; padding: var(--space-1) var(--space-3); border-radius: var(--radius-sm); cursor: pointer; }
 .pe-opt > input { flex: none; width: 18px; height: 18px; min-height: 0; margin: 0; }
