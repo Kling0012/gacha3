@@ -81,3 +81,10 @@ async def test_my_links_return_the_registered_token_even_when_rotated(client, db
     # 端末の記録と重ねないための値。新しいトークンは渡さない
     assert row["status"] == "rotated" and row["token"] == old and row["dl_url"] is None
     assert "example-new-token" not in str(row)
+
+
+async def test_single_file_releases_the_db_connection_before_streaming(client, db_session, media_url):
+    # 依存の後始末は本文を送り終えた後。再生中ずっと接続を持つと、人数分の枠が塞がる
+    r = await client.get(media_url, headers={"Range": "bytes=0-9"})
+    assert r.status_code == 206
+    assert not db_session.in_transaction()

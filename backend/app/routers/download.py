@@ -202,6 +202,8 @@ async def download_single_file(
         )
 
     encoded_filename = urllib.parse.quote(file_obj.original_name)
+    # 依存の後始末は本文を送り終えた後なので、先に接続を返す。再生は応答が長く開いたままになる（#386）
+    await db.close()
     return FileResponse(
         path=file_path,
         media_type=file_obj.mime_type or "application/octet-stream",
