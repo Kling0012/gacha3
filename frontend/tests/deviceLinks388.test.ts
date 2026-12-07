@@ -85,3 +85,11 @@ test('景品の一覧: 同じファイルを別の等級・ガチャで得ても
   assert.match(s, /f\.is_common \? 'c' : 'f'/)
   assert.match(s, /f\.gacha_set_id \?\? ''\}:\$\{f\.tag_id \?\? ''\}/)
 })
+
+test('景品の一覧: 同じイベントのリンクが並んでも、領域の名前はメンバー名で分かれる', () => {
+  const s = readFileSync(new URL('../src/components/MergedPrizes.vue', import.meta.url), 'utf8')
+  assert.match(s, /<section v-for="e in evs"[^>]*:aria-labelledby="`ra-\$\{e\.token\} ra-w-\$\{e\.token\}`"/)
+  assert.match(s, /<span :id="`ra-w-\$\{e\.token\}`" class="sr-only">\{\{ e\.who \}\}<\/span>/)
+  assert.match(s, /who = l\.target_name/, '読めたリンクの行')
+  assert.match(s, /who: l\.target_name, dead: true/, '無効になったリンクの行')
+})

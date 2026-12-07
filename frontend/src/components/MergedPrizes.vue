@@ -17,7 +17,7 @@ import { isRing } from '../domain/ringtry.ts'
 // filter は種類の絞り込みを出す（#388、自分の景品の画面）。invalid はこの端末の記録のリンクが無効だった時
 const props = defineProps<{ links: MyLink[]; filter?: boolean }>()
 const emit = defineEmits<{ count: [n: number]; invalid: [token: string] }>()
-interface Row { key: string; token: string; id: number; name: string; tag: string | null; color: string | null; text: string | null; mime: string | null; size: number | null; kind?: ItemKind | null; at: string | null; from: string; ev: string; st: string; pending?: boolean; dead?: boolean }
+interface Row { key: string; token: string; id: number; name: string; tag: string | null; color: string | null; text: string | null; mime: string | null; size: number | null; kind?: ItemKind | null; at: string | null; from: string; ev: string; st: string; who: string; pending?: boolean; dead?: boolean }
 const rows = ref<Row[] | null>(null)
 const failed = ref(0)
 const q = ref('')
@@ -25,7 +25,7 @@ const q = ref('')
 const tokenOf = (u: string) => decodeURIComponent(new URL(u, location.origin).pathname.split('/dl/')[1] ?? '')
 // 無効になったリンクは、端末の記録に残した名前を並べる（開く・保存はできない）
 const deadRows = (l: MyLink): Row[] => (l.device?.items ?? []).map((x, i): Row => ({ key: `${l.token}:d${i}`, token: l.token!, id: 0, name: x.name, tag: x.tag, color: null, text: null, mime: x.mime, size: x.size, kind: x.kind, at: x.at,
-  from: `${l.streamer_name ?? '配信者'} · ${l.project_name}`, ev: l.project_name, st: l.streamer_name ?? '配信者', dead: true }))
+  from: `${l.streamer_name ?? '配信者'} · ${l.project_name}`, ev: l.project_name, st: l.streamer_name ?? '配信者', who: l.target_name, dead: true }))
 
 let run = 0
 watch(() => reloadKey(props.links), async () => {
@@ -41,11 +41,11 @@ watch(() => reloadKey(props.links), async () => {
     })
     if (!p || (l.device && p.is_archived)) { emit('invalid', token); return deadRows(l) }
     const colors = api.tagColors(token)
-    const st = l.streamer_name ?? '配信者', ev = l.project_name
+    const st = l.streamer_name ?? '配信者', ev = l.project_name, who = l.target_name
     const from = `${st} · ${ev}`
-    return [...p.files, ...p.common_files].map((f): Row => ({ key: `${token}:${f.is_common ? 'c' : 'f'}${f.id}:${f.gacha_set_id ?? ''}:${f.tag_id ?? ''}`, token, id: f.id, name: f.original_name, tag: f.tag_name, color: f.tag_name ? colors[f.tag_name] ?? null : null, text: null, mime: f.mime_type, size: f.file_size, kind: f.item_kind, at: f.won_at ?? f.added_at, from, ev, st }))
-      .concat([...p.text_entries, ...p.common_text_entries].map((t): Row => ({ key: `${token}:${t.is_common ? 'ct' : 't'}${t.id}:${t.gacha_set_id ?? ''}:${t.tag_id ?? ''}`, token, id: t.id, name: t.original_name, tag: t.tag_name, color: t.tag_name ? colors[t.tag_name] ?? null : null, text: t.text_content, mime: null, size: null, at: t.won_at ?? t.added_at, from, ev, st })))
-      .concat((p.pending_entries ?? []).map((t): Row => ({ key: `${token}:p${t.id}`, token, id: t.id, name: t.original_name, tag: t.tag_name, color: t.tag_name ? colors[t.tag_name] ?? null : null, text: null, mime: null, size: null, at: t.won_at, from, ev, st, pending: true })))
+    return [...p.files, ...p.common_files].map((f): Row => ({ key: `${token}:${f.is_common ? 'c' : 'f'}${f.id}:${f.gacha_set_id ?? ''}:${f.tag_id ?? ''}`, token, id: f.id, name: f.original_name, tag: f.tag_name, color: f.tag_name ? colors[f.tag_name] ?? null : null, text: null, mime: f.mime_type, size: f.file_size, kind: f.item_kind, at: f.won_at ?? f.added_at, from, ev, st, who }))
+      .concat([...p.text_entries, ...p.common_text_entries].map((t): Row => ({ key: `${token}:${t.is_common ? 'ct' : 't'}${t.id}:${t.gacha_set_id ?? ''}:${t.tag_id ?? ''}`, token, id: t.id, name: t.original_name, tag: t.tag_name, color: t.tag_name ? colors[t.tag_name] ?? null : null, text: t.text_content, mime: null, size: null, at: t.won_at ?? t.added_at, from, ev, st, who })))
+      .concat((p.pending_entries ?? []).map((t): Row => ({ key: `${token}:p${t.id}`, token, id: t.id, name: t.original_name, tag: t.tag_name, color: t.tag_name ? colors[t.tag_name] ?? null : null, text: null, mime: null, size: null, at: t.won_at, from, ev, st, who, pending: true })))
   }))
   if (mine !== run) return // 絞り込みや削除で一覧が変わった後の、古い読み込みは捨てる
   failed.value = pages.filter((p) => p.status === 'rejected').length
@@ -64,11 +64,11 @@ const shown = computed(() => {
 })
 // イベントごとにまとめる（並びは新しく当たった順のまま）
 const evs = computed(() => {
-  const out: { token: string; ev: string; st: string; rows: Row[] }[] = []
+  const out: { token: string; ev: string; st: string; who: string; rows: Row[] }[] = []
   for (const r of shown.value) {
     const x = out.find((y) => y.token === r.token)
     if (x) x.rows.push(r)
-    else out.push({ token: r.token, ev: r.ev, st: r.st, rows: [r] })
+    else out.push({ token: r.token, ev: r.ev, st: r.st, who: r.who, rows: [r] })
   }
   return out
 })
@@ -92,8 +92,9 @@ const tryOn = (r: Row) => ringTry.value?.open(r.name, () => api.downloadFile(r.t
       <label class="fchip"><input type="radio" name="ra-kind" value="" :checked="!cur" @change="picked = ''" />すべて</label>
       <label v-for="k in kinds" :key="k" class="fchip"><input type="radio" name="ra-kind" :value="k" :checked="cur === k" @change="picked = k" />{{ KIND_LABEL[k] }}</label>
     </fieldset>
-    <section v-for="e in evs" :key="e.token" class="card" :aria-labelledby="`ra-${e.token}`">
-      <div class="card-h"><h2 :id="`ra-${e.token}`" class="od-truncate">{{ e.ev }}</h2><span class="small muted od-nowrap">{{ e.st }}</span><span v-if="e.rows[0].dead" class="tag">リンクが無効です</span></div>
+    <!-- 同じイベントのリンクが並んでも領域の名前が重ならないよう、名前にメンバー名を含める -->
+    <section v-for="e in evs" :key="e.token" class="card" :aria-labelledby="`ra-${e.token} ra-w-${e.token}`">
+      <div class="card-h"><h2 :id="`ra-${e.token}`" class="od-truncate">{{ e.ev }}</h2><span class="small muted od-nowrap">{{ e.st }}</span><span :id="`ra-w-${e.token}`" class="sr-only">{{ e.who }}</span><span v-if="e.rows[0].dead" class="tag">リンクが無効です</span></div>
       <ul class="rows">
         <li v-for="r in e.rows" :key="r.key">
           <Rarity v-if="r.tag" box class="row-rar" :name="r.tag" :color="r.color" />
