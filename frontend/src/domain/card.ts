@@ -1,5 +1,6 @@
 // 当たり一覧のカード画像（P1）。結果を 1 枚の PNG にして、共有か保存。
 // cardRows は DOM に依存しない（tests から読む）。drawCard・shareCard はブラウザだけ。
+// 字・ウォーターマークの帯などの部品は週間予定の画像（scheduleCard.ts、#392）でも使う。
 
 export interface CardInput {
   gacha: string
@@ -88,12 +89,12 @@ export function cardPages(rows: CardInput['rows'], ratio: CardRatio, dense: Card
 }
 
 const hexOk = (h?: string | null) => !!h && /^#[0-9a-f]{6}$/i.test(h)
-function shade(hex: string, k: number): string {
+export function shade(hex: string, k: number): string {
   const v = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16))
   return '#' + v.map((x) => Math.max(0, Math.min(255, Math.round(k < 0 ? x * (1 + k) : x + (255 - x) * k))).toString(16).padStart(2, '0')).join('')
 }
 
-function coverImage(ctx: CanvasRenderingContext2D, img: CanvasImageSource, W: number, H: number) {
+export function coverImage(ctx: CanvasRenderingContext2D, img: CanvasImageSource, W: number, H: number) {
   const iw = (img as HTMLImageElement).naturalWidth || (img as ImageBitmap).width, ih = (img as HTMLImageElement).naturalHeight || (img as ImageBitmap).height
   const sc = Math.max(W / iw, H / ih), w = iw * sc, h = ih * sc
   ctx.drawImage(img, (W - w) / 2, (H - h) / 2, w, h)
@@ -106,6 +107,31 @@ function mark(ctx: CanvasRenderingContext2D, x: number, y: number, r: number, fg
   ctx.fillStyle = fg; ctx.fillRect(x + r * 0.3, y + r - r * 0.08, r * 1.4, r * 0.16)
 }
 
+export const bandHeight = (u: number) => Math.round(70 * u)
+
+/** ウォーターマークの帯を下の端に描く（高さは bandHeight）。text が無ければしるしと配布元。textAlign は left で呼ぶ */
+export function drawWatermark(ctx: CanvasRenderingContext2D, W: number, H: number, o: { template: CardTemplate; custom: boolean; text: string | null; deep: string; sub: string }) {
+  const u = W / 1080
+  const band = bandHeight(u), P = Math.round(40 * u)
+  const { custom, deep, sub } = o
+  const by = H - band
+  const dark = custom || o.template === 'knight'
+  ctx.fillStyle = custom ? 'rgba(15,23,42,0.9)' : dark ? '#0f172a' : o.template === 'ticket' ? '#f7f6f2' : 'rgba(255,255,255,0.82)'
+  ctx.fillRect(0, by, W, band)
+  if (o.template === 'ticket' && !custom) { ctx.strokeStyle = '#1f2937'; ctx.lineWidth = 2 * u; ctx.setLineDash([8 * u, 6 * u]); ctx.beginPath(); ctx.moveTo(0, by); ctx.lineTo(W, by); ctx.stroke(); ctx.setLineDash([]) }
+  const ink = dark ? '#ffffff' : deep
+  const r = 14 * u, mx = P, my = by + band / 2 - r
+  const txt = o.text ?? 'ガチャボックス'
+  let tx = mx
+  if (!o.text) { mark(ctx, mx, my, r, ink, dark ? '#0f172a' : '#ffffff'); tx = mx + r * 2 + 12 * u }
+  ctx.fillStyle = ink; ctx.font = `800 ${Math.round(24 * u)}px ${FONT}`; ctx.fillText(txt, tx, by + band / 2 + 9 * u)
+  if (!o.text) {
+    const w = ctx.measureText(txt).width
+    ctx.font = `600 ${Math.round(18 * u)}px ${FONT}`; ctx.fillStyle = dark ? '#cbd5e1' : sub
+    ctx.fillText('pon.klinglab.app', tx + w + 14 * u, by + band / 2 + 8 * u)
+  }
+}
+
 function drawPage(c: CardInput, rows: CardRow[], o: CardOpts, page: number, pages: number): HTMLCanvasElement {
   const [W, H] = CARD_SIZES[o.ratio]
   const u = W / 1080
@@ -114,7 +140,7 @@ function drawPage(c: CardInput, rows: CardRow[], o: CardOpts, page: number, page
   const accent = hexOk(o.accent) ? o.accent! : '#e11d48'
   const deep = shade(accent, -0.45)
   const custom = !!o.image
-  const band = o.watermark.show ? Math.round(70 * u) : 0
+  const band = o.watermark.show ? bandHeight(u) : 0
   // 背景と中の板
   let fg = '#1f2937', sub = '#475569', line = shade(accent, 0.78), title = deep, panel: [number, number, number, number]
   const P = Math.round(40 * u)
@@ -207,28 +233,11 @@ function drawPage(c: CardInput, rows: CardRow[], o: CardOpts, page: number, page
     ctx.textAlign = 'left'
   })
   // ウォーターマークの帯
-  if (band) {
-    const by = H - band
-    const dark = custom || o.template === 'knight'
-    ctx.fillStyle = custom ? 'rgba(15,23,42,0.9)' : dark ? '#0f172a' : o.template === 'ticket' ? '#f7f6f2' : 'rgba(255,255,255,0.82)'
-    ctx.fillRect(0, by, W, band)
-    if (o.template === 'ticket' && !custom) { ctx.strokeStyle = '#1f2937'; ctx.lineWidth = 2 * u; ctx.setLineDash([8 * u, 6 * u]); ctx.beginPath(); ctx.moveTo(0, by); ctx.lineTo(W, by); ctx.stroke(); ctx.setLineDash([]) }
-    const ink = dark ? '#ffffff' : deep
-    const r = 14 * u, mx = P, my = by + band / 2 - r
-    const txt = o.watermark.text ?? 'ガチャボックス'
-    let tx = mx
-    if (!o.watermark.text) { mark(ctx, mx, my, r, ink, dark ? '#0f172a' : '#ffffff'); tx = mx + r * 2 + 12 * u }
-    ctx.fillStyle = ink; ctx.font = `800 ${Math.round(24 * u)}px ${FONT}`; ctx.fillText(txt, tx, by + band / 2 + 9 * u)
-    if (!o.watermark.text) {
-      const w = ctx.measureText(txt).width
-      ctx.font = `600 ${Math.round(18 * u)}px ${FONT}`; ctx.fillStyle = dark ? '#cbd5e1' : sub
-      ctx.fillText('pon.klinglab.app', tx + w + 14 * u, by + band / 2 + 8 * u)
-    }
-  }
+  if (band) drawWatermark(ctx, W, H, { template: o.template, custom, text: o.watermark.text, deep, sub })
   return cv
 }
 
-const toBlob = (cv: HTMLCanvasElement) => new Promise<Blob>((ok, ng) => cv.toBlob((b) => (b ? ok(b) : ng(new Error('画像を作れませんでした'))), 'image/png'))
+export const toBlob = (cv: HTMLCanvasElement) => new Promise<Blob>((ok, ng) => cv.toBlob((b) => (b ? ok(b) : ng(new Error('画像を作れませんでした'))), 'image/png'))
 
 /** カードを作る（C の時だけ複数枚） */
 export async function drawCards(c: CardInput, opts: Partial<CardOpts> = {}): Promise<Blob[]> {

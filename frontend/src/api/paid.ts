@@ -42,6 +42,8 @@ export type ThemeState = { default: import('../domain/theme.ts').ThemeTokens | n
 
 export type CardDesign = { template: 'ribbon' | 'knight' | 'ticket'; ratio: 'wide' | 'tall' | 'square'; dense: 'A' | 'B' | 'C' | 'D'
   watermark_show: boolean; watermark_text: string | null; image_id: number | null; image_url: string | null; use_theme: boolean; tags: string[]
+  /** 週間予定の画像（#392）の縦横・ロゴ・自分の画像。image_url は読むだけ */
+  sched_ratio: 'wide' | 'tall' | 'square'; sched_watermark_show: boolean; sched_image_id: number | null; sched_image_url: string | null
   tier?: number; can_upload_design?: boolean; can_pick_tags?: boolean; tag_presets?: string[] }
 
 export const paid = {

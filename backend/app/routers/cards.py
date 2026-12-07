@@ -1,6 +1,6 @@
 """結果のカードの設定と共有ページ（2026-11-24 設計案 v13、段 8）。
 
-GET/PUT /api/card-design            カードの設定（テンプレート・縦横・品目が多い時・ウォーターマーク・自分の画像・タグ）
+GET/PUT /api/card-design            カードの設定（テンプレート・縦横・品目が多い時・ウォーターマーク・自分の画像・タグ）と週間予定の画像の設定 sched_*
 POST    /api/shared-cards           X 投稿用の共有ページを作る（PNG 2MB まで、90 日で消す、容量に数えない）
 GET     /api/shared-cards/{id}/image  共有ページの画像
 GET     /c/{id}                     共有ページ（リンクのプレビュー画像の og・twitter:card）。カード 1 枚とホームへの案内だけ
@@ -44,7 +44,9 @@ def public_base() -> str:
 
 
 DEFAULT = {"template": "ribbon", "ratio": "wide", "dense": "A", "watermark_show": True, "watermark_text": None,
-           "image_id": None, "use_theme": True, "tags": ["ガチャボックス"]}
+           "image_id": None, "use_theme": True, "tags": ["ガチャボックス"],
+           "sched_ratio": "wide", "sched_watermark_show": True, "sched_image_id": None}
+SCHED_KEYS = ("sched_ratio", "sched_watermark_show", "sched_image_id")  # 週間予定の画像（#392）。500 の扱いはカードと同じ
 
 
 async def _out(db, user, row) -> dict:
@@ -54,11 +56,16 @@ async def _out(db, user, row) -> dict:
         d.update({k: v for k, v in (row.tokens or {}).items() if k in DEFAULT})
         d["template"], d["image_id"] = row.template, row.image_id
     if not can_upload_design(tier):  # 500 だけの物は、切れたら使わない（値は残す）
-        d.update(watermark_show=True, watermark_text=None, image_id=None)
+        d.update(watermark_show=True, watermark_text=None, image_id=None,
+                 sched_watermark_show=True, sched_image_id=None)
     if not can_pick_tags(tier):
         d["tags"] = ["ガチャボックス"]
     img = await db.get(DesignImage, d["image_id"]) if d["image_id"] else None
-    return {**d, "image_url": f"/api/design-images/{img.id}/file" if img else None, "tier": tier,
+    sched_img = await db.get(DesignImage, d["sched_image_id"]) if d["sched_image_id"] else None
+    if sched_img is None or sched_img.user_id != user.id:  # tokens の id は FK が無い。消した画像は未選択にして、そのまま保存し直せるようにする
+        sched_img, d["sched_image_id"] = None, None
+    return {**d, "image_url": f"/api/design-images/{img.id}/file" if img else None,
+            "sched_image_url": f"/api/design-images/{sched_img.id}/file" if sched_img else None, "tier": tier,
             "can_upload_design": can_upload_design(tier), "can_pick_tags": can_pick_tags(tier), "tag_presets": list(TAG_PRESETS)}
 
 
@@ -78,26 +85,38 @@ class CardDesignIn(BaseModel):
     image_id: int | None = None
     use_theme: bool = True
     tags: list[str] = ["ガチャボックス"]
+    sched_ratio: str = "wide"
+    sched_watermark_show: bool = True
+    sched_image_id: int | None = None
 
 
 @router.put("/card-design")
 async def put_card_design(data: CardDesignIn, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
     _need()
-    if data.template not in TEMPLATES or data.ratio not in RATIOS or data.dense not in DENSE:
+    if data.template not in TEMPLATES or data.ratio not in RATIOS or data.dense not in DENSE \
+            or data.sched_ratio not in RATIOS:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="カードの設定が正しくありません")
     tier = await tier_of(db, user)
     pro = can_upload_design(tier)
-    if not pro and (not data.watermark_show or data.watermark_text or data.image_id):
+    if not pro and (not data.watermark_show or data.watermark_text or data.image_id
+                    or not data.sched_watermark_show or data.sched_image_id):
         raise HTTPException(status_code=status.HTTP_402_PAYMENT_REQUIRED, detail="ウォーターマークの変更と画像のアップロードは 500 円プランから利用できます")
-    if data.image_id:
-        img = await db.get(DesignImage, data.image_id)
-        if img is None or img.user_id != user.id:
-            raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="画像が見つかりません")
+    for image_id in (data.image_id, data.sched_image_id):
+        if image_id:
+            img = await db.get(DesignImage, image_id)
+            if img is None or img.user_id != user.id:
+                raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="画像が見つかりません")
     wt = (data.watermark_text or "").strip()[:40] or None
     row = (await db.execute(select(CardDesign).where(CardDesign.user_id == user.id))).scalars().first()
+    # 予定の画像だけの保存は、カードの列と値に触れない（切れた人の GET は 500 の値を伏せるので、丸ごと置き換えると消える）
+    if row is not None and data.model_fields_set and data.model_fields_set <= set(SCHED_KEYS):
+        row.tokens = {**(row.tokens or {}), **{k: getattr(data, k) for k in data.model_fields_set}}
+        await db.commit()
+        return await _out(db, user, row)
     if row is None:
         row = CardDesign(user_id=user.id)
         db.add(row)
+<<<<<<< HEAD
     # 切れたプランの値は、GET が伏せて返した既定値で上書きせずに残す（プランが戻った時に使う、#408）
     old = row.tokens or {}
     tags = [t for t in data.tags if t in TAG_PRESETS][:4] if can_pick_tags(tier) else old.get("tags", ["ガチャボックス"])
@@ -108,6 +127,14 @@ async def put_card_design(data: CardDesignIn, user: User = Depends(get_current_u
     else:
         tokens.update({k: old[k] for k in ("watermark_show", "watermark_text") if k in old})
     row.template, row.tokens = data.template, tokens
+=======
+    row.template, row.image_id = data.template, data.image_id
+    sched = {k: getattr(data, k) for k in SCHED_KEYS}
+    # 週間予定の画像の設定を送らない保存では、今の値を残す
+    sched.update({k: v for k, v in (row.tokens or {}).items() if k in SCHED_KEYS and k not in data.model_fields_set})
+    row.tokens = {"ratio": data.ratio, "dense": data.dense, "watermark_show": data.watermark_show, "watermark_text": wt,
+                  "use_theme": data.use_theme, "tags": tags, **sched}
+>>>>>>> ef0e6d9 (feat: 週間予定の画像を作る（公開の予定だけ・横縦正方形・500 円は自分の画像とロゴの非表示）)
     await db.commit()
     return await _out(db, user, row)
 

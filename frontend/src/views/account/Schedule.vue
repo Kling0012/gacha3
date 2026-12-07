@@ -1,8 +1,9 @@
 <script setup lang="ts">
-// 配信予定（#391）。PC は月〜日の 7 列、狭い画面は日ごとの一覧。追加・編集はその場のシート。
+// 配信予定（#391）。PC は月〜日の 7 列、狭い画面は日ごとの一覧。追加・編集はその場のシート。週間予定の画像（#392）は下に畳む。
 import { computed, ref, watch } from 'vue'
 import Icon from '../../components/Icon.vue'
 import LoadError from '../../components/account/LoadError.vue'
+import ScheduleImage from '../../components/account/ScheduleImage.vue'
 import ScheduleSheet from '../../components/account/ScheduleSheet.vue'
 import { api, type Occurrence, type Schedule } from '../../api/index.ts'
 import { byDay, dateKey, dayLabel, mondayOf, queryRange, timeRange, weekDates, weekLabel } from '../../domain/schedule.ts'
@@ -13,6 +14,7 @@ const offset = ref(0)
 const monday = computed(() => mondayOf(now, offset.value))
 const data = ref<{ monday: string; schedules: Schedule[]; occ: Occurrence[] } | null>(null)
 const error = ref<unknown>(null)
+const version = ref(0)
 
 let reading = 0
 async function load() {
@@ -34,7 +36,8 @@ function edit(o: Occurrence) {
   const s = data.value?.schedules.find((x) => x.id === o.schedule_id)
   if (s) sheet.value?.openEdit(s, o)
 }
-function changed() { void load() }
+function changed() { version.value++; void load() }
+const imageOpen = ref(false)
 </script>
 
 <template>
@@ -68,6 +71,10 @@ function changed() { void load() }
         </li>
       </ul>
       <p v-if="empty" class="small muted">この週の予定はありません</p>
+      <details class="fold ac-fold" @toggle="imageOpen = ($event.target as HTMLDetailsElement).open">
+        <summary><Icon name="image" size="sm" />週間予定の画像</summary>
+        <div class="body"><ScheduleImage v-if="imageOpen" :version="version" /></div>
+      </details>
     </div>
     <ScheduleSheet ref="sheet" @changed="changed" />
   </main>
