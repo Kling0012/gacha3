@@ -10,6 +10,7 @@ import { weightsFor } from '../../domain/rateExamples.ts'
 import FilePicker from '../../components/account/FilePicker.vue'
 import LoadError from '../../components/account/LoadError.vue'
 import MenuImage from '../../components/account/MenuImage.vue'
+import PrizeOverrides from '../../components/account/PrizeOverrides.vue'
 import { allFiles } from '../../domain/files.ts'
 import { canAddPrizes, usedFileIds } from '../../domain/prizeImport.ts'
 import { api, type FileItem, type GachaPrize, type GachaSet, type GachaSetPatch, type PrizeTag, type ServerPityRule } from '../../api/index.ts'
@@ -112,6 +113,8 @@ function rename(p: GachaPrize, v: string) {
 async function removePrize(p: GachaPrize) {
   const body = { name: p.name, weight: p.weight, is_lose: p.is_lose, lose_message: p.lose_message, file_id: p.file_id, tag_id: p.tag_id }
   try {
+    // メンバーごとのファイルは景品と一緒に消えるので、元に戻せるように先に控える（#383）
+    const own = p.is_lose ? [] : await api.listPrizeOverrides(props.pid, props.sid, p.id)
     await api.removePrize(props.pid, props.sid, p.id)
     // 天井で名指ししていた景品は外す（サーバーには残らない id になるため）
     const before = g.value!.pity_rules
@@ -127,6 +130,7 @@ async function removePrize(p: GachaPrize) {
         before.forEach((r, i) => { if (named(r)) now.splice(Math.min(i, now.length), 0, { ...r, reward: { ...r.reward, prize_id: np.id } } as typeof r) })
         await patch({ pity_rules: now })
       } else await reload()
+      for (const o of own) await api.setPrizeOverride(props.pid, props.sid, np.id, o.target_id, o.file_id)
     }
     toast(`「${p.name}」を削除しました`, { label: '元に戻す', run: () => void undo().catch((e) => toast(errText(e, '戻せませんでした'))) })
   } catch (e) { toast(errText(e, '削除できませんでした')) }
@@ -492,6 +496,7 @@ async function del() {
                     <FilePicker :pid="pid" :label="`${p.name} のファイル`" @pick="attach(p, $event)" />
                     <button v-if="p.file_id" class="btn quiet danger" type="button" @click="attach(p, null)">ファイルを解除</button>
                   </div>
+                  <PrizeOverrides v-if="!p.is_lose" :pid="pid" :sid="sid" :prize-id="p.id" />
                   <div class="ge-editf">
                     <span class="small muted num">確率 {{ fmtRate(p.calculated_probability ?? 0) }}%</span>
                     <button v-if="g.can_edit" class="btn quiet danger" type="button" @click="removePrize(p); selId = null"><Icon name="trash" size="sm" />削除</button>

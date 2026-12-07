@@ -115,8 +115,9 @@
 .ge-rt { font-weight: 600; overflow-wrap: anywhere; }
 .ge-rs { font-size: var(--text-sm); color: var(--color-muted-foreground); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ge-edit { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: var(--space-3); padding: var(--space-3) var(--space-4) var(--space-4); background: var(--color-primary-soft); }
-.ge-edit > .ge-file, .ge-edit > .ge-pick, .ge-edit > .ge-editf { grid-column: 1 / -1; }
+.ge-edit > .ge-file, .ge-edit > .ge-pick, .ge-edit > .ge-ovr, .ge-edit > .ge-editf { grid-column: 1 / -1; }
 .ge-edit > .check { display: flex; align-items: center; gap: var(--space-2); min-height: var(--tap); }
+.ge-edit > .ge-ovr { min-width: 0; border-radius: var(--radius-md); }
 .ge-ro { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); min-height: var(--tap); min-width: 0; overflow-wrap: anywhere; font-weight: 400; }
 .ge-fl { display: flex; align-items: center; gap: var(--space-2); }
 .ge-fl .grow { flex: 1 1 0; min-width: 0; overflow-wrap: anywhere; }

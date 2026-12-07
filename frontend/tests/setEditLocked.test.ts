@@ -13,11 +13,12 @@ const ROOT = fileURLToPath(new URL('../', import.meta.url))
 const ENTRY = `
 export { default as SetEdit } from '/src/views/account/SetEdit.vue'
 export { apiReady } from '/src/api/index.ts'
+export { toasts } from '/src/toast.ts'
 export { createRenderer, h } from 'vue'
 export { createRouter, createMemoryHistory } from 'vue-router'
 `
 type El = { tag: string; props: Record<string, any>; children: El[]; parent: El | null; text: string; [k: string]: any }
-const el = (tag: string, text = ''): El => ({ tag, text, props: {}, children: [], parent: null, options: [], addEventListener() {}, removeEventListener() {} })
+const el = (tag: string, text = ''): El => ({ tag, text, props: {}, children: [], parent: null, options: [], addEventListener() {}, removeEventListener() {}, focus() {} })
 const detach = (c: El) => { const k = c.parent?.children; if (k) k.splice(k.indexOf(c), 1); c.parent = null }
 const all = (n: El): El[] => [n, ...n.children.flatMap(all)]
 const textOf = (n: El): string => (n.tag === '#comment' ? '' : n.text + n.children.map(textOf).join(''))
@@ -53,7 +54,7 @@ before(async () => {
 const prize = (id: number, name: string, tag_id: number | null, is_lose = false) => ({ id, gacha_set_id: 1, name, description: null, weight: 10 * id, is_lose, lose_message: is_lose ? '残念' : null, file_id: null, tag_id, created_at: '', calculated_probability: 50 })
 
 /** SetEdit を開き、景品の行と「排出率をまとめて変更」を開いた状態にする */
-async function open(can_edit: boolean, extra: Record<string, unknown> = {}) {
+async function open(can_edit: boolean, extra: Record<string, unknown> = {}, stubs: Record<string, unknown> = {}) {
   const saved: unknown[] = []
   const set = {
     id: 1, project_id: 1, name: 'ガチャ', description: null, draw_mode: 'repeatable', probability_mode: 'weight', status: 'active', source_set_id: null,
@@ -67,6 +68,8 @@ async function open(can_edit: boolean, extra: Record<string, unknown> = {}) {
     listTags: async () => [{ id: 7, project_id: 1, gacha_set_id: 1, name: 'SSR', color: '#f00', sort_order: 1, probability: null, created_at: '' }],
     listFiles: async () => ({ items: [], total: 0, page: 1, page_size: 200, pages: 1 }),
     updatePrize: async (...a: unknown[]) => { saved.push(a.slice(2)) },
+    listPrizeOverrides: async () => [],
+    ...stubs,
   })
   const router = m.createRouter({ history: m.createMemoryHistory(), routes: [{ path: '/:x(.*)*', component: { render: () => null } }] })
   const root = el('root')
@@ -94,7 +97,7 @@ async function open(can_edit: boolean, extra: Record<string, unknown> = {}) {
   const field = (label: string) => find((n) => n.tag === 'label' && textOf(n).startsWith(label)).flatMap(all).filter((n) => n.tag === 'input' || n.tag === 'select')
   const labelled = (re: RegExp) => find((n) => (n.tag === 'input' || n.tag === 'select' || n.tag === 'button') && re.test(n.props['aria-label'] ?? ''))
   const button = (text: string) => find((n) => n.tag === 'button' && textOf(n).trim() === text)
-  return { app, saved, find, field, labelled, button, text: () => textOf(root) }
+  return { app, saved, find, click, field, labelled, button, text: () => textOf(root) }
 }
 
 test('引いた記録のあるガチャ: 確率に効く入力欄を出さず、今の値は読める', async () => {
@@ -160,5 +163,35 @@ test('抽選済み: ピックアップは切り替えられないが、コンプ
   assert.equal(v.find((n) => n.tag === 'select' && textOf(n).includes('倍')).length, 0)
   assert.equal(check(v, 'コンプの対象').length, 1)
   assert.match(v.text(), /ピックアップ/)
+  v.app.unmount()
+})
+
+const OWN = [{ id: 9, target_id: 70, target_name: 'あお', file_id: 40, file_name: '差し替え.png', file_type: 'file' }]
+
+test('引いた記録のあるガチャ: メンバーごとのファイルは出して、削除できる（#383）', async () => {
+  const removed: unknown[] = []
+  const v = await open(false, {}, { listPrizeOverrides: async () => OWN, removePrizeOverride: async (...a: unknown[]) => { removed.push(a) } })
+  assert.match(v.text(), /メンバーごとのファイル1 件/)
+  await v.click(v.labelled(/^あお さんのファイルを削除$/)[0])
+  assert.deepEqual(removed, [[1, 1, 1, 9]])
+  v.app.unmount()
+})
+
+test('ハズレの景品にはメンバーごとのファイルを出さない（#383）', async () => {
+  const v = await open(true)
+  assert.match(v.text(), /メンバーごとのファイル/)
+  await v.click(v.find((n) => n.props.class === 'ge-row')[1])
+  assert.match(v.text(), /確率 50%/) // ハズレの景品の詳細が開いている
+  assert.doesNotMatch(v.text(), /メンバーごとのファイル/)
+  v.app.unmount()
+})
+
+test('景品の削除を元に戻すと、メンバーごとのファイルも戻る（#383）', async () => {
+  const set: unknown[] = []
+  const v = await open(true, {}, { listPrizeOverrides: async () => OWN, removePrize: async () => {}, addPrize: async () => ({ id: 99 }), setPrizeOverride: async (...a: unknown[]) => { set.push(a) } })
+  await v.click(v.button('削除')[0])
+  m.toasts.find((t: any) => t.action?.label === '元に戻す').action.run()
+  await tick()
+  assert.deepEqual(set, [[1, 1, 99, 70, 40]])
   v.app.unmount()
 })
