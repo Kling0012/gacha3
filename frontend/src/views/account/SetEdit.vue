@@ -641,7 +641,7 @@ async function del() {
             </details>
 
             <details v-if="discordOn" class="fold">
-              <summary>Discord に送る景品<span class="val">{{ g.discord_new_only ? '新しい景品だけ' : 'すべて' }}</span></summary>
+              <summary>個人チャンネルに送る景品<span class="val">{{ g.discord_new_only ? '新しい景品だけ' : 'すべて' }}</span></summary>
               <div class="body">
                 <label class="check"><input type="checkbox" role="switch" :checked="g.discord_new_only" @change="patch({ discord_new_only: ($event.target as HTMLInputElement).checked })" /><span class="grow">新しく取った景品だけ送る</span></label>
               </div>

@@ -207,7 +207,7 @@ test('Discord を連携していなければ「新しく取った景品だけ送
   guilds = []
   const v = await open(true)
   assert.equal(newOnly(v).length, 0)
-  assert.ok(!v.text().includes('Discord'))
+  assert.ok(!v.text().includes('個人チャンネルに送る景品'))
   v.app.unmount()
 })
 
@@ -216,11 +216,11 @@ test('Discord を連携していれば抽選済みでも切り替えて保存で
   const v = await open(false, { discord_new_only: false })
   const [box] = newOnly(v)
   assert.ok(box, '切り替え')
-  assert.match(v.text(), /Discord に送る景品すべて/)
+  assert.match(v.text(), /個人チャンネルに送る景品すべて/)
   box.props.onChange({ target: { checked: true } })
   await tick()
   assert.deepEqual(v.saved.at(-1), { discord_new_only: true })
-  assert.match(v.text(), /Discord に送る景品新しい景品だけ/)
+  assert.match(v.text(), /個人チャンネルに送る景品新しい景品だけ/)
   guilds = []
   v.app.unmount()
 })
