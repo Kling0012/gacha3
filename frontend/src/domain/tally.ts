@@ -74,6 +74,23 @@ export function tallyOf(ws: Workspace, gachaId: string, listenerId: string | nul
   return t
 }
 
+/** 取り込みに送る累計（#228）。記録から消えた分だけを、数えと同じ読み方で。ガチャは gachaIds にある物だけ（記録と同じ） */
+export function savedTallies(ws: Workspace, gachaIds: string[]): Record<string, Record<string, Omit<Tally, 'rolls'>>> {
+  const all = talliesOf(ws.tallies)
+  const saved = { ...ws, draws: [] }
+  const out: Rec = {}
+  for (const gid of gachaIds) {
+    const perGacha: unknown = has(all, gid) ? all[gid] : null
+    if (!isRec(perGacha)) continue
+    for (const lid of Object.keys(perGacha)) {
+      if (!isRec(perGacha[lid])) continue
+      const { paid, pt, haipos, prizes } = tallyOf(saved, gid, lid)
+      slot(slot(out, gid, () => ({})), lid, () => ({ paid, pt, haipos, prizes }))
+    }
+  }
+  return out as Record<string, Record<string, Omit<Tally, 'rolls'>>>
+}
+
 /** そのガチャで今まで引いた連数（一覧の「N 回」）。消えた分も含む。コンプは数えない */
 export function gachaRolls(ws: Workspace, gachaId: string): number {
   return pos(tallyOf(ws, gachaId, null).rolls)

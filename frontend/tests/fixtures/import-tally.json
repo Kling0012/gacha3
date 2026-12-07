@@ -1,0 +1,841 @@
+{
+  "_": "端末からの取り込みで累計を渡す（#228）。ws は端末の保存、body は端末が POST /api/projects/import/local に送る本文（device_key を除く。frontend/tests/importTally.test.ts が本物の送り口の出力と同じことを確かめる）、body_old は累計（tallies）と記録の paid_rolls・haipos_rolls を除いた前の形。expect は ws の端末の数え（paid＝天井の累計の有料の連数、pt はコンプの pt を入れない、haipos_used、owned＝出た景品、exhaustible_left＝引切の残り、stock_left＝在庫の残り、next＝その人がさらに count 連引いたとき出る天井の決まりの番号。乱数はいつも 0）。サーバーは body を取り込んだ後の数えが expect と同じになること、body_old なら記録だけから数えることを確かめる。g2 の l1 の累計は paid の無い #225 の形で、rolls を有料の連数として送る",
+  "ws": {
+    "format": "gacha3-local",
+    "version": 1,
+    "exported_at": "2026-12-01T10:06:00.000Z",
+    "name": "取り込みの試験",
+    "tags": [],
+    "gachas": [
+      {
+        "local_id": "g1",
+        "name": "通常",
+        "draw_mode": "repeatable",
+        "probability_mode": "weight",
+        "pity_count": null,
+        "pity_rules": [
+          {
+            "type": "per_draw",
+            "n": 5,
+            "quantity": 1,
+            "reward": {
+              "kind": "prize",
+              "prize_local_id": "p2"
+            }
+          },
+          {
+            "type": "total_count",
+            "n": 38,
+            "quantity": 1,
+            "reward": {
+              "kind": "prize",
+              "prize_local_id": "p3"
+            }
+          }
+        ],
+        "pt": {
+          "pt_per_roll": 100,
+          "bundles": [],
+          "comp_pt": 500,
+          "haipos_free_rolls": 2
+        },
+        "prizes": [
+          {
+            "local_id": "p1",
+            "name": "A",
+            "tag_local_id": null,
+            "weight": 10,
+            "is_lose": false,
+            "lose_message": null,
+            "stock_quantity": null
+          },
+          {
+            "local_id": "p2",
+            "name": "B",
+            "tag_local_id": null,
+            "weight": 1,
+            "is_lose": false,
+            "lose_message": null,
+            "stock_quantity": 20
+          },
+          {
+            "local_id": "p3",
+            "name": "C",
+            "tag_local_id": null,
+            "weight": 1,
+            "is_lose": false,
+            "lose_message": null,
+            "stock_quantity": null
+          }
+        ]
+      },
+      {
+        "local_id": "g2",
+        "name": "引切",
+        "draw_mode": "exhaustible_target",
+        "probability_mode": "weight",
+        "pity_count": null,
+        "pity_rules": [],
+        "pt": {
+          "pt_per_roll": null,
+          "bundles": [],
+          "comp_pt": null,
+          "haipos_free_rolls": null
+        },
+        "prizes": [
+          {
+            "local_id": "q1",
+            "name": "X",
+            "tag_local_id": null,
+            "weight": 1,
+            "is_lose": false,
+            "lose_message": null,
+            "stock_quantity": null
+          },
+          {
+            "local_id": "q2",
+            "name": "Y",
+            "tag_local_id": null,
+            "weight": 1,
+            "is_lose": false,
+            "lose_message": null,
+            "stock_quantity": null
+          },
+          {
+            "local_id": "q3",
+            "name": "Z",
+            "tag_local_id": null,
+            "weight": 1,
+            "is_lose": false,
+            "lose_message": null,
+            "stock_quantity": null
+          }
+        ]
+      }
+    ],
+    "listeners": [
+      {
+        "local_id": "l1",
+        "name": "A"
+      },
+      {
+        "local_id": "l2",
+        "name": "B"
+      }
+    ],
+    "draws": [
+      {
+        "local_id": "d5",
+        "gacha_local_id": "g2",
+        "listener_local_id": "l2",
+        "kind": "count",
+        "pt_spent": 0,
+        "paid_rolls": 1,
+        "haipos_rolls": 0,
+        "at": "2026-12-01T10:05:00.000Z",
+        "results": [
+          {
+            "prize_local_id": "q2",
+            "is_pity": false
+          }
+        ]
+      },
+      {
+        "local_id": "d4",
+        "gacha_local_id": "g1",
+        "listener_local_id": "l2",
+        "kind": "count",
+        "pt_spent": 300,
+        "paid_rolls": 3,
+        "haipos_rolls": 2,
+        "at": "2026-12-01T10:04:00.000Z",
+        "results": [
+          {
+            "prize_local_id": "p1",
+            "is_pity": false
+          },
+          {
+            "prize_local_id": "p1",
+            "is_pity": false
+          },
+          {
+            "prize_local_id": "p3",
+            "is_pity": false
+          },
+          {
+            "prize_local_id": "p1",
+            "is_pity": false
+          },
+          {
+            "prize_local_id": "p1",
+            "is_pity": false
+          }
+        ]
+      },
+      {
+        "local_id": "d3",
+        "gacha_local_id": "g1",
+        "listener_local_id": "l1",
+        "kind": "count",
+        "pt_spent": 100,
+        "paid_rolls": 1,
+        "haipos_rolls": 0,
+        "at": "2026-12-01T10:03:00.000Z",
+        "results": [
+          {
+            "prize_local_id": "p1",
+            "is_pity": false
+          }
+        ]
+      },
+      {
+        "local_id": "d2",
+        "gacha_local_id": "g1",
+        "listener_local_id": "l1",
+        "kind": "comp",
+        "pt_spent": 500,
+        "paid_rolls": 0,
+        "haipos_rolls": 0,
+        "at": "2026-12-01T10:02:00.000Z",
+        "results": [
+          {
+            "prize_local_id": "p1",
+            "is_pity": false
+          },
+          {
+            "prize_local_id": "p2",
+            "is_pity": false
+          },
+          {
+            "prize_local_id": "p3",
+            "is_pity": false
+          }
+        ]
+      },
+      {
+        "local_id": "d1",
+        "gacha_local_id": "g1",
+        "listener_local_id": "l1",
+        "kind": "count",
+        "pt_spent": 500,
+        "paid_rolls": 5,
+        "haipos_rolls": 0,
+        "at": "2026-12-01T10:01:00.000Z",
+        "results": [
+          {
+            "prize_local_id": "p1",
+            "is_pity": false
+          },
+          {
+            "prize_local_id": "p1",
+            "is_pity": false
+          },
+          {
+            "prize_local_id": "p1",
+            "is_pity": false
+          },
+          {
+            "prize_local_id": "p1",
+            "is_pity": false
+          },
+          {
+            "prize_local_id": "p2",
+            "is_pity": true,
+            "pity_rule_index": 0
+          }
+        ]
+      }
+    ],
+    "tallies": {
+      "g1": {
+        "l1": {
+          "rolls": 32,
+          "paid": 30,
+          "pt": 3000,
+          "haipos": 1,
+          "prizes": {
+            "p1": 26,
+            "p2": 6
+          }
+        }
+      },
+      "g2": {
+        "l1": {
+          "rolls": 1,
+          "pt": 0,
+          "haipos": 0,
+          "prizes": {
+            "q1": 1
+          }
+        }
+      }
+    }
+  },
+  "body": {
+    "format": "gacha3-local",
+    "version": 1,
+    "project": {
+      "name": "取り込みの試験"
+    },
+    "with_text_prizes": true,
+    "tags": [],
+    "listeners": [
+      {
+        "local_id": "l1",
+        "name": "A"
+      },
+      {
+        "local_id": "l2",
+        "name": "B"
+      }
+    ],
+    "gachas": [
+      {
+        "local_id": "g1",
+        "name": "通常",
+        "draw_mode": "repeatable",
+        "probability_mode": "weight",
+        "pity_enabled": false,
+        "pity_count": null,
+        "pt_per_roll": 100,
+        "bundles": null,
+        "completion_pt": 500,
+        "free_roll_count": 2,
+        "pity_rules": [
+          {
+            "type": "per_draw",
+            "index": 0,
+            "quantity": 1,
+            "prize_local_ids": [
+              "p2"
+            ],
+            "draw_count": 5,
+            "minimum_count": 1
+          },
+          {
+            "type": "total_count",
+            "index": 1,
+            "quantity": 1,
+            "prize_local_ids": [
+              "p3"
+            ],
+            "total_count": 38
+          }
+        ],
+        "activate": true,
+        "prizes": [
+          {
+            "local_id": "p1",
+            "name": "A",
+            "tag_local_id": null,
+            "weight": 1000,
+            "is_lose": false,
+            "lose_message": null,
+            "stock_quantity": null
+          },
+          {
+            "local_id": "p2",
+            "name": "B",
+            "tag_local_id": null,
+            "weight": 100,
+            "is_lose": false,
+            "lose_message": null,
+            "stock_quantity": 20
+          },
+          {
+            "local_id": "p3",
+            "name": "C",
+            "tag_local_id": null,
+            "weight": 100,
+            "is_lose": false,
+            "lose_message": null,
+            "stock_quantity": null
+          }
+        ]
+      },
+      {
+        "local_id": "g2",
+        "name": "引切",
+        "draw_mode": "exhaustible_target",
+        "probability_mode": "weight",
+        "pity_enabled": false,
+        "pity_count": null,
+        "pt_per_roll": null,
+        "bundles": null,
+        "completion_pt": null,
+        "free_roll_count": null,
+        "pity_rules": [],
+        "activate": true,
+        "prizes": [
+          {
+            "local_id": "q1",
+            "name": "X",
+            "tag_local_id": null,
+            "weight": 100,
+            "is_lose": false,
+            "lose_message": null,
+            "stock_quantity": null
+          },
+          {
+            "local_id": "q2",
+            "name": "Y",
+            "tag_local_id": null,
+            "weight": 100,
+            "is_lose": false,
+            "lose_message": null,
+            "stock_quantity": null
+          },
+          {
+            "local_id": "q3",
+            "name": "Z",
+            "tag_local_id": null,
+            "weight": 100,
+            "is_lose": false,
+            "lose_message": null,
+            "stock_quantity": null
+          }
+        ]
+      }
+    ],
+    "draws": [
+      {
+        "local_id": "d5",
+        "gacha_local_id": "g2",
+        "listener_local_id": "l2",
+        "kind": "count",
+        "pt_spent": 0,
+        "at": "2026-12-01T10:05:00.000Z",
+        "paid_rolls": 1,
+        "haipos_rolls": 0,
+        "results": [
+          {
+            "prize_local_id": "q2",
+            "is_pity": false
+          }
+        ]
+      },
+      {
+        "local_id": "d4",
+        "gacha_local_id": "g1",
+        "listener_local_id": "l2",
+        "kind": "count",
+        "pt_spent": 300,
+        "at": "2026-12-01T10:04:00.000Z",
+        "paid_rolls": 3,
+        "haipos_rolls": 2,
+        "results": [
+          {
+            "prize_local_id": "p1",
+            "is_pity": false
+          },
+          {
+            "prize_local_id": "p1",
+            "is_pity": false
+          },
+          {
+            "prize_local_id": "p3",
+            "is_pity": false
+          },
+          {
+            "prize_local_id": "p1",
+            "is_pity": false
+          },
+          {
+            "prize_local_id": "p1",
+            "is_pity": false
+          }
+        ]
+      },
+      {
+        "local_id": "d3",
+        "gacha_local_id": "g1",
+        "listener_local_id": "l1",
+        "kind": "count",
+        "pt_spent": 100,
+        "at": "2026-12-01T10:03:00.000Z",
+        "paid_rolls": 1,
+        "haipos_rolls": 0,
+        "results": [
+          {
+            "prize_local_id": "p1",
+            "is_pity": false
+          }
+        ]
+      },
+      {
+        "local_id": "d2",
+        "gacha_local_id": "g1",
+        "listener_local_id": "l1",
+        "kind": "comp",
+        "pt_spent": 500,
+        "at": "2026-12-01T10:02:00.000Z",
+        "paid_rolls": 0,
+        "haipos_rolls": 0,
+        "results": [
+          {
+            "prize_local_id": "p1",
+            "is_pity": false
+          },
+          {
+            "prize_local_id": "p2",
+            "is_pity": false
+          },
+          {
+            "prize_local_id": "p3",
+            "is_pity": false
+          }
+        ]
+      },
+      {
+        "local_id": "d1",
+        "gacha_local_id": "g1",
+        "listener_local_id": "l1",
+        "kind": "count",
+        "pt_spent": 500,
+        "at": "2026-12-01T10:01:00.000Z",
+        "paid_rolls": 5,
+        "haipos_rolls": 0,
+        "results": [
+          {
+            "prize_local_id": "p1",
+            "is_pity": false
+          },
+          {
+            "prize_local_id": "p1",
+            "is_pity": false
+          },
+          {
+            "prize_local_id": "p1",
+            "is_pity": false
+          },
+          {
+            "prize_local_id": "p1",
+            "is_pity": false
+          },
+          {
+            "prize_local_id": "p2",
+            "is_pity": true
+          }
+        ]
+      }
+    ],
+    "tallies": {
+      "g1": {
+        "l1": {
+          "paid": 30,
+          "pt": 3000,
+          "haipos": 1,
+          "prizes": {
+            "p1": 26,
+            "p2": 6
+          }
+        }
+      },
+      "g2": {
+        "l1": {
+          "paid": 1,
+          "pt": 0,
+          "haipos": 0,
+          "prizes": {
+            "q1": 1
+          }
+        }
+      }
+    }
+  },
+  "body_old": {
+    "format": "gacha3-local",
+    "version": 1,
+    "project": {
+      "name": "取り込みの試験"
+    },
+    "with_text_prizes": true,
+    "tags": [],
+    "listeners": [
+      {
+        "local_id": "l1",
+        "name": "A"
+      },
+      {
+        "local_id": "l2",
+        "name": "B"
+      }
+    ],
+    "gachas": [
+      {
+        "local_id": "g1",
+        "name": "通常",
+        "draw_mode": "repeatable",
+        "probability_mode": "weight",
+        "pity_enabled": false,
+        "pity_count": null,
+        "pt_per_roll": 100,
+        "bundles": null,
+        "completion_pt": 500,
+        "free_roll_count": 2,
+        "pity_rules": [
+          {
+            "type": "per_draw",
+            "index": 0,
+            "quantity": 1,
+            "prize_local_ids": [
+              "p2"
+            ],
+            "draw_count": 5,
+            "minimum_count": 1
+          },
+          {
+            "type": "total_count",
+            "index": 1,
+            "quantity": 1,
+            "prize_local_ids": [
+              "p3"
+            ],
+            "total_count": 38
+          }
+        ],
+        "activate": true,
+        "prizes": [
+          {
+            "local_id": "p1",
+            "name": "A",
+            "tag_local_id": null,
+            "weight": 1000,
+            "is_lose": false,
+            "lose_message": null,
+            "stock_quantity": null
+          },
+          {
+            "local_id": "p2",
+            "name": "B",
+            "tag_local_id": null,
+            "weight": 100,
+            "is_lose": false,
+            "lose_message": null,
+            "stock_quantity": 20
+          },
+          {
+            "local_id": "p3",
+            "name": "C",
+            "tag_local_id": null,
+            "weight": 100,
+            "is_lose": false,
+            "lose_message": null,
+            "stock_quantity": null
+          }
+        ]
+      },
+      {
+        "local_id": "g2",
+        "name": "引切",
+        "draw_mode": "exhaustible_target",
+        "probability_mode": "weight",
+        "pity_enabled": false,
+        "pity_count": null,
+        "pt_per_roll": null,
+        "bundles": null,
+        "completion_pt": null,
+        "free_roll_count": null,
+        "pity_rules": [],
+        "activate": true,
+        "prizes": [
+          {
+            "local_id": "q1",
+            "name": "X",
+            "tag_local_id": null,
+            "weight": 100,
+            "is_lose": false,
+            "lose_message": null,
+            "stock_quantity": null
+          },
+          {
+            "local_id": "q2",
+            "name": "Y",
+            "tag_local_id": null,
+            "weight": 100,
+            "is_lose": false,
+            "lose_message": null,
+            "stock_quantity": null
+          },
+          {
+            "local_id": "q3",
+            "name": "Z",
+            "tag_local_id": null,
+            "weight": 100,
+            "is_lose": false,
+            "lose_message": null,
+            "stock_quantity": null
+          }
+        ]
+      }
+    ],
+    "draws": [
+      {
+        "local_id": "d5",
+        "gacha_local_id": "g2",
+        "listener_local_id": "l2",
+        "kind": "count",
+        "pt_spent": 0,
+        "at": "2026-12-01T10:05:00.000Z",
+        "results": [
+          {
+            "prize_local_id": "q2",
+            "is_pity": false
+          }
+        ]
+      },
+      {
+        "local_id": "d4",
+        "gacha_local_id": "g1",
+        "listener_local_id": "l2",
+        "kind": "count",
+        "pt_spent": 300,
+        "at": "2026-12-01T10:04:00.000Z",
+        "results": [
+          {
+            "prize_local_id": "p1",
+            "is_pity": false
+          },
+          {
+            "prize_local_id": "p1",
+            "is_pity": false
+          },
+          {
+            "prize_local_id": "p3",
+            "is_pity": false
+          },
+          {
+            "prize_local_id": "p1",
+            "is_pity": false
+          },
+          {
+            "prize_local_id": "p1",
+            "is_pity": false
+          }
+        ]
+      },
+      {
+        "local_id": "d3",
+        "gacha_local_id": "g1",
+        "listener_local_id": "l1",
+        "kind": "count",
+        "pt_spent": 100,
+        "at": "2026-12-01T10:03:00.000Z",
+        "results": [
+          {
+            "prize_local_id": "p1",
+            "is_pity": false
+          }
+        ]
+      },
+      {
+        "local_id": "d2",
+        "gacha_local_id": "g1",
+        "listener_local_id": "l1",
+        "kind": "comp",
+        "pt_spent": 500,
+        "at": "2026-12-01T10:02:00.000Z",
+        "results": [
+          {
+            "prize_local_id": "p1",
+            "is_pity": false
+          },
+          {
+            "prize_local_id": "p2",
+            "is_pity": false
+          },
+          {
+            "prize_local_id": "p3",
+            "is_pity": false
+          }
+        ]
+      },
+      {
+        "local_id": "d1",
+        "gacha_local_id": "g1",
+        "listener_local_id": "l1",
+        "kind": "count",
+        "pt_spent": 500,
+        "at": "2026-12-01T10:01:00.000Z",
+        "results": [
+          {
+            "prize_local_id": "p1",
+            "is_pity": false
+          },
+          {
+            "prize_local_id": "p1",
+            "is_pity": false
+          },
+          {
+            "prize_local_id": "p1",
+            "is_pity": false
+          },
+          {
+            "prize_local_id": "p1",
+            "is_pity": false
+          },
+          {
+            "prize_local_id": "p2",
+            "is_pity": true
+          }
+        ]
+      }
+    ]
+  },
+  "expect": {
+    "g1": {
+      "l1": {
+        "paid": 36,
+        "pt": 3600,
+        "haipos_used": true,
+        "owned": [
+          "p1",
+          "p2",
+          "p3"
+        ],
+        "exhaustible_left": null
+      },
+      "l2": {
+        "paid": 3,
+        "pt": 300,
+        "haipos_used": true,
+        "owned": [
+          "p1",
+          "p3"
+        ],
+        "exhaustible_left": null
+      }
+    },
+    "g2": {
+      "l1": {
+        "paid": 1,
+        "pt": 0,
+        "haipos_used": false,
+        "owned": [
+          "q1"
+        ],
+        "exhaustible_left": 2
+      },
+      "l2": {
+        "paid": 1,
+        "pt": 0,
+        "haipos_used": false,
+        "owned": [
+          "q2"
+        ],
+        "exhaustible_left": 2
+      }
+    },
+    "stock_left": {
+      "p2": 12
+    },
+    "next": {
+      "gacha": "g1",
+      "listener": "l1",
+      "count": 2,
+      "fired": [
+        1
+      ]
+    }
+  }
+}
