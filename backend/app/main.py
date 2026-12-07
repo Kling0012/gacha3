@@ -64,7 +64,8 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
         )
 
         # Cache control for sensitive endpoints
-        if request.url.path.startswith("/api/auth"):
+        # メンバー分の ZIP（#387）は URL が .zip で終わり、CDN が拡張子で溜めてログインなしの人にも返すため、断る応答も含めて保存させない
+        if request.url.path.startswith("/api/auth") or request.url.path.endswith("/prizes.zip"):
             response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, private"
             response.headers["Pragma"] = "no-cache"
 

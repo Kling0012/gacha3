@@ -198,3 +198,21 @@ async def test_1200_small_files_stream_to_the_end(client, db_session, test_user,
     z = zipfile.ZipFile(io.BytesIO(r.content))
     assert len(z.namelist()) == 1200
     assert z.testzip() is None
+
+
+async def test_zip_is_not_kept_by_shared_caches(client, db_session, test_user, test_user_token, test_project, test_target, test_target2, tmp_path):
+    """URL が .zip で終わるので、CDN が拡張子で溜めてログインなしの人に返さないよう、保存させない（Dev の Cloudflare で再現）。"""
+    await _world(db_session, test_user, test_project, test_target, test_target2, tmp_path)
+
+    r = await _zip(client, test_user_token, test_project, test_target)
+    assert r.status_code == 200
+    assert "no-store" in r.headers["cache-control"] and "private" in r.headers["cache-control"]
+
+
+async def test_refused_zip_is_not_kept_by_shared_caches(client, db_session, test_user, test_user_token, test_project, test_target, test_target2, tmp_path):
+    """断る応答（404）も溜めさせない。溜まると、引いた後も持ち主に古い 404 が返る。"""
+    w = await _world(db_session, test_user, test_project, test_target, test_target2, tmp_path)
+
+    r = await _zip(client, test_user_token, test_project, test_target, draw=f"d{w['theirs'].id}")
+    assert r.status_code == 404
+    assert "no-store" in r.headers["cache-control"] and "private" in r.headers["cache-control"]
