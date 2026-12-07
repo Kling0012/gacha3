@@ -1,17 +1,16 @@
 <script setup lang="ts">
 // 特定商取引法に基づく表記（#378）。値が揃った設置だけ表示する（API が 404 の時は「見つかりません」の扱いと同じ空の画面）。
 // 見た目は規約（Terms.vue）と同じ doc-grid。リンクはフッターとプランのページに、API が値を返す設置でだけ出す。
-import { ref, watch } from 'vue'
+import { ref } from 'vue'
 import PubShell from '../components/PubShell.vue'
+import Icon from '../components/Icon.vue'
 import LoadError from '../components/account/LoadError.vue'
 import { tokushoho, type Tokushoho } from '../api/legal.ts'
 
 const doc = ref<Tokushoho | null>(null)
 const loadErr = ref<unknown>(null)
-watch(doc, (d) => { if (d) document.title = '特定商取引法に基づく表記' }, { immediate: false })
-try {
-  doc.value = await tokushoho()
-} catch (e) { loadErr.value = e }
+const loading = ref(true)
+tokushoho().then((d) => { doc.value = d }).catch((e) => { loadErr.value = e }).finally(() => { loading.value = false })
 
 const SECS = (d: Tokushoho) => [
   { h: '販売業者と運営責任者', p: [
@@ -22,7 +21,7 @@ const SECS = (d: Tokushoho) => [
     `メールアドレス: ${d.email}`,
     ...(d.hours ? [`お問い合わせの受付時間: ${d.hours}`] : []),
   ] },
-  { h: '販売価格', p: [...d.prices.map((p) => `月払い ${p.price_label}`), '無料で使える機能は請求が発生しません'] },
+  { h: '販売価格', p: [...d.prices.map((p) => p.price_label), '無料で使える機能は請求が発生しません'] },
   { h: 'お支払い方法とお支払いの時期', p: [`お支払い方法: ${d.payment_method}`, `お支払いの時期: ${d.payment_timing}`] },
   { h: '提供の時期', p: [d.delivery_timing] },
   { h: '解約について', p: [d.cancellation] },
@@ -45,6 +44,7 @@ const SECS = (d: Tokushoho) => [
         <p class="doc-sec"><RouterLink class="linkish up" to="/plan">プランへ</RouterLink></p>
       </article>
     </div>
+    <p v-else-if="loading" class="empty"><Icon name="gift" class="i" aria-hidden="true" /></p>
     <LoadError v-else-if="loadErr" :error="loadErr" />
   </PubShell>
 </template>
