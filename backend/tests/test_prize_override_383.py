@@ -1,6 +1,7 @@
 """メンバーごとのファイル（#383）。ある人が景品で受け取るファイル＝その人の割当があれば割当、無ければ景品のファイル。
 解決は services/prize_override の 1 か所で、受け取りページ・ZIP・1 件の認可・配信者の履歴が同じ答えになる。"""
 import io
+import json
 import zipfile
 
 from sqlalchemy import select
@@ -9,7 +10,7 @@ from app.models.file import File
 from app.models.gacha import DrawMode, GachaPrize, GachaSet, GachaSetStatus, PrizeFileOverride
 from app.models.project import Project, ProjectStatus
 from app.models.target import Target
-from app.services import roll_store
+from app.services import prize_override, roll_store
 from app.services.download import get_files_for_target
 from app.services.target import get_target_prize_stats
 
@@ -276,6 +277,49 @@ async def test_moving_gacha_to_other_event_drops_overrides(client, db_session, t
                           headers=_h(test_user_token))
     assert r.json()["processed"] == [gs.id]
     assert (await client.get(_url(dest, gs, a), headers=_h(test_user_token))).json() == []
+
+
+async def _copy(client, token, project, gs):
+    r = await client.post(f"/api/projects/{project.id}/gacha-sets/{gs.id}/copy", json={}, headers=_h(token))
+    assert r.status_code == 201, r.text
+    new = r.json()
+    return new, next(p for p in new["prizes"] if p["name"] == "A")
+
+
+async def test_copy_in_same_event_carries_overrides(client, db_session, test_user, test_user_token, test_project, test_target, test_target2, tmp_path):
+    # 同じイベントの複製はメンバーが同じなので、割当を新しい景品に付け替えて写す（決定 2026-12-08）
+    gs, a, default, special = await _world(db_session, test_user, test_project, test_target, test_target2, tmp_path)
+    await _override(client, test_user_token, test_project, gs, a, test_target, special)
+
+    new, new_a = await _copy(client, test_user_token, test_project, gs)
+
+    rows = (await client.get(f"/api/projects/{test_project.id}/gacha-sets/{new['id']}/prizes/{new_a['id']}/overrides",
+                             headers=_h(test_user_token))).json()
+    assert [(o["target_id"], o["file_id"]) for o in rows] == [(test_target.id, special.id)]
+    assert len((await client.get(_url(test_project, gs, a), headers=_h(test_user_token))).json()) == 1
+
+
+async def test_copied_override_resolves_in_new_gacha(client, db_session, test_user, test_user_token, test_project, test_target, test_target2, tmp_path):
+    gs, a, default, special = await _world(db_session, test_user, test_project, test_target, test_target2, tmp_path)
+    await _override(client, test_user_token, test_project, gs, a, test_target, special)
+    new, new_a = await _copy(client, test_user_token, test_project, gs)
+    for t in (test_target, test_target2):
+        await roll_store.write_draw(db_session, gacha_set_id=new["id"], target_id=t.id, rolls=[{"gacha_prize_id": new_a["id"], "roll_number": 1}])
+    await db_session.commit()
+
+    resolved = await prize_override.file_ids_of(db_session, [(test_target.id, new_a["id"]), (test_target2.id, new_a["id"])])
+    assert resolved.get((test_target.id, new_a["id"])) == special.id
+    assert (test_target2.id, new_a["id"]) not in resolved
+
+
+async def test_export_does_not_include_overrides(client, db_session, test_user, test_user_token, test_project, test_target, test_target2, tmp_path):
+    # 書き出し・取り込みは別のイベントになりメンバーが別なので、割当を含めない（決定 2026-12-08）
+    gs, a, default, special = await _world(db_session, test_user, test_project, test_target, test_target2, tmp_path)
+    await _override(client, test_user_token, test_project, gs, a, test_target, special)
+
+    doc = (await client.get(f"/api/projects/{test_project.id}/export?participants=true&records=true", headers=_h(test_user_token))).json()
+    assert "override" not in json.dumps(doc)
+    assert special.id not in {p["file_id"] for g in doc["gachas"] for p in g["prizes"]}
 
 
 def test_migration_creates_and_drops_the_table():
