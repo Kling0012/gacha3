@@ -423,7 +423,7 @@ details.fold > .body .row { flex-wrap: wrap; }
    モックの .bar（メーター）・.chip（押す札）・.tabs（下のタブ）は今の名前とぶつかるので、.meter-bar・.fchip・.tabbar.ev にした */
 
 /* 上のバー: ロゴ・共通のメニュー・（イベントの中なら）イベントの切り替え・使い方・アカウント */
-.topbar { position: sticky; top: 0; z-index: var(--z-nav); height: calc(var(--top-h) + env(safe-area-inset-top)); padding-top: env(safe-area-inset-top); background: var(--color-card); border-bottom: 1px solid var(--color-border); }
+.topbar { position: sticky; top: 0; z-index: calc(var(--z-nav) + 1); height: calc(var(--top-h) + env(safe-area-inset-top)); padding-top: env(safe-area-inset-top); background: var(--color-card); border-bottom: 1px solid var(--color-border); }
 .topbar-in { display: flex; align-items: center; gap: var(--space-3); height: 100%; max-width: 1360px; margin: 0 auto; padding: 0 var(--gutter); }
 .topbar-in > * { min-width: 0; }
 .topbar-in > .fill { flex: 1 1 0; }

@@ -7,7 +7,7 @@
 .pub > main { flex: 1 0 auto; }
 .pub > main:focus { outline: none; }
 .pub .wrap { width: 100%; max-width: 1200px; margin: 0 auto; padding-left: var(--gutter); padding-right: var(--gutter); }
-.pub-top { position: sticky; top: 0; z-index: var(--z-nav); height: calc(var(--top-h) + env(safe-area-inset-top)); padding-top: env(safe-area-inset-top); background: var(--color-card); border-bottom: 1px solid var(--color-border); }
+.pub-top { position: sticky; top: 0; z-index: calc(var(--z-nav) + 1); height: calc(var(--top-h) + env(safe-area-inset-top)); padding-top: env(safe-area-inset-top); background: var(--color-card); border-bottom: 1px solid var(--color-border); }
 .pub-top .wrap { display: flex; align-items: center; gap: var(--space-3); height: 100%; max-width: 1360px; }
 .pub-top .wrap > * { min-width: 0; }
 .pub-top .wrap > .btn { flex: none; white-space: nowrap; }
