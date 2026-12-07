@@ -10,7 +10,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision = "draw_item_swap_001"
-down_revision = "gacha_order_solo_001"
+down_revision = "page_view_daily_001"
 branch_labels = None
 depends_on = None
 
