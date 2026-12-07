@@ -8,9 +8,12 @@ import Rarity from '../Rarity.vue'
 import DrawOpen from './DrawOpen.vue'
 import DrawSheet from './DrawSheet.vue'
 import { api, type GachaSet, type GlobalDrawRow, type DrawSummary, type HistoryQuery, type PrizeTag } from '../../api/index.ts'
-import { allPages, byDay, dayLabel, drawsToRows, loadView, rangeStart, rollsText, saveView, type HistoryView } from '../../domain/historyDraws.ts'
+import { allPages, byDay, canSaveDraw, dayLabel, drawsToRows, loadView, rangeStart, rollsText, saveView, type HistoryView } from '../../domain/historyDraws.ts'
 import { downloadText, historyCsv, summarize, toCsv } from '../../domain/summary.ts'
 import { copyText, toast } from '../../toast.ts'
+import { saveBlob } from '../../domain/receive.ts'
+import { useActState } from '../../composables/actState.ts'
+import { ApiError } from '../../api/types.ts'
 import { byRank, errText, modeLabel, num, timeText } from './util.ts'
 
 const props = defineProps<{ scope: 'all' | 'event' | 'person'; pid?: number; lid?: number; name?: string; events?: { id: number; name: string }[]; links?: Map<number, string | null> }>()
@@ -163,6 +166,15 @@ async function voidDraw(d: GlobalDrawRow) {
   } catch (e) { toast(errText(e, '取り消せませんでした')) }
 }
 
+// まとめて保存（#387）: この行の 1 回の引きでこの人が受け取る景品を ZIP で出す。取り消した回・ハズレだけの回には出さない
+const { st: zipState, act: zipAct } = useActState()
+const canZip = (d: GlobalDrawRow) => canSaveDraw(d) && (d.project_id ?? props.pid) != null
+async function saveZip(d: GlobalDrawRow) {
+  const note = toast('保存中…')
+  try { await zipAct(`zip-${rkey(d)}`, async () => saveBlob(await api.memberZip(d.project_id ?? props.pid!, d.target_id, { draw: d.key }))); note.update('保存しました') }
+  catch (e) { note.update(e instanceof ApiError && e.status === 404 ? '保存する景品がありません' : errText(e, '保存できませんでした')) }
+}
+
 // ---- 集計（取り消した抽選は数えない）
 const sumRows = computed(() => drawsToRows(all.value ?? [], timeText))
 const rank = computed(() => { const m = new Map<string, { o: number; c: string | null }>(); for (const d of all.value ?? []) for (const it of d.items) if (it.tag) m.set(it.tag.name, { o: Math.max(it.tag.sort_order, m.get(it.tag.name)?.o ?? -1), c: it.tag.color }); return m })
@@ -232,7 +244,7 @@ const csv = (kind: 'listener' | 'rows') => downloadText(`${csvName.value}-${kind
             <template v-for="g in days" :key="g.key">
               <li class="pe-grp"><span class="grow">{{ dayLabel(g.at) }}</span><span class="small muted num">{{ view === 'list' ? itemSum(g.rows) : daySum(g.rows) }}</span></li>
               <template v-if="view === 'draws'">
-                <li v-for="d in g.rows" :key="rkey(d)" class="pe-rowbtn pe-wrap" :class="{ 'pe-void': d.voided }">
+                <li v-for="d in g.rows" :key="rkey(d)" class="pe-rowbtn pe-wrap pe-dlrow" :class="{ 'pe-void': d.voided }">
                   <button class="pe-link" type="button" :aria-expanded="opened.has(rkey(d))" :aria-controls="`dl-${rkey(d)}`" @click="toggleOpen(rkey(d))">
                     <span class="pe-main"><span class="pe-title">{{ k === 'person' ? d.gacha_set_name : `${d.target_name ?? '—'} さん` }}</span>
                       <span class="pe-sub num"><template v-if="showEv">{{ d.project_name }} · </template><template v-if="k !== 'person'">{{ d.gacha_set_name }} · </template>{{ rollsText(d) }} · 当たり {{ num(wins(d)) }} · <time :datetime="d.at">{{ timeText(d.at) }}</time></span></span>
@@ -244,6 +256,7 @@ const csv = (kind: 'listener' | 'rows') => downloadText(`${csvName.value}-${kind
                   <span class="pe-ops">
                     <button v-if="!d.voided" class="btn icon quiet" type="button" :aria-label="`${d.target_name ?? ''} さんの受け取りリンクをコピー`" @click="copyLink(d)"><Icon name="link" /></button>
                     <button v-if="d.draw_ref && d.project_id != null" class="btn icon quiet" type="button" :aria-label="`${timeText(d.at)} の抽選を直す`" @click="openSheet(d.project_id, d.draw_ref)"><Icon name="edit" size="sm" /></button>
+                    <button v-if="canZip(d)" class="btn icon quiet" type="button" :disabled="zipState[`zip-${rkey(d)}`] === 'busy'" :aria-label="`${d.target_name ?? ''} さんの景品をまとめて保存`" title="まとめて保存" @click="saveZip(d)"><Icon name="download" /></button>
                     <button v-if="!d.voided && d.draw_ref" class="btn icon quiet" type="button" :aria-label="`${timeText(d.at)} の抽選を取り消す`" @click="voidDraw(d)"><Icon name="x" /></button>
                   </span>
                   <div v-if="opened.has(rkey(d)) && d.project_id != null" :id="`dl-${rkey(d)}`" class="pe-open"><DrawOpen :pid="d.project_id" :row="d" :query="query()" @edit="openSheet(d.project_id, $event)" /></div>

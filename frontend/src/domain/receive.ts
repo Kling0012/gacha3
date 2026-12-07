@@ -41,6 +41,14 @@ export function fmtSize(n: number): string {
   return `${Math.max(1, Math.round(n / 1024)).toLocaleString('ja-JP')} KB`
 }
 
+/** メンバー分の保存（#387）の範囲: ZIP に入るファイルを当てたガチャと、何か保存できる物（個別の景品を含む）があるか。テキストは ZIP に入らない */
+export function saveRanges(p: Pick<DLPage, 'files' | 'common_files'> | null) {
+  const m = new Map<number, string>()
+  for (const f of p?.files ?? []) if (f.gacha_set_id != null) m.set(f.gacha_set_id, f.gacha_set_name ?? 'ガチャ')
+  const sets = [...m].map(([id, name]) => ({ id, name }))
+  return { sets, any: sets.length > 0 || (p?.common_files.length ?? 0) > 0 }
+}
+
 export function saveBlob({ blob, filename }: { blob: Blob; filename: string }) {
   const a = document.createElement('a')
   a.href = URL.createObjectURL(blob)
