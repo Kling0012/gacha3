@@ -82,10 +82,11 @@ async def get_files_for_target(
     db: AsyncSession,
     target_id: int,
     gacha_set_id: Optional[int] = None,
+    draw: Optional[str] = None,
 ) -> List[File]:
     """Get all downloadable (non-text) files won by a target.
-    Optionally filtered by gacha_set_id.
-    Also includes common files if no gacha_set_id filter is applied.
+    Optionally filtered by gacha_set_id, or by one draw (履歴の d<引き>・r<行>).
+    Also includes common files if neither filter is applied.
     ファイルはその人の割当で解決する（#383）。
     """
     from app.models.gacha import GachaPrize
@@ -106,13 +107,15 @@ async def get_files_for_target(
     )
     if gacha_set_id is not None:
         query = query.where(L.c.gacha_set_id == gacha_set_id)
+    if draw is not None:
+        query = query.where(*roll_store.draw_key_conds(draw, L.c, L.c.rolled_at))
     query = query.distinct()
 
     result = await db.execute(query)
     file_ids = [row[0] for row in result.fetchall()]
 
-    # If not filtering by gacha_set, also include common files
-    if gacha_set_id is None:
+    # If not filtering by gacha_set or draw, also include common files
+    if gacha_set_id is None and draw is None:
         target_result = await db.execute(
             select(Target).where(Target.id == target_id)
         )

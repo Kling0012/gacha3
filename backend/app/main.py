@@ -100,8 +100,8 @@ app = FastAPI(
 )
 
 class JsonGZipMiddleware:
-    """API の JSON だけ gzip する（2026-11-22 軽量化）。景品ファイルの配信（/api/download/ の下、info と履歴以外）は
-    大きい zip・画像を縮めようとせず、続きからの取得も壊さないよう、そのまま流す。"""
+    """API の JSON だけ gzip する（2026-11-22 軽量化）。景品ファイルの配信（/api/download/ の下、info と履歴以外）と
+    配信者のメンバー分の ZIP（…/prizes.zip、#387）は、大きい zip・画像を縮めようとせず、続きからの取得も壊さないよう、そのまま流す。"""
 
     def __init__(self, app):
         from starlette.middleware.gzip import GZipMiddleware
@@ -110,7 +110,7 @@ class JsonGZipMiddleware:
 
     async def __call__(self, scope, receive, send):
         path = scope.get("path", "") if scope.get("type") == "http" else ""
-        if path.startswith("/api/") and not (
+        if path.startswith("/api/") and not path.endswith("/prizes.zip") and not (
             path.startswith("/api/download/") and not path.endswith(("/info", "/gacha-history", "/gacha-history/rolls"))
         ):
             await self.gzip(scope, receive, send)

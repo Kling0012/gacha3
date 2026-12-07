@@ -27,6 +27,7 @@ from app.schemas.project import (
 from app.schemas.project import LocalImportPayload
 from app.schemas.project import LocalProjectImportPayload
 from app.services.project import verify_project_access
+from app.services.roll_store import draw_key_conds as _draw_key_conds
 from app.services.project import (
     create_project,
     get_project_by_id,
@@ -501,24 +502,6 @@ async def get_project_gacha_history(
     } for roll in rolls]
     return {"items": items, "total": total, "page": page, "page_size": page_size,
             "pages": math.ceil(total / page_size) if total > 0 else 0}
-
-
-def _draw_key_conds(draw_key: Optional[str], R, at) -> list:
-    """1 回の引きの key（d<引き> か、引きの無い古い 1 連 1 行の束の r<最初の行>）の条件。R は GachaRoll・GachaDrawItem・lines の列。"""
-    if not draw_key:
-        return []
-    from sqlalchemy import false
-    try:
-        kind, n = draw_key[0], int(draw_key[1:])
-    except (ValueError, IndexError):
-        return [false()]
-    if kind == "d":
-        return [R.draw_id == n]
-    if kind == "r":
-        one = lambda col: select(col).where(GachaRoll.id == n).scalar_subquery()  # noqa: E731
-        return [R.draw_id.is_(None), R.gacha_set_id == one(GachaRoll.gacha_set_id), R.target_id == one(GachaRoll.target_id),
-                at == one(GachaRoll.rolled_at)]
-    return [false()]
 
 
 async def _get_gacha_history_draws(
