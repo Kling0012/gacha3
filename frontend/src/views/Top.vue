@@ -54,8 +54,24 @@ const rc = (n: string) => RARITY_PRESETS.find((r) => r.name === n)?.color
           </div>
           <p class="small muted">{{ billing ? 'アカウントなしで使い始められます。' : '今ある機能はすべて無料です。アカウントなしで使い始められます。' }}</p>
         </div>
-        <figure class="hero-pic">
-          <div class="shot"><HomeImg name="run-in" :w="S.runIn.w" :h="S.runIn.h" alt="ガチャ実行画面 参加者と連数を選んで抽選する" sizes="(min-width: 1024px) 560px, 92vw" eager /></div>
+        <figure class="flow" aria-hidden="true">
+          <div class="flow-step">
+            <span class="flow-ic"><Icon name="upload" size="xxl" :sw="1" /></span>
+            <span class="flow-t">ファイルを置く</span>
+          </div>
+          <span class="flow-ar"><Icon name="arrowDown" size="xl" :sw="1.5" /></span>
+          <div class="flow-step">
+            <span class="flow-ic"><Icon name="gift" size="xxl" :sw="1" /></span>
+            <span class="flow-t">抽選する</span>
+          </div>
+          <span class="flow-ar"><Icon name="arrowDown" size="xl" :sw="1.5" /></span>
+          <div class="flow-step flow-main">
+            <span class="flow-ic"><Icon name="user" size="xxl" :sw="1" /></span>
+            <span class="flow-tx">
+              <span class="flow-t">当たった人が受け取る</span>
+              <span class="flow-each"><Icon v-for="n in 3" :key="n" name="pageUser" size="xxl" :sw="1" /></span>
+            </span>
+          </div>
         </figure>
       </section>
 
@@ -148,8 +164,6 @@ const rc = (n: string) => RARITY_PRESETS.find((r) => r.name === n)?.color
 .home { --g1: clamp(4px, calc(4px + 4 * var(--fl-t)), 8px); --g2: clamp(10px, calc(10px + 6 * var(--fl-t)), 16px); --g3: clamp(16px, calc(16px + 8 * var(--fl-t)), 24px); --g4: clamp(16px, calc(16px + 24 * var(--fl-t)), 40px); --g5: clamp(32px, calc(32px + 32 * var(--fl-t)), 64px);
   display: grid; padding-bottom: var(--g5); }
 .hero-t { --od-gap: var(--g2); }
-.hero-pic { margin: 0; }
-.shot :deep(img) { object-fit: contain; }
 .price-t h2 { font-size: var(--text-2xl); line-height: 1.35; }
 .text-band .od-stack { --od-gap: var(--g1); }
 .try { flex-wrap: wrap; --od-gap: var(--g2); }

@@ -143,6 +143,8 @@ button, summary, select, label[for], [role="switch"] { cursor: pointer; touch-ac
 .i { --od-icon-size: 20px; }
 .i.sm { --od-icon-size: 16px; }
 .i.lg { --od-icon-size: 24px; }
+.i.xl { --od-icon-size: 32px; }
+.i.xxl { --od-icon-size: 48px; }
 .kicker { font-size: var(--text-sm); font-weight: 600; color: var(--color-primary-text); }
 .skip { position: fixed; left: var(--s2); top: var(--s2); z-index: 100; transform: translateY(-200%); }
 .skip:focus { transform: none; }
