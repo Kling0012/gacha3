@@ -400,10 +400,14 @@ async def get_usage_stats(
 ):
     """利用状況（#379）。既定は今日までの 30 日。"""
     from app.services import site_usage
+    # 日付の端（0001 年・9999 年）は時差の計算で溢れるので、ありえる範囲だけ受ける
+    lo, hi = date(2000, 1, 1), site_usage.today() + timedelta(days=1)
     end = end or site_usage.today()
+    if not lo <= end <= hi:
+        raise HTTPException(status_code=422, detail="期間を確かめてください")
     start = start or end - timedelta(days=29)
-    if start > end:
-        raise HTTPException(status_code=422, detail="期間の始めが終わりより後です")
+    if not lo <= start <= end:
+        raise HTTPException(status_code=422, detail="期間を確かめてください")
     return await site_usage.usage(db, start, end)
 
 

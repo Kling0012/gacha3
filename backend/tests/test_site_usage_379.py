@@ -94,8 +94,14 @@ async def test_draws_period_from_to(client, db_session, super_admin_token, test_
     assert r.json()["draws"] == {"draws": 1, "rolls": 4}
 
 
-async def test_from_after_to_is_422(client, super_admin_token):
-    r = await client.get(URL, params={"from": "2026-12-07", "to": "2026-12-01"}, headers=_h(super_admin_token))
+@pytest.mark.parametrize("q", [
+    {"from": "2026-12-07", "to": "2026-12-01"},  # 始めが終わりより後
+    {"from": "0001-01-01", "to": "0001-01-02"},  # 時差の計算で溢れる日付
+    {"from": "2026-12-01", "to": "9999-12-31"},
+    {"to": "0001-01-10"},  # 始めを省くと 29 日前を引く所で溢れる
+])
+async def test_bad_period_is_422(client, super_admin_token, q):
+    r = await client.get(URL, params=q, headers=_h(super_admin_token))
     assert r.status_code == 422
 
 
