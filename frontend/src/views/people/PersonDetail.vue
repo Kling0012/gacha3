@@ -14,6 +14,7 @@ import { allPages, prizeTally } from '../../domain/historyDraws.ts'
 import { nameKey, searchNames } from '../../domain/names.ts'
 import { dateText, errText, num } from '../../components/account/util.ts'
 import { copyText, toast } from '../../toast.ts'
+import { openPreview } from '../../composables/adsHint.ts'
 
 const props = defineProps<{ lid: number }>()
 const router = useRouter()
@@ -152,7 +153,7 @@ async function restore() {
 
         <section v-if="tab === 'prize'" class="card" aria-label="当たった景品" :aria-busy="prizes == null">
           <div class="card-h"><p class="small muted num grow">{{ prizes ? `${num(prizes.length)} 種類 · ${num(prizeTotal)} 件` : '' }}</p>
-            <a class="btn" :href="link ?? undefined" target="_blank" rel="noopener"><Icon name="eye" size="sm" />受け取りページを表示</a></div>
+            <a class="btn" :href="link ?? undefined" target="_blank" rel="noopener" @click="openPreview(p?.dl_url)"><Icon name="eye" size="sm" />受け取りページを表示</a></div>
           <ul v-if="prizes == null" class="pe-rows" aria-hidden="true"><li v-for="i in 3" :key="i"><span class="pe-sk pe-w60" /></li></ul>
           <p v-else-if="prizeErr" class="card-b err" role="alert"><Icon name="alert" size="sm" />{{ prizeErr }}</p>
           <div v-else-if="!prizes.length" class="pe-empty"><Icon name="gift" /><p class="small muted">まだ当たった景品はありません。</p></div>
@@ -174,7 +175,7 @@ async function restore() {
           <p class="small pe-url">{{ link }}</p>
           <div class="pe-act">
             <button class="btn primary" type="button" @click="copy(link, '受け取りリンク')"><Icon name="link" size="sm" />リンクをコピー</button>
-            <a class="btn" :href="link ?? undefined" target="_blank" rel="noopener"><Icon name="eye" size="sm" />参加者向けの表示を確認</a>
+            <a class="btn" :href="link ?? undefined" target="_blank" rel="noopener" @click="openPreview(p?.dl_url)"><Icon name="eye" size="sm" />参加者向けの表示を確認</a>
           </div>
           <p class="hint">リンクは 1 人に 1 つで、すべてのイベントの景品がまとめて並びます。期限はありません。イベントごとのリンクは「イベントごと」の行からコピーできます。</p>
         </div>

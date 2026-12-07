@@ -155,9 +155,16 @@ async def test_same_answers_in_old_and_new_form(client, db_session, test_user_to
     pid, tids = test_project.id, [test_target.id, test_target2.id]
     sids = await _scenario(client, h, pid, *tids)
     new = await _snapshot(client, h, pid, tids, sids)
+    # 確定枠で置き換えた有料の行（is_swap）は古い形に印が無いので、天井の累計から外れる（#124-5、古い記録は今までどおり）
+    swaps = dict(((s, t), int(n)) for s, t, n in (await db_session.execute(
+        select(GachaDrawItem.gacha_set_id, GachaDrawItem.target_id, func.sum(GachaDrawItem.count))
+        .where(GachaDrawItem.is_swap == True).group_by(GachaDrawItem.gacha_set_id, GachaDrawItem.target_id))).all())  # noqa: E712
     await to_legacy(db_session)
     assert await db_session.scalar(select(func.count(GachaDrawItem.id))) == 0
     old = await _snapshot(client, h, pid, tids, sids)
+    for tid in tids:
+        for sid in sids:
+            old[f"state{tid}-{sid}"]["rolls"] += swaps.get((sid, tid), 0)
     for k in new:
         assert new[k] == old[k], k
     assert new["dash"]["rolls_total"] > 0 and new["dash"]["pt_total"] > 0

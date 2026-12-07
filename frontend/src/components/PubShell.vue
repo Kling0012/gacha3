@@ -7,6 +7,7 @@
 import Icon from './Icon.vue'
 import AccountMenu from './AccountMenu.vue'
 import { sessionReady, user } from '../store/session.ts'
+import { features } from '../store/features.ts'
 import { isSite } from '../site/flag.ts'
 import { useRoute } from 'vue-router'
 
@@ -34,6 +35,7 @@ defineProps<{ narrow?: boolean; bare?: boolean; box?: boolean }>()
           <template v-if="!isSite">
             <li><RouterLink class="linkish" to="/projects">公開中のイベント</RouterLink></li>
             <li><RouterLink class="linkish" to="/terms">利用規約</RouterLink></li>
+            <li><RouterLink v-if="features.tokushoho" class="linkish" to="/legal/tokushoho">特定商取引法に基づく表記</RouterLink></li>
             <li><RouterLink class="linkish" to="/privacy">プライバシーポリシー</RouterLink></li>
           </template>
         </ul>

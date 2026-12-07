@@ -168,6 +168,17 @@ class Settings(BaseSettings):
     # 広告（受け取りページ）。配信コードが空の設置では出ない
     ADS_ENABLED: bool = False
 
+    # 特定商取引法に基づく表記（#378）。値は設置の環境変数で渡す（コードに書かない）。
+    # BILLING_ENABLED が true でも必須の値が欠けていれば /api/legal/tokushoho は 404（表記もリンクも出ない）
+    LEGAL_SELLER_NAME: str = ""
+    LEGAL_REPRESENTATIVE: str = ""
+    LEGAL_ADDRESS: str = ""
+    LEGAL_PHONE: str = ""
+    LEGAL_EMAIL: str = ""
+    LEGAL_HOURS: str = ""
+    # true なら住所・電話は「請求があれば遅滞なく開示する」の一文になり、値は空でよい
+    LEGAL_DISCLOSE_ON_REQUEST: bool = False
+
     @field_validator("SECRET_KEY")
     @classmethod
     def validate_secret_key(cls, v: str, info) -> str:

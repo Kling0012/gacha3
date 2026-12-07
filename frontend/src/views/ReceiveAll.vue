@@ -5,6 +5,8 @@ import { computed, ref, watch } from 'vue'
 import Icon from '../components/Icon.vue'
 import MergedPrizes from '../components/MergedPrizes.vue'
 import AdSlot from '../components/AdSlot.vue'
+import PlanHint from '../components/PlanHint.vue'
+import { useAdsHint } from '../composables/adsHint.ts'
 import RcvTop from '../components/RcvTop.vue'
 import { themeStyle, type PageTheme } from '../domain/theme.ts'
 import { api, ApiError, type MyLink } from '../api/index.ts'
@@ -20,6 +22,7 @@ watch(() => props.token, async (t) => {
   try { data.value = await api.personLinks(t) } catch (e) { error.value = e instanceof ApiError ? e.message : '読み込めませんでした'; errStatus.value = e instanceof ApiError ? e.status : null }
 }, { immediate: true })
 const adsOff = computed(() => data.value?.ads === false)
+const hint = useAdsHint(() => `/dl/all/${props.token}`, () => !!data.value && !adsOff.value)
 </script>
 
 <template>
@@ -32,6 +35,7 @@ const adsOff = computed(() => data.value?.ads === false)
     </template>
     <template v-else-if="data">
       <div class="rcv-side" :class="{ 'has-ad': !adsOff }">
+        <PlanHint kind="ads" :text="hint" />
         <header class="card rcv-head">
           <p class="small muted od-truncate">{{ data.streamer_name ? `${data.streamer_name} · すべてのイベント` : 'すべてのイベント' }}</p>
           <h1>{{ data.name }} さんの景品</h1>

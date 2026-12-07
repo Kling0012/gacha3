@@ -321,6 +321,15 @@ function addPity() {
   rules.value.push({ type: 'total_count', n: 100, quantity: 1, reward: top ? `t:${top.id}` : 'choice' })
   saveRules()
 }
+// 抽選したガチャの天井は読むだけ（サーバーが変更を断る）
+const pityTitle = (r: UIRule) => PITY_TYPES.find((t) => t.v === r.type)!.label.replace('n', num(r.n))
+function pityReward(r: UIRule): string {
+  if (r.type === 'all') return '未排出の当たりをすべて'
+  const id = Number(r.reward.slice(2))
+  const tag = tagMap.value.get(id)
+  const what = r.reward === 'choice' ? '任意の景品と交換' : r.reward.startsWith('p:') ? g.value?.prizes.find((p) => p.id === id)?.name ?? '—' : tag ? `${tag.name} 以上` : '—'
+  return `${what} ×${r.quantity}${r.include_haipos && g.value?.haipos_free_rolls ? ' · 配ポスの無料分を連数に含める' : ''}`
+}
 const pitySummary = computed(() => (rules.value.length ? `${rules.value.length} 件` : 'なし'))
 
 // ---- 在庫（ファイルごと）
@@ -416,14 +425,16 @@ async function del() {
         </div>
 
         <div class="card-b ge-adj">
-          <span class="ge-lbl">確率の調整</span>
+          <span class="ge-lbl">{{ g.can_edit ? '確率の調整' : '確率' }}</span>
+          <span v-if="!g.can_edit" class="gtag">抽選済み</span>
           <span class="ge-adjb">
             <button class="btn" type="button" @click="openTags"><Icon name="tag" size="sm" />等級を編集</button>
-            <button class="btn" type="button" :disabled="!rarityRows.length" :aria-expanded="bulkOpen" aria-controls="ge-bulk" @click="bulkOpen = !bulkOpen"><Icon name="check" size="sm" />排出率をまとめて変更</button>
+            <button v-if="g.can_edit" class="btn" type="button" :disabled="!rarityRows.length" :aria-expanded="bulkOpen" aria-controls="ge-bulk" @click="bulkOpen = !bulkOpen"><Icon name="check" size="sm" />排出率をまとめて変更</button>
+            <button v-else class="btn" type="button" @click="copy"><Icon name="copy" size="sm" />複製して調整</button>
           </span>
           <span class="small muted">等級ごとの合計は右の %</span>
         </div>
-        <div v-if="bulkOpen && rarityRows.length" id="ge-bulk" class="card-b ge-bulk">
+        <div v-if="g.can_edit && bulkOpen && rarityRows.length" id="ge-bulk" class="card-b ge-bulk">
           <ul class="ge-rr">
             <li v-for="r in rarityRows" :key="r.key">
               <Rarity box :name="r.key === LOSE ? null : r.name" :color="r.color" :lose="r.key === LOSE" />
@@ -431,7 +442,7 @@ async function del() {
               <span class="unit ge-pct"><input class="pt" inputmode="decimal" :value="round(r.pct)" :aria-label="`${r.name} の確率`" @change="setRarityRate(r.key, Number(val($event)))" /><span>%</span></span>
             </li>
           </ul>
-          <RateExamples v-if="g.can_edit" :rows="rarityRows" :busy="rateBusy" @apply="applyExample" />
+          <RateExamples :rows="rarityRows" :busy="rateBusy" @apply="applyExample" />
         </div>
 
         <div v-if="pendingCount" class="card-b ge-need">
@@ -457,12 +468,14 @@ async function del() {
                 </button>
                 <div v-if="selId === p.id" :id="`pe-${p.id}`" class="ge-edit">
                   <label class="field">名前<input :value="p.name" maxlength="80" autocomplete="off" @change="rename(p, val($event))" /></label>
-                  <label class="field">レアリティ<select :value="tagValue(p)" @change="setTag(p, val($event))">
+                  <label v-if="g.can_edit" class="field">レアリティ<select :value="tagValue(p)" @change="setTag(p, val($event))">
                     <option v-if="!p.is_lose && !p.tag_id" value="">なし</option>
                     <option v-for="t in sortedTags" :key="t.id" :value="String(t.id)">{{ t.name }}</option>
                     <option :value="LOSE">ハズレ</option>
                   </select></label>
-                  <label class="field">重み<input :value="p.weight" inputmode="numeric" @change="setWeight(p, val($event))" /></label>
+                  <div v-else class="field">レアリティ<span class="ge-ro"><Rarity box :name="tagMap.get(p.tag_id ?? 0)?.name ?? null" :color="tagMap.get(p.tag_id ?? 0)?.color" :lose="p.is_lose" /></span></div>
+                  <label v-if="g.can_edit" class="field">重み<input :value="p.weight" inputmode="numeric" @change="setWeight(p, val($event))" /></label>
+                  <div v-else class="field">重み<span class="ge-ro num">{{ num(p.weight) }}</span></div>
                   <label v-if="p.file_id" class="field">ファイルの在庫<input :value="fileStock(p.file_id) ?? ''" inputmode="numeric" placeholder="無制限" @change="setStock(p.file_id!, val($event))" /></label>
                   <div v-if="!p.is_lose" class="field ge-file">ファイル
                     <span class="ge-fl"><span class="grow small"><span v-if="p.is_pending" class="gtag bad">未設定</span><template v-else>{{ fileName(p.file_id) ?? 'なし' }}</template></span>
@@ -474,7 +487,7 @@ async function del() {
                   </div>
                   <div class="ge-editf">
                     <span class="small muted num">確率 {{ fmtRate(p.calculated_probability ?? 0) }}%</span>
-                    <button class="btn quiet danger" type="button" @click="removePrize(p); selId = null"><Icon name="trash" size="sm" />削除</button>
+                    <button v-if="g.can_edit" class="btn quiet danger" type="button" @click="removePrize(p); selId = null"><Icon name="trash" size="sm" />削除</button>
                   </div>
                 </div>
               </li>
@@ -489,9 +502,10 @@ async function del() {
         <section class="card" aria-labelledby="pity-h">
           <div class="card-h">
             <h2 id="pity-h">天井</h2>
-            <button class="btn" type="button" :disabled="rules.length >= 6" @click="addPity"><Icon name="plus" size="sm" />天井を追加</button>
+            <button v-if="g.can_edit" class="btn" type="button" :disabled="rules.length >= 6" @click="addPity"><Icon name="plus" size="sm" />天井を追加</button>
+            <span v-else class="gtag">抽選済み</span>
           </div>
-          <div class="card-b ge-rules">
+          <div v-if="g.can_edit" class="card-b ge-rules">
             <fieldset v-for="(r, i) in rules" :key="i" class="ge-rule">
               <legend class="sr-only">天井 {{ i + 1 }}</legend>
               <select v-model="r.type" :aria-label="`天井 ${i + 1} の種類`" @change="saveRules">
@@ -517,6 +531,10 @@ async function del() {
               <label v-if="r.type === 'per_draw' && g.haipos_free_rolls" class="check"><input v-model="r.include_haipos" type="checkbox" @change="saveRules" /><span class="grow">配ポスの無料分を連数に含める</span></label>
             </fieldset>
             <p v-if="!rules.length" class="small muted">天井はまだありません。</p>
+          </div>
+          <div v-else class="card-b ge-rules">
+            <div v-for="(r, i) in rules" :key="i" class="ge-rule"><span class="ge-lbl">{{ pityTitle(r) }}</span><span class="small muted">{{ pityReward(r) }}</span></div>
+            <p v-if="!rules.length" class="small muted">天井はありません。</p>
           </div>
         </section>
 
@@ -571,11 +589,12 @@ async function del() {
             <details class="fold">
               <summary>引き方・在庫<span class="val">{{ modeLabel(g.draw_mode) }}</span></summary>
               <div class="body">
-                <fieldset class="seg" aria-label="引き方">
+                <fieldset v-if="g.can_edit" class="seg" aria-label="引き方">
                   <label><input type="radio" name="draw-mode" value="repeatable" :checked="g.draw_mode === 'repeatable'" @change="patch({ draw_mode: 'repeatable' })" />重複あり</label>
                   <label><input type="radio" name="draw-mode" value="exhaustible_target" :checked="g.draw_mode === 'exhaustible_target'" @change="patch({ draw_mode: 'exhaustible_target' })" />引切・1 人</label>
                   <label><input type="radio" name="draw-mode" value="exhaustible_set" :checked="g.draw_mode === 'exhaustible_set'" @change="patch({ draw_mode: 'exhaustible_set' })" />引切・全体</label>
                 </fieldset>
+                <div v-else class="field">引き方<span class="ge-ro">{{ modeLabel(g.draw_mode) }}<span class="gtag">抽選済み</span></span></div>
                 <ul v-if="withFile.length" class="list">
                   <li v-for="p in withFile" :key="p.id" class="item">
                     <span class="grow"><span class="title">{{ p.name }}</span><span class="sub">{{ fileName(p.file_id) }}</span></span>

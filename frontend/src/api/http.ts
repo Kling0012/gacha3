@@ -5,6 +5,7 @@ import { chunkPlan, retryable, type Session } from '../domain/chunks.ts'
 import { retryAfterOf } from '../domain/rollRetry.ts'
 import { authFetch } from './authFetch.ts'
 import { tagsForServer } from '../domain/tags.ts'
+import { savedTallies } from '../domain/tally.ts'
 import {
   ApiError, type Api, type AuthUser, type DLPage, type DLTagColor, type FileItem, type GachaPrize, type GachaSet, type GachaSetPatch, type ImportSource,
   type MyLink, type PityGrant, type PrizeTag, type Project, type PublicProject, type RollBody, type RollResponse, type ServerPityRule, type Target, type Person, type PersonDetail, type PtEntry, type Dashboard,
@@ -198,6 +199,45 @@ async function textFileFor(pid: number, name: string): Promise<number> {
 // 景品ライブラリの口（pid が null なら配信者全体の /api/files）
 const fbase = (pid: number | null) => (pid == null ? '/api/files' : `/api/projects/${pid}/files`)
 
+/** POST /api/projects/import/local の本文（device_key を除く）。端末の形をサーバーの形へ */
+export function localImportBody(ws: Workspace) {
+  const tags = tagsForServer(ws)
+  const tagIds = new Set(tags.map((t) => t.local_id))
+  const tallies = savedTallies(ws) // 記録から消えた分の累計（#228）。無ければ欄ごと送らない
+  return {
+    format: 'gacha3-local', version: 1, project: { name: ws.name || '端末のガチャ' }, with_text_prizes: true,
+    tags: tags.map((t) => ({ local_id: t.local_id, name: t.name, color: t.color, probability: t.probability ?? null, sort_order: t.sort_order })),
+    listeners: ws.listeners.map((l) => ({ local_id: l.local_id, name: l.name })),
+    gachas: ws.gachas.map((g) => ({
+      local_id: g.local_id, name: g.name, draw_mode: g.draw_mode, probability_mode: g.probability_mode,
+      pity_enabled: g.pity_count != null, pity_count: g.pity_count,
+      pt_per_roll: g.pt.pt_per_roll, bundles: g.pt.bundles.length ? g.pt.bundles : null, completion_pt: g.pt.comp_pt, free_roll_count: g.pt.haipos_free_rolls,
+      pity_rules: g.pity_rules.map((r, i) => {
+        const tagsSorted = tags
+        const out: Json = { type: r.type, index: i, quantity: r.quantity }
+        if (r.reward.kind === 'tag_at_least') {
+          const base = tagsSorted.find((t) => t.local_id === (r.reward as { tag_local_id: string }).tag_local_id)
+          out.tag_local_ids = base ? tagsSorted.filter((t) => t.sort_order >= base.sort_order).map((t) => t.local_id) : []
+        } else if (r.reward.kind === 'prize') out.prize_local_ids = [r.reward.prize_local_id]
+        else out.reward = 'choice'
+        if (r.type === 'per_draw') { out.draw_count = r.n; out.minimum_count = r.quantity; if (r.include_haipos) out.include_haipos = true } else if (r.type === 'every_n') out.every_n = r.n
+        else if (r.type === 'total_count') out.total_count = r.n
+        else out.n = r.n
+        return out
+      }).filter((r) => r.reward !== 'choice' || r.type !== 'per_draw'),
+      activate: g.prizes.length > 0,
+      prizes: g.prizes.map((p) => ({ local_id: p.local_id, name: p.name, tag_local_id: p.tag_local_id && tagIds.has(p.tag_local_id) && !p.is_lose ? p.tag_local_id : null,
+        weight: p.weight > 0 ? Math.max(1, Math.round(p.weight * 100)) : 0, is_lose: p.is_lose, lose_message: p.lose_message, stock_quantity: p.stock_quantity })),
+    })), // 景品 0 個のガチャも下書きで取り込む（#123-6）
+    draws: ws.draws.filter((d) => ws.gachas.some((g) => g.local_id === d.gacha_local_id)).map((d) => ({
+      local_id: d.local_id, gacha_local_id: d.gacha_local_id, listener_local_id: d.listener_local_id, kind: d.kind, pt_spent: d.pt_spent, at: d.at,
+      paid_rolls: d.paid_rolls, haipos_rolls: d.haipos_rolls,
+      results: d.results.map((r) => ({ prize_local_id: r.prize_local_id, is_pity: r.is_pity })),
+    })),
+    ...(Object.keys(tallies).length ? { tallies } : {}),
+  }
+}
+
 export const http: Api = {
   // アカウント
   registration: () => get('/api/auth/registration'),
@@ -232,39 +272,7 @@ export const http: Api = {
   exportProject: (pid, opt = {}) => get(`/api/projects/${pid}/export${qs({ participants: opt.participants || undefined, records: opt.records || undefined })}`),
   importProject: (doc, opt = {}) => post('/api/projects/import', { document: doc, include_participants: !!opt.participants, include_records: !!opt.records }),
   async importLocal(ws: Workspace) {
-    const tags = tagsForServer(ws)
-    const tagIds = new Set(tags.map((t) => t.local_id))
-    const doc = {
-      format: 'gacha3-local', version: 1, project: { name: ws.name || '端末のガチャ' }, with_text_prizes: true,
-      tags: tags.map((t) => ({ local_id: t.local_id, name: t.name, color: t.color, probability: t.probability ?? null, sort_order: t.sort_order })),
-      listeners: ws.listeners.map((l) => ({ local_id: l.local_id, name: l.name })),
-      gachas: ws.gachas.map((g) => ({
-        local_id: g.local_id, name: g.name, draw_mode: g.draw_mode, probability_mode: g.probability_mode,
-        pity_enabled: g.pity_count != null, pity_count: g.pity_count,
-        pt_per_roll: g.pt.pt_per_roll, bundles: g.pt.bundles.length ? g.pt.bundles : null, completion_pt: g.pt.comp_pt, free_roll_count: g.pt.haipos_free_rolls,
-        pity_rules: g.pity_rules.map((r, i) => {
-          const tagsSorted = tags
-          const out: Json = { type: r.type, index: i, quantity: r.quantity }
-          if (r.reward.kind === 'tag_at_least') {
-            const base = tagsSorted.find((t) => t.local_id === (r.reward as { tag_local_id: string }).tag_local_id)
-            out.tag_local_ids = base ? tagsSorted.filter((t) => t.sort_order >= base.sort_order).map((t) => t.local_id) : []
-          } else if (r.reward.kind === 'prize') out.prize_local_ids = [r.reward.prize_local_id]
-          else out.reward = 'choice'
-          if (r.type === 'per_draw') { out.draw_count = r.n; out.minimum_count = r.quantity; if (r.include_haipos) out.include_haipos = true } else if (r.type === 'every_n') out.every_n = r.n
-          else if (r.type === 'total_count') out.total_count = r.n
-          else out.n = r.n
-          return out
-        }).filter((r) => r.reward !== 'choice' || r.type !== 'per_draw'),
-        activate: g.prizes.length > 0,
-        prizes: g.prizes.map((p) => ({ local_id: p.local_id, name: p.name, tag_local_id: p.tag_local_id && tagIds.has(p.tag_local_id) && !p.is_lose ? p.tag_local_id : null,
-          weight: p.weight > 0 ? Math.max(1, Math.round(p.weight * 100)) : 0, is_lose: p.is_lose, lose_message: p.lose_message, stock_quantity: p.stock_quantity })),
-      })), // 景品 0 個のガチャも下書きで取り込む（#123-6）
-      draws: ws.draws.filter((d) => ws.gachas.some((g) => g.local_id === d.gacha_local_id)).map((d) => ({
-        local_id: d.local_id, gacha_local_id: d.gacha_local_id, listener_local_id: d.listener_local_id, kind: d.kind, pt_spent: d.pt_spent, at: d.at,
-        results: d.results.map((r) => ({ prize_local_id: r.prize_local_id, is_pity: r.is_pity })),
-      })),
-    }
-    const r = await post<{ project_id: number; id_mappings: { gachas: Record<string, number>; listeners: Record<string, number> } }>('/api/projects/import/local', { ...doc, device_key: deviceKey() })
+    const r = await post<{ project_id: number; id_mappings: { gachas: Record<string, number>; listeners: Record<string, number> } }>('/api/projects/import/local', { ...localImportBody(ws), device_key: deviceKey() })
     return { project_id: r.project_id, gacha_set_ids: r.id_mappings.gachas, target_ids: r.id_mappings.listeners }
   },
 
@@ -426,6 +434,8 @@ export const http: Api = {
 
   // サイト管理
   adminStats: () => get('/api/auth/admin/stats'),
+  adminUsage: (q) => get(`/api/auth/admin/stats/usage${qs(q)}`),
+  planView: () => req('POST', '/api/metrics/plan-view'),
   adminUsers: () => get('/api/auth/admin/users'),
   adminCreateUser: (body) => post('/api/auth/admin/users', body),
   async adminSetRole(id, site_role) { await patch(`/api/auth/admin/users/${id}/role${qs({ site_role })}`, {}) },

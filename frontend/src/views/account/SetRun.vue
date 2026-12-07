@@ -18,6 +18,7 @@ import { itemsFromDetail, resultRows, rollCount } from '../../domain/rollItems.t
 import ListenerPicker from '../../components/ListenerPicker.vue'
 import { shareText } from '../../domain/draw.ts'
 import { copyText, toast } from '../../toast.ts'
+import { openPreview } from '../../composables/adsHint.ts'
 import { drawCards, shareCard, xIntent } from '../../domain/card.ts'
 import { cardOptions } from '../../store/cardPrefs.ts'
 import { features } from '../../store/features.ts'
@@ -464,7 +465,7 @@ const router = useRouter()
         <template v-else>
           <div class="run-acts">
             <button class="btn primary" type="button" @click="copyLink"><Icon name="link" size="sm" />受け取りリンクをコピー</button>
-            <a v-if="shareOf(shown)" class="btn" :href="shareOf(shown)!" target="_blank" rel="noopener"><Icon name="eye" size="sm" />受け取りページを表示</a>
+            <a v-if="shareOf(shown)" class="btn" :href="shareOf(shown)!" target="_blank" rel="noopener" @click="openPreview(shown.res.dl_url)"><Icon name="eye" size="sm" />受け取りページを表示</a>
           </div>
           <div class="run-acts">
             <button class="btn quiet" type="button" @click="copyShare"><Icon name="copy" size="sm" />X 用にコピー</button>

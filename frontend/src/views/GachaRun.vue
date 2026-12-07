@@ -16,6 +16,7 @@ import { addDraw, addListener, findGacha, ready, snapshot, ws } from '../store/w
 import { registrationOpen, user } from '../store/session.ts'
 import { copyText, toast } from '../toast.ts'
 import { drawCards, shareCard } from '../domain/card.ts'
+import { openPreview } from '../composables/adsHint.ts'
 import { cardOptions } from '../store/cardPrefs.ts'
 
 const props = defineProps<{ id: string }>()
@@ -65,6 +66,7 @@ const canDraw = computed(() => {
 interface Shown { outcome: RollOutcome; listenerName: string; listenerId: string; trial: boolean; at: string }
 const shown = ref<Shown | null>(null)
 const link = ref<string | null>(null)
+let dlUrl: string | null = null // link は短いリンクを優先するので、プレビューの印に使う長いリンクを別に持つ
 
 function draw() {
   error.value = ''
@@ -140,10 +142,11 @@ async function copyShare() {
   const t = shareText(shown.value.listenerName, g.value.name, rollsOf(shown.value.outcome), winNames.value, link.value)
   toast((await copyText(t)) ? '結果をコピーしました' : 'コピーできませんでした')
 }
+const openOwn = () => openPreview(dlUrl)
 async function copyLink() {
   if (!shown.value || !g.value) return
   try {
-    if (!link.value) { const r = await api.publishDraw(snapshot(), g.value.local_id, shown.value.listenerId); link.value = r.share_url || r.dl_url }
+    if (!link.value) { const r = await api.publishDraw(snapshot(), g.value.local_id, shown.value.listenerId); link.value = r.share_url || r.dl_url; dlUrl = r.dl_url }
     toast((await copyText(link.value!)) ? '受け取りリンクをコピーしました' : 'コピーできませんでした')
   } catch (e) {
     toast(e instanceof ApiError ? e.message : 'リンクを作れませんでした')
@@ -244,7 +247,7 @@ const time = (iso: string) => new Date(iso).toLocaleTimeString('ja-JP', { hour: 
         <template v-else>
           <div v-if="user" class="run-acts">
             <button class="btn primary" type="button" @click="copyLink"><Icon name="link" size="sm" />受け取りリンクをコピー</button>
-            <a v-if="link" class="btn" :href="link" target="_blank" rel="noopener"><Icon name="eye" size="sm" />受け取りページを表示</a>
+            <a v-if="link" class="btn" :href="link" target="_blank" rel="noopener" @click="openOwn"><Icon name="eye" size="sm" />受け取りページを表示</a>
           </div>
           <div class="run-acts">
             <button class="btn quiet" type="button" @click="copyShare"><Icon name="copy" size="sm" />X 用にコピー</button>

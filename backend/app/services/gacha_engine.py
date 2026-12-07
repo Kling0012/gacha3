@@ -123,6 +123,7 @@ async def get_gacha_set_by_id(
     if gs is not None:
         # 連数は数だけ数える（前は全部の行を読んでいた）。画面の roll_count・has_rolls はこれを使う
         gs._roll_count = (await roll_store.set_roll_counts(db, [gs.id])).get(gs.id, 0)
+        gs._tallied = gs.id in await roll_store.tallied_sets(db, [gs.id])
     return gs
 
 
@@ -145,8 +146,10 @@ async def get_project_gacha_sets(
     result = await db.execute(query)
     sets = list(result.scalars().all())
     counts = await roll_store.set_roll_counts(db, [s.id for s in sets])
+    tallied = await roll_store.tallied_sets(db, [s.id for s in sets])
     for s in sets:
         s._roll_count = counts.get(s.id, 0)
+        s._tallied = s.id in tallied
     return sets
 
 
@@ -709,7 +712,7 @@ async def get_target_won_prize_ids(
     db: AsyncSession,
     gacha_set_id: int,
     target_id: int
-) -> List[int]:
+) -> set[int]:
     """Get list of prize IDs that target has already won (for exhaustible mode)."""
     L = roll_store.lines()
     result = await db.execute(
@@ -720,13 +723,14 @@ async def get_target_won_prize_ids(
         )
         .distinct()  # 使う側は「入っているか」だけ（#167: 1 万行を全部持ってこない）
     )
-    return [row[0] for row in result.fetchall()]
+    # 取り込みの開始値で出ている景品も（#228）
+    return {row[0] for row in result.fetchall()} | set((await roll_store.tally(db, gacha_set_id, target_id)).prizes)
 
 
 async def get_set_drawn_prize_ids(
     db: AsyncSession,
     gacha_set_id: int
-) -> List[int]:
+) -> set[int]:
     """Get list of prize IDs already drawn in this set (for exhaustible mode)."""
     L = roll_store.lines()
     result = await db.execute(
@@ -734,7 +738,8 @@ async def get_set_drawn_prize_ids(
         .where(L.c.gacha_set_id == gacha_set_id)
         .distinct()
     )
-    return [row[0] for row in result.fetchall()]
+    # 取り込みの開始値で出ている景品も（全員の分、#228）
+    return {row[0] for row in result.fetchall()} | set((await roll_store.tally(db, gacha_set_id, None, everyone=True)).prizes)
 
 
 async def _acquire_gacha_set_lock(db: AsyncSession, gacha_set_id: int) -> None:
@@ -747,21 +752,29 @@ async def _acquire_gacha_set_lock(db: AsyncSession, gacha_set_id: int) -> None:
 
 async def _get_target_owned_pity_identifiers(
     db: AsyncSession,
-    target_id: int,
+    gacha_set_id: int,
+    target_id: Optional[int],
 ) -> tuple[set[int], set[int]]:
     L = roll_store.lines()
     result = await db.execute(
         select(GachaPrize.id, GachaPrize.file_id)
         .join(L, L.c.gacha_prize_id == GachaPrize.id)
         .where(
+            L.c.gacha_set_id == gacha_set_id,  # そのガチャで持っている物だけ（#124-1）
             L.c.target_id == target_id,
             GachaPrize.is_lose == False,
         )
         .distinct()
     )
+    rows = list(result.fetchall())
+    # 取り込みの開始値で出ている景品も持っている物（#228）
+    start = set((await roll_store.tally(db, gacha_set_id, target_id)).prizes)
+    if start:
+        rows += (await db.execute(select(GachaPrize.id, GachaPrize.file_id).where(
+            GachaPrize.id.in_(start), GachaPrize.gacha_set_id == gacha_set_id, GachaPrize.is_lose == False))).all()  # noqa: E712
     prize_ids = set()
     file_ids = set()
-    for prize_id, file_id in result.fetchall():
+    for prize_id, file_id in rows:
         prize_ids.add(prize_id)
         if file_id is not None:
             file_ids.add(file_id)
@@ -876,7 +889,7 @@ async def defer_pity_prizes(
     prizes: List[GachaPrize],
 ) -> List[DeferredPityGrant]:
     await _acquire_gacha_set_lock(db, gacha_set_id)
-    owned_prize_ids, owned_file_ids = await _get_target_owned_pity_identifiers(db, target_id)
+    owned_prize_ids, owned_file_ids = await _get_target_owned_pity_identifiers(db, gacha_set_id, target_id)
     result = await db.execute(
         select(DeferredPityGrant.gacha_prize_id).where(
             DeferredPityGrant.gacha_set_id == gacha_set_id,
@@ -950,7 +963,7 @@ async def process_deferred_pity_grants(
         if missing_file_ids:
             raise ValueError(f"Deferred pity files not found: {sorted(missing_file_ids)}")
 
-    owned_prize_ids, owned_file_ids = await _get_target_owned_pity_identifiers(db, target_id)
+    owned_prize_ids, owned_file_ids = await _get_target_owned_pity_identifiers(db, gacha_set_id, target_id)
     current_count = await roll_store.count_rolls(
         db, lambda L: L.c.gacha_set_id == gacha_set_id, lambda L: L.c.target_id == target_id)
     next_roll_number = int(current_count) + 1
@@ -1368,7 +1381,7 @@ async def roll_gacha(
             DistributionBonusUse.gacha_set_id == gacha_set_id,
             DistributionBonusUse.target_id == target.id,
         ))
-        if used:
+        if used or (await roll_store.tally(db, gacha_set_id, target.id)).haipos_used:  # 取り込みの開始値で使った人も（#228）
             raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="この人は配ポス特典をもう使っています")
         db.add(DistributionBonusUse(gacha_set_id=gacha_set_id, target_id=target.id))
         try:
@@ -1459,37 +1472,17 @@ async def roll_gacha(
 
         return all((remaining_stock_by_file_id.get(file_id) or 0) <= 0 for file_id in winning_prize_file_ids)
 
-    # Get current roll count for target in this set.
-    # Completed collection draws are not part of cumulative pity.
     # 古い形（gacha_rolls）と新しい形（gacha_draws の seq＋items）を同じに数える（roll_store.lines）
     _mine = (lambda L: L.c.gacha_set_id == gacha_set_id, lambda L: L.c.target_id == target_id)
-    current_count = await roll_store.count_rolls(db, *_mine, cum_only=True)
+    # Get current roll count for target in this set.
+    # Completed collection draws are not part of cumulative pity.
+    current_count = await roll_store.count_rolls(db, *_mine, cum_only=True)  # 番号の基準（今までどおり）
+    # 天井の累計は有料の 1 回の数（#124）
+    paid_before = await roll_store.count_paid(db, gacha_set_id, target_id)
 
-    # Get file_ids the target already owns in this gacha set for is_new check
+    # このガチャで持っている景品・ファイル（記録＋取り込みの開始値、#228）。is_new と残り全部確定（本番・試し）で使う
+    already_owned_prize_ids, already_owned_file_ids = await _get_target_owned_pity_identifiers(db, gacha_set_id, target_id)
     L = roll_store.lines()
-    existing_file_ids_result = await db.execute(
-        select(GachaPrize.file_id)
-        .join(L, L.c.gacha_prize_id == GachaPrize.id)
-        .where(
-            L.c.gacha_set_id == gacha_set_id,
-            L.c.target_id == target_id,
-            GachaPrize.file_id.isnot(None),
-            GachaPrize.is_lose == False
-        )
-        .distinct()
-    )
-    already_owned_file_ids = set(row[0] for row in existing_file_ids_result.fetchall())
-
-    # Get prize_ids the target already owns in this gacha set (for file-less prizes)
-    existing_prize_ids_result = await db.execute(
-        select(L.c.gacha_prize_id)
-        .where(
-            L.c.gacha_set_id == gacha_set_id,
-            L.c.target_id == target_id,
-        )
-        .distinct()
-    )
-    already_owned_prize_ids = set(row[0] for row in existing_prize_ids_result.fetchall())
 
     current_points = await db.scalar(
         select(func.coalesce(func.sum(GachaPrize.point_value * L.c.n), 0))
@@ -1639,10 +1632,15 @@ async def roll_gacha(
     ]
 
     # Check pity (天井)
+    # 残り全部確定は累計が初めて n を越えた 1 回だけ（#124-1、端末の draw.ts と同じ）。ここは引ける有料の数で見る。
+    # 引切は引ける景品の数まで（重み 0 はふだんの抽選に出ない）。届かないのに 400 を飛ばすと、pt を取って少なく渡す
     pity_triggered = False
     if gacha_set.pity_enabled and gacha_set.pity_count:
-        rolls_after = current_count + total_count
-        if rolls_after >= gacha_set.pity_count:
+        paid_planned = 0 if is_free_draw else count
+        if gacha_set.is_exhaustible:
+            weighted = getattr(gacha_set.probability_mode, "value", gacha_set.probability_mode) == "weight"
+            paid_planned = min(paid_planned, sum(1 for p in available_prizes if not weighted or (p.weight or 0) > 0))
+        if paid_before < gacha_set.pity_count <= paid_before + paid_planned:
             pity_triggered = True
 
     point_ceiling_triggered = False
@@ -1688,6 +1686,7 @@ async def roll_gacha(
     new_file_ids_this_session = set()  # Track files won in this roll session
     new_prize_ids_this_session = set()  # Track file-less prizes won in this roll session
     draw_id = None
+    paid_drawn = 0  # 今回引いた有料の 1 回の数（配ポス・無料分を除く）
 
     # 1 回の引きは最後に 1 行（gacha_draws の seq＋景品ごとの個数）で書く（2026-11-22）。天井の入れ替え・おまけは書く前に roll_objs を直す
     roll_objs: List[Optional[dict]] = []
@@ -1741,6 +1740,7 @@ async def roll_gacha(
             is_lose, file_id, name, point_value, lose_message, tag = info[sid_]
             if not current_roll_is_free:
                 request_points += point_value
+                paid_drawn += 1
 
             # Record roll (skip if test mode)
             if not is_test:
@@ -1807,16 +1807,15 @@ async def roll_gacha(
         # 今回の分はまだ書いていないので、DB の数はそのまま「前の分」
         cum_pt_before = 0
         if any(r.get("type") == "total_pt" for r in gacha_set.pity_rules):
-            cum_pt_before = await roll_store.sum_pt(db, *_mine)
-        # 累計の連数は天井のおまけ・コンプを数えない
-        drawn_before = await roll_store.count_rolls(db, *_mine, cum_only=True, no_pity=True)
+            cum_pt_before = await roll_store.sum_pt(db, *_mine) + (await roll_store.tally(db, gacha_set_id, target_id)).pt_spent
+        # 累計の連数は有料の 1 回（天井のおまけ・コンプ・配ポスを数えず、確定枠で置き換えた有料の行は数える。#124）
         bonus_number = current_count + actual_rolls
         for rule, roll_item in apply_pity_rules(
             gacha_set=gacha_set,
             results=results,
             paid_count=count,
-            cum_before=drawn_before,
-            cum_after=drawn_before + actual_rolls,
+            cum_before=paid_before,
+            cum_after=paid_before + paid_drawn,
             pt_before=cum_pt_before,
             pt_after=cum_pt_before + (pt_spent or 0),
             won_prize_ids=set(won_prize_ids) if gacha_set.is_exhaustible else set(),
@@ -1836,6 +1835,7 @@ async def roll_gacha(
                 if roll_objs and roll_objs[idx] is not None:
                     roll_objs[idx]["gacha_prize_id"] = prize.id
                     roll_objs[idx]["is_pity"] = True
+                    roll_objs[idx]["is_swap"] = not roll_objs[idx]["is_free_draw"]  # 有料の 1 回のまま（#124-5）
                 roll_number = old["roll_number"]
             else:
                 bonus_number += 1
@@ -1869,6 +1869,9 @@ async def roll_gacha(
                 won_prize_ids.add(prize.id)
             _consume_stock(prize)
 
+    if gacha_set.pity_enabled and gacha_set.pity_count:
+        # 引けた有料の数で決め直す（在庫が尽きて頼んだより少なかったとき）
+        pity_triggered = paid_before < gacha_set.pity_count <= paid_before + paid_drawn
     if gacha_set.point_ceiling_enabled and gacha_set.point_ceiling_count:
         if current_points + request_points >= gacha_set.point_ceiling_count:
             point_ceiling_triggered = True
@@ -1885,19 +1888,7 @@ async def roll_gacha(
     # Handle pity (天井): give all remaining un-won non-lose prizes
     pity_triggered = pity_triggered or point_ceiling_triggered
     if pity_triggered and not is_test:
-        # Get all file IDs already won by this target
-        L = roll_store.lines()
-        target_won_file_result = await db.execute(
-            select(GachaPrize.file_id)
-            .join(L, L.c.gacha_prize_id == GachaPrize.id)
-            .where(
-                L.c.target_id == target_id,
-                GachaPrize.file_id.isnot(None),
-                GachaPrize.is_lose == False
-            )
-            .distinct()
-        )
-        target_won_files = set(row[0] for row in target_won_file_result.fetchall())
+        target_won_files = set(already_owned_file_ids)  # 今回の分はまだ書いていない
         # Also include files won in this session
         target_won_files.update(new_file_ids_this_session)
 
@@ -2256,7 +2247,7 @@ async def use_distribution_bonus(
             DistributionBonusUse.target_id == target_id,
         )
     )
-    if bonus_use:
+    if bonus_use or (await roll_store.tally(db, gacha_set_id, target_id)).haipos_used:  # 取り込みの開始値で使った人も（#228）
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail="配布ボスボーナスは既に使用済みです",

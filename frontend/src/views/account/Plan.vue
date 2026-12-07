@@ -7,9 +7,10 @@ import { useRoute, useRouter } from 'vue-router'
 import Icon from '../../components/Icon.vue'
 import SettingsTabs from '../../components/SettingsTabs.vue'
 import { useTickets } from '../../components/account/tickets.ts'
-import { ApiError } from '../../api/index.ts'
+import { ApiError, api } from '../../api/index.ts'
 import { paid, type BillingSub, type MyPlan } from '../../api/paid.ts'
 import { PLANS, bytesLabel, grantedFromQuery } from '../../domain/plan.ts'
+import { planViewToday } from '../../domain/siteUsage.ts'
 import { features } from '../../store/features.ts'
 import { toast } from '../../toast.ts'
 
@@ -52,6 +53,8 @@ async function load() {
   } catch (e) { loadErr.value = e instanceof ApiError ? e.message : '読み込めませんでした' }
 }
 onMounted(async () => {
+  // サイト管理の利用状況に出す表示の数（#379）。数えられなくてもこの画面は止めない
+  try { if (planViewToday()) api.planView().catch(() => {}) } catch { /* localStorage が使えない・満杯 */ }
   if (route.query.checkout === 'done') toast('お申し込みを受け付けました。反映まで少しかかる場合があります')
   await load()
   // 外部ログインの作成でその場で付いたチケット: 「今すぐ使用」を 1 回だけ出す（再読み込みでは出さない）
@@ -115,7 +118,7 @@ onMounted(async () => {
         </section>
 
         <section class="card" aria-labelledby="h-plans">
-          <div class="card-h"><h2 id="h-plans">プラン一覧</h2></div>
+          <div class="card-h"><h2 id="h-plans">プラン一覧</h2><RouterLink v-if="features.tokushoho" class="linkish small" to="/legal/tokushoho">特定商取引法に基づく表記</RouterLink></div>
           <div class="card-b ac-plans">
             <article v-for="p in PLANS" :key="p.tier" class="card plan" :class="{ now: plan?.tier === p.tier }" :aria-current="plan?.tier === p.tier ? 'true' : undefined">
               <h3>{{ p.name }}</h3>

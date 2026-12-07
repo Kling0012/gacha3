@@ -5,10 +5,13 @@
 // Bot の無いサイトでは準備中とだけ出す。チャンネルの作成・削除はここでは持たない（作成は参加者を追加する場面）。
 import { computed, onMounted, ref, watch } from 'vue'
 import Icon from '../../components/Icon.vue'
+import PlanHint from '../../components/PlanHint.vue'
+import { discordHint } from '../../domain/planHint.ts'
+import { features } from '../../store/features.ts'
 import SettingsTabs from '../../components/SettingsTabs.vue'
 import LoadError from '../../components/account/LoadError.vue'
 import DiscordPick from '../../components/account/DiscordPick.vue'
-import { api, type DiscordChannels, type DiscordForTarget, type DiscordMember, type DiscordProjectGuild, type DiscordState } from '../../api/index.ts'
+import { api, ApiError, type DiscordChannels, type DiscordForTarget, type DiscordMember, type DiscordProjectGuild, type DiscordState } from '../../api/index.ts'
 import { toast } from '../../toast.ts'
 import { paid } from '../../api/paid.ts'
 import { errText, timeText } from '../../components/account/util.ts'
@@ -55,10 +58,15 @@ const guilds = computed(() => st.value?.guilds ?? [])
 const slots = computed(() => st.value?.slots ?? null)
 const activeGuilds = computed(() => guilds.value.filter((g) => g.active !== false))
 const onCount = computed(() => guilds.value.filter((g) => g.enabled !== false).length)
+// 枠が足りず断られた（402）サーバーの行に、プランの案内を添える
+const full = ref<{ id: string; text: string | null } | null>(null)
 async function setEnabled(id: string, el: HTMLInputElement) {
   const on = el.checked
-  try { st.value = await paid.setGuildEnabled(id, on); await loadProjects(); toast(on ? '有効化しました' : '無効化しました') }
-  catch (e) { el.checked = !on; toast(errText(e, '変更できませんでした')) }
+  try { st.value = await paid.setGuildEnabled(id, on); full.value = null; await loadProjects(); toast(on ? '有効化しました' : '無効化しました') }
+  catch (e) {
+    el.checked = !on; toast(errText(e, '変更できませんでした'))
+    if (e instanceof ApiError && e.status === 402) full.value = { id, text: discordHint(features.value.billing, await paid.plan().catch(() => null)) }
+  }
 }
 
 // ---- サーバーごとのカテゴリ（開いた 1 つだけ読む）
@@ -157,6 +165,7 @@ async function setLink(e: Event) {
                   <button class="btn quiet" type="button" :aria-expanded="openG === g.id" :aria-controls="`g-${g.id}`" @click="toggleG(g.id)">カテゴリ</button>
                   <button class="btn icon quiet" type="button" :aria-label="`${g.name || g.id} を外す`" @click="unlink(g.id, g.name)"><Icon name="x" /></button>
                 </div>
+                <PlanHint v-if="full?.id === g.id" class="ac-hint" kind="discord" :text="full.text" />
                 <div v-if="openG === g.id" :id="`g-${g.id}`" class="ac-sub-panel stack">
                   <p v-if="chErr" class="err" role="alert"><Icon name="alert" size="sm" />{{ chErr }}</p>
                   <p v-else-if="!chData" class="small muted" aria-live="polite">読み込み中…</p>

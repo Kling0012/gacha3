@@ -116,6 +116,7 @@
 .ge-rs { font-size: var(--text-sm); color: var(--color-muted-foreground); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ge-edit { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: var(--space-3); padding: var(--space-3) var(--space-4) var(--space-4); background: var(--color-primary-soft); }
 .ge-edit > .ge-file, .ge-edit > .ge-pick, .ge-edit > .ge-editf { grid-column: 1 / -1; }
+.ge-ro { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); min-height: var(--tap); min-width: 0; overflow-wrap: anywhere; font-weight: 400; }
 .ge-fl { display: flex; align-items: center; gap: var(--space-2); }
 .ge-fl .grow { flex: 1 1 0; min-width: 0; overflow-wrap: anywhere; }
 .ge-editf { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2); }
@@ -124,6 +125,7 @@
 .ge-rule { display: grid; gap: var(--space-2); min-width: 0; margin: 0; padding: var(--space-4) 0; border: 0; border-top: 1px solid var(--color-border); }
 .ge-rule:first-child { border-top: 0; padding-top: 0; }
 .ge-rule:last-of-type { padding-bottom: 0; }
+.ge-rule > span { min-width: 0; overflow-wrap: anywhere; }
 .ge-rule .check { display: flex; align-items: center; gap: var(--space-3); min-height: var(--tap); }
 .ge-sent { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
 .ge-sent .grow { flex: 1 1 140px; min-width: 0; }

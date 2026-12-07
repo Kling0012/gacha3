@@ -11,7 +11,7 @@ from app.database import get_db
 from app.models.billing import BillingEvent
 from app.models.user import User
 from app.routers.auth import get_current_user
-from app.services import billing
+from app.services import billing, site_usage
 
 router = APIRouter()
 
@@ -48,7 +48,9 @@ async def checkout(data: TierIn, user: User = Depends(get_current_user), db: Asy
     try:
         if row is not None and row.status in billing.LIVE and row.subscription_id:
             return {"changed": True, "subscription": _out(await billing.change_plan(db, user, data.tier))}
-        return {"url": await billing.checkout_url(db, user, data.tier)}
+        url = await billing.checkout_url(db, user, data.tier)
+        await site_usage.add_view(db, site_usage.CHECKOUT)  # 申し込みの開始の数（#379）。Stripe は開始のイベントを送らない
+        return {"url": url}
     except billing.StripeError as e:
         raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=f"お申し込みを開始できませんでした: {e}")
 

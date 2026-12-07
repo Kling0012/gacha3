@@ -19,6 +19,13 @@ export type DiscordSecretKey = 'discord_bot_token' | 'discord_client_id' | 'disc
 export interface DiscordGateway { state: 'online' | 'connecting' | 'no_token' | 'bad_token' | 'bad_config' | 'bad_intents' | 'sharding_required'; user: string | null; guilds: number; at: number }
 export type DiscordSecrets = Record<DiscordSecretKey, { configured: boolean; saved: boolean }> & { gateway?: DiscordGateway | null }
 export interface AdminStats { users: { total: number; active: number; super_admins: number }; projects: { total: number } }
+/** 利用状況（#379）。期間は日本時間の日付。ratio は容量の上限に対する使用の割合ごとの人数（上限なしの人は unlimited） */
+export interface AdminUsage {
+  from: string; to: string
+  draws: { draws: number; rolls: number }
+  storage: { used_bytes: number; users: number; unlimited: number; over_free: number; free_quota_bytes: number; ratio: { under_50: number; under_80: number; upto_100: number; over_100: number } }
+  plan: { views: number; checkout_started: number; checkout_completed: number }
+}
 export interface Invitation { id: number; token: string; site_role: string; invite_email: string | null; created_by_email: string; expires_at: Iso; used_at: Iso | null; used_by_email: string | null; created_at: Iso; is_used: boolean; is_expired: boolean }
 export interface PublicProject { id: number; name: string; description: string | null; target_count: number; gacha_set_count: number; created_at: Iso; is_public?: boolean }
 // 公開イベントのページ（D8、ログイン不要）
@@ -346,8 +353,11 @@ export interface Api {
   /** POST /api/auth/invitations */ createInvitation(body: { invite_email?: string | null; expires_in_days: number }): Promise<{ invite_url: string }>
   /** DELETE /api/auth/invitations/{id} */ deleteInvitation(id: number): Promise<void>
 
+  /** POST /api/metrics/plan-view（/plan の表示を数える、204） */ planView(): Promise<void>
+
   // サイト管理（super_admin）
   /** GET /api/auth/admin/stats */ adminStats(): Promise<AdminStats>
+  /** GET /api/auth/admin/stats/usage */ adminUsage(q: { from: string; to: string }): Promise<AdminUsage>
   /** GET /api/auth/admin/users */ adminUsers(): Promise<AdminUser[]>
   /** POST /api/auth/admin/users */ adminCreateUser(body: { email: string; password: string; username?: string }): Promise<AdminUser>
   /** PATCH .../users/{id}/role?site_role= */ adminSetRole(id: number, site_role: 'normal' | 'super_admin'): Promise<void>

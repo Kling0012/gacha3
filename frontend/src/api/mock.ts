@@ -662,7 +662,7 @@ export const api: Api = {
     const s = setOf(pid, sid)
     const { ws, g } = toLocal(s)
     const st = tid != null ? listenerState(ws, g.local_id, ll(tid)) : null
-    return { target_id: tid, rolls: st?.rolls ?? 0, pt_spent: st?.pt ?? 0, owned_prize_ids: st ? [...st.owned].map((x) => Number(x.slice(1))) : [],
+    return { target_id: tid, rolls: st?.paid ?? 0, pt_spent: st?.pt ?? 0, owned_prize_ids: st ? [...st.owned].map((x) => Number(x.slice(1))) : [],
       remaining: tid != null || s.draw_mode === 'exhaustible_set' ? exhaustibleLeft(ws, g, tid != null ? ll(tid) : null) : null }
   },
   async testRoll(pid, sid, body) { await wait(160); return doRoll(pid, sid, body, false) },
@@ -991,6 +991,8 @@ export const api: Api = {
   async createInvitation() { await wait(); me(); return { invite_url: `${location.origin}${location.pathname}#/invite?token=demo` } },
   async deleteInvitation() { await wait() },
   async adminStats() { throw new ApiError(403, 'この操作にはサイト管理者権限が必要です') },
+  async adminUsage() { throw new ApiError(403, 'この操作にはサイト管理者権限が必要です') },
+  async planView() {},
   async adminUsers() { throw new ApiError(403, 'この操作にはサイト管理者権限が必要です') },
   async adminCreateUser() { throw new ApiError(403, 'この操作にはサイト管理者権限が必要です') },
   async adminSetRole() { throw new ApiError(403, '') },

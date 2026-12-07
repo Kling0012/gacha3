@@ -204,6 +204,27 @@ class LocalProjectImportDraw(BaseModel):
     pt_spent: int = Field(0, ge=0)
     at: Optional[datetime] = None
     results: List[LocalProjectImportDrawResult] = Field(default_factory=list)
+    # results の並び: 先頭 paid_rolls 個が有料、次の haipos_rolls 個が配ポスの無料分、残りは天井のおまけ（#228）。無い古い形は今まで通り
+    paid_rolls: Optional[int] = Field(None, ge=0)
+    haipos_rolls: Optional[int] = Field(None, ge=0)
+
+    class Config:
+        extra = "ignore"
+
+
+class LocalProjectImportTally(BaseModel):
+    """記録から消えた分の累計（#228）。端末の他の欄（rolls など）は受け流す。"""
+    paid: int = Field(0, ge=0)
+    pt: int = Field(0, ge=0)  # 端末の pt（コンプの pt を含まない）
+    comp_pt: int = Field(0, ge=0)  # コンプの pt。サーバーの pt はこれを足した値
+    haipos: int = Field(0, ge=0)
+    prizes: Dict[str, int] = Field(default_factory=dict)
+
+    @model_validator(mode="after")
+    def validate_prize_counts(self) -> "LocalProjectImportTally":
+        if any(n < 0 for n in self.prizes.values()):
+            raise ValueError("prize counts must be >= 0")
+        return self
 
     class Config:
         extra = "ignore"
@@ -217,6 +238,8 @@ class LocalProjectImportPayload(BaseModel):
     listeners: List[LocalProjectImportListener]
     gachas: List[LocalProjectImportGacha]
     draws: List[LocalProjectImportDraw] = Field(default_factory=list, max_length=1000)
+    # 記録から消えた分の累計（#228）: {ガチャ local: {リスナー local: 累計}}。無ければ記録だけから数える
+    tallies: Optional[Dict[str, Dict[str, LocalProjectImportTally]]] = None
     with_text_prizes: bool = False  # true なら当たりの景品ごとに名前のテキスト景品を作る（受け取りページに出す）
     # この端末の目印（#123-4）。端末で出した受け取りリンク（POST /api/local-links）があれば、取り込んだリスナーへ引き継ぐ
     device_key: Optional[str] = Field(None, min_length=8, max_length=64, pattern=r"^[A-Za-z0-9_-]+$")

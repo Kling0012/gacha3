@@ -20,6 +20,8 @@ async function call<T>(method: string, path: string, body?: unknown): Promise<T>
 export type Features = {
   billing: boolean; checkout: boolean; passkey: boolean
   oauth: { google: boolean; discord: boolean; x: boolean }; x_login_paused: boolean; invite_code_max_uses: number
+  /** 特定商取引法に基づく表記が出せる設置（#378）。値が揃っていない設置では false でリンクを出さない */
+  tokushoho?: boolean
 }
 export type MyPlan = {
   billing: boolean; tier: 0 | 300 | 500; ends_at: string | null; quota_bytes: number | null; discord_slots: number | null

@@ -1,0 +1,50 @@
+{
+  "_": "同じ設定・同じ乱数列なら、端末（frontend/tests/pityParity.test.ts）とサーバー（backend/tests/test_pity_parity_124.py）で天井の発動回が同じになる（#124）。乱数は rng を順に繰り返して使う。景品は並び順のまま（サーバーでは全部にテキストのファイルを付ける）。fired は今回の引きで出た天井の決まりの番号（rules の位置、出た数だけ）、all は残り全部確定が出たか",
+  "cases": [
+    {
+      "name": "残り全部確定は累計が初めて n を越えた 1 回だけ（#124-1）",
+      "rng": [0],
+      "pity_count": 5, "haipos": null,
+      "prizes": [{ "id": "A", "weight": 1000 }, { "id": "B", "weight": 1 }, { "id": "C", "weight": 1 }, { "id": "D", "weight": 1 }],
+      "rules": [],
+      "steps": [{ "count": 3 }, { "count": 3 }, { "count": 3 }],
+      "expect": [{ "fired": [], "all": false }, { "fired": [], "all": true }, { "fired": [], "all": false }]
+    },
+    {
+      "name": "確定枠で置き換えた有料の行も累計に数える（#124-5）",
+      "rng": [0],
+      "pity_count": null, "haipos": null,
+      "prizes": [{ "id": "A", "weight": 1000 }, { "id": "B", "weight": 1 }, { "id": "C", "weight": 1 }],
+      "rules": [{ "type": "per_draw", "n": 10, "quantity": 1, "prize": "B" }, { "type": "total_count", "n": 20, "quantity": 1, "prize": "C" }],
+      "steps": [{ "count": 10 }, { "count": 10 }],
+      "expect": [{ "fired": [0], "all": false }, { "fired": [0, 1], "all": false }]
+    },
+    {
+      "name": "配ポスの無料分は回数天井の累計に入れない",
+      "rng": [0],
+      "pity_count": null, "haipos": 2,
+      "prizes": [{ "id": "A", "weight": 1000 }, { "id": "B", "weight": 1 }, { "id": "C", "weight": 1 }],
+      "rules": [{ "type": "total_count", "n": 3, "quantity": 1, "prize": "C" }],
+      "steps": [{ "count": 1, "haipos": true }, { "count": 2 }],
+      "expect": [{ "fired": [], "all": false }, { "fired": [0], "all": false }]
+    },
+    {
+      "name": "配ポスの無料分は残り全部確定の累計にも入れない",
+      "rng": [0],
+      "pity_count": 3, "haipos": 2,
+      "prizes": [{ "id": "A", "weight": 1000 }, { "id": "B", "weight": 1 }, { "id": "C", "weight": 1 }, { "id": "D", "weight": 1 }],
+      "rules": [],
+      "steps": [{ "count": 1, "haipos": true }, { "count": 2 }],
+      "expect": [{ "fired": [], "all": false }, { "fired": [], "all": true }]
+    },
+    {
+      "name": "n 連ごとも有料の連数で数える",
+      "rng": [0],
+      "pity_count": null, "haipos": 2,
+      "prizes": [{ "id": "A", "weight": 1000 }, { "id": "B", "weight": 1 }, { "id": "C", "weight": 1 }],
+      "rules": [{ "type": "every_n", "n": 4, "quantity": 1, "prize": "C" }],
+      "steps": [{ "count": 3, "haipos": true }, { "count": 1 }, { "count": 4 }],
+      "expect": [{ "fired": [], "all": false }, { "fired": [0], "all": false }, { "fired": [0], "all": false }]
+    }
+  ]
+}

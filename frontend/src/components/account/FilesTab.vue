@@ -3,6 +3,8 @@
 // カードの「編集」で、名前・在庫・原価・種類をその場で変える（前の表と一覧の操作をそのまま持つ）。
 import { computed, onMounted, ref, watch } from 'vue'
 import Icon from '../Icon.vue'
+import PlanHint from '../PlanHint.vue'
+import { storageHint } from '../../domain/planHint.ts'
 import { api, type FileItem, type FileListSummary, type FileQuery } from '../../api/index.ts'
 import { paid, type MyPlan } from '../../api/paid.ts'
 import { features } from '../../store/features.ts'
@@ -172,6 +174,7 @@ async function createText() {
       <span v-if="pct != null" class="meter-bar" role="img" :aria-label="`容量の ${pct}% を使用`"><i :style="{ '--w': `${pct}%` }" /></span>
       <span class="small muted"><template v-if="plan">{{ capName(plan.tier) }}の容量です。</template><template v-if="summary">{{ num(summary.uploaded_file_count) }} 件の合計です。</template>テキスト・リンクの景品は数えません。大きなファイルは、クラウドストレージの共有リンクで渡せます。<RouterLink v-if="features.billing" class="linkish inline" to="/plan">プランを表示</RouterLink></span>
     </section>
+    <PlanHint kind="storage" :text="storageHint(features.billing, plan, used)" />
 
     <div class="card toolbar fl-tools" role="search" aria-label="ファイルを検索・並べ替える">
       <label class="field q">検索<input v-model="q" type="search" autocomplete="off" enterkeyhint="search" placeholder="名前・内容" /></label>

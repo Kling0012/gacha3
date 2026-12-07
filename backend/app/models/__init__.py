@@ -4,7 +4,7 @@ Database models.
 from app.models.user import User
 from app.models.project import Project
 from app.models.file import File
-from app.models.gacha import GachaSet, GachaPrize, GachaDraw, GachaDrawItem, GachaDrawLog, GachaRoll, DeferredPityGrant, GachaPityGrant, DrawMode, GachaSetStatus
+from app.models.gacha import GachaSet, GachaPrize, GachaDraw, GachaDrawItem, GachaDrawLog, GachaRoll, DeferredPityGrant, GachaPityGrant, GachaTargetTally, DrawMode, GachaSetStatus
 from app.models.prize_tag import PrizeTag
 from app.models.distribution import Distribution
 from app.models.distribution import DistributionBonusUse
@@ -19,6 +19,7 @@ from app.models.billing import (
     Entitlement, Subscription, BillingEvent, ReferralCode, Referral, ReferralBlock, InviteTicket,
     EmailVerification, AuthIdentity, WebAuthnCredential, Theme, CardDesign, DesignImage, SharedCard,
 )
+from app.models.page_view import PageViewDaily
 
 __all__ = [
     "User",
@@ -32,6 +33,7 @@ __all__ = [
     "GachaRoll",
     "DeferredPityGrant",
     "GachaPityGrant",
+    "GachaTargetTally",
     "DrawMode",
     "GachaSetStatus",
     "PrizeTag",
@@ -48,4 +50,5 @@ __all__ = [
     "ListenerDiscordChannel",
     "Entitlement", "Subscription", "BillingEvent", "ReferralCode", "Referral", "ReferralBlock", "InviteTicket",
     "EmailVerification", "AuthIdentity", "WebAuthnCredential", "Theme", "CardDesign", "DesignImage", "SharedCard",
+    "PageViewDaily",
 ]

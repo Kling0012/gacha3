@@ -26,9 +26,14 @@ function slot<T extends object>(obj: Rec, key: string, make: () => T): T {
   return v
 }
 
+/** 保存の累計の有料の連数。#225 の保存には paid が無いので rolls を使う */
+// shortcut: 配ポス分だけ多く数える、#225〜この直しの間に 1000 件を越えて配ポスを使った端末だけ
+const paidOf = (v: Rec): number => pos(has(v, 'paid') ? v.paid : v.rolls)
+
 /** 記録 1 件分を累計に足す。コンプは天井の累計に数えない。配ポスは使ったときだけ。出た景品は全部数える */
 function addInto(t: Rec, d: Draw): void {
-  if (d.kind !== 'comp') { t.rolls = pos(t.rolls) + pos(d.paid_rolls) + pos(d.haipos_rolls); t.pt = pos(t.pt) + pos(d.pt_spent) }
+  if (d.kind !== 'comp') { t.paid = paidOf(t) + pos(d.paid_rolls); /* rolls を足す前に読む（#225 の累計には paid が無い） */ t.rolls = pos(t.rolls) + pos(d.paid_rolls) + pos(d.haipos_rolls); t.pt = pos(t.pt) + pos(d.pt_spent) }
+  else t.comp_pt = pos(t.comp_pt) + pos(d.pt_spent) // 天井の数え・表示には使わない。取り込みでサーバーの pt（コンプを含む）にそろえるため（#228）
   if (pos(d.haipos_rolls) > 0) t.haipos = pos(t.haipos) + 1
   const prizes = slot(t, 'prizes', () => ({}) as Record<string, number>)
   for (const r of d.results) if (r.prize_local_id) prizes[r.prize_local_id] = countOf(prizes, r.prize_local_id) + 1
@@ -42,11 +47,12 @@ export function talliesOf(v: unknown): Tallies {
 /**
  * 数えるための累計。記録から消えた分と残っている記録を同じ形で足したもの。
  * listenerId を渡せばそのリスナーだけ、null なら全員。
+ * rolls は有料と配ポスの連数（一覧の「N 回」）、paid は有料の連数（天井の累計。#124）。
  */
-export interface Tally { rolls: number; pt: number; haipos: number; prizes: Rec }
+export interface Tally { rolls: number; paid: number; pt: number; comp_pt: number; haipos: number; prizes: Rec }
 
 export function tallyOf(ws: Workspace, gachaId: string, listenerId: string | null): Tally {
-  const t = { rolls: 0, pt: 0, haipos: 0, prizes: {} as Rec }
+  const t = { rolls: 0, paid: 0, pt: 0, comp_pt: 0, haipos: 0, prizes: {} as Rec }
   const all = talliesOf(ws.tallies)
   if (has(all, gachaId)) {
     const perGacha: unknown = all[gachaId]
@@ -55,7 +61,7 @@ export function tallyOf(ws: Workspace, gachaId: string, listenerId: string | nul
         if (listenerId && key !== listenerId) continue
         const v: unknown = perGacha[key]
         if (!isRec(v)) continue
-        t.rolls = pos(t.rolls) + pos(v.rolls); t.pt = pos(t.pt) + pos(v.pt)
+        t.rolls = pos(t.rolls) + pos(v.rolls); t.paid = pos(t.paid) + paidOf(v); t.pt = pos(t.pt) + pos(v.pt); t.comp_pt = pos(t.comp_pt) + pos(v.comp_pt)
         if (pos(v.haipos) > 0) t.haipos = pos(t.haipos) + 1
         if (isRec(v.prizes)) for (const pid of Object.keys(v.prizes)) t.prizes[pid] = countOf(t.prizes, pid) + pos(v.prizes[pid])
       }
@@ -69,6 +75,28 @@ export function tallyOf(ws: Workspace, gachaId: string, listenerId: string | nul
   return t
 }
 
+/**
+ * 取り込みに送る累計（#228）。記録から消えた分だけを、数えと同じ読み方で。
+ * ガチャと景品は今ある物だけ（消した景品はサーバーに行き先が無く、送ると取り込み全体が断られる）。
+ */
+export function savedTallies(ws: Workspace): Record<string, Record<string, Omit<Tally, 'rolls' | 'comp_pt'> & { comp_pt?: number }>> {
+  const all = talliesOf(ws.tallies)
+  const saved = { ...ws, draws: [] }
+  const out: Rec = {}
+  for (const g of ws.gachas) {
+    const gid = g.local_id
+    const ids = new Set(g.prizes.map((p) => p.local_id))
+    const perGacha: unknown = has(all, gid) ? all[gid] : null
+    if (!isRec(perGacha)) continue
+    for (const lid of Object.keys(perGacha)) {
+      if (!isRec(perGacha[lid])) continue
+      const { paid, pt, comp_pt, haipos, prizes } = tallyOf(saved, gid, lid)
+      slot(slot(out, gid, () => ({})), lid, () => ({ paid, pt, ...(comp_pt > 0 ? { comp_pt } : {}), haipos, prizes: Object.fromEntries(Object.entries(prizes).filter(([id]) => ids.has(id))) }))
+    }
+  }
+  return out as ReturnType<typeof savedTallies>
+}
+
 /** そのガチャで今まで引いた連数（一覧の「N 回」）。消えた分も含む。コンプは数えない */
 export function gachaRolls(ws: Workspace, gachaId: string): number {
   return pos(tallyOf(ws, gachaId, null).rolls)
@@ -79,6 +107,6 @@ export function trimDraws(w: Workspace): number {
   if (w.draws.length <= MAX_DRAWS) return 0
   const dropped = w.draws.splice(MAX_DRAWS)
   const all = (w.tallies = talliesOf(w.tallies))
-  for (const d of dropped) addInto(slot(slot(all, String(d.gacha_local_id), () => ({})), String(d.listener_local_id), () => ({ rolls: 0, pt: 0, haipos: 0, prizes: {} })), d)
+  for (const d of dropped) addInto(slot(slot(all, String(d.gacha_local_id), () => ({})), String(d.listener_local_id), () => ({ rolls: 0, paid: 0, pt: 0, haipos: 0, prizes: {} })), d)
   return dropped.length
 }

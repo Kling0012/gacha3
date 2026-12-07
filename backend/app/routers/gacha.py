@@ -142,7 +142,7 @@ def _build_set_response(gs, prizes_list=None, prizes_copied: int = None) -> Gach
             prizes = [_build_prize_response(p, calculated_probability=prob_map.get(p.id)) for p in prizes_orm]
     total_weight = sum(p.weight for p in gs.prizes) if gs.prizes else 0
     roll_count = int(getattr(gs, "_roll_count", 0) or 0)
-    has_rolls = roll_count > 0
+    has_rolls = roll_count > 0 or bool(getattr(gs, "_tallied", False))
     return GachaSetResponse(
         id=gs.id,
         project_id=gs.project_id,
@@ -334,8 +334,10 @@ async def list_gacha_sets(
         rows = (await db.execute(filtered)).all()
     sets = [row[0] for row in rows]
     stats = {row[0].id: (int(row[1] or 0), row[2], int(row[3] or 0)) for row in rows}
+    tallied = await roll_store.tallied_sets(db, [gacha_set.id for gacha_set in sets])
     for gacha_set in sets:
         gacha_set._roll_count, gacha_set._last_rolled_at, gacha_set._duplicate_count = stats[gacha_set.id]
+        gacha_set._tallied = gacha_set.id in tallied
 
     items = []
     for gacha_set in sets:
@@ -361,8 +363,10 @@ async def bulk_gacha_sets(
     )).all()
     sets_by_id = {gacha_set.id: gacha_set for gacha_set in sets}
     roll_counts = await roll_store.set_roll_counts(db, list(sets_by_id))
+    tallied = await roll_store.tallied_sets(db, list(sets_by_id))
     skipped = [set_id for set_id in data.ids
-               if set_id not in sets_by_id or (data.action in {"delete", "move"} and roll_counts.get(set_id, 0) > 0)]
+               if set_id not in sets_by_id
+               or (data.action in {"delete", "move"} and (roll_counts.get(set_id, 0) > 0 or set_id in tallied))]
     processed = [set_id for set_id in data.ids if set_id in sets_by_id and set_id not in skipped]
 
     if data.action == "activate":
@@ -454,6 +458,7 @@ async def bulk_gacha_prizes(
             .where(prize_lines.c.gacha_prize_id.in_(list(prizes_by_id)), prize_lines.c.n > 0)
             .group_by(prize_lines.c.gacha_prize_id)
         )).all())
+        drawn_ids |= set((await roll_store.tally(db, gacha_set_id, None, everyone=True)).prizes)  # 開始値で出た景品も（#228）
         for prize_id in data.ids:
             if prize_id not in prizes_by_id or prize_id in drawn_ids:
                 skipped.append(prize_id)
@@ -692,7 +697,7 @@ async def fixed_to_weight(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="ガチャセットが見つかりません")
     if not gs.is_fixed_probability:
         return _build_set_response(gs)
-    if gs._roll_count:
+    if gs._roll_count or gs._tallied:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST,
                             detail="既にガチャ実行履歴があるため編集できません。複製して新しいセットを作成してください。")
     prizes = list(gs.prizes)
@@ -895,7 +900,7 @@ async def update_prize(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="景品が見つかりません")
 
     sent = {k for k in prize_data.model_fields_set if getattr(prize_data, k) is not None or k in ("file_id", "tag_id")}
-    if gacha_set._roll_count:
+    if gacha_set._roll_count or gacha_set._tallied:
         # 引いた後も、ファイル未設定の当たり景品にファイルを設定することだけはできる（仮置きの仕上げ。
         # 先に引いた人の受け取りページにも同じリンクで出る）。それ以外は今まで通り断る
         attach_only = (
@@ -1398,7 +1403,7 @@ async def gacha_progress(
     db: AsyncSession = Depends(get_db),
 ):
     """回す画面用: そのリスナーのこのガチャの全履歴から、天井の累計（連数・pt）・持っている景品・引切の残り（#122）。
-    連数は天井と同じ数え方（天井のおまけ・コンプを除く）。"""
+    連数は天井と同じ数え方（有料の 1 回、roll_store.count_paid）。"""
     from sqlalchemy import func
     from app.models.file import File
     from app.models.gacha import GachaPrize
@@ -1418,13 +1423,14 @@ async def gacha_progress(
     owned: list = []
     if target_id is not None:
         base = (lambda L: L.c.gacha_set_id == gacha_set_id, lambda L: L.c.target_id == target_id)
-        rolls = await roll_store.count_rolls(db, *base, cum_only=True, no_pity=True)
-        pt = await roll_store.sum_pt(db, *base)
+        rolls = await roll_store.count_paid(db, gacha_set_id, target_id)  # 記録＋取り込みの開始値（#228）
+        start = await roll_store.tally(db, gacha_set_id, target_id)
+        pt = await roll_store.sum_pt(db, *base) + start.pt_spent
         L = roll_store.lines()
         owned = sorted(set((await db.execute(
             select(L.c.gacha_prize_id).join(GachaPrize, L.c.gacha_prize_id == GachaPrize.id)
             .where(L.c.gacha_set_id == gacha_set_id, L.c.target_id == target_id, GachaPrize.is_lose == False)  # noqa: E712
-        )).scalars().all()))
+        )).scalars().all()) | {p.id for p in gs.prizes if p.id in start.prizes and not p.is_lose})
 
     remaining = None
     if gs.is_exhaustible and (target_id is not None or gs.is_exhaustible_set):
