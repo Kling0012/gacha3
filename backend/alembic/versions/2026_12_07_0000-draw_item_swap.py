@@ -3,7 +3,7 @@
 足すだけ。既存の行は false（置き換えた行か区別できないので、今までどおり天井の累計に数えない）。down は列を消すだけ。
 
 Revision ID: draw_item_swap_001
-Revises: gacha_order_solo_001
+Revises: page_view_daily_001
 Create Date: 2026-12-07 00:00:00
 """
 import sqlalchemy as sa
