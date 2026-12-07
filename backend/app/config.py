@@ -46,7 +46,6 @@ class Settings(BaseSettings):
     SHORT_LINK_FAIL_WINDOW_SECONDS: int = 600
     SHORT_LINK_BLOCK_SECONDS: int = 900
     DOWNLOAD_RATE_LIMIT_PER_MINUTE: int = 20  # Max download attempts per IP per minute
-    DOWNLOAD_RANGE_RATE_LIMIT_PER_MINUTE: int = 120  # 1 件の配信の Range 要求（再生と早送りは何度も送る、#386）
     REGISTER_RATE_LIMIT_PER_MINUTE: int = 5  # Max invitation registrations per IP per minute
     OPEN_REGISTRATION: bool = False
     IMPORT_MAX_GACHAS: int = 50

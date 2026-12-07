@@ -43,17 +43,11 @@ async def test_single_file_range_out_of_bounds_is_416(client, media_url):
     assert r.headers["content-range"] == "bytes */100"
 
 
-async def test_range_requests_do_not_use_up_the_download_limit(client, media_url, monkeypatch):
+async def test_range_requests_count_in_the_same_limit_as_downloads(client, media_url, monkeypatch):
+    # bytes=0- はファイル全体を返せるので、Range を付けても保存と同じ 1 つの枠で数える
     monkeypatch.setattr(settings, "DOWNLOAD_RATE_LIMIT_PER_MINUTE", 3)
-    for _ in range(10):
-        assert (await client.get(media_url, headers={"Range": "bytes=0-9"})).status_code == 206
-    assert (await client.get(media_url)).status_code == 200
-
-
-async def test_range_requests_still_have_a_limit(client, media_url, monkeypatch):
-    monkeypatch.setattr(settings, "DOWNLOAD_RANGE_RATE_LIMIT_PER_MINUTE", 2)
-    codes = [(await client.get(media_url, headers={"Range": "bytes=0-9"})).status_code for _ in range(3)]
-    assert codes == [206, 206, 429]
+    codes = [(await client.get(media_url, headers={"Range": "bytes=0-"})).status_code for _ in range(4)]
+    assert codes == [206, 206, 206, 429]
 
 
 async def test_plain_downloads_keep_their_limit(client, media_url, monkeypatch):
