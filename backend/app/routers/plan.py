@@ -21,6 +21,7 @@ def oauth_providers() -> dict:
 
 
 def features() -> dict:
+    from app.routers.legal import tokushoho
     return {
         "billing": bool(settings.BILLING_ENABLED),
         "checkout": bool(settings.BILLING_ENABLED and settings.STRIPE_SECRET_KEY
@@ -29,6 +30,7 @@ def features() -> dict:
         "oauth": oauth_providers(),
         "x_login_paused": bool(settings.X_LOGIN_PAUSED),
         "invite_code_max_uses": settings.INVITE_CODE_MAX_USES,
+        "tokushoho": tokushoho() is not None,
     }
 
 

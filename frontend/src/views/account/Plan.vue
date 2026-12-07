@@ -118,7 +118,7 @@ onMounted(async () => {
         </section>
 
         <section class="card" aria-labelledby="h-plans">
-          <div class="card-h"><h2 id="h-plans">プラン一覧</h2></div>
+          <div class="card-h"><h2 id="h-plans">プラン一覧</h2><RouterLink v-if="features.tokushoho" class="linkish small" to="/legal/tokushoho">特定商取引法に基づく表記</RouterLink></div>
           <div class="card-b ac-plans">
             <article v-for="p in PLANS" :key="p.tier" class="card plan" :class="{ now: plan?.tier === p.tier }" :aria-current="plan?.tier === p.tier ? 'true' : undefined">
               <h3>{{ p.name }}</h3>
