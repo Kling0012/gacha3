@@ -3,6 +3,9 @@
 // 無料・300: テンプレート・縦横・品目が多い時の見せ方。500: ウォーターマークの変更・非表示、自分の画像、ハッシュタグ。
 import { onMounted, ref, watch } from 'vue'
 import Icon from '../Icon.vue'
+import PlanHint from '../PlanHint.vue'
+import { cardHint } from '../../domain/planHint.ts'
+import { features } from '../../store/features.ts'
 import { ApiError } from '../../api/index.ts'
 import { paid, type CardDesign, type DesignImage } from '../../api/paid.ts'
 import { DENSE_LABEL, RATIO_LABEL, TEMPLATE_LABEL, drawCards } from '../../domain/card.ts'
@@ -83,6 +86,7 @@ function toggleTag(t: string) {
         <div class="ac-acts"><button class="btn primary" type="submit" :disabled="busy">保存</button></div>
       </form>
       <div class="ac-cards" role="group" aria-label="カードのプレビュー">
+        <PlanHint v-if="preview.length" kind="card" :text="cardHint(features.billing, d)" />
         <img v-for="(u, i) in preview" :key="u" :src="u" :alt="`カードのプレビュー ${i + 1}`" />
         <p v-if="!preview.length" class="small muted"><Icon name="image" size="sm" />作成中</p>
       </div>

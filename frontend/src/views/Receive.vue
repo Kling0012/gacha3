@@ -2,6 +2,8 @@
 import { computed, nextTick, ref, watch } from 'vue'
 import RcvTop from '../components/RcvTop.vue'
 import AdSlot from '../components/AdSlot.vue'
+import PlanHint from '../components/PlanHint.vue'
+import { useAdsHint } from '../composables/adsHint.ts'
 import { errorAdOff, waitAdOff } from '../domain/ads.ts'
 import { themeStyle } from '../domain/theme.ts'
 import Icon from '../components/Icon.vue'
@@ -138,6 +140,7 @@ const ringTry = ref<InstanceType<typeof RingTry>>()
 const tryOn = (r: RecvRow) => ringTry.value?.open(r.name, () => api.downloadFile(props.token, r.id))
 const histTotal = computed(() => hist.value?.reduce((a, s) => a + s.total_rolls, 0) ?? null)
 const adsOff = computed(() => info.value?.ads === false)
+const hint = useAdsHint(() => `/dl/${props.token}`, () => !!info.value && !archived.value && !adsOff.value)
 </script>
 
 <template>
@@ -169,6 +172,7 @@ const adsOff = computed(() => info.value?.ads === false)
 
     <template v-else-if="info && page">
       <div class="rcv-side" :class="{ 'has-ad': !adsOff }">
+        <PlanHint kind="ads" :text="hint" />
         <header class="card rcv-head">
           <p v-if="info.project_name" class="small muted od-truncate">{{ info.project_name }}</p>
           <h1 class="od-truncate">{{ info.streamer_name ?? '配信者' }}</h1>

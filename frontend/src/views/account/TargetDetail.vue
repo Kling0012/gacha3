@@ -9,6 +9,7 @@ import { addEach } from '../../domain/pickMany.ts'
 import LoadError from '../../components/account/LoadError.vue'
 import { api, type DLPage, type DLTagColor, type FileItem, type Target } from '../../api/index.ts'
 import { copyText, toast } from '../../toast.ts'
+import { openPreview } from '../../composables/adsHint.ts'
 import { errText, fileIcon, fmtBytes, isUrl, num } from '../../components/account/util.ts'
 
 const props = defineProps<{ pid: number; tid: number }>()
@@ -112,7 +113,7 @@ const won = computed(() => {
           <p class="small pe-url">{{ shareUrl }}</p>
           <div class="pe-act">
             <button class="btn primary" type="button" @click="copy"><Icon name="link" size="sm" />リンクをコピー</button>
-            <a class="btn" :href="shareUrl ?? undefined" target="_blank" rel="noopener"><Icon name="eye" size="sm" />参加者向けの表示を確認</a>
+            <a class="btn" :href="shareUrl ?? undefined" target="_blank" rel="noopener" @click="openPreview(t?.dl_url)"><Icon name="eye" size="sm" />参加者向けの表示を確認</a>
             <button class="btn" type="button" @click="rotate"><Icon name="refresh" size="sm" />新しいリンクを発行</button>
           </div>
           <p class="hint">間違った人に送った場合は、新しいリンクを発行します。前のリンクは使えなくなり、当たった景品は新しいリンクで受け取れます。</p>
