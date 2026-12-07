@@ -72,3 +72,16 @@ test('アカウントから外したリンクは、端末の記録も削除し�
   assert.match(account, /removeDeviceLink\(l\.token\)/)
   assert.ok(account.indexOf('loadDevice()') < account.indexOf('account.value ='), '端末の行が一瞬も戻らない順')
 })
+
+test('景品の一覧: 同じファイルを別の等級・ガチャで得ても行のキーを分ける', () => {
+  const s = readFileSync(new URL('../src/components/MergedPrizes.vue', import.meta.url), 'utf8')
+  assert.match(s, /f\.is_common \? 'c' : 'f'/)
+  assert.match(s, /f\.gacha_set_id \?\? ''\}:\$\{f\.tag_id \?\? ''\}/)
+  assert.match(s, /t\.is_common \? 'ct' : 't'/)
+})
+
+test('景品の一覧: 同じファイルを別の等級・ガチャで得ても行のキーを分ける', () => {
+  const s = readFileSync(new URL('../src/components/MergedPrizes.vue', import.meta.url), 'utf8')
+  assert.match(s, /f\.is_common \? 'c' : 'f'/)
+  assert.match(s, /f\.gacha_set_id \?\? ''\}:\$\{f\.tag_id \?\? ''\}/)
+})

@@ -43,8 +43,8 @@ watch(() => reloadKey(props.links), async () => {
     const colors = api.tagColors(token)
     const st = l.streamer_name ?? '配信者', ev = l.project_name
     const from = `${st} · ${ev}`
-    return [...p.files, ...p.common_files].map((f): Row => ({ key: `${token}:f${f.id}`, token, id: f.id, name: f.original_name, tag: f.tag_name, color: f.tag_name ? colors[f.tag_name] ?? null : null, text: null, mime: f.mime_type, size: f.file_size, kind: f.item_kind, at: f.won_at ?? f.added_at, from, ev, st }))
-      .concat([...p.text_entries, ...p.common_text_entries].map((t): Row => ({ key: `${token}:t${t.id}`, token, id: t.id, name: t.original_name, tag: t.tag_name, color: t.tag_name ? colors[t.tag_name] ?? null : null, text: t.text_content, mime: null, size: null, at: t.won_at ?? t.added_at, from, ev, st })))
+    return [...p.files, ...p.common_files].map((f): Row => ({ key: `${token}:${f.is_common ? 'c' : 'f'}${f.id}:${f.gacha_set_id ?? ''}:${f.tag_id ?? ''}`, token, id: f.id, name: f.original_name, tag: f.tag_name, color: f.tag_name ? colors[f.tag_name] ?? null : null, text: null, mime: f.mime_type, size: f.file_size, kind: f.item_kind, at: f.won_at ?? f.added_at, from, ev, st }))
+      .concat([...p.text_entries, ...p.common_text_entries].map((t): Row => ({ key: `${token}:${t.is_common ? 'ct' : 't'}${t.id}:${t.gacha_set_id ?? ''}:${t.tag_id ?? ''}`, token, id: t.id, name: t.original_name, tag: t.tag_name, color: t.tag_name ? colors[t.tag_name] ?? null : null, text: t.text_content, mime: null, size: null, at: t.won_at ?? t.added_at, from, ev, st })))
       .concat((p.pending_entries ?? []).map((t): Row => ({ key: `${token}:p${t.id}`, token, id: t.id, name: t.original_name, tag: t.tag_name, color: t.tag_name ? colors[t.tag_name] ?? null : null, text: null, mime: null, size: null, at: t.won_at, from, ev, st, pending: true })))
   }))
   if (mine !== run) return // 絞り込みや削除で一覧が変わった後の、古い読み込みは捨てる
