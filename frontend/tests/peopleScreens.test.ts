@@ -78,3 +78,10 @@ test('日ごとの見出しは括弧を使わない', async () => {
   assert.equal(dayLabel('2026-11-27T09:00:00', now), '昨日 · 11/27 金曜')
   assert.equal(dayLabel('2025-01-05T09:00:00', now), '2025/1/5 日曜')
 })
+
+// #402: スマホ横は高さが無く、重ねて開く「ガチャを選ぶ」の欄が文書の下を越えて、末尾が下のタブの裏に入っていた。
+// 高さの無い画面では欄を流れの中に置き、ページの下の余白で下のタブより上まで送れるようにする（run.css の .trial-bar と同じ境目）
+test('高さの無い画面では「ガチャを選ぶ」の欄を流れの中に置く', () => {
+  assert.match(read('styles/people.css'), /@media \(max-height: 499px\) \{ \.pe-chips \.pe-menu \{ position: static;[^}]*\} \}/)
+  assert.match(tpl('components/account/DrawLog.vue'), /<div class="pe-chips">[\s\S]*<details class="pe-pick">[\s\S]*<div class="pe-menu">/)
+})
