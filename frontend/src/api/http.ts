@@ -423,6 +423,7 @@ export const http: Api = {
   dlHistoryRolls: (token, sid, kind, offset) => get(`/api/download/${encodeURIComponent(token)}/gacha-history/rolls?gacha_set_id=${sid}&kind=${kind}&offset=${offset}`),
   downloadZip: (token, gacha_set_id) => blobOf(`/api/download/${encodeURIComponent(token)}${qs({ gacha_set_id })}`, 'gachabox.zip'),
   downloadFile: (token, fid) => blobOf(`/api/download/${encodeURIComponent(token)}/file/${fid}`, 'file'),
+  mediaUrl: (token, fid) => `/api/download/${encodeURIComponent(token)}/file/${fid}`,
   tagColors: (token) => colorCache.get(token) ?? {},
 
   // 公開一覧

@@ -359,6 +359,7 @@ export interface Api {
   /** GET /api/download/{token}/gacha-history/rolls（続き・タブで絞る、#167） */ dlHistoryRolls(token: string, gacha_set_id: number, kind: 'all' | 'win' | 'lose' | 'pity', offset: number): Promise<{ rolls: DLHistorySet['rolls']; next_offset: number | null }>
   /** GET /api/download/{token}?gacha_set_id= （ZIP） */ downloadZip(token: string, gacha_set_id?: number): Promise<{ blob: Blob; filename: string }>
   /** GET /api/download/{token}/file/{fid} */ downloadFile(token: string, fid: number): Promise<{ blob: Blob; filename: string }>
+  /** 同じ道の URL。audio・video の src に使い、Range で少しずつ読む（#386） */ mediaUrl(token: string, fid: number): string
   /** 等級の色（受け取りの応答に無いので、本物は tag_name に色を足すか固定の表）。 */ tagColors(token: string): DLTagColor
 
   // 好きな物と交換（GET …/pity-grants?status=pending・POST …/pity-grants/{gid}/choose）

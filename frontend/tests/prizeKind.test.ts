@@ -22,6 +22,7 @@ test('表の境目はどちらかに必ず入り、値は全部 KINDS の中', (
   for (let r = 0.1; r < 5; r += 0.01) assert.ok(KINDS.includes(inferKind(1000 * r, 1000)!))
 })
 
-test('画像でないファイルは読まずに推定しない', async () => {
-  assert.equal(await kindOfFile(new Blob(['x'], { type: 'audio/mpeg' })), null)
+test('画像でないファイルは読まずに、音声・動画だけ mime から推す（#386）', async () => {
+  assert.equal(await kindOfFile(new Blob(['x'], { type: 'audio/mpeg' })), 'voice')
+  assert.equal(await kindOfFile(new Blob(['x'], { type: 'application/pdf' })), null)
 })

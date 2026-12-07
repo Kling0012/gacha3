@@ -171,7 +171,11 @@ async def download_single_file(
     from fastapi.responses import FileResponse
     import os
 
-    await check_rate_limit(request, settings.DOWNLOAD_RATE_LIMIT_PER_MINUTE, "download")
+    # 再生の Range 要求は別の枠で数える。同じ枠だと 1 本聞くだけで保存まで 429 になる（#386）
+    if "range" in request.headers:
+        await check_rate_limit(request, settings.DOWNLOAD_RANGE_RATE_LIMIT_PER_MINUTE, "download-range")
+    else:
+        await check_rate_limit(request, settings.DOWNLOAD_RATE_LIMIT_PER_MINUTE, "download")
 
     target = await get_target_by_dl_token(db, dl_token)
     if not target or target.is_archived:

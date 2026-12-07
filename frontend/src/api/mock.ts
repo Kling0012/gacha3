@@ -301,6 +301,13 @@ function localDl(r: LocalReceive): DLPage {
   return { target_name: r.target_name, is_archived: false, files, text_entries: [], common_files: [], common_text_entries: [], total_files: files.length, total_size: 0 }
 }
 const findTarget = (tok: string) => db.targets.find((t) => t.dl_token === tok)
+function silentWav(): string {
+  const n = 8000, b = new Uint8Array(44 + n).fill(128), v = new DataView(b.buffer)
+  const tag = (o: number, s: string) => [...s].forEach((c, i) => { b[o + i] = c.charCodeAt(0) })
+  tag(0, 'RIFF'); v.setUint32(4, 36 + n, true); tag(8, 'WAVEfmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true)
+  v.setUint32(24, 8000, true); v.setUint32(28, 8000, true); v.setUint16(32, 1, true); v.setUint16(34, 8, true); tag(36, 'data'); v.setUint32(40, n, true)
+  return `data:audio/wav;base64,${btoa(String.fromCharCode(...b))}`
+}
 function noLink(): never { throw new ApiError(404, '無効なダウンロードリンクです') }
 
 function seed(): DB {
@@ -1020,6 +1027,11 @@ export const api: Api = {
     const f = page.files.concat(page.common_files).find((x) => x.id === fid)
     if (!f) noLink()
     return { blob: new Blob([`${f.original_name}\nデモ: 本物では景品のファイルそのもの\n`], { type: 'text/plain' }), filename: `${f.original_name}.txt` }
+  },
+  // 模型の音声は短い無音の WAV。動画は中身が無いので「この形式はここでは再生できません」になる
+  mediaUrl(_tok, fid) {
+    const f = db.files.find((x) => x.id === fid)
+    return f?.mime_type?.startsWith('audio/') ? silentWav() : 'data:video/mp4;base64,'
   },
   tagColors(tok) {
     const t = findTarget(tok)
