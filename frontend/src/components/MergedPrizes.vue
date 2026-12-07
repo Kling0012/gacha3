@@ -11,6 +11,7 @@ import { copyText, toast } from '../toast.ts'
 import { middleName } from '../domain/middle.ts'
 import { useActState } from '../composables/actState.ts'
 import RingTry from './RingTry.vue'
+import { reloadKey } from '../domain/deviceLinks.ts'
 import { isRing } from '../domain/ringtry.ts'
 
 // filter は種類の絞り込みを出す（#388、自分の景品の画面）。invalid はこの端末の記録のリンクが無効だった時
@@ -27,7 +28,7 @@ const deadRows = (l: MyLink): Row[] => (l.device?.items ?? []).map((x, i): Row =
   from: `${l.streamer_name ?? '配信者'} · ${l.project_name}`, ev: l.project_name, st: l.streamer_name ?? '配信者', dead: true }))
 
 let run = 0
-watch(() => props.links.map((l) => `${l.token}:${l.dl_url}`).join(), async () => {
+watch(() => reloadKey(props.links), async () => {
   const mine = ++run
   rows.value = null; failed.value = 0
   const ok = props.links.filter((l) => (l.status === 'ok' && l.dl_url) || l.device)

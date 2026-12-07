@@ -2,7 +2,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { asMyLink, deviceOnly, deviceRecord } from '../src/domain/deviceLinks.ts'
+import { asMyLink, deviceOnly, deviceRecord, reloadKey } from '../src/domain/deviceLinks.ts'
 import { filterKind, kindsOf } from '../src/domain/prizeKind.ts'
 import type { DLPage, DownloadInfo } from '../src/api/types.ts'
 
@@ -50,4 +50,25 @@ test('絞り込み: 今ある種類だけ。種類の無い物はその他', () 
 test('端末の記録はサーバーへ送らない', () => {
   const s = readFileSync(new URL('../src/domain/deviceLinks.ts', import.meta.url), 'utf8')
   assert.doesNotMatch(s, /fetch\(|api\.|sendBeacon|XMLHttpRequest/)
+})
+
+test('景品の一覧: 端末の記録が無効と分かっても全件を読み直さない', () => {
+  const [a, b] = ['a', 'b'].map((t) => deviceRecord(t, info, page, '2026-12-08T00:00:00Z'))
+  const before = reloadKey([asMyLink(a, 0, '/dl/a'), asMyLink(b, 1, '/dl/b')])
+  assert.equal(reloadKey([asMyLink(a, 0, '/dl/a'), asMyLink({ ...b, invalid: true }, 1, '/dl/b')]), before)
+  assert.notEqual(reloadKey([asMyLink(a, 0, '/dl/a')]), before)
+})
+
+test('景品の一覧: アカウントの行の状態が変わった時と、端末の行から替わった時は読み直す', () => {
+  const r = deviceRecord('a', info, page, '2026-12-08T00:00:00Z')
+  const acct = { id: 1, token: 'a', project_name: 'e', streamer_name: 's', target_name: 't', file_count: 1, dl_url: '/dl/a', status: 'ok' as const }
+  assert.notEqual(reloadKey([acct]), reloadKey([{ ...acct, status: 'rotated', dl_url: null }]))
+  assert.notEqual(reloadKey([acct]), reloadKey([asMyLink(r, 0, '/dl/a')]))
+})
+
+test('アカウントから外したリンクは、端末の記録も削除して一覧に戻さない', () => {
+  const s = readFileSync(new URL('../src/views/MyPrizes.vue', import.meta.url), 'utf8')
+  const account = s.slice(s.indexOf('await api.removeMyLink(l.id)'), s.indexOf("toast('外しました')"))
+  assert.match(account, /removeDeviceLink\(l\.token\)/)
+  assert.ok(account.indexOf('loadDevice()') < account.indexOf('account.value ='), '端末の行が一瞬も戻らない順')
 })

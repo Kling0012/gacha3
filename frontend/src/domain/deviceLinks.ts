@@ -96,3 +96,6 @@ export function asMyLink(d: DeviceLink, i: number, href: string): MyLink {
   return { id: -1 - i, token: d.token, device: d, project_name: d.event ?? '', streamer_name: d.streamer, target_name: d.target, file_count: d.items.length,
     dl_url: d.invalid ? null : href, status: d.invalid ? 'rotated' : 'ok' }
 }
+
+/** 景品の一覧を読み直す条件。端末の記録は無効と分かっても行の中身が変わらないので、状態を含めない */
+export const reloadKey = (links: MyLink[]) => links.map((l) => `${l.token ?? l.dl_url}:${l.device ? 'device' : l.status}`).join()

@@ -74,6 +74,10 @@ async function remove(l: MyLink) {
       toast('この端末から削除しました')
     } else {
       await api.removeMyLink(l.id)
+      // 端末の記録も削除する。残すと、同じイベントが端末の行としてすぐ戻る
+      if (l.token) {
+        try { await removeDeviceLink(l.token); await loadDevice() } catch { deviceErr.value = 'この端末の記録を削除できませんでした' }
+      }
       account.value = account.value.filter((x) => x.id !== l.id)
       toast('外しました')
     }
