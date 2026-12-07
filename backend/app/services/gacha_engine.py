@@ -262,6 +262,7 @@ async def copy_gacha_set(
         bundle_price=source_set.bundle_price,
         bundles=copy.deepcopy(source_set.bundles),
         show_rates=bool(source_set.show_rates),
+        discord_new_only=bool(source_set.discord_new_only),
         completion_pt=source_set.completion_pt,
         pickup_rate=source_set.pickup_rate or 200,
         free_roll_count=source_set.free_roll_count or 0,
@@ -384,6 +385,7 @@ async def copy_loaded_set_across(
         bundle_price=src.bundle_price,
         bundles=copy.deepcopy(src.bundles),
         show_rates=bool(src.show_rates),
+        discord_new_only=bool(src.discord_new_only),
         completion_pt=src.completion_pt,
         pickup_rate=src.pickup_rate or 200,
         free_roll_count=src.free_roll_count or 0,
@@ -436,7 +438,7 @@ async def update_gacha_set(
 
     # 回した後でも値段（1 回の pt・まとめ買い・コンプ）と見せ方は変えられる（#143、11/21 16:12 利用者決定）。
     # pt は引いたときに GachaRoll.pt_spent へ記録するので、前に引いた人の記録は変わらない。
-    PRICE_OK = {"name", "description", "show_rates", "pt_per_roll", "bundle_count", "bundle_price", "bundles", "completion_pt"}
+    PRICE_OK = {"name", "description", "show_rates", "discord_new_only", "pt_per_roll", "bundle_count", "bundle_price", "bundles", "completion_pt"}
     price_only = bool(explicit) and set(explicit) <= PRICE_OK
 
     # Check if there are any rolls
@@ -1604,6 +1606,7 @@ async def roll_gacha(
         return {
             "target_id": target_id,
             "target_name": target.name,
+            "owned_prize_ids": already_owned_prize_ids,
             "gacha_set_id": gacha_set_id,
             "gacha_set_name": gacha_set.name,
             "draw_mode": gacha_set.draw_mode,
@@ -1666,6 +1669,7 @@ async def roll_gacha(
         return {
             "target_id": target_id,
             "target_name": target.name,
+            "owned_prize_ids": already_owned_prize_ids,
             "gacha_set_id": gacha_set_id,
             "gacha_set_name": gacha_set.name,
             "draw_mode": gacha_set.draw_mode,
@@ -2021,6 +2025,7 @@ async def roll_gacha(
     return {
         "target_id": target_id,
         "target_name": target.name,
+        "owned_prize_ids": already_owned_prize_ids,  # この引きの前に持っていた当たり（#385）
         "gacha_set_id": gacha_set_id,
         "gacha_set_name": gacha_set.name,
         "draw_mode": gacha_set.draw_mode,

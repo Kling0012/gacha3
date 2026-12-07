@@ -175,6 +175,7 @@ def _build_set_response(gs, prizes_list=None, prizes_copied: int = None) -> Gach
         show_rates=bool(getattr(gs, "show_rates", False)),
         completion_pt=gs.completion_pt,
         pickup_rate=gs.pickup_rate or 200,
+        discord_new_only=bool(getattr(gs, "discord_new_only", False)),
         free_roll_count=gs.free_roll_count,
         distributed_at=gs.distributed_at,
         sort_order=gs.sort_order or 0,
@@ -228,8 +229,9 @@ async def create_new_gacha_set(
         bundles=gacha_data.bundles,
         tags=[t.model_dump() for t in gacha_data.tags] if gacha_data.tags is not None else None,
     )
-    if gacha_data.show_rates:
-        gacha_set.show_rates = True
+    if gacha_data.show_rates or gacha_data.discord_new_only:
+        gacha_set.show_rates = bool(gacha_data.show_rates)
+        gacha_set.discord_new_only = gacha_data.discord_new_only
         await db.commit()
 
     return GachaSetResponse(
@@ -253,6 +255,7 @@ async def create_new_gacha_set(
         show_rates=bool(gacha_set.show_rates),
         completion_pt=gacha_set.completion_pt,
         pickup_rate=gacha_set.pickup_rate or 200,
+        discord_new_only=bool(getattr(gacha_set, "discord_new_only", False)),
         free_roll_count=gacha_set.free_roll_count,
         distributed_at=gacha_set.distributed_at,
         sort_order=gacha_set.sort_order or 0,
@@ -551,8 +554,8 @@ async def update_gacha_set_detail(
             detail="この操作にはイベントオーナー権限が必要です"
         )
 
-    # 見せ方だけの項目（排出率の表示・名前・説明）は抽選に関係しないので、回した後でも変えられる（D11）
-    LOOKS = {"show_rates", "name", "description"}
+    # 見せ方だけの項目（排出率の表示・名前・説明・Discord に送る範囲）は抽選に関係しないので、回した後でも変えられる（D11・#385）
+    LOOKS = {"show_rates", "name", "description", "discord_new_only"}
     fields = gacha_data.model_fields_set - LOOKS
     if gacha_data.model_fields_set & LOOKS:
         gs = await get_gacha_set_by_id(db, gacha_set_id, project_id)
@@ -564,6 +567,8 @@ async def update_gacha_set_detail(
             gs.name = gacha_data.name
         if "description" in gacha_data.model_fields_set:
             gs.description = gacha_data.description
+        if gacha_data.discord_new_only is not None:
+            gs.discord_new_only = gacha_data.discord_new_only
         await db.commit()
         if not fields:
             await db.refresh(gs, attribute_names=["prizes", "rolls"])
@@ -1288,7 +1293,13 @@ async def roll_gacha_for_target(
     # リスナーの Discord に結果を送る（応答を返した後。失敗しても抽選は取り消さない）
     # Bot: リスナーを作るときに付けた個人チャンネルへ（#115）。試し引きは別の口なので送らない
     if target.listener_id and not target.is_archived and discord_bot.enabled():
-        background.add_task(discord_bot.send_if_set, project_id, target.id, discord.roll_message(result, discord.full_url(result["share_url"])), discord.roll_message(result, None))
+        # 「新しく取った景品だけ」（#385）は個人チャンネルだけ。新しい物が無ければ送らない
+        new_only = (await db.get(GachaSet, gacha_set_id)).discord_new_only
+        listed = discord.new_wins(result) if new_only else result["results"]
+        if listed or not new_only:
+            background.add_task(discord_bot.send_if_set, project_id, target.id,
+                                discord.roll_message(result, discord.full_url(result["share_url"]), listed=listed),
+                                discord.roll_message(result, None, listed=listed))
     # イベントで選んだチャンネルにも流す（A-2、既定はなし。リンクは付けない）
     if discord_bot.enabled():
         background.add_task(discord_bot.send_feed, project_id, discord.roll_message(result, None))

@@ -5,11 +5,18 @@ from typing import Optional
 from app.config import settings
 
 
-def roll_message(result: dict, dl_url: Optional[str]) -> dict:
-    """Discord に送る本文。当たりを等級の上から、ハズレは数だけ。"""
+def new_wins(result: dict) -> list:
+    """この引きの前に持っていなかった当たり（#385）。owned_prize_ids は抽選が書く前に数えた所持（取り消し以外の記録と取り込みの開始値）。
+    同じガチャの抽選は roll_gacha の排他で順番になるので、同時に引いても二重には載らない。"""
+    owned = result["owned_prize_ids"]
+    return [r for r in result["results"] if not r["is_lose"] and r["prize_id"] not in owned]
+
+
+def roll_message(result: dict, dl_url: Optional[str], *, listed: Optional[list] = None) -> dict:
+    """Discord に送る本文。当たりを等級の上から、ハズレは数だけ。listed は一覧に載せる結果（None = 全部）。題の連数・pt は引き全体。"""
     wins: dict = {}
     lose = 0
-    for r in result.get("results") or []:
+    for r in (result.get("results") or []) if listed is None else listed:
         if r.get("is_lose"):
             lose += 1
             continue

@@ -165,6 +165,7 @@ class GachaSetCreate(GachaSetBase):
     show_rates: Optional[bool] = None
     completion_pt: Optional[int] = Field(None, ge=1)
     free_roll_count: Optional[int] = Field(None, ge=1)
+    discord_new_only: bool = False
 
     @field_validator("pity_rules")
     @classmethod
@@ -199,6 +200,7 @@ class GachaSetUpdate(BaseModel):
     completion_pt: Optional[int] = Field(None, ge=1)
     free_roll_count: Optional[int] = Field(None, ge=1)
     pickup_rate: Optional[Literal[150, 200, 300, 500]] = None  # ピックアップの倍率（百分率、#381）
+    discord_new_only: Optional[bool] = None
 
     @field_validator("pity_rules")
     @classmethod
@@ -225,6 +227,7 @@ class GachaSetResponse(GachaSetBase):
     completion_pt: Optional[int] = None
     free_roll_count: int = 0
     pickup_rate: int = 200
+    discord_new_only: bool = False
     distributed_at: Optional[datetime] = None
     sort_order: int = 0  # イベントの中の並び（#356）
     created_at: datetime
