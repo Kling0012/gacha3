@@ -750,7 +750,7 @@ async def _acquire_gacha_set_lock(db: AsyncSession, gacha_set_id: int) -> None:
 async def _get_target_owned_pity_identifiers(
     db: AsyncSession,
     gacha_set_id: int,
-    target_id: int,
+    target_id: Optional[int],
 ) -> tuple[set[int], set[int]]:
     L = roll_store.lines()
     result = await db.execute(
@@ -1477,31 +1477,9 @@ async def roll_gacha(
     # 天井の累計は有料の 1 回の数（#124）
     paid_before = await roll_store.count_paid(db, gacha_set_id, target_id)
 
-    # Get file_ids the target already owns in this gacha set for is_new check
+    # このガチャで持っている景品・ファイル（記録＋取り込みの開始値、#228）。is_new と残り全部確定（本番・試し）で使う
+    already_owned_prize_ids, already_owned_file_ids = await _get_target_owned_pity_identifiers(db, gacha_set_id, target_id)
     L = roll_store.lines()
-    existing_file_ids_result = await db.execute(
-        select(GachaPrize.file_id)
-        .join(L, L.c.gacha_prize_id == GachaPrize.id)
-        .where(
-            L.c.gacha_set_id == gacha_set_id,
-            L.c.target_id == target_id,
-            GachaPrize.file_id.isnot(None),
-            GachaPrize.is_lose == False
-        )
-        .distinct()
-    )
-    already_owned_file_ids = set(row[0] for row in existing_file_ids_result.fetchall())
-
-    # Get prize_ids the target already owns in this gacha set (for file-less prizes)
-    existing_prize_ids_result = await db.execute(
-        select(L.c.gacha_prize_id)
-        .where(
-            L.c.gacha_set_id == gacha_set_id,
-            L.c.target_id == target_id,
-        )
-        .distinct()
-    )
-    already_owned_prize_ids = set(row[0] for row in existing_prize_ids_result.fetchall())
 
     current_points = await db.scalar(
         select(func.coalesce(func.sum(GachaPrize.point_value * L.c.n), 0))
@@ -1902,21 +1880,7 @@ async def roll_gacha(
     # Handle pity (天井): give all remaining un-won non-lose prizes
     pity_triggered = pity_triggered or point_ceiling_triggered
     if pity_triggered and not is_test:
-        # Get all file IDs already won by this target
-        L = roll_store.lines()
-        target_won_file_result = await db.execute(
-            select(GachaPrize.file_id)
-            .join(L, L.c.gacha_prize_id == GachaPrize.id)
-            .where(
-                L.c.gacha_set_id == gacha_set_id,  # そのガチャで持っている物だけ（#124-1）
-                L.c.target_id == target_id,
-                GachaPrize.file_id.isnot(None),
-                GachaPrize.is_lose == False
-            )
-            .distinct()
-        )
-        target_won_files = set(row[0] for row in target_won_file_result.fetchall())
-        target_won_files |= (await _get_target_owned_pity_identifiers(db, gacha_set_id, target_id))[1]  # 取り込みの開始値の分（#228）
+        target_won_files = set(already_owned_file_ids)  # 今回の分はまだ書いていない
         # Also include files won in this session
         target_won_files.update(new_file_ids_this_session)
 

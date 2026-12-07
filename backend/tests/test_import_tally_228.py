@@ -175,3 +175,32 @@ async def test_new_person_test_roll_has_no_start_values(client, db_session, test
     assert r.status_code == 200, r.text
     assert r.json()["total_rolls"] == 3
     assert await roll_store.count_paid(db_session, m["gachas"]["g1"], None) == 0
+
+
+def _one_gacha_body(draw_mode, prizes, tallies_prizes, **gacha):
+    """開始値だけで景品を持つ人 l1 の本文。prizes = 景品の local の列（全部重み 100）。"""
+    body = copy.deepcopy(FX["body"])
+    body["draws"] = []
+    g = copy.deepcopy(body["gachas"][1])
+    g.update(draw_mode=draw_mode, **gacha)
+    g["prizes"] = [dict(g["prizes"][0], local_id=x, name=x) for x in prizes]
+    body["gachas"] = [g]
+    body["tallies"] = {"g2": {"l1": {"paid": 1, "pt": 0, "haipos": 0, "prizes": tallies_prizes}}}
+    return body
+
+
+async def test_start_owned_prize_is_not_new_and_not_given_again(client, test_user_token, monkeypatch):
+    """開始値で持っている景品は「新しい」と出さず、試し引きの残り全部確定でも本番と同じく配らない。"""
+    h = H(test_user_token)
+    out = await _import(client, h, _one_gacha_body("repeatable", ["q1", "q2"], {"q1": 1}, pity_enabled=True, pity_count=2))
+    pid, m = out["project_id"], out["id_mappings"]
+    base = f"/api/projects/{pid}/gacha-sets/{m['gachas']['g2']}"
+    _use_rng(monkeypatch, [0.9])  # q2 を引く。残り全部確定を越えても q1 は持っているので何も足さない
+    body = {"target_id": m["listeners"]["l1"], "count": 1}
+    for url in (f"{base}/test-roll?detail=rolls", f"{base}/roll?detail=rolls"):
+        r = await client.post(url, json=body, headers=h)
+        assert r.status_code == 200, r.text
+        assert [x["prize_id"] for x in r.json()["results"]] == [m["prizes"]["q2"]], url
+    _use_rng(monkeypatch, [0])  # q1（開始値で持っている）
+    r = await client.post(f"{base}/roll?detail=rolls", json=body, headers=h)
+    assert r.json()["results"][0]["is_new"] is False
