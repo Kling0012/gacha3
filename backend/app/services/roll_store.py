@@ -88,6 +88,18 @@ async def sum_pt(db: AsyncSession, *conds) -> int:
     return int(await db.scalar(select(func.coalesce(func.sum(L.c.pt_spent), 0)).where(*where)) or 0)
 
 
+async def draw_totals(db: AsyncSession, *conds) -> tuple[int, int]:
+    """（引いた回数, 連数）。1 回の引きの数え方は履歴の 1 回 1 行（#274）と同じ: 引きの行がある物は引きごと、
+    引きの無い古い 1 連 1 行は同じガチャ・メンバー・時刻の束を 1 回とする。"""
+    L = lines(cols=("draw_id", "gacha_set_id", "target_id", "rolled_at"))
+    where = [c(L) if callable(c) else c for c in conds]
+    lat = case((L.c.draw_id.is_(None), L.c.rolled_at), else_=None)
+    grp = (select(total(L).label("n")).where(*where)
+           .group_by(L.c.draw_id, L.c.gacha_set_id, L.c.target_id, lat).subquery())
+    draws, rolls = (await db.execute(select(func.count(), func.coalesce(func.sum(grp.c.n), 0)).select_from(grp))).one()
+    return int(draws), int(rolls)
+
+
 async def max_roll_number(db: AsyncSession, gacha_set_id: int, target_id: int) -> int:
     old = await db.scalar(select(func.coalesce(func.max(GachaRoll.roll_number), 0)).where(
         GachaRoll.gacha_set_id == gacha_set_id, GachaRoll.target_id == target_id)) or 0

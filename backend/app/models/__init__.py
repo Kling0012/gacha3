@@ -19,6 +19,7 @@ from app.models.billing import (
     Entitlement, Subscription, BillingEvent, ReferralCode, Referral, ReferralBlock, InviteTicket,
     EmailVerification, AuthIdentity, WebAuthnCredential, Theme, CardDesign, DesignImage, SharedCard,
 )
+from app.models.page_view import PageViewDaily
 
 __all__ = [
     "User",
@@ -48,4 +49,5 @@ __all__ = [
     "ListenerDiscordChannel",
     "Entitlement", "Subscription", "BillingEvent", "ReferralCode", "Referral", "ReferralBlock", "InviteTicket",
     "EmailVerification", "AuthIdentity", "WebAuthnCredential", "Theme", "CardDesign", "DesignImage", "SharedCard",
+    "PageViewDaily",
 ]

@@ -211,7 +211,7 @@ async def health_check(db: AsyncSession = Depends(get_db)):
 
 
 # Include routers
-from app.routers import auth, projects, files, gacha, download, targets, tags, admin, my_links, receive_links, local_links, short_links, discord_bot, listeners, dashboard, public, draws, watch, plan, account, passkeys, oauth, billing, design, cards
+from app.routers import auth, projects, files, gacha, download, targets, tags, admin, my_links, receive_links, local_links, short_links, discord_bot, listeners, dashboard, public, draws, watch, plan, account, passkeys, oauth, billing, design, cards, metrics
 from app.routers.auth import get_current_super_admin
 
 app.include_router(auth.router, prefix="/api/auth", tags=["auth"])
@@ -238,6 +238,7 @@ app.include_router(account.router, prefix="/api", tags=["account"])
 app.include_router(passkeys.router, prefix="/api/auth", tags=["passkeys"])
 app.include_router(oauth.router, prefix="/api/auth", tags=["oauth"])
 app.include_router(billing.router, prefix="/api", tags=["billing"])
+app.include_router(metrics.router, prefix="/api", tags=["metrics"])
 app.include_router(design.router, prefix="/api", tags=["design"])
 app.include_router(cards.router, prefix="/api", tags=["cards"])
 app.include_router(cards.page_router, tags=["cards"])  # /c/{id} 共有ページ（nginx・vite で backend へ回す）

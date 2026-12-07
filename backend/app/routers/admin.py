@@ -4,7 +4,9 @@ Site admin router for user management and system administration.
 main.py がこのルーターを /api/auth/admin に super_admin（cookie認証）必須で
 マウントする。招待APIは auth.py（/api/auth/admin/invitations）を参照。
 """
-from fastapi import APIRouter, Depends, HTTPException, status
+from datetime import date, timedelta
+
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func
 from sqlalchemy.orm import selectinload
@@ -388,6 +390,21 @@ async def get_stats(
             "total": project_count
         }
     }
+
+
+@router.get("/stats/usage")
+async def get_usage_stats(
+    start: Optional[date] = Query(None, alias="from"),
+    end: Optional[date] = Query(None, alias="to"),
+    db: AsyncSession = Depends(get_db),
+):
+    """利用状況（#379）。既定は今日までの 30 日。"""
+    from app.services import site_usage
+    end = end or site_usage.today()
+    start = start or end - timedelta(days=29)
+    if start > end:
+        raise HTTPException(status_code=422, detail="期間の始めが終わりより後です")
+    return await site_usage.usage(db, start, end)
 
 
 # --- Discord の Bot の設定（2026-11-22）: 値は入れるだけ。応答は「入っているか」だけで、値は返さない ---
