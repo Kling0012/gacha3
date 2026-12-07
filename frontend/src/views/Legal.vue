@@ -44,7 +44,10 @@ const SECS = (d: Tokushoho) => [
         <p class="doc-sec"><RouterLink class="linkish up" to="/plan">プランへ</RouterLink></p>
       </article>
     </div>
-    <p v-else-if="loading" class="empty"><Icon name="gift" class="i" aria-hidden="true" /></p>
-    <LoadError v-else-if="loadErr" :error="loadErr" />
+    <template v-else>
+      <header class="ph"><div class="ph-t"><h1>特定商取引法に基づく表記</h1></div></header>
+      <p v-if="loading" class="empty"><Icon name="gift" class="i" aria-hidden="true" /></p>
+      <LoadError v-else-if="loadErr" :error="loadErr" />
+    </template>
   </PubShell>
 </template>
