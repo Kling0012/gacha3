@@ -129,3 +129,9 @@ test('受け取りページ: 受け取る人の名前の列は残りの幅、景
   assert.match(read('styles/public.css'), /\.pub \.rcv-sum \{ display: grid; grid-template-columns: minmax\(0, 1fr\) auto;/)
   assert.match(read('views/Receive.vue'), /<span class="small muted">景品<\/span><strong class="num od-nowrap">\{\{ total\.toLocaleString\('ja-JP'\) \}\} 件<\/strong>/)
 })
+
+// #401: 公開イベントの見出しの下の 1 文（配信者名）は、切れ目の無い長い名前でも折り返して全文を見せる（はみ出すと 390px で横に 188px 出ていた）
+test('見出しの下の 1 文は切れ目の無い長い名前でも折り返す', () => {
+  assert.match(read('style.css'), /\n\.ph-lead \{[^}]*overflow-wrap: anywhere;/)
+  assert.match(tpl('views/PublicProject.vue'), /<p v-if="page\?\.streamer_name" class="ph-lead">/)
+})
