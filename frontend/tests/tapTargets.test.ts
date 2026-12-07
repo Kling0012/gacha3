@@ -23,14 +23,18 @@ test('ガチャ設定の畳んだ欄のチェックは行ごと 44px 以上', ()
 
 test('まとめて貼るの見出しは余白で 44px 以上', () => {
   assert.match(rule('components/PasteRows.vue', '.paste > summary'), /padding-block: 10px; margin-block: -10px/)
+  // 開いた時は下の欄と重ねない（重ねると、どちらかの下の端・上の端が押せなくなる）
+  assert.match(rule('components/PasteRows.vue', '.paste[open] > summary'), /margin-bottom: 0/)
 })
 
 test('お知らせのボタンは見た目の高さを変えずに 44px', () => {
   const r = rule('style.css', '.toast-btn')
   assert.match(r, /min-height: 44px/)
-  assert.match(r, /margin-block: -6px/)
-  assert.match(r, /border-width: 6px 0/)
+  assert.match(r, /margin: -6px;/)
+  assert.match(r, /border: 6px solid transparent/)
   assert.match(r, /padding-box/)
+  // キーボードの枠は、見える面の 2px 外のまま
+  assert.match(rule('style.css', '.toast-btn:focus-visible'), /outline-offset: -4px/)
 })
 
 test('上のバーのロゴ・使い方・戻る・アカウントは幅も 44px 以上', () => {
