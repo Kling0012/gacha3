@@ -217,3 +217,50 @@ async def test_history_edit_counts_start_values_in_exhaustible(client, test_user
     d = f"/api/projects/{pid}/draws/d{r.json()['draw_id']}"
     r = await client.post(f"{d}/adjust", json={"prize_id": m["prizes"]["q1"], "count": 1}, headers=h)
     assert r.status_code == 409, r.text
+
+
+async def test_export_import_keeps_start_values(client, db_session, test_user_token):
+    """記録つきの書き出し→読み込みで開始値が消えない（景品の id は付け替える）。"""
+    h = H(test_user_token)
+    out = await _import(client, h, FX["body"])
+    pid = out["project_id"]
+
+    async def state(project_id):
+        sets = (await client.get(f"/api/projects/{project_id}/gacha-sets", headers=h)).json()["items"]
+        got = {}
+        for s in sets:
+            base = f"/api/projects/{project_id}/gacha-sets/{s['id']}"
+            names = {p["id"]: p["name"] for p in (await client.get(base, headers=h)).json()["prizes"]}
+            for t in (await client.get(f"/api/projects/{project_id}/targets", headers=h)).json()["items"]:
+                p = (await client.get(f"{base}/progress", params={"target_id": t["id"]}, headers=h)).json()
+                start = await roll_store.tally(db_session, s["id"], t["id"])
+                got[s["name"], t["name"]] = (p["rolls"], p["pt_spent"], sorted(names[i] for i in p["owned_prize_ids"]), p["remaining"],
+                                             start.haipos_used, sorted((names[k], v) for k, v in start.prizes.items()))
+        return got
+
+    doc = (await client.get(f"/api/projects/{pid}/export?participants=true&records=true", headers=h)).json()
+    imp = await client.post("/api/projects/import", json={"document": doc, "include_participants": True, "include_records": True}, headers=h)
+    assert imp.status_code == 201, imp.text
+    want = await state(pid)
+    assert await state(imp.json()["project_id"]) == want
+
+    # 同じ名前の参加者が 1 つにまとまるときは足し合わせる
+    two = copy.deepcopy(doc)
+    first = two["records"]["target_tallies"][0]
+    twin = next(t for t in two["participants"] if t["id"] == first["participant_id"])
+    two["participants"].append(dict(twin, id="twin"))
+    two["records"]["target_tallies"].append(dict(first, participant_id="twin"))
+    r = await client.post("/api/projects/import", json={"document": two, "include_participants": True, "include_records": True}, headers=h)
+    assert r.status_code == 201, r.text
+
+    # 壊れた開始値は何も書かずに断る
+    for patch in ({"prizes": {"nope": 1}}, {"paid_rolls": -1}, {"participant_id": "nope"}):
+        bad = copy.deepcopy(doc)
+        bad["records"]["target_tallies"][0].update(patch)
+        r = await client.post("/api/projects/import", json={"document": bad, "include_participants": True, "include_records": True}, headers=h)
+        assert r.status_code in (400, 422), (patch, r.text)
+
+    # target_tallies の無い前の書き出しは今まで通り
+    del doc["records"]["target_tallies"]
+    r = await client.post("/api/projects/import", json={"document": doc, "include_participants": True, "include_records": True}, headers=h)
+    assert r.status_code == 201, r.text

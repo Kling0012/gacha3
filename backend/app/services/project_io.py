@@ -9,6 +9,7 @@
 """
 import copy
 import secrets
+from collections import Counter
 from datetime import datetime, timezone
 from typing import Any, Optional
 
@@ -19,7 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.config import settings
 from app.models.distribution import Distribution, DistributionBonusUse
 from app.models.file import File
-from app.models.gacha import DeferredPityGrant, GachaDraw, GachaPityGrant, GachaPrize, GachaRoll, GachaSet, GachaSetStatus
+from app.models.gacha import DeferredPityGrant, GachaDraw, GachaPityGrant, GachaPrize, GachaRoll, GachaSet, GachaSetStatus, GachaTargetTally
 from app.models.listener import Listener
 from app.models.prize_tag import PrizeTag
 from app.models.project import Project, ProjectStatus
@@ -103,6 +104,8 @@ async def export_project(db: AsyncSession, project: Project, include_participant
         deferred = (await db.scalars(select(DeferredPityGrant).where(DeferredPityGrant.gacha_set_id.in_(ids)).order_by(DeferredPityGrant.id))).all()
         bonus = (await db.scalars(select(DistributionBonusUse).where(DistributionBonusUse.gacha_set_id.in_(ids)).order_by(DistributionBonusUse.id))).all()
         dists = (await db.scalars(select(Distribution).where(Distribution.project_id == pid).order_by(Distribution.id))).all()
+        starts = (await db.scalars(select(GachaTargetTally).where(GachaTargetTally.gacha_set_id.in_(ids)).order_by(GachaTargetTally.id))).all()
+        own_prizes = {(p.gacha_set_id, str(p.id)) for p in prizes}
         doc["records"] = {
             "draws": [{"id": str(d.id), "gacha_id": str(d.gacha_set_id), "participant_id": str(d.target_id), "kind": d.kind, "at": _iso(d.created_at)} for d in draws],
             "rolls": [{"gacha_id": str(r.gacha_set_id), "participant_id": str(r.target_id), "prize_id": str(r.gacha_prize_id), "roll_number": r.roll_number,
@@ -116,6 +119,10 @@ async def export_project(db: AsyncSession, project: Project, include_participant
             "distributions": [{"participant_id": str(d.target_id), "gacha_id": str(d.gacha_set_id) if d.gacha_set_id is not None else None,
                                "file_ids": list(d.file_ids or []), "is_downloaded": d.is_downloaded, "downloaded_at": _iso(d.downloaded_at),
                                "at": _iso(d.created_at)} for d in dists],
+            # 端末からの取り込みの開始値（#228）。消した景品の数は行き先が無いので出さない
+            "target_tallies": [{"gacha_id": str(t.gacha_set_id), "participant_id": str(t.target_id), "paid_rolls": t.paid_rolls,
+                                "pt_spent": t.pt_spent, "haipos_used": t.haipos_used, "at": _iso(t.created_at),
+                                "prizes": {k: n for k, n in t.prizes.items() if (t.gacha_set_id, k) in own_prizes}} for t in starts],
         }
     return doc
 
@@ -186,6 +193,13 @@ async def import_project(db: AsyncSession, user_id: int, doc: dict, include_part
         ref(r)
     for r in records.get("bonus_uses", []):
         ref(r, prize=False)
+    for r in records.get("target_tallies", []):
+        ref(r, prize=False)
+        counts = r.get("prizes") or {}
+        if not isinstance(counts, dict) or any(prize_set.get(str(k)) != str(r.get("gacha_id")) for k in counts):
+            _bad("記録が存在しない景品を指しています")
+        if any(not isinstance(n, int) or n < 0 for n in (r.get("paid_rolls", 0), r.get("pt_spent", 0), *counts.values())):
+            _bad("累計の数が正しくありません")
     for d in records.get("distributions", []):
         if str(d.get("participant_id")) not in part_ids or (d.get("gacha_id") is not None and str(d["gacha_id"]) not in gacha_ids):
             _bad("配布の記録が存在しないガチャ・参加者を指しています")
@@ -311,6 +325,20 @@ async def import_project(db: AsyncSession, user_id: int, doc: dict, include_part
             if b.get("at"):
                 x.created_at = _dt(b["at"])
             db.add(x)
+        # 開始値（#228）。無い前の書き出しは今まで通り。同じ参加にまとまる人は足し合わせる
+        starts: dict = {}
+        for t in records.get("target_tallies", []):
+            key = (set_map[str(t["gacha_id"])], part_map[str(t["participant_id"])])
+            row = starts.get(key)
+            if row is None:
+                row = starts[key] = GachaTargetTally(gacha_set_id=key[0], target_id=key[1], paid_rolls=0, pt_spent=0, haipos_used=False, prizes={})
+                if t.get("at"):
+                    row.created_at = _dt(t["at"])
+            row.paid_rolls += t.get("paid_rolls", 0)
+            row.pt_spent += t.get("pt_spent", 0)
+            row.haipos_used = row.haipos_used or bool(t.get("haipos_used"))
+            row.prizes = dict(Counter(row.prizes) + Counter({str(prize_map[str(k)]): n for k, n in (t.get("prizes") or {}).items()}))
+        db.add_all(starts.values())
         for d in records.get("distributions", []):
             db.add(Distribution(project_id=project.id, target_id=part_map[str(d["participant_id"])],
                                 gacha_set_id=set_map.get(str(d["gacha_id"])) if d.get("gacha_id") is not None else None,
