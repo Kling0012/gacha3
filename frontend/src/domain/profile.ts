@@ -17,7 +17,7 @@ export function profileLinkKind(url: string): ProfileLinkKind {
   const u = parse(url)
   if (!u) return 'other'
   const host = u.hostname
-  if (under(host, 'iriam.com')) return 'iriam'
+  if (under(host, 'iriam.app', 'iriam.com')) return 'iriam' // 共有の URL は web.iriam.app
   if (under(host, 'x.com', 'twitter.com')) return 'x'
   if (under(host, 'youtube.com', 'youtu.be')) return 'youtube'
   if (under(host, 'tiktok.com')) return 'tiktok'

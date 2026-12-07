@@ -222,8 +222,8 @@ async def _check_icon(db: AsyncSession, user: User, file_id: int) -> None:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="アイコンには 10MB までの画像を選んでください")
     try:
         await run_in_threadpool(render_icon, f.file_path)
-    except ValueError:
-        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="アイコンには PNG・JPEG・WebP・GIF の画像を選んでください")
+    except ValueError as e:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(e))
 
 
 @router.put("/me/profile")

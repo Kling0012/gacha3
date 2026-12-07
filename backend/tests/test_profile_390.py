@@ -1,5 +1,7 @@
 """受け取りページの配信者欄（#390）。"""
 import io
+import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
@@ -8,11 +10,12 @@ from alembic.config import Config
 from alembic.migration import MigrationContext
 from alembic.operations import Operations
 from alembic.script import ScriptDirectory
-from PIL import Image
+from PIL import Image, ImageOps
 
 from app.middleware.rate_limit import _fallback_store
 from app.models.file import File
 from app.models.user import User
+from app.services.profile import render_icon
 
 
 @pytest.fixture(autouse=True)
@@ -143,6 +146,36 @@ async def test_too_large_image_cannot_be_icon(client, db_session, test_user, tes
     f.file_size = 10 * 1024 * 1024 + 1
     await db_session.commit()
     assert (await _put(client, test_user_token, icon_file_id=f.id)).status_code == 422
+
+
+async def test_too_many_pixels_says_so(client, db_session, test_user, test_user_token, tmp_path):
+    """形式は合っている大きすぎる画像は、大きさが理由だと分かる文で断る。"""
+    f = await _image(db_session, test_user, tmp_path, name="big.png", fmt="PNG", size=(7000, 7000), mime="image/png")
+    r = await _put(client, test_user_token, icon_file_id=f.id)
+    assert r.status_code == 422 and "大きすぎます" in r.json()["detail"], r.text
+
+
+def test_icons_are_decoded_one_at_a_time(tmp_path, monkeypatch):
+    """展開は 1 枚で数百 MB になり得るので、同時に開かれても 1 本ずつにする。"""
+    running, peak = [], []
+    real = ImageOps.exif_transpose
+
+    def slow(im):
+        running.append(1)
+        peak.append(len(running))
+        time.sleep(0.05)
+        running.pop()
+        return real(im)
+
+    monkeypatch.setattr(ImageOps, "exif_transpose", slow)
+    paths = []
+    for i in range(4):
+        p = tmp_path / f"{i}.png"
+        Image.new("RGB", (8, 8)).save(p)
+        paths.append(str(p))
+    with ThreadPoolExecutor(4) as ex:
+        list(ex.map(render_icon, paths))
+    assert max(peak) == 1
 
 
 async def test_icon_is_served_small_and_without_exif(client, db_session, test_user, test_user_token, test_target, tmp_path):

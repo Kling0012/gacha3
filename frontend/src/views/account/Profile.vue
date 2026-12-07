@@ -1,6 +1,6 @@
 <script setup lang="ts">
 // 配信者欄（/settings/profile、#390）。何も設定しなければ受け取りページは今まで通り名前だけ。右（狭い画面は下）に見出しの見本
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import Icon from '../../components/Icon.vue'
 import SettingsTabs from '../../components/SettingsTabs.vue'
 import StreamerHead from '../../components/StreamerHead.vue'
@@ -14,6 +14,7 @@ const handle = ref('')
 const bio = ref('')
 const showNext = ref(false)
 const iconId = ref<number | null>(null)
+const savedIcon = ref<number | null>(null)
 const links = ref<string[]>([])
 const images = ref<FileItem[]>([])
 const iconSrc = ref<string | null>(null)
@@ -27,7 +28,7 @@ function apply(p: Profile) {
   handle.value = p.handle ?? ''
   bio.value = p.bio ?? ''
   showNext.value = p.show_next
-  iconId.value = p.icon_file_id
+  iconId.value = savedIcon.value = p.icon_file_id
   links.value = p.links.map((l) => l.url)
 }
 onMounted(async () => {
@@ -41,8 +42,19 @@ onMounted(async () => {
     apply(p)
   } catch (e) { error.value = e instanceof ApiError ? e.message : '読み込めませんでした' } finally { loading.value = false }
 })
-// 今の画像が候補の外でも、選んだままにできるようにする
-const unlisted = computed(() => iconId.value != null && !images.value.some((f) => f.id === iconId.value))
+// 保存してある画像が候補の外でも、選び直せるようにする
+const unlisted = computed(() => savedIcon.value != null && !images.value.some((f) => f.id === savedIcon.value))
+
+// 行の追加・削除でボタンや欄が消えるので、フォーカスを残る欄へ移す
+const box = ref<HTMLElement>()
+async function focusLink(i: number) {
+  await nextTick()
+  const inputs = box.value?.querySelectorAll('input') ?? []
+  const to = inputs[Math.min(i, inputs.length - 1)] ?? box.value?.querySelector<HTMLElement>('.start')
+  to?.focus()
+}
+function addLink() { links.value.push(''); void focusLink(links.value.length - 1) }
+function removeLink(i: number) { links.value.splice(i, 1); void focusLink(i) }
 
 function dropSrc() { if (iconSrc.value) URL.revokeObjectURL(iconSrc.value); iconSrc.value = null }
 watch(iconId, async (id) => {
@@ -81,8 +93,13 @@ async function save() {
   linkError.value = !urls.every(isHttpUrl) ? 'リンクは http か https で始まる URL を入力してください' : urls.some(isTooLongUrl) ? 'リンクが長すぎます' : ''
   if (linkError.value) return
   busy.value = true
+  const typed = () => JSON.stringify([handle.value, bio.value, links.value, iconId.value, showNext.value])
+  const sent = typed()
   try {
-    apply(await api.saveProfile({ handle: handle.value.trim() || null, bio: bio.value.trim() || null, links: urls.map((url) => ({ url })), icon_file_id: iconId.value, show_next: showNext.value }))
+    const r = await api.saveProfile({ handle: handle.value.trim() || null, bio: bio.value.trim() || null, links: urls.map((url) => ({ url })), icon_file_id: iconId.value, show_next: showNext.value })
+    // 待つ間に打ち足した物は、応答で上書きしない
+    if (typed() === sent) apply(r)
+    else savedIcon.value = r.icon_file_id
     toast('配信者欄を保存しました')
   } catch (e) { toast(e instanceof ApiError ? e.message : '保存できませんでした') } finally { busy.value = false }
 }
@@ -105,7 +122,7 @@ async function save() {
             <label for="pf-icon">アイコン</label>
             <select id="pf-icon" v-model="iconId">
               <option :value="null">設定しない</option>
-              <option v-if="unlisted" :value="iconId">現在の画像</option>
+              <option v-if="unlisted" :value="savedIcon">現在の画像</option>
               <option v-for="f in images" :key="f.id" :value="f.id">{{ f.original_name }}</option>
             </select>
             <label class="btn ac-up" :class="{ disabled: uploading }"><Icon name="upload" size="sm" />画像をアップロード
@@ -113,14 +130,14 @@ async function save() {
           </div>
           <label class="field">ID<input v-model="handle" maxlength="50" autocomplete="off" autocapitalize="off" spellcheck="false" /></label>
           <label class="field">ひとこと<textarea v-model="bio" maxlength="160" rows="3" /></label>
-          <fieldset class="pf-links">
+          <fieldset ref="box" class="pf-links">
             <legend>リンク</legend>
             <div v-for="(_, i) in links" :key="i" class="pf-link">
               <input v-model="links[i]" type="url" maxlength="500" inputmode="url" placeholder="https://" :aria-label="`リンク ${i + 1}`" :aria-invalid="!!linkError && !!links[i].trim() && (!isHttpUrl(links[i]) || isTooLongUrl(links[i]))" />
-              <button class="btn icon quiet" type="button" :aria-label="`リンク ${i + 1} を削除`" @click="links.splice(i, 1)"><Icon name="trash" /></button>
+              <button class="btn icon quiet" type="button" :aria-label="`リンク ${i + 1} を削除`" @click="removeLink(i)"><Icon name="trash" /></button>
             </div>
             <p v-if="linkError" class="small pf-err" role="alert">{{ linkError }}</p>
-            <button v-if="links.length < MAX_LINKS" class="btn start" type="button" @click="links.push('')"><Icon name="plus" size="sm" />リンクを追加</button>
+            <button v-if="links.length < MAX_LINKS" class="btn start" type="button" @click="addLink"><Icon name="plus" size="sm" />リンクを追加</button>
           </fieldset>
           <button class="btn primary start" type="submit" :disabled="busy || uploading">保存</button>
         </form>

@@ -8,11 +8,11 @@ const src = (f: string) => readFileSync(new URL(`../src/${f}`, import.meta.url),
 
 test('リンクの種類をホストで見分ける', () => {
   assert.deepEqual([
-    'https://web.iriam.com/s/user/example', 'https://x.com/example', 'https://twitter.com/example',
+    'https://web.iriam.app/s/user/example?uuid=example', 'https://iriam.com/', 'https://x.com/example', 'https://twitter.com/example',
     'https://www.youtube.com/@example', 'https://youtu.be/example', 'https://www.tiktok.com/@example',
     'https://discord.gg/example', 'https://discord.com/invite/example', 'https://www.amazon.co.jp/hz/wishlist/ls/example',
     'https://www.amazon.co.jp/dp/example', 'https://example.com/example',
-  ].map(profileLinkKind), ['iriam', 'x', 'x', 'youtube', 'youtube', 'tiktok', 'discord', 'discord', 'wishlist', 'other', 'other'])
+  ].map(profileLinkKind), ['iriam', 'iriam', 'x', 'x', 'youtube', 'youtube', 'tiktok', 'discord', 'discord', 'wishlist', 'other', 'other'])
 })
 
 test('似た文字列のホストは種類にしない', () => {
