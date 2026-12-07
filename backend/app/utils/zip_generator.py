@@ -105,7 +105,8 @@ def generate_zip_stream(files: List[File]) -> Iterator[bytes]:
             used_names.add(unique_name)
 
             file_path = Path(file.file_path)
-            if not file_path.exists():
+            # 実体のファイルだけ（無い物と、パスが空のテキストの行＝「.」のようなフォルダは飛ばす）
+            if not file_path.is_file():
                 continue
 
             # Write file into ZIP

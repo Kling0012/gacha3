@@ -329,3 +329,16 @@ def test_zip_stream_yields_while_writing(tmp_path):
     z = zipfile.ZipFile(io.BytesIO(b"".join(chunks)))
     assert z.namelist() == ["f0.bin", "f1.bin", "f2.bin"]
     assert z.read("f2.bin") == bytes([2]) * 1000
+
+
+def test_zip_stream_skips_rows_without_a_real_file(tmp_path):
+    """パスが空（テキストの行）・無いファイル・フォルダは入れず、流れも止めない。"""
+    from app.utils.zip_generator import generate_zip_stream
+
+    real = tmp_path / "real.txt"
+    real.write_bytes(b"ok")
+    files = [MagicMock(original_name="text", file_path=""), MagicMock(original_name="gone.txt", file_path=str(tmp_path / "gone.txt")),
+             MagicMock(original_name="dir", file_path=str(tmp_path)), MagicMock(original_name="real.txt", file_path=str(real))]
+
+    z = zipfile.ZipFile(io.BytesIO(b"".join(generate_zip_stream(files))))
+    assert z.namelist() == ["real.txt"]
