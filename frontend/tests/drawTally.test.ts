@@ -2,7 +2,7 @@
 // 今のブラウザに保存されているデータ（累計を持たない）はそのまま読める。
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { exhaustibleLeft, listenerState, nextPities, roll, type Rng } from '../src/domain/draw.ts'
+import { exhaustibleLeft, listenerState, nextPities, roll, toDraw, type Rng } from '../src/domain/draw.ts'
 import { emptyWorkspace } from '../src/domain/templates.ts'
 import { addDraw, exportJson, importJson, removeGacha, ws } from '../src/store/workspace.ts'
 import { MAX_DRAWS, type Draw, type Gacha, type Workspace } from '../src/domain/types.ts'
@@ -96,4 +96,37 @@ test('前の形のファイルを読み込んだら、前の中身の累計は�
   assert.equal(JSON.stringify(ws.tallies), '{}')
   removeGacha(g.local_id)
   assert.equal(JSON.stringify(ws.tallies), '{}')
+})
+
+test('配ポスの無料分は天井の累計に入れず、確定枠で置き換えた有料の行は入れる（#124）', () => {
+  const g = reset()
+  g.pt.haipos_free_rolls = 2
+  g.pity_rules = [
+    { type: 'per_draw', n: 3, quantity: 1, reward: { kind: 'prize', prize_local_id: 'pB' } },
+    { type: 'total_count', n: 5, quantity: 1, reward: { kind: 'prize', prize_local_id: 'pB' } },
+  ]
+  const o = roll(ws, g, 'l1', { mode: 'count', count: 3, haipos: true }, first)
+  assert.deepEqual(o.results.map((r) => r.pity_rule_index ?? null), [null, null, 0, null, null]) // 3 連目を置き換えた。配ポスの 2 連は後ろ
+  addDraw(toDraw(o, g.local_id, 'l1', 'x1'))
+  assert.equal(listenerState(ws, g.local_id, 'l1').paid, 3)
+  assert.deepEqual(nextPities(ws, g, 'l1'), [{ label: '回数天井', left: 2, unit: '連' }])
+  const next = roll(ws, g, 'l1', { mode: 'count', count: 2 }, first) // 有料で 5 連目に届く
+  assert.deepEqual(next.results.filter((r) => r.is_pity).map((r) => r.pity_rule_index), [1])
+})
+
+test('記録が消えても有料の連数の累計は残り、配ポスの分は入らない', () => {
+  const g = reset()
+  g.pt.haipos_free_rolls = 1
+  addDraw(line('l1', { haipos: 1, prizes: ['pA'] }))
+  for (let i = 0; i < 1199; i++) addDraw(line('l1', { paid: 1, prizes: ['pB'] }))
+  assert.equal(ws.tallies?.g1?.l1?.paid, 199) // 消えた 200 件のうち配ポスの 1 件を除く
+  assert.equal(listenerState(ws, g.local_id, 'l1').paid, 1199)
+  assert.equal(listenerState(plain(ws), g.local_id, 'l1').paid, 1199)
+})
+
+test('有料の連数を持たない保存の累計（#225 の形）は、連数をそのまま有料として数える', () => {
+  const g = reset()
+  ws.tallies = { g1: { l1: { rolls: 1000, pt: 0, haipos: 1, prizes: { pA: 1000 } } } }
+  addDraw(line('l1', { paid: 2, prizes: ['pA', 'pA'] }))
+  assert.equal(listenerState(ws, g.local_id, 'l1').paid, 1002)
 })
