@@ -225,6 +225,19 @@ export interface MyLink { id: number; project_name: string; streamer_name: strin
   /** 登録した時のトークン。端末の記録と重ならないようにする（#388）。人ごとのリンク（/dl/all）の行には無い */ token?: string
   /** アカウントに登録していない、この端末で開いたリンクの記録（#388）。外すときは端末から消す */ device?: import('../domain/deviceLinks.ts').DeviceLink }
 
+// ---- 配信予定（#391）。時刻と日付は予定の timezone。weekdays は月=0〜日=6
+export type ScheduleKind = 'once' | 'weekly'
+export interface ScheduleIn {
+  title: string; kind: ScheduleKind; date: string | null; weekdays: number[]; starts_on: string | null; ends_on: string | null
+  /** 'HH:MM'。終了が開始以下なら翌日に終わる */ start_time: string; end_time: string
+  is_public: boolean
+  /** 省くとサーバーの既定 Asia/Tokyo */ timezone?: string
+  /** 更新で省くと今の値のまま */ skip_dates?: string[]
+}
+export interface Schedule extends Required<ScheduleIn> { id: number; created_at: Iso; updated_at: Iso | null }
+/** 展開した 1 回。date は開始の現地の日付、starts_at・ends_at は時差つき */
+export interface Occurrence { schedule_id: number; title: string; kind: ScheduleKind; date: string; starts_at: Iso; ends_at: Iso; is_public: boolean; skipped: boolean }
+
 export interface Api {
   // アカウント
   /** GET /api/auth/registration（#6） */ registration(): Promise<{ open: boolean }>
@@ -404,6 +417,15 @@ export interface Api {
   /** POST /api/me/receive-links */ addMyLink(link: string): Promise<MyLink>
   /** GET /api/me/receive-links */ myLinks(): Promise<MyLink[]>
   /** DELETE /api/me/receive-links/{id} */ removeMyLink(id: number): Promise<void>
+
+  // 配信予定（#391）。本人の物だけで、他人の id は 404
+  /** GET /api/schedules */ listSchedules(): Promise<Schedule[]>
+  /** POST /api/schedules */ createSchedule(body: ScheduleIn): Promise<Schedule>
+  /** PUT /api/schedules/{id}（全部置き換え） */ updateSchedule(id: number, body: ScheduleIn): Promise<Schedule>
+  /** DELETE /api/schedules/{id} */ deleteSchedule(id: number): Promise<void>
+  /** GET /api/schedules/occurrences?start&end（時差つき、期間と重なる回） */ occurrences(start: string, end: string): Promise<Occurrence[]>
+  /** POST /api/schedules/{id}/skips */ skipDate(id: number, date: string): Promise<Schedule>
+  /** DELETE /api/schedules/{id}/skips/{date} */ unskipDate(id: number, date: string): Promise<Schedule>
 
   // ローカルモードの受け取りリンク（取り込み前の端末のガチャ）。本物はアカウントの roll の dl_url を使う。
   publishDraw(ws: Workspace, gachaId: string, listenerId: string): Promise<{ dl_url: string; share_url?: string | null; token: string }>

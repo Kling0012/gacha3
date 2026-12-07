@@ -3,7 +3,7 @@ import Top from './views/Top.vue'
 import Receive from './views/Receive.vue'
 import { sessionLoaded, user } from './store/session.ts'
 import { features, featuresLoaded } from './store/features.ts'
-import { signedInHome } from './domain/mode.ts'
+import { homeOf, modeOf, signedInHome } from './domain/mode.ts'
 import { loginTo } from './domain/auth.ts'
 import { isSite } from './site/flag.ts'
 import { isStaleChunk, reloadOnce } from './domain/staleChunk.ts'
@@ -71,6 +71,9 @@ export const router = createRouter({
     { path: '/files', component: () => import('./views/people/Library.vue'), meta: { auth: true, title: '景品ファイル', global: true } },
     // 全部のイベントの履歴（2026-11-28 の新しいデザイン）
     { path: '/history', component: () => import('./views/account/AllHistory.vue'), meta: { auth: true, title: '履歴', global: true } },
+    // 配信予定（#391）。参加者に切り替えている時は参加者の画面へ
+    { path: '/schedule', component: () => import('./views/account/Schedule.vue'), meta: { auth: true, title: '配信予定', global: true },
+      beforeEnter: async () => { await Promise.all([sessionLoaded, featuresLoaded]); return features.value.billing && modeOf(user.value) === 'viewer' ? homeOf('viewer') : true } },
     // 招待はサイト管理の中だけ（D5）
     { path: '/invites', redirect: '/admin/invites' },
     { path: '/admin', component: () => import('./views/admin/SiteAdmin.vue'), meta: { auth: true, title: 'ユーザー', global: true } },
