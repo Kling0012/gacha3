@@ -81,26 +81,26 @@ async def get_distribution_by_target(
 async def get_files_for_target(
     db: AsyncSession,
     target_id: int,
-    gacha_set_id: Optional[int] = None
+    gacha_set_id: Optional[int] = None,
 ) -> List[File]:
     """Get all downloadable (non-text) files won by a target.
     Optionally filtered by gacha_set_id.
     Also includes common files if no gacha_set_id filter is applied.
+    ファイルはその人の割当で解決する（#383）。
     """
     from app.models.gacha import GachaPrize
     from app.models.target import Target
-    from app.services import roll_store
+    from app.services import prize_override, roll_store
 
     # Build query for non-lose, non-text file IDs from rolls（古い形・新しい形とも roll_store.lines）
     L = roll_store.lines()
+    fid = prize_override.file_id()
     query = (
-        select(GachaPrize.file_id)
-        .join(L, L.c.gacha_prize_id == GachaPrize.id)
-        .join(File, File.id == GachaPrize.file_id)
+        prize_override.join(select(fid).select_from(L), L)
+        .join(File, File.id == fid)
         .where(
             L.c.target_id == target_id,
             GachaPrize.is_lose == False,
-            GachaPrize.file_id.isnot(None),
             File.file_type != 'text'
         )
     )

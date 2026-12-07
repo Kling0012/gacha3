@@ -232,6 +232,20 @@ class GachaTargetTally(Base):
         return f"<GachaTargetTally(gacha_set_id={self.gacha_set_id}, target_id={self.target_id}, paid_rolls={self.paid_rolls})>"
 
 
+class PrizeFileOverride(Base):
+    """メンバーごとのファイル（#383）。その人がこの景品で受け取るファイルを景品のファイルから差し替える。
+    解決は services/prize_override.py の 1 か所。景品・メンバー・ファイルを消すと一緒に消える。"""
+
+    __tablename__ = "prize_file_overrides"
+    __table_args__ = (UniqueConstraint("gacha_prize_id", "target_id", name="uq_prize_file_overrides_prize_target"),)
+
+    id = Column(Integer, primary_key=True)
+    gacha_prize_id = Column(Integer, ForeignKey("gacha_prizes.id", ondelete="CASCADE"), nullable=False, index=True)
+    target_id = Column(Integer, ForeignKey("targets.id", ondelete="CASCADE"), nullable=False, index=True)
+    file_id = Column(Integer, ForeignKey("files.id", ondelete="CASCADE"), nullable=False)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+
 class GachaRoll(Base):
     """Individual gacha roll record."""
 

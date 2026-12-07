@@ -2073,7 +2073,7 @@ async def history_rolls_page(
     """その人のそのガチャの引いた行を何連目かの順に limit 行。続きがあれば次の offset、無ければ None。
     古い形（gacha_rolls）と新しい形（gacha_draws の seq）を何連目かの順に合わせる。"""
     need = offset + limit + 1
-    cols = [GachaRoll.roll_number, GachaRoll.id, GachaPrize.name, GachaPrize.is_lose, GachaRoll.is_pity, GachaRoll.rolled_at, GachaPrize.file_id]
+    cols = [GachaRoll.roll_number, GachaRoll.id, GachaPrize.name, GachaPrize.is_lose, GachaRoll.is_pity, GachaRoll.rolled_at, GachaPrize.file_id, GachaPrize.id]
     q = (
         select(*cols)
         .join(GachaPrize, GachaRoll.gacha_prize_id == GachaPrize.id)
@@ -2082,8 +2082,11 @@ async def history_rolls_page(
     cond = _history_kind(kind)
     if cond is not None:
         q = q.where(cond)
-    rows = [((rn, 0, rid, 0), name, is_lose, is_pity, at, fid)
-            for rn, rid, name, is_lose, is_pity, at, fid in (await db.execute(q.order_by(GachaRoll.roll_number, GachaRoll.id).limit(need))).all()]
+    # その人が受け取るファイル（割当があれば割当、#383）
+    from app.services import prize_override
+    own = {pid: f.id for pid, f in (await prize_override.files_of(db, target_id)).items()} if with_file else {}
+    rows = [((rn, 0, rid, 0), name, is_lose, is_pity, at, own.get(pid, fid))
+            for rn, rid, name, is_lose, is_pity, at, fid, pid in (await db.execute(q.order_by(GachaRoll.roll_number, GachaRoll.id).limit(need))).all()]
     draws = (await db.scalars(select(GachaDraw).where(
         GachaDraw.gacha_set_id == gacha_set_id, GachaDraw.target_id == target_id, GachaDraw.seq.isnot(None),
         GachaDraw.voided_at.is_(None)))).all()
@@ -2096,7 +2099,7 @@ async def history_rolls_page(
                 is_lose = bool(pz.is_lose) if pz else False
                 if not _history_keep(kind, is_lose, r.is_pity):
                     continue
-                rows.append(((r.roll_number, 1, d.id, r.draw_index), pz.name if pz else None, is_lose, r.is_pity, r.rolled_at, pz.file_id if pz else None))
+                rows.append(((r.roll_number, 1, d.id, r.draw_index), pz.name if pz else None, is_lose, r.is_pity, r.rolled_at, own.get(pz.id, pz.file_id) if pz else None))
         rows.sort(key=lambda x: x[0])
     rows = rows[offset:offset + limit + 1]
     more = len(rows) > limit
@@ -2131,10 +2134,12 @@ async def get_target_gacha_summary(
     if not total:
         return {"total_rolls": 0, "wins": 0, "loses": 0, "distinct_prizes": 0, "duplicates": 0,
                 "file_ids": [], "rolls": [], "next_offset": None}
+    from app.services import prize_override
+    fid = prize_override.file_id()  # その人が受け取るファイル（割当があれば割当、#383）
     file_ids = [r[0] for r in (await db.execute(
-        select(GachaPrize.file_id).join(L, L.c.gacha_prize_id == GachaPrize.id)
+        prize_override.join(select(fid).select_from(L), L)
         .where(L.c.gacha_set_id == gacha_set_id, L.c.target_id == target_id,
-               GachaPrize.is_lose == False, GachaPrize.file_id.isnot(None))  # noqa: E712
+               GachaPrize.is_lose == False, fid.isnot(None))  # noqa: E712
         .distinct()
     )).all()]
     rolls, nxt = await history_rolls_page(db, target_id, gacha_set_id, "all", offset, limit, with_file=True)

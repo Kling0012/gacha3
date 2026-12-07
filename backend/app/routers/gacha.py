@@ -29,6 +29,8 @@ from app.schemas.gacha import (
     GachaPrizeCreate,
     GachaPrizeResponse,
     GachaPrizeUpdate,
+    PrizeOverrideCreate,
+    PrizeOverrideResponse,
     GachaRollRequest,
     GachaRollResponse,
     DistributionBonusRequest,
@@ -984,6 +986,76 @@ async def update_prize(
     await db.commit()
     await db.refresh(prize)
     return _build_prize_response(prize)
+
+
+# ---- メンバーごとのファイル（#383）。確率に効かないので抽選済みのガチャでも追加・削除できる
+
+async def _own_prize(db: AsyncSession, user: User, project_id: int, gacha_set_id: int, prize_id: int) -> GachaPrize:
+    if not await is_project_owner(db, user.id, project_id):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="この操作にはイベントオーナー権限が必要です")
+    await _set_in_project(db, project_id, gacha_set_id)
+    prize = await db.get(GachaPrize, prize_id)
+    if not prize or prize.gacha_set_id != gacha_set_id:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="景品が見つかりません")
+    return prize
+
+
+@router.get("/projects/{project_id}/gacha-sets/{gacha_set_id}/prizes/{prize_id}/overrides", response_model=List[PrizeOverrideResponse])
+async def list_prize_overrides(
+    project_id: int,
+    gacha_set_id: int,
+    prize_id: int,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db)
+):
+    from app.services import prize_override
+    prize = await _own_prize(db, current_user, project_id, gacha_set_id, prize_id)
+    return await prize_override.list_for_prize(db, prize.id)
+
+
+@router.post("/projects/{project_id}/gacha-sets/{gacha_set_id}/prizes/{prize_id}/overrides", response_model=PrizeOverrideResponse)
+async def set_prize_override(
+    project_id: int,
+    gacha_set_id: int,
+    prize_id: int,
+    data: PrizeOverrideCreate,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db)
+):
+    """この人はこの景品でこのファイル（テキストも可）を受け取る。同じ人に既にあれば置き換える。"""
+    from app.models.file import File as _File
+    from app.services import prize_override
+    prize = await _own_prize(db, current_user, project_id, gacha_set_id, prize_id)
+    if prize.is_lose:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="ハズレには設定できません")
+    target = await db.get(Target, data.target_id)
+    if not target or target.project_id != project_id:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="メンバーが見つかりません")
+    f = await db.get(_File, data.file_id)
+    owner = await db.scalar(select(Project.created_by).where(Project.id == project_id))
+    if f is None or f.owner_id != owner:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="ファイルが見つかりません")
+    return await prize_override.set_file(db, prize.id, target, f)
+
+
+@router.delete("/projects/{project_id}/gacha-sets/{gacha_set_id}/prizes/{prize_id}/overrides/{override_id}",
+               status_code=status.HTTP_204_NO_CONTENT)
+async def remove_prize_override(
+    project_id: int,
+    gacha_set_id: int,
+    prize_id: int,
+    override_id: int,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db)
+):
+    """割当を外す。その人は景品のファイルに戻る。"""
+    from app.models.gacha import PrizeFileOverride
+    prize = await _own_prize(db, current_user, project_id, gacha_set_id, prize_id)
+    o = await db.get(PrizeFileOverride, override_id)
+    if not o or o.gacha_prize_id != prize.id:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="割当が見つかりません")
+    await db.delete(o)
+    await db.commit()
 
 
 @router.get("/projects/{project_id}/gacha-sets/{gacha_set_id}/validate-probability")

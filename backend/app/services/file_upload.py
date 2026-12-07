@@ -437,6 +437,11 @@ async def delete_file(
         if target.common_files and file_id in target.common_files:
             target.common_files = [fid for fid in target.common_files if fid != file_id]
 
+    # メンバーごとのファイル（#383）で使っていた分は外し、その人は景品のファイルに戻る（景品のファイルを消した時と同じく断らない）
+    from sqlalchemy import delete as _delete
+    from app.models.gacha import PrizeFileOverride
+    await db.execute(_delete(PrizeFileOverride).where(PrizeFileOverride.file_id == file_id))
+
     # Delete database record
     await db.delete(file)
     await db.commit()

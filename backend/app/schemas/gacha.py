@@ -57,6 +57,21 @@ class GachaPrizeResponse(GachaPrizeBase):
         from_attributes = True
 
 
+class PrizeOverrideCreate(BaseModel):
+    """メンバーごとのファイル（#383）: この人はこの景品でこのファイルを受け取る。"""
+    target_id: int
+    file_id: int
+
+
+class PrizeOverrideResponse(BaseModel):
+    id: int
+    target_id: int
+    target_name: str
+    file_id: int
+    file_name: str
+    file_type: str
+
+
 # ============== Gacha Set Schemas ==============
 
 class Bundle(BaseModel):

@@ -455,6 +455,9 @@ async def get_project_gacha_history(
     items_q = _from(select(I.draw_id, I.gacha_prize_id, I.is_pity, I.is_free_draw, I.is_comp, I.count, I.created_at).select_from(I), I, I.created_at)
     rolls = await roll_store.page_new_first(db, legacy_q, items_q, (page - 1) * page_size, page_size)
     await roll_store.hydrate(db, rolls, target=True, gacha_set=True)
+    # その人が受け取るファイル（割当があれば割当、#383）
+    from app.services import prize_override
+    own = await prize_override.file_ids_of(db, {(r.target_id, r.gacha_prize_id) for r in rolls})
 
     # 新しい形の引き: その回の pt（値段×連数・割引込み）と、残高から消費した分（A-3）
     from app.models.listener import ListenerPtEntry
@@ -487,7 +490,7 @@ async def get_project_gacha_history(
         "prize_name": roll.prize.name if roll.prize else None,
         "is_lose": roll.prize.is_lose if roll.prize else False,
         "is_pity": bool(roll.is_pity),
-        "file_id": roll.prize.file_id if roll.prize and not roll.prize.is_lose else None,
+        "file_id": own.get((roll.target_id, roll.gacha_prize_id), roll.prize.file_id) if roll.prize and not roll.prize.is_lose else None,
         "roll_number": roll.roll_number,
         "rolled_at": roll.rolled_at.isoformat() if roll.rolled_at else None,
         "draw_id": roll.draw_id,
