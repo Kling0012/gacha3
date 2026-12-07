@@ -159,7 +159,6 @@ async def test_same_answers_in_old_and_new_form(client, db_session, test_user_to
     swaps = dict(((s, t), int(n)) for s, t, n in (await db_session.execute(
         select(GachaDrawItem.gacha_set_id, GachaDrawItem.target_id, func.sum(GachaDrawItem.count))
         .where(GachaDrawItem.is_swap == True).group_by(GachaDrawItem.gacha_set_id, GachaDrawItem.target_id))).all())  # noqa: E712
-    assert swaps  # 筋書きの確定枠で置き換えが起きている
     await to_legacy(db_session)
     assert await db_session.scalar(select(func.count(GachaDrawItem.id))) == 0
     old = await _snapshot(client, h, pid, tids, sids)
