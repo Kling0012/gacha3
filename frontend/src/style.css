@@ -486,7 +486,7 @@ details.fold > .body .row { flex-wrap: wrap; }
 .ph-t { display: grid; gap: var(--space-1); flex: 1 1 280px; min-width: 0; }
 .ph h1 { font-size: clamp(var(--text-xl), 2.4vw, var(--text-2xl)); line-height: 1.35; overflow-wrap: anywhere; }
 .ph h1:focus { outline: none; }
-.ph-lead { color: var(--color-muted-foreground); text-wrap: pretty; }
+.ph-lead { color: var(--color-muted-foreground); text-wrap: pretty; overflow-wrap: anywhere; }
 .ph-acts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
 
 /* カード: 見出し（.card-h）・中身（.card-b）・下の操作（.card-f）。カードの中の一覧（.list）は枠を重ねない */
