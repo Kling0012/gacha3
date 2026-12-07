@@ -68,3 +68,11 @@ test('次に引くと、累計（取り込んだ開始値を含む）で天井�
   const o = roll(fx.ws, gacha(gid), listener, { mode: 'count', count }, () => 0)
   assert.deepEqual(o.results.filter((r) => r.is_pity && (r.pity_rule_index ?? -1) >= 0).map((r) => r.pity_rule_index).sort(), fired)
 })
+
+test('端末で消した景品の累計は送らない（サーバーに行き先が無く、取り込み全体が断られる）', () => {
+  const ws = structuredClone(fx.ws)
+  ws.gachas[0]!.prizes = ws.gachas[0]!.prizes.filter((p) => p.local_id !== 'p2')
+  const sent = localImportBody(ws).tallies!
+  assert.deepEqual(Object.keys(sent.g1!.l1!.prizes), ['p1'])
+  assert.equal(sent.g1!.l1!.paid, 30) // 引いた数は残る
+})

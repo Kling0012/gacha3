@@ -75,18 +75,23 @@ export function tallyOf(ws: Workspace, gachaId: string, listenerId: string | nul
   return t
 }
 
-/** 取り込みに送る累計（#228）。記録から消えた分だけを、数えと同じ読み方で。ガチャは gachaIds にある物だけ（記録と同じ） */
-export function savedTallies(ws: Workspace, gachaIds: string[]): Record<string, Record<string, Omit<Tally, 'rolls' | 'comp_pt'> & { comp_pt?: number }>> {
+/**
+ * 取り込みに送る累計（#228）。記録から消えた分だけを、数えと同じ読み方で。
+ * ガチャと景品は今ある物だけ（消した景品はサーバーに行き先が無く、送ると取り込み全体が断られる）。
+ */
+export function savedTallies(ws: Workspace): Record<string, Record<string, Omit<Tally, 'rolls' | 'comp_pt'> & { comp_pt?: number }>> {
   const all = talliesOf(ws.tallies)
   const saved = { ...ws, draws: [] }
   const out: Rec = {}
-  for (const gid of gachaIds) {
+  for (const g of ws.gachas) {
+    const gid = g.local_id
+    const ids = new Set(g.prizes.map((p) => p.local_id))
     const perGacha: unknown = has(all, gid) ? all[gid] : null
     if (!isRec(perGacha)) continue
     for (const lid of Object.keys(perGacha)) {
       if (!isRec(perGacha[lid])) continue
       const { paid, pt, comp_pt, haipos, prizes } = tallyOf(saved, gid, lid)
-      slot(slot(out, gid, () => ({})), lid, () => ({ paid, pt, ...(comp_pt > 0 ? { comp_pt } : {}), haipos, prizes }))
+      slot(slot(out, gid, () => ({})), lid, () => ({ paid, pt, ...(comp_pt > 0 ? { comp_pt } : {}), haipos, prizes: Object.fromEntries(Object.entries(prizes).filter(([id]) => ids.has(id))) }))
     }
   }
   return out as ReturnType<typeof savedTallies>

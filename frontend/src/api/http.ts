@@ -203,7 +203,7 @@ const fbase = (pid: number | null) => (pid == null ? '/api/files' : `/api/projec
 export function localImportBody(ws: Workspace) {
   const tags = tagsForServer(ws)
   const tagIds = new Set(tags.map((t) => t.local_id))
-  const tallies = savedTallies(ws, ws.gachas.map((g) => g.local_id)) // 記録から消えた分の累計（#228）。無ければ欄ごと送らない
+  const tallies = savedTallies(ws) // 記録から消えた分の累計（#228）。無ければ欄ごと送らない
   return {
     format: 'gacha3-local', version: 1, project: { name: ws.name || '端末のガチャ' }, with_text_prizes: true,
     tags: tags.map((t) => ({ local_id: t.local_id, name: t.name, color: t.color, probability: t.probability ?? null, sort_order: t.sort_order })),
