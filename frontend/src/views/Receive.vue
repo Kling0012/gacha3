@@ -249,7 +249,7 @@ const hint = useAdsHint(() => `/dl/${props.token}`, () => !!info.value && !archi
                   <span v-if="r.pending" class="tag">準備中</span>
                   <a v-if="r.text != null && isUrl(r.text)" class="btn sm" :href="r.text" target="_blank" rel="noopener" :aria-label="`${r.name} を開く`"><Icon name="external" size="sm" /><span class="lbl">開く</span></a>
                   <button v-else-if="r.text != null" class="btn icon quiet" type="button" :aria-label="`${r.name} をコピー`" @click="copy(r)"><span :key="st[r.key] ?? 'idle'" class="morph"><Icon :name="st[r.key] === 'done' ? 'check' : 'copy'" /></span></button>
-                  <button v-if="media(r)" class="btn sm play" type="button" :aria-label="playing === r.key ? `${r.name} を閉じる` : `${r.name} を再生`" :aria-expanded="playing === r.key" @click="playing = playing === r.key ? null : r.key"><Icon :name="playing === r.key ? 'x' : 'play'" size="sm" />{{ playing === r.key ? '閉じる' : '再生' }}</button>
+                  <button v-if="media(r)" class="btn sm play" type="button" :aria-label="playing === r.key ? `${r.name} を閉じる` : `${r.name} を再生`" :aria-expanded="playing === r.key" @click="playing = playing === r.key ? null : r.key"><Icon :name="playing === r.key ? 'x' : 'play'" size="sm" /><span class="lbl">{{ playing === r.key ? '閉じる' : '再生' }}</span></button>
                   <button v-if="r.text == null && !r.pending && isRing(r)" class="btn icon quiet" type="button" :aria-label="`${r.name} を試着`" @click="tryOn(r)"><Icon name="user" /></button>
                   <button v-if="r.text == null && !r.pending" class="btn icon quiet" type="button" :aria-label="`${r.name} を保存`" :aria-busy="st[r.key] === 'busy'" @click="save(r.key, () => api.downloadFile(token, r.id))"><span :key="st[r.key] ?? 'idle'" class="morph"><Icon :name="st[r.key] === 'done' ? 'check' : 'download'" /></span></button>
                   <MediaPlayer v-if="playing === r.key" :kind="media(r)!" :mime="r.mime" :label="r.name" :src="api.mediaUrl(token, r.id)" @save="save(r.key, () => api.downloadFile(token, r.id))" />
@@ -348,6 +348,8 @@ const hint = useAdsHint(() => `/dl/${props.token}`, () => !!info.value && !archi
   .rows li { gap: var(--space-2); }
   .rcv-content a.btn, .rcv-content .btn { min-width: 48px; }
   .aux-count { display: none; }
+  .rcv-content .btn.play { padding: 0; }
+  .play .lbl { display: none; }
 }
 @media (max-width: 379px) and (orientation: portrait) {
   .rcv-grp .rows .kind { display: none; }
