@@ -2,6 +2,7 @@
 // イベントの結果を流す Discord のチャンネル（2026-11-22 A-2）。Bot をつないだ配信者にだけ出す。既定はなし
 import { computed, ref, watch } from 'vue'
 import Icon from '../Icon.vue'
+import DiscordMessage from './DiscordMessage.vue'
 import { api, type DiscordChannel, type DiscordFeed, type DiscordGuild } from '../../api/index.ts'
 import { visibleChannels } from '../../domain/discordVisible.ts'
 import { toast } from '../../toast.ts'
@@ -14,12 +15,14 @@ const feed = ref<DiscordFeed | null>(null)
 const open = ref(false)
 const busy = ref(false)
 const error = ref('')
+const sendLink = ref(true) // 文面の見本に受け取りリンクを出すか
 
 watch(() => props.pid, async () => {
   guilds.value = []; feed.value = null; error.value = ''
   try {
     const s = await api.discordState()
     if (!s.enabled || !s.guilds?.length) return
+    sendLink.value = s.send_link !== false
     const [f, ...cs] = await Promise.all([api.discordFeed(props.pid), ...s.guilds.map((g) => api.discordChannels(g.id).catch(() => null))])
     chans.value = new Map(s.guilds.map((g, i) => [g.id, visibleChannels(cs[i]?.channels ?? [], cs[i]?.visible_category_ids, f.channel_id)]))
     feed.value = f; guilds.value = s.guilds
@@ -48,7 +51,8 @@ async function save(v: string) {
 </script>
 
 <template>
-  <details v-if="guilds.length && feed" class="fold" :open="open" @toggle="open = ($event.target as HTMLDetailsElement).open">
+  <template v-if="guilds.length && feed">
+  <details class="fold" :open="open" @toggle="open = ($event.target as HTMLDetailsElement).open">
     <summary>Discord<span class="val">{{ feed.channel_id ? `#${current?.name ?? feed.channel_id}` : 'なし' }}</span></summary>
     <div class="body stack">
       <label class="field">結果を流すチャンネル
@@ -62,4 +66,6 @@ async function save(v: string) {
       <p id="df-err" class="err" role="alert"><template v-if="error || feed.last_error"><Icon name="alert" size="sm" />{{ error || feed.last_error }}</template></p>
     </div>
   </details>
+  <DiscordMessage :pid="pid" :send-link="sendLink" />
+  </template>
 </template>

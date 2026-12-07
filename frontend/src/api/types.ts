@@ -327,6 +327,8 @@ export interface Api {
   /** GET /api/projects/{pid}/discord/guild */ projectDiscordGuild(pid: number): Promise<string | null>
   /** PUT /api/projects/{pid}/discord/guild: null = 送らない */ saveProjectDiscordGuild(pid: number, guildId: string | null): Promise<void>
   /** GET /api/discord/guild-members: つないだサーバーのメンバーの名前（回す画面の候補）。読めなければ error に理由 */ discordGuildMembers(): Promise<{ names: string[]; error: string | null }>
+  /** GET /api/projects/{pid}/discord/message（結果の本文の 1 行目、null は既定の文面） */ discordMessage(pid: number): Promise<string | null>
+  /** PUT /api/projects/{pid}/discord/message */ saveDiscordMessage(pid: number, template: string | null): Promise<string | null>
   /** GET /api/projects/{pid}/discord/feed */ discordFeed(pid: number): Promise<DiscordFeed>
   /** PUT /api/projects/{pid}/discord/feed: channel_id が null = 流さない */ saveDiscordFeed(pid: number, body: { channel_id: string | null; guild_id?: string }): Promise<DiscordFeed>
   /** GET /api/projects/{pid}/watch */ watchState(pid: number): Promise<WatchState>

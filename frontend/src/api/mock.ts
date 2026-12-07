@@ -1,6 +1,7 @@
 // サーバーの代わり（デモ用）。中身は localStorage の 'gachabox-demo:server:v2' に置き、本物のサーバーには何も送らない。
 // 決まりは gacha3 master の backend と docs/spec-p0.md に合わせてある（抽選は src/domain/draw.ts をそのまま使う）。
 // 見本: demo@example.com / password1234（イベント・ガチャ・リスナー・履歴入り）、受け取り /#/dl/demo、招待 /#/invite?token=demo、再設定の認証コード 123456。
+import { TEMPLATE_MAX } from '../domain/discordMessage.ts'
 import { groupDraws, mergeDraws } from '../domain/historyDraws.ts'
 import type { Draw, Gacha, PityRule, Prize, Tag, Workspace } from '../domain/types.ts'
 import { exhaustibleLeft, listenerState, roll as rollLocal, RollError, toDraw, type RollRequest } from '../domain/draw.ts'
@@ -33,7 +34,7 @@ interface DB {
   /** メンバーごとのファイル（#383） */
   overrides?: DBOverride[]
   // デモの Discord（偽のサーバー。本物の Discord には何も送らない）。ch はリスナー（デモでは target）→ チャンネル
-  discord?: { pg?: Record<number, string | null>; guild: { id: string; name: string } | null; category_ids: string[]; chans: DiscordChannel[]; ch: Record<number, string>; send_link?: boolean; sent?: Record<number, string>; visible?: string[] | null; feed?: Record<number, string> }
+  discord?: { pg?: Record<number, string | null>; guild: { id: string; name: string } | null; category_ids: string[]; chans: DiscordChannel[]; ch: Record<number, string>; send_link?: boolean; sent?: Record<number, string>; visible?: string[] | null; feed?: Record<number, string>; msg?: Record<number, string> }
 }
 
 const KEY = 'gachabox-demo:server:v2'
@@ -790,6 +791,14 @@ export const api: Api = {
   async projectDiscordGuild(pid) { await wait(); owned(pid); const d = dsc(); return d.guild ? d.pg?.[pid] ?? null : null },
   async saveProjectDiscordGuild(pid, gid) { await wait(); owned(pid); const d = dsc(); (d.pg ??= {})[pid] = gid; save() },
   async discordGuildMembers() { await wait(); me(); return { names: dsc().guild ? ['あおい', 'みるく姫', 'ひなた'] : [], error: null } },
+  async discordMessage(pid) { await wait(); owned(pid); return dsc().msg?.[pid] ?? null },
+  async saveDiscordMessage(pid, template) {
+    await wait(); owned(pid)
+    if (template && [...template].length > TEMPLATE_MAX) throw new ApiError(422, `文面は ${TEMPLATE_MAX} 字までです`)
+    const d = dsc(); const v = template?.trim() ? template : null
+    if (v) (d.msg ??= {})[pid] = v; else delete d.msg?.[pid]
+    save(); return v
+  },
   async discordFeed(pid) { await wait(); owned(pid); return { channel_id: dsc().feed?.[pid] ?? null, guild_id: dsc().feed?.[pid] ? dsc().guild?.id ?? null : null, last_error: null } },
   async saveDiscordFeed(pid, body) {
     await wait(); owned(pid)

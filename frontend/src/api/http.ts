@@ -394,6 +394,8 @@ export const http: Api = {
   async projectDiscordGuild(pid) { return (await get<{ guild_id: string | null }>(`/api/projects/${pid}/discord/guild`)).guild_id },
   async saveProjectDiscordGuild(pid, gid) { await req('PUT', `/api/projects/${pid}/discord/guild`, { guild_id: gid }) },
   discordGuildMembers: () => get('/api/discord/guild-members'),
+  async discordMessage(pid) { return (await get<{ template: string | null }>(`/api/projects/${pid}/discord/message`)).template },
+  async saveDiscordMessage(pid, template) { return (await put<{ template: string | null }>(`/api/projects/${pid}/discord/message`, { template })).template },
   discordFeed: (pid) => get(`/api/projects/${pid}/discord/feed`),
   saveDiscordFeed: (pid, body) => req('PUT', `/api/projects/${pid}/discord/feed`, body),
   watchState: (pid) => get(`/api/projects/${pid}/watch`),
