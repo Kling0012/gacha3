@@ -8,13 +8,14 @@ import { nameKey, sameName } from '../domain/names.ts'
 import { LOSE_TAG_ID, tagsForServer } from '../domain/tags.ts'
 import {
   ApiError, type Api, type AuthUser, type DLFile, type DLHistorySet, type DLPage, type DLText, type FileItem, type GachaPrize, type GachaSet,
-  type DiscordChannel, type DiscordChannels, type DiscordForTarget, type HistoryItem, type MyLink, type PrizeTag, type Project, type RollBody, type RollResponse, type ServerPityRule, type Target,
+  type DiscordChannel, type DiscordChannels, type DiscordForTarget, type HistoryItem, type MyLink, type PrizeOverride, type PrizeTag, type Project, type RollBody, type RollResponse, type ServerPityRule, type Target,
 } from './types.ts'
 import { itemsOf } from '../domain/rollItems.ts'
 import { pickupWeights } from '../domain/rateSim.ts'
 
 interface DBDraw { id: number; gacha_set_id: number; target_id: number; kind: Draw['kind']; pt_spent: number; paid_rolls: number; haipos_rolls: number; created_at: string; results: { prize_id: number | null; is_pity: boolean; pity_rule_index: number | null }[] }
 interface DBTarget { id: number; project_id: number; name: string; dl_token: string; is_archived: boolean; archived_at: string | null; archived_name: string | null; created_at: string; updated_at: string | null; receive_last_opened_at: string | null; common: { file_id: number; added_at: string }[] }
+interface DBOverride { id: number; prize_id: number; target_id: number; file_id: number }
 // sort_order が無い古い保存は 0 として id 順に並ぶ
 type DBSet = Omit<GachaSet, 'prizes' | 'roll_count' | 'duplicate_count' | 'has_rolls' | 'can_edit' | 'sort_order' | 'last_rolled_at'> & { sort_order?: number }
 interface LocalReceive { listener_local_id: string; opened_at: string | null; project_name: string; streamer_name: string | null; target_name: string; items: { id: number; name: string; tag: string | null; color: string | null; set: string; set_id: number; at: string; lose: boolean; pity: boolean }[] }
@@ -29,6 +30,8 @@ interface DB {
   links: (MyLink & { user_id: number; token: string })[]
   local: Record<string, LocalReceive>
   watch?: Record<number, { on: boolean; code: string }>
+  /** メンバーごとのファイル（#383） */
+  overrides?: DBOverride[]
   // デモの Discord（偽のサーバー。本物の Discord には何も送らない）。ch はリスナー（デモでは target）→ チャンネル
   discord?: { pg?: Record<number, string | null>; guild: { id: string; name: string } | null; category_ids: string[]; chans: DiscordChannel[]; ch: Record<number, string>; send_link?: boolean; sent?: Record<number, string>; visible?: string[] | null; feed?: Record<number, string> }
 }
@@ -75,6 +78,20 @@ function targetOf(pid: number, tid: number) {
   const t = db.targets.find((x) => x.id === tid && x.project_id === pid)
   if (!t) throw new ApiError(404, '対象者が見つかりません')
   return t
+}
+function prizeOf(pid: number, sid: number, prizeId: number) {
+  const s = setOf(pid, sid)
+  const p = db.prizes.find((x) => x.id === prizeId && x.gacha_set_id === s.id)
+  if (!p) throw new ApiError(404, '景品が見つかりません')
+  return p
+}
+// その人がこの景品で受け取るファイル: 割当があれば割当、無ければ景品のファイル（#383）
+const fileFor = (tid: number, p: GachaPrize) => db.overrides?.find((x) => x.target_id === tid && x.prize_id === p.id)?.file_id ?? p.file_id
+function overrideOut(row: DBOverride): PrizeOverride {
+  const t = db.targets.find((x) => x.id === row.target_id)
+  const f = db.files.find((x) => x.id === row.file_id)
+  if (!t || !f) throw new ApiError(404, '割当が見つかりません')
+  return { id: row.id, target_id: t.id, target_name: t.is_archived ? t.archived_name ?? t.name : t.name, file_id: f.id, file_name: f.original_name, file_type: f.file_type }
 }
 
 // ---- 応答の形を作る
@@ -151,7 +168,7 @@ function targetOut(t: DBTarget): Target {
   const won = ds.flatMap((d) => d.results).map((r) => db.prizes.find((p) => p.id === r.prize_id)).filter((p) => p && !p.is_lose)
   const { common: _c, ...rest } = t
   return { ...rest, dl_url: t.is_archived ? null : dlUrl(t.dl_token), prize_count: won.length,
-    file_count: new Set([...won.map((p) => p!.file_id).filter(Boolean), ...t.common.map((c) => c.file_id)]).size,
+    file_count: new Set([...won.map((p) => fileFor(t.id, p!)).filter(Boolean), ...t.common.map((c) => c.file_id)]).size,
     total_pt_spent: ds.reduce((a, d) => a + d.pt_spent, 0), discord_channel_id: db.discord?.ch[t.id] ?? null }
 }
 
@@ -241,7 +258,7 @@ function historyRows(pid: number): HistoryItem[] {
       counter.set(k, n)
       const p = r.prize_id ? db.prizes.find((x) => x.id === r.prize_id) : undefined
       rows.push({ id: d.id * 1000 + i, target_id: d.target_id, target_name: t ? (t.is_archived ? t.archived_name : t.name) : null, gacha_set_id: s.id, gacha_set_name: s.name,
-        prize_id: p?.id ?? null, prize_name: p?.name ?? '好きな物と交換', is_lose: !!p?.is_lose, is_pity: r.is_pity, file_id: p && !p.is_lose ? p.file_id : null, roll_number: n, rolled_at: d.created_at })
+        prize_id: p?.id ?? null, prize_name: p?.name ?? '好きな物と交換', is_lose: !!p?.is_lose, is_pity: r.is_pity, file_id: p && !p.is_lose ? fileFor(d.target_id, p) : null, roll_number: n, rolled_at: d.created_at })
     })
   }
   return rows.reverse()
@@ -253,11 +270,13 @@ function dlFrom(t: DBTarget): DLPage {
     const s = db.sets.find((x) => x.id === d.gacha_set_id)
     for (const r of d.results) {
       const p = r.prize_id ? db.prizes.find((x) => x.id === r.prize_id) : undefined
-      if (!p || p.is_lose || !p.file_id) continue
-      const k = `${d.gacha_set_id}:${p.file_id}`
+      if (!p || p.is_lose) continue
+      const fileId = fileFor(t.id, p)
+      if (!fileId) continue
+      const k = `${d.gacha_set_id}:${fileId}`
       if (seen.has(k)) continue
       seen.add(k)
-      const f = db.files.find((x) => x.id === p.file_id)
+      const f = db.files.find((x) => x.id === fileId)
       if (!f) continue
       const tag = p.tag_id ? db.tags.find((x) => x.id === p.tag_id) : undefined
       const base = { id: f.id, original_name: f.original_name, won_at: d.created_at, gacha_set_name: s?.name ?? null, gacha_set_id: s?.id ?? null, tag_id: tag?.id ?? null, tag_name: tag?.name ?? null, is_common: false, added_at: null }
@@ -421,6 +440,7 @@ export const api: Api = {
     const sids = new Set(db.sets.filter((s) => s.project_id === pid).map((s) => s.id))
     db.projects = db.projects.filter((p) => p.id !== pid)
     for (const f of db.files) if (f.project_id === pid) { f.owner_id = me().id; f.project_id = null } // 景品は残す
+    db.overrides = db.overrides?.filter((x) => !db.prizes.some((p) => p.id === x.prize_id && sids.has(p.gacha_set_id)))
     db.tags = db.tags.filter((t) => t.project_id !== pid)
     db.prizes = db.prizes.filter((p) => !sids.has(p.gacha_set_id)); db.sets = db.sets.filter((s) => !sids.has(s.id))
     db.draws = db.draws.filter((d) => !sids.has(d.gacha_set_id)); db.targets = db.targets.filter((t) => t.project_id !== pid)
@@ -522,6 +542,7 @@ export const api: Api = {
     await wait(); if (pid != null) owned(pid)
     if (db.prizes.some((p) => p.file_id === fid)) throw new ApiError(400, 'ガチャの景品に使われているので消せません。先に景品から外してください')
     db.files = db.files.filter((f) => !(f.id === fid && mineFile(f)))
+    db.overrides = db.overrides?.filter((x) => x.file_id !== fid)
     for (const t of db.targets) t.common = t.common.filter((c) => c.file_id !== fid)
     save()
   },
@@ -635,6 +656,7 @@ export const api: Api = {
   },
   async deleteSet(pid, sid) {
     await wait(); setOf(pid, sid)
+    db.overrides = db.overrides?.filter((x) => !db.prizes.some((p) => p.id === x.prize_id && p.gacha_set_id === sid))
     db.sets = db.sets.filter((s) => s.id !== sid); db.prizes = db.prizes.filter((p) => p.gacha_set_id !== sid); db.tags = db.tags.filter((t) => t.gacha_set_id !== sid); db.draws = db.draws.filter((d) => d.gacha_set_id !== sid)
     save()
   },
@@ -658,7 +680,11 @@ export const api: Api = {
     if (p.is_lose) { p.file_id = null; p.is_pickup = false }
     save(); return p
   },
-  async removePrize(pid, sid, prid) { await wait(60); setOf(pid, sid); db.prizes = db.prizes.filter((p) => !(p.id === prid && p.gacha_set_id === sid)); save() },
+  async removePrize(pid, sid, prid) {
+    await wait(60); prizeOf(pid, sid, prid)
+    db.overrides = db.overrides?.filter((x) => x.prize_id !== prid)
+    db.prizes = db.prizes.filter((p) => p.id !== prid); save()
+  },
   async roll(pid, sid, body) { await wait(160); return doRoll(pid, sid, body, true) },
   async progress(pid, sid, tid) {
     await wait()
@@ -669,6 +695,46 @@ export const api: Api = {
       remaining: tid != null || s.draw_mode === 'exhaustible_set' ? exhaustibleLeft(ws, g, tid != null ? ll(tid) : null) : null }
   },
   async testRoll(pid, sid, body) { await wait(160); return doRoll(pid, sid, body, false) },
+
+  // ---- メンバーごとのファイル・メンバー分の保存
+  async listPrizeOverrides(pid, sid, prizeId) {
+    await wait(60)
+    const p = prizeOf(pid, sid, prizeId)
+    return (db.overrides ?? []).filter((x) => x.prize_id === p.id).map(overrideOut)
+  },
+  async setPrizeOverride(pid, sid, prizeId, target_id, file_id) {
+    await wait(80)
+    const p = prizeOf(pid, sid, prizeId)
+    if (p.is_lose) throw new ApiError(400, 'ハズレには設定できません')
+    const t = targetOf(pid, target_id)
+    const f = db.files.find((x) => x.id === file_id && mineFile(x))
+    if (!f) throw new ApiError(404, 'ファイルが見つかりません')
+    const all = (db.overrides ??= [])
+    let row = all.find((x) => x.prize_id === p.id && x.target_id === t.id)
+    if (row) row.file_id = f.id
+    else all.push((row = { id: nid(), prize_id: p.id, target_id: t.id, file_id: f.id }))
+    save(); return overrideOut(row)
+  },
+  async removePrizeOverride(pid, sid, prizeId, id) {
+    await wait(60)
+    const p = prizeOf(pid, sid, prizeId)
+    const row = db.overrides?.find((x) => x.id === id && x.prize_id === p.id)
+    if (!row) throw new ApiError(404, '割当が見つかりません')
+    db.overrides = db.overrides!.filter((x) => x !== row); save()
+  },
+  async memberZip(pid, tid, range = {}) {
+    await wait(120)
+    const t = targetOf(pid, tid)
+    const key = range.draw
+    // r<行> はこの模型の履歴の行の id（引きの id × 1000 + 順番）
+    const drawId = key == null ? null : key.startsWith('d') ? Number(key.slice(1)) : Math.floor(Number(key.slice(1)) / 1000)
+    const draws = db.draws.filter((d) => d.target_id === t.id && (range.gacha_set_id == null || d.gacha_set_id === range.gacha_set_id) && (drawId == null || d.id === drawId))
+    const ids = new Set(draws.flatMap((d) => d.results).map((r) => { const p = db.prizes.find((x) => x.id === r.prize_id); return p && !p.is_lose ? fileFor(t.id, p) : null }))
+    if (range.gacha_set_id == null && key == null) for (const c of t.common) ids.add(c.file_id)
+    const names = db.files.filter((f) => ids.has(f.id) && f.file_type === 'file').map((f) => f.original_name)
+    if (!names.length) throw new ApiError(404, '保存する景品がありません')
+    return { blob: new Blob([`デモ: 本物はファイルの ZIP\n${names.join('\n')}\n`], { type: 'text/plain' }), filename: `${t.name}.txt` }
+  },
 
   // ---- リスナー
   async listTargets(pid, include_archived = false) {

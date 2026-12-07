@@ -8,7 +8,7 @@ import { tagsForServer } from '../domain/tags.ts'
 import { savedTallies } from '../domain/tally.ts'
 import {
   ApiError, type Api, type AuthUser, type DLPage, type DLTagColor, type FileItem, type GachaPrize, type GachaSet, type GachaSetPatch, type ImportSource,
-  type MyLink, type PityGrant, type PrizeTag, type Project, type PublicProject, type RollBody, type RollResponse, type ServerPityRule, type Target, type Person, type PersonDetail, type PtEntry, type Dashboard,
+  type MyLink, type PityGrant, type PrizeOverride, type PrizeTag, type Project, type PublicProject, type RollBody, type RollResponse, type ServerPityRule, type Target, type Person, type PersonDetail, type PtEntry, type Dashboard,
 } from './types.ts'
 import type { RollItem, UiTour } from './types.ts'
 
@@ -353,6 +353,12 @@ export const http: Api = {
   removePrize: (pid, sid, prid) => del(`/api/projects/${pid}/gacha-sets/${sid}/prizes/${prid}`),
   async roll(pid, sid, body) { await ensureActive(pid, sid); return rollOut(await post(`/api/projects/${pid}/gacha-sets/${sid}/roll`, rollBody(body))) },
   async testRoll(pid, sid, body) { await ensureActive(pid, sid); return rollOut(await post(`/api/projects/${pid}/gacha-sets/${sid}/test-roll`, rollBody(body))) },
+
+  // メンバーごとのファイル・メンバー分の保存
+  listPrizeOverrides: (pid, sid, prizeId) => get(`/api/projects/${pid}/gacha-sets/${sid}/prizes/${prizeId}/overrides`),
+  setPrizeOverride: (pid, sid, prizeId, target_id, file_id) => post(`/api/projects/${pid}/gacha-sets/${sid}/prizes/${prizeId}/overrides`, { target_id, file_id }),
+  removePrizeOverride: (pid, sid, prizeId, id) => del(`/api/projects/${pid}/gacha-sets/${sid}/prizes/${prizeId}/overrides/${id}`),
+  memberZip: (pid, tid, range = {}) => blobOf(`/api/projects/${pid}/targets/${tid}/prizes.zip${qs(range)}`, 'prizes.zip'),
 
   // リスナー
   progress: (pid, sid, tid) => get(`/api/projects/${pid}/gacha-sets/${sid}/progress${qs({ target_id: tid ?? undefined })}`),

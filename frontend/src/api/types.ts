@@ -75,6 +75,8 @@ export interface GachaPrize {
   /** コンプで渡す（#382）。無ければ渡す */ comp_eligible?: boolean
   /** 仮置き（ファイル未設定）。受け取りページでは名前と「準備中」 */ is_pending?: boolean
 }
+/** 景品をメンバーごとに差し替えるファイル（#383） */
+export interface PrizeOverride { id: number; target_id: number; target_name: string; file_id: number; file_name: string; file_type: 'file' | 'text' }
 export interface GachaSet {
   id: number; project_id: number; name: string; description: string | null; draw_mode: DrawMode; probability_mode: ProbabilityMode
   status: 'draft' | 'active' | 'distributed'; source_set_id: number | null; pity_enabled: boolean; pity_count: number | null
@@ -280,6 +282,16 @@ export interface Api {
   /** DELETE /api/projects/{pid}/gacha-sets/{sid}/prizes/{prid} */ removePrize(pid: number, sid: number, prid: number): Promise<void>
   /** POST /api/projects/{pid}/gacha-sets/{sid}/roll */ roll(pid: number, sid: number, body: RollBody): Promise<RollResponse>
   /** POST /api/projects/{pid}/gacha-sets/{sid}/test-roll（#16、何も書かない） */ testRoll(pid: number, sid: number, body: RollBody): Promise<RollResponse>
+
+  // メンバーごとのファイル（#383）・メンバー分の保存（#387）
+  /** GET /api/projects/{pid}/gacha-sets/{sid}/prizes/{prize_id}/overrides */
+  listPrizeOverrides(pid: number, sid: number, prizeId: number): Promise<PrizeOverride[]>
+  /** POST /api/projects/{pid}/gacha-sets/{sid}/prizes/{prize_id}/overrides */
+  setPrizeOverride(pid: number, sid: number, prizeId: number, target_id: number, file_id: number): Promise<PrizeOverride>
+  /** DELETE /api/projects/{pid}/gacha-sets/{sid}/prizes/{prize_id}/overrides/{override_id} */
+  removePrizeOverride(pid: number, sid: number, prizeId: number, id: number): Promise<void>
+  /** GET /api/projects/{pid}/targets/{tid}/prizes.zip?gacha_set_id= または ?draw= */
+  memberZip(pid: number, tid: number, range?: { gacha_set_id?: number; draw?: string }): Promise<{ blob: Blob; filename: string }>
 
   // リスナー
   /** GET /api/projects/{pid}/targets?include_archived= */ listTargets(pid: number, include_archived?: boolean): Promise<Target[]>
