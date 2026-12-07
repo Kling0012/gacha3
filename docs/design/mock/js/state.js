@@ -28,6 +28,8 @@ const S = {
   exQ: '', userQ: '', ptM: 'all',
   /* 数が多い一覧：表示する件数・選んだ物・一括操作の状態・絞り込み */
   lim: {}, sel: {}, bulk: {}, gf: {}, gOrd: {}, pzOpen: {}, libOpen: {}, pzq: '', pzG: null, resAll: true,
+  /* 絞り込みの折りたたみを開いたかどうか（履歴・pt・参加者の記録ごと） */
+  fOpen: {},
   memP: 'all', msort: 'recent', histD: 'all', histFrom: '', histTo: '', ptD: 'all', ptFrom: '', ptTo: '', fq: '', fkind: 'all', fsort: 'new',
 };
 /* デモの追加データ（架空） */

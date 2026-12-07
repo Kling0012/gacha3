@@ -39,9 +39,9 @@
 @media (max-width: 1023px) {
   .gnav-top { display: none; }
   .gnav-strip { display: block; }
-  .evsw > summary { max-width: 160px; }
+  .evsw > summary { max-width: 240px; }
 }
-@media (max-width: 479px) { .evsw > summary { max-width: 110px; } }
+@media (max-width: 479px) { .evsw > summary { max-width: 180px; } }
 .menu { position: absolute; right: 0; top: calc(100% + 4px); z-index: var(--z-nav); display: grid; min-width: 200px; padding: var(--s1); background: var(--color-card); border: 1px solid var(--color-border); border-radius: var(--r-md); box-shadow: 0 8px 24px rgb(0 0 0 / .12); }
 .menu button { justify-content: flex-start; }
 

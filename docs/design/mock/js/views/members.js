@@ -11,7 +11,7 @@ function viewMembers() {
   return `<div class="ph"><div class="ph-t"><span class="tour-hq"><h1 tabindex="-1">参加者</h1>${tourQ('members')}</span><p class="muted">${num(ps.length)} 人。すべてのイベントで共通の名簿です。名前を押すと、その人の抽選の記録・pt の動き・当たった景品がすべて確認できます。</p></div></div>
   <div class="stack-lg">
     <section class="card" aria-labelledby="add-h"><div class="card-h"><h2 id="add-h">参加者を追加</h2></div>
-      <div class="card-b">${field({ id: 'new-m', label: '名前', req: true, hint: '追加した人は、どのイベントの「ガチャ実行」画面でも選べます。', attrs: 'autocomplete="off" maxlength="40" data-enter="add-member"', after: `<button type="button" class="btn primary" data-act="add-member" data-fk="add-member">${icon('plus', 'sm')}追加</button>` })}</div>
+      <div class="card-b">${field({ id: 'new-m', label: '名前', req: true, attrs: 'autocomplete="off" maxlength="40" data-enter="add-member"', after: `<button type="button" class="btn primary" data-act="add-member" data-fk="add-member">${icon('plus', 'sm')}追加</button>` })}</div>
     </section>
     <section class="card" aria-labelledby="ml-h"><div class="card-h"><h2 id="ml-h">名簿</h2><span class="small muted num">${num(ps.length)} 人</span></div>
       ${ps.length ? `<div class="card-b ev-tools" style="padding-bottom: 0">
@@ -124,6 +124,10 @@ function dfTagField(k, ps) {
 }
 const dfSearch = (k, ph) => `<div class="fld df-q"><label for="dfq-${k}">検索</label><input id="dfq-${k}" class="inp" type="search" autocomplete="off" placeholder="${esc(ph)}" value="${esc(df(k).q)}" data-in="df-q" data-k="${k}"></div>`;
 const dfNoLose = (k) => `<label class="df-chk small"><input type="checkbox" id="dfl-${k}" data-in="df-nolose" data-k="${k}" ${df(k).noLose ? 'checked' : ''}>ハズレを除く</label>`;
+/* 検索欄は常に出し、残りの条件は折りたたむ。開いたかどうかは覚えておき、絞り込み中のときは開いたままにする。
+   履歴ではイベントの切り替えも検索欄の横に常に出す（イベントの中から開いたときに、一覧が最初から見えるように） */
+const filtOpen = (k, n) => (S.fOpen[k] ?? n > 0);
+const filtWrap = (k, n, inner) => `<details class="filt" data-f="${k}" ${filtOpen(k, n) ? 'open' : ''}><summary class="btn quiet" data-fk="filt-${k}">${icon('chevR', 'sm chev')}<span>絞り込み</span>${n ? `<span class="small num df-on">${num(n)} 件で絞り込み中</span>` : ''}</summary><div class="hist-f">${inner}</div></details>`;
 /* 表示形式の切り替えと「絞り込み中 · n 件」。一覧の枠の上に出す */
 function dfBar(k, n, clearAct) {
   const v = df(k).view;
@@ -155,11 +159,10 @@ function dfSumHTML(k, items, showEv, withPeople) {
     return `<li><span class="row-main"><span class="row-title od-truncate">${whoLink(pm)}</span><span class="row-sub">${list.length ? `${list.slice(0, 8).map(([n, c]) => `${esc(n)}×${num(c)}`).join('、')}${list.length > 8 ? ` 他 ${num(list.length - 8)} 種類` : ''}` : '当たりはありません'}</span></span><span class="num small od-nowrap">${num(e.n)} 個${e.lose ? ` · ハズレ ${num(e.lose)}` : ''}</span></li>`; };
   const csv = `<div class="df-csv">${withPeople ? `<button type="button" class="btn sm" data-act="df-csv" data-k="${k}" data-t="people" data-fk="csv-${k}-people">${icon('download', 'sm')}参加者別 CSV</button>` : ''}<button type="button" class="btn sm" data-act="df-csv" data-k="${k}" data-t="items" data-fk="csv-${k}-items">${icon('download', 'sm')}明細 CSV</button></div>`;
   return `<div class="card-b stack-md">
-    <div class="pt-sum df-stats"><div class="card card-b od-stat"><span class="small muted">抽選</span><strong class="num">${num(nd)} 回</strong><span class="stat-sub small muted num">${num(its.length)} 連</span></div><div class="card card-b od-stat"><span class="small muted">当たり</span><strong class="num">${num(w)}</strong></div><div class="card card-b od-stat"><span class="small muted">ハズレ</span><strong class="num">${num(its.length - w)}</strong></div></div>
+    <div class="pt-sum df-stats"><div class="card card-b od-stat"><span class="small muted">抽選</span><strong class="num">${num(nd)} 回</strong></div><div class="card card-b od-stat"><span class="small muted">当たり</span><strong class="num">${num(w)}</strong></div><div class="card card-b od-stat"><span class="small muted">ハズレ</span><strong class="num">${num(its.length - w)}</strong></div></div>
     ${csv}
     <section aria-labelledby="dfz-${k}"><h3 id="dfz-${k}" class="df-h3">景品別 <span class="small muted num">${num(zs.length)} 種類</span></h3><ul class="rows">${zShown.map(zRow).join('')}</ul>${zs.length > 10 ? moreBar(pz, zShown.length, zs.length, 50, '種類') : ''}</section>
     ${withPeople ? `<section aria-labelledby="dfm-${k}"><h3 id="dfm-${k}" class="df-h3">参加者別 <span class="small muted num">${num(ms.length)} 人</span></h3><ul class="rows">${mShown.map(mRow).join('')}</ul>${ms.length > 10 ? moreBar(pp, mShown.length, ms.length, 50, '人') : ''}</section>` : ''}
-    <p class="hint">取り消した抽選は数えません。CSV には、今の絞り込みに当てはまる分が入ります。</p>
   </div>`;
 }
 /* CSV（Excel で開けるよう BOM つき。= などで始まる値は式にならないようにする） */
@@ -209,13 +212,12 @@ function ptAllHTML() {
   return `<div class="stack-lg">
     <section class="card card-b hist-f" aria-label="pt の記録を絞り込む">
       <div class="fld df-q"><label for="pt-q">検索</label><input id="pt-q" class="inp" type="search" autocomplete="off" placeholder="メモ・ガチャの名前・参加者の名前" value="${esc(S.ptQ)}" data-in="pt-q"></div>
-      <div class="fld"><p class="lbl">イベント</p>${evPick('pt', { cur: hp ? hp.id : 'all', act: 'pt-p', all: 'すべてのイベント', label: 'イベントで絞り込む', solo: true })}</div>
+      ${filtWrap('pt', sc.n, `<div class="fld"><p class="lbl">イベント</p>${evPick('pt', { cur: hp ? hp.id : 'all', act: 'pt-p', all: 'すべてのイベント', label: 'イベントで絞り込む', solo: true })}</div>
       <div class="fld"><p class="lbl">参加者</p>${personPick('ptm', { cur: mm || 'all', all: 'すべての参加者', act: 'pt-m', label: '参加者で絞り込む' })}</div>
       ${dateChips('pt')}
-      <div class="fld dr"><p class="lbl">種類</p><div class="hp-tabs" role="group" aria-label="付与と使用">${kchip('all', 'すべて')}${kchip('add', '付与だけ')}${kchip('use', '使用だけ')}</div></div>
+      <div class="fld dr"><p class="lbl">種類</p><div class="hp-tabs" role="group" aria-label="付与と使用">${kchip('all', 'すべて')}${kchip('add', '付与だけ')}${kchip('use', '使用だけ')}</div></div>`)}
     </section>
     <div id="ptbody" class="stack-lg">${ptBodyHTML(sc)}</div>
-    <p class="hint">pt はイベントごとに分けて数えます。同じ人でも、イベントが違えば残りは別です。合計は、絞り込んだすべての記録の合計です。</p>
   </div>`;
 }
 function ptBodyHTML(sc = ptScope()) {
@@ -253,10 +255,9 @@ function viewMember(m) {
   if (!m) return `<div class="card empty">${icon('alert')}<p>参加者が見つかりません</p>${backBtn('members', '参加者へ')}</div>`;
   const per = personAcross(m);
   const rolls = per.reduce((a, x) => a + x.st.rolls, 0); const pt = per.reduce((a, x) => a + x.st.pt, 0); const wins = per.reduce((a, x) => a + x.st.wins, 0);
-  const left = per.reduce((a, x) => a + x.left, 0); const add = per.reduce((a, x) => a + x.add, 0);
+  const left = per.reduce((a, x) => a + x.left, 0);
   const draws = mine().flatMap((p) => p.draws.filter((d) => d.mid === m.id).map((d) => ({ p, d }))).sort((a, b) => b.d.at - a.d.at);
   const pts = mine().flatMap((p) => ptEntries(p).filter((e) => e.mid === m.id).map((e) => ({ p, e })));
-  const last = draws.find((x) => !x.d.voided);
   const plist = per.flatMap(({ p, st }) => useTags(p, () => {
     const prizes = new Map();
     st.draws.forEach((d) => { const g = G(p, d.gid); if (!g) return; d.items.forEach((zid) => { const z = prizeOf(g, zid); if (!z || z.lose) return; const k = `${g.id}:${zid}`; const e = prizes.get(k) || { z, g, p, n: 0, r: tagOf(z.tag)?.rank ?? -1, tg: tagOf(z.tag)?.name || '等級なし', rh: rarZ(z), html: '' }; e.n++; prizes.set(k, e); }); });
@@ -266,12 +267,12 @@ function viewMember(m) {
   const tab = M_TABS.some(([k]) => k === S.mTab) ? S.mTab : 'sum';
   const chip = ([k, l, ic]) => `<button type="button" class="chip" data-act="m-tab" data-k="${k}" data-fk="mt-${k}" aria-pressed="${tab === k}">${icon(ic, 'sm')}${l}<span class="muted small num">${num(cnt[k])}</span></button>`;
   const body = tab === 'draw' ? mDrawsHTML(m, draws) : tab === 'pt' ? mPtHTML(m, pts) : tab === 'prize' ? mPrizeHTML(m, plist) : mEventsHTML(m, per);
-  return `<div class="ph"><div class="ph-t">${backBtn('members', '参加者')}<span class="tour-hq"><h1 tabindex="-1" class="od-keep">${esc(m.name)} さん</h1>${tourQ('member')}</span><p class="muted small">すべてのイベントで共通の参加者です。この人の記録はすべてここにあります。</p></div>
+  return `<div class="ph"><div class="ph-t">${backBtn('members', '参加者')}<span class="tour-hq"><h1 tabindex="-1" class="od-keep">${esc(m.name)} さん</h1>${tourQ('member')}</span></div>
     <div class="m-head-act"><button type="button" class="btn" data-act="grant-add" data-mid="${m.id}" data-fk="m-grant">${icon('coins', 'sm')}pt を付与</button><button type="button" class="btn primary" data-act="m-run" data-mid="${m.id}" data-fk="m-run">${icon('play', 'sm')}この人で実行</button></div></div>
   <div class="stack-lg">
     <section class="od-grid stats m-sum" aria-label="数字の要約（すべてのイベント）">
-      <div class="card stat"><span class="stat-l">残り pt</span><span class="stat-n num">${num(left)}<small>pt</small></span><span class="stat-sub num">付与 ${num(add)}pt · ${num(per.length)} イベントの合計</span></div>
-      <div class="card stat"><span class="stat-l">抽選した回数</span><span class="stat-n num">${num(rolls)}<small>回</small></span><span class="stat-sub num">${last ? `最後に抽選した日 ${md(last.d.at)}` : 'まだ抽選していません'}</span></div>
+      <div class="card stat"><span class="stat-l">残り pt（合計）</span><span class="stat-n num">${num(left)}<small>pt</small></span></div>
+      <div class="card stat"><span class="stat-l">抽選した回数</span><span class="stat-n num">${num(rolls)}<small>回</small></span></div>
       <div class="card stat"><span class="stat-l">使った pt</span><span class="stat-n num">${num(pt)}<small>pt</small></span></div>
       <div class="card stat"><span class="stat-l">受け取る景品</span><span class="stat-n num">${num(wins)}<small>件</small></span></div>
     </section>
@@ -287,14 +288,14 @@ function viewMember(m) {
           <button type="button" class="btn" data-act="open-person-receive" data-mid="${m.id}" data-fk="mc-open">${icon('eye', 'sm')}参加者向けの表示を確認</button>
           <button type="button" class="btn ${m.link ? 'danger' : ''}" data-act="toggle-link" data-mid="${m.id}" data-fk="mc-toggle">${m.link ? `${icon('pause', 'sm')}リンクを停止` : `${icon('link', 'sm')}新しいリンクを発行`}</button>
         </div>
-        <p class="hint">${m.link ? 'リンクは 1 人に 1 つで、すべてのイベントの景品がまとめて並びます。期限はありません。間違った人に送った場合は停止して、新しいリンクを再発行します。' : '今のリンクは開けません。新しいリンクを発行すると、当たった景品はそのまま新しいリンクで受け取れます。'}</p>
+        ${m.link ? '' : '<p class="hint">今のリンクは開けません。新しいリンクを発行すると、当たった景品はそのまま新しいリンクで受け取れます。</p>'}
       </div>
     </section>
     ${(() => { const dg = DC.on && DC.guilds.find((x) => x.on); const cat = dg && (dg.cats.find((c) => c.id === dg.cat) || { name: 'カテゴリなし' });
       return `<section class="card" aria-labelledby="md-h"><div class="card-h"><h2 id="md-h">Discord の送り先</h2>${dg ? '<span class="tag ok"><span class="dot"></span>自動で送る</span>' : '<span class="tag">未設定</span>'}</div>
-      <div class="card-b od-row" style="flex-wrap: wrap">${dg ? `<span class="od-fill small">${esc(dg.name)} / ${esc(cat.name)} / <strong>#${esc(m.name)}</strong></span><span class="small muted">抽選のたびに結果と受け取りリンクを送ります</span>` : `<span class="od-fill small muted" style="flex-basis: 240px">Discord 連携をすると、抽選のたびに結果と受け取りリンクを自動で送れます。</span><button type="button" class="btn" data-act="go" data-to="discord" data-fk="md-go">${icon('msg', 'sm')}Discord 連携へ</button>`}</div></section>`; })()}
+      <div class="card-b od-row" style="flex-wrap: wrap">${dg ? `<span class="od-fill small">${esc(dg.name)} / ${esc(cat.name)} / <strong>#${esc(m.name)}</strong></span><span class="small muted">抽選のたびに結果と受け取りリンクを送ります</span>` : `<span class="od-fill"></span><button type="button" class="btn" data-act="go" data-to="discord" data-fk="md-go">${icon('msg', 'sm')}Discord 連携へ</button>`}</div></section>`; })()}
     <section class="card" aria-labelledby="mx-h"><div class="card-h"><h2 id="mx-h">参加者を削除</h2></div>
-      <div class="card-b od-row" style="flex-wrap: wrap"><p class="od-fill small muted" style="flex-basis: 240px">名簿から削除すると、すべてのイベントで選べなくなります。</p><button type="button" class="btn danger" data-act="del-person" data-mid="${m.id}" data-fk="mx-del">${icon('trash', 'sm')}${esc(m.name)} さんを削除</button></div>
+      <div class="card-b od-row" style="flex-wrap: wrap"><span class="od-fill"></span><button type="button" class="btn danger" data-act="del-person" data-mid="${m.id}" data-fk="mx-del">${icon('trash', 'sm')}${esc(m.name)} さんを削除</button></div>
     </section>
   </div>`;
 }
@@ -322,12 +323,12 @@ function mDrawsHTML(m, all) {
   return `<div class="stack-md">
     ${all.length ? `<section class="card card-b hist-f" aria-label="抽選の記録を絞り込む">
       ${dfSearch('md', '景品・ガチャの名前')}
-      ${evs.length ? `<div class="fld"><p class="lbl">イベント</p>${evLP('mdp', evs, hp, 'md-p')}</div>` : ''}
+      ${filtWrap('md', sc.n, `${evs.length ? `<div class="fld"><p class="lbl">イベント</p>${evLP('mdp', evs, hp, 'md-p')}</div>` : ''}
       ${dateChips('md')}
       ${dfGachaField('md', dfPairs(hp ? all.filter((x) => x.p === hp) : all), hp)}
       ${dfTagField('md', hp ? [hp] : evs)}
       ${stChips('md', sc.v)}
-      ${dfNoLose('md')}
+      ${dfNoLose('md')}`)}
     </section>` : ''}
     <section class="card" aria-label="抽選の記録" id="mdlist" tabindex="-1">${mdListHTML(m, sc)}</section>
   </div>`;
@@ -360,12 +361,11 @@ function mPtHTML(m, all) {
   return `<div class="stack-md">
     ${all.length ? `<section class="card card-b hist-f" aria-label="pt の動きを絞り込む">
       <div class="fld df-q"><label for="mpt-q">検索</label><input id="mpt-q" class="inp" type="search" autocomplete="off" placeholder="メモ・ガチャの名前・イベントの名前" value="${esc(S.mptQ)}" data-in="mpt-q"></div>
-      ${evs.length ? `<div class="fld"><p class="lbl">イベント</p>${evLP('mptp', evs, sc.hp, 'mpt-p')}</div>` : ''}
+      ${filtWrap('mpt', sc.n, `${evs.length ? `<div class="fld"><p class="lbl">イベント</p>${evLP('mptp', evs, sc.hp, 'mpt-p')}</div>` : ''}
       ${dateChips('mpt')}
-      <div class="fld dr"><p class="lbl">種類</p><div class="hp-tabs" role="group" aria-label="付与と使用">${kchip('all', 'すべて')}${kchip('add', '付与だけ')}${kchip('use', '使用だけ')}</div></div>
+      <div class="fld dr"><p class="lbl">種類</p><div class="hp-tabs" role="group" aria-label="付与と使用">${kchip('all', 'すべて')}${kchip('add', '付与だけ')}${kchip('use', '使用だけ')}</div></div>`)}
     </section>` : ''}
     <div id="mptbody" class="stack-md">${mPtBody(m, all, sc)}</div>
-    <p class="hint">pt はイベントごとに分けて数えます。同じ人でも、イベントが違えば残りは別です。</p>
   </div>`;
 }
 function mPtBody(m, all, sc = mptScope(all)) {
@@ -411,21 +411,22 @@ function viewHistory() {
   return `${head}
   <div class="stack-lg">
     ${ps.length ? `<section class="card card-b hist-f" aria-label="${hp ? `${esc(pName(hp))} の中で絞り込む` : 'すべてのイベントで絞り込む'}">
-      ${dfSearch('hist', '景品・参加者・ガチャの名前')}
-      <div class="fld"><p class="lbl">イベント</p>${evPick('hist', { cur: hp ? hp.id : 'all', act: 'hist-p', all: `すべてのイベント（${num(pts.reduce((a, x) => a + x.n, 0))}）`, label: 'イベントで絞り込む', solo: true })}</div>
-      <div class="fld"><p class="lbl">参加者</p>${personPick('hm', { only: new Set(ppl.keys()), cur: sc.m || 'all', all: hp ? 'このイベントの全員' : 'すべての参加者', act: 'hist-m', label: '参加者で絞り込む' })}</div>
+      <div class="hist-top">${dfSearch('hist', '景品・参加者・ガチャ名')}
+      <div class="fld"><p class="lbl">イベント</p>${evPick('hist', { cur: hp ? hp.id : 'all', act: 'hist-p', all: `すべてのイベント（${num(pts.reduce((a, x) => a + x.n, 0))}）`, label: 'イベントで絞り込む', solo: true })}</div></div>
+      ${filtWrap('hist', sc.n - (hp ? 1 : 0), `<div class="fld"><p class="lbl">参加者</p>${personPick('hm', { only: new Set(ppl.keys()), cur: sc.m || 'all', all: hp ? 'このイベントの全員' : 'すべての参加者', act: 'hist-m', label: '参加者で絞り込む' })}</div>
       ${dateChips('hist')}
       ${dfGachaField('hist', dfPairs(sc.base), hp)}
       ${dfTagField('hist', hp ? [hp] : ps)}
       ${stChips('hist', sc.v)}
-      ${dfNoLose('hist')}
+      ${dfNoLose('hist')}`)}
     </section>` : ''}
     <section class="card" aria-label="抽選の一覧" id="hlist" tabindex="-1">${histHTML(sc)}</section>
   </div>`;
 }
 function histHTML(sc = histScope()) {
   const { hp, list } = sc; const view = df('hist').view;
-  const bar = dfBar('hist', sc.n, 'hist-clear');
+  /* イベントの範囲は常に出ている切り替えで表すので、「絞り込み中」には数えない */
+  const bar = dfBar('hist', sc.n - (sc.hp ? 1 : 0), 'hist-clear');
   if (!list.length) {
     const gn = [...sc.gs].map((key) => { const [pid, gid] = key.split(':'); const p = mine().find((x) => x.id === pid); return p && G(p, gid)?.name; }).filter(Boolean);
     const why = [sc.q ? `「${sc.q}」` : '', gn.length ? `ガチャ「${gn.slice(0, 3).join('」「')}」${gn.length > 3 ? ` 他 ${gn.length - 3} 個` : ''}` : '', df('hist').tag ? `${df('hist').tag} 以上` : '', df('hist').noLose ? 'ハズレを除く' : '', sc.m ? `${ACCT.people.find((x) => x.id === sc.m)?.name || ''} さん` : '', sc.v === 'ok' ? '有効だけ' : sc.v === 'void' ? '取り消しだけ' : '', sc.r ? `期間「${dLabel('hist')}」` : ''].filter(Boolean).join('・');
@@ -450,22 +451,21 @@ function viewFiles() {
   const kinds = [['all', 'すべて'], ['image', '画像'], ['video', '動画'], ['audio', '音声'], ['file', 'その他']];
   const cnt = (k) => (k === 'all' ? lib.length : lib.filter((f) => fKind(f) === k).length);
   const nf = needFileList(); const nfG = nf[0];
-  const guide = `<details class="card fguide" ${DB.fgOpen === false ? '' : 'open'}><summary data-fk="fguide">${icon('chevR', 'sm chev')}<span class="row-title od-fill">ファイル景品のしくみ</span><span class="small muted hide-sm">置いておけば、当たった人が自分で受け取ります</span></summary>
+  const guide = `<details class="card fguide" ${DB.fgOpen === false ? '' : 'open'}><summary data-fk="fguide">${icon('chevR', 'sm chev')}<span class="row-title od-fill">ファイル景品のしくみ</span><span class="small muted num">3 ステップ</span></summary>
       <div class="fguide-b">
         <ol class="fguide-steps">
-          <li><span class="step-n num">1</span><div><p class="row-title">ここにアップロード</p><p class="small muted">ボイス・画像・動画・PDF などを置きます。一度置けば、すべてのイベントのガチャで使えます。</p></div></li>
-          <li><span class="step-n num">2</span><div><p class="row-title">景品に割り当てる</p><p class="small muted">ガチャの中身の「景品を追加」で、渡すファイルを選びます。同じファイルをいくつの景品に使っても、容量は 1 つ分です。</p></div></li>
-          <li><span class="step-n num">3</span><div><p class="row-title">当たった人が自分で受け取る</p><p class="small muted">抽選すると、その人の受け取りページに当たったファイルが並びます。リンクを送れば配り終わりです。期限はなく、まとめて保存もできます。</p></div></li>
+          <li><span class="step-n num">1</span><p class="row-title">ここにアップロード</p></li>
+          <li><span class="step-n num">2</span><p class="row-title">ガチャの景品に割り当てる</p></li>
+          <li><span class="step-n num">3</span><p class="row-title">当たった人が自分で受け取る</p></li>
         </ol>
-        <p class="free-note small">${icon('check', 'sm')}<span><b>テキストの景品は無制限。</b>肩書き・シリアルコード・メッセージなどの文字だけの景品は容量を使いません。ガチャの中身の「景品を追加」で、渡し方を「テキスト」にします。</span></p>
-        <p class="free-note small">${icon('link', 'sm')}<span><b>共有リンクも利用できます。</b>容量が足りないときや大きなファイルは、${CLOUD_EX} などの共有リンクをテキストの景品にできます。</span></p>
+        <p class="free-note small">${icon('check', 'sm')}<span>テキストの景品と共有リンクは容量を使いません。</span></p>
         <div class="fguide-f">${nf.length ? `<p class="small"><span class="tag bad">未設定</span> ファイルが選ばれていない景品が ${num(nf.length)} 個あります。当たった人の受け取りページでは「準備中」と表示されます。</p><button type="button" class="btn sm" data-act="fg-open-gacha" data-pid="${nfG.p.id}" data-gid="${nfG.g.id}" data-fk="fg-gacha"><span class="od-truncate">「${esc(nfG.g.name)}」を開く</span></button>` : '<span class="od-fill"></span>'}<button type="button" class="btn sm quiet" data-act="tour" data-id="files" data-fk="fg-tour">${icon('play', 'sm')}画面上で使い方を表示</button></div>
       </div></details>`;
   return `<div class="ph"><div class="ph-t"><span class="tour-hq"><h1 tabindex="-1">ファイル</h1>${tourQ('files')}</span><p class="muted">景品として渡す画像・音声などを置いておく場所です。どのイベントの景品にも使えます。</p></div>
     <button type="button" class="btn primary" data-act="upload" data-fk="upload">${icon('upload', 'sm')}アップロード</button></div>
   <div class="stack-lg">
     ${guide}
-    <section class="card card-b meter" aria-label="容量"><span class="od-row"><span class="row-title od-fill">使用容量</span><span class="num od-nowrap">${fmtSize(acc)} / ${PLAN_INFO[ACCT.plan].cap}</span></span><span class="bar" role="img" aria-label="容量の ${Math.round(usePct(acc, cap))}% を使用"><i style="--w: ${usePct(acc, cap)}%"></i></span><span class="small muted">${PLAN_INFO[ACCT.plan].name}の容量です（${num(lib.length)} 件の合計）。テキスト・リンクの景品は数えません。大きなファイルは、クラウドストレージの共有リンクで渡せます。 <button type="button" class="linkish inline" data-act="go" data-to="plan">プランを表示</button></span></section>
+    <section class="card card-b meter" aria-label="容量"><span class="od-row"><span class="row-title od-fill">使用容量</span><span class="num od-nowrap">${fmtSize(acc)} / ${PLAN_INFO[ACCT.plan].cap}</span></span><span class="bar" role="img" aria-label="容量の ${Math.round(usePct(acc, cap))}% を使用"><i style="--w: ${usePct(acc, cap)}%"></i></span><span class="od-row"><span class="small muted od-fill">${num(lib.length)} 件の合計</span><button type="button" class="linkish inline" data-act="go" data-to="plan">プランを表示</button></span></section>
     ${lib.length ? `<section class="card card-b ev-tools" aria-label="ファイルを検索・並べ替える" style="margin-bottom: 0">
       <div class="fld ev-q"><label for="fq">検索</label><input id="fq" type="search" autocomplete="off" placeholder="ファイル名" value="${esc(S.fq)}" data-in="fq"></div>
       <div class="fld"><label for="fsort">並べ替え</label><select id="fsort" class="sel" data-in="fsort">${[['new', '新しい順'], ['size', '大きい順'], ['name', '名前順']].map(([v, l]) => `<option value="${v}" ${S.fsort === v ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
@@ -493,7 +493,7 @@ function viewSettings(p) {
     <section class="card" aria-labelledby="pj-h"><div class="card-h"><h2 id="pj-h">イベント</h2></div>
       <div class="card-b stack-md">
         ${field({ id: 'pj-name', label: 'イベント名', value: p.name, req: true, attrs: 'maxlength="40" autocomplete="off"' })}
-        ${field({ id: 'pj-streamer', label: '配信者名', value: p.streamer, req: true, attrs: 'maxlength="30" autocomplete="off"', hint: '受け取りページの見出しに表示されます' })}
+        ${field({ id: 'pj-streamer', label: '配信者名', value: p.streamer, req: true, attrs: 'maxlength="30" autocomplete="off"' })}
         <button type="button" class="btn primary" style="align-self: flex-start" data-act="save-project" data-fk="save-project">保存</button>
       </div>
     </section>
