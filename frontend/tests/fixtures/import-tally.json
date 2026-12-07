@@ -1,5 +1,5 @@
 {
-  "_": "端末からの取り込みで累計を渡す（#228）。ws は端末の保存、body は端末が POST /api/projects/import/local に送る本文（device_key を除く。frontend/tests/importTally.test.ts が本物の送り口の出力と同じことを確かめる）、body_old は累計（tallies）と記録の paid_rolls・haipos_rolls を除いた前の形。expect は ws の端末の数え（paid＝天井の累計の有料の連数、pt はコンプの pt を入れない、haipos_used、owned＝出た景品、exhaustible_left＝引切の残り、stock_left＝在庫の残り、next＝その人がさらに count 連引いたとき出る天井の決まりの番号。乱数はいつも 0）。サーバーは body を取り込んだ後の数えが expect と同じになること、body_old なら記録だけから数えることを確かめる。g2 の l1 の累計は paid の無い #225 の形で、rolls を有料の連数として送る",
+  "_": "端末からの取り込みで累計を渡す（#228）。ws は端末の保存、body は端末が POST /api/projects/import/local に送る本文（device_key を除く。frontend/tests/importTally.test.ts が本物の送り口の出力と同じことを確かめる）、body_old は累計（tallies）と記録の paid_rolls・haipos_rolls を除いた前の形。expect は ws の端末の数え（paid＝天井の累計の有料の連数、pt はコンプの pt を入れない、pt_server はサーバーの定義の pt（pt ＋ 残っている記録のコンプの pt ＋ 累計の comp_pt）、haipos_used、owned＝出た景品、exhaustible_left＝引切の残り、stock_left＝在庫の残り、next＝その人がさらに count 連引いたとき出る天井の決まりの番号。乱数はいつも 0）。サーバーは body を取り込んだ後の数えが expect と同じになること、body_old なら記録だけから数えることを確かめる。g2 の l1 の累計は paid の無い #225 の形で、rolls を有料の連数として送る",
   "ws": {
     "format": "gacha3-local",
     "version": 1,
@@ -256,7 +256,8 @@
           "prizes": {
             "p1": 26,
             "p2": 6
-          }
+          },
+          "comp_pt": 500
         }
       },
       "g2": {
@@ -528,7 +529,8 @@
           "prizes": {
             "p1": 26,
             "p2": 6
-          }
+          },
+          "comp_pt": 500
         }
       },
       "g2": {
@@ -787,6 +789,7 @@
       "l1": {
         "paid": 36,
         "pt": 3600,
+        "pt_server": 4600,
         "haipos_used": true,
         "owned": [
           "p1",
@@ -798,6 +801,7 @@
       "l2": {
         "paid": 3,
         "pt": 300,
+        "pt_server": 300,
         "haipos_used": true,
         "owned": [
           "p1",
@@ -810,6 +814,7 @@
       "l1": {
         "paid": 1,
         "pt": 0,
+        "pt_server": 0,
         "haipos_used": false,
         "owned": [
           "q1"
@@ -819,6 +824,7 @@
       "l2": {
         "paid": 1,
         "pt": 0,
+        "pt_server": 0,
         "haipos_used": false,
         "owned": [
           "q2"

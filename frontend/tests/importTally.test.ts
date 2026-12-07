@@ -9,7 +9,7 @@ import { exhaustibleLeft, listenerState, roll } from '../src/domain/draw.ts'
 import { countOf, tallyOf } from '../src/domain/tally.ts'
 import type { Workspace } from '../src/domain/types.ts'
 
-type Row = { paid: number; pt: number; haipos_used: boolean; owned: string[]; exhaustible_left: number | null }
+type Row = { paid: number; pt: number; pt_server: number; haipos_used: boolean; owned: string[]; exhaustible_left: number | null }
 interface Fixture {
   ws: Workspace
   body: Record<string, unknown> & { draws: Record<string, unknown>[] }
@@ -21,6 +21,13 @@ const gacha = (id: string) => fx.ws.gachas.find((g) => g.local_id === id)!
 
 test('送る本文は対応表の body と同じ（累計と、記録ごとの有料・配ポスの連数を含む）', () => {
   assert.deepEqual(localImportBody(fx.ws), fx.body)
+})
+
+test('累計のコンプの pt は本文の tallies に入り、サーバーの pt（pt_server）に足される', () => {
+  const sent = fx.body.tallies as Record<string, Record<string, { comp_pt?: number }>>
+  const withComp = Object.entries(sent).flatMap(([gid, by]) => Object.entries(by).filter(([, t]) => (t.comp_pt ?? 0) > 0).map(([lid, t]) => [gid, lid, t.comp_pt!] as const))
+  assert.ok(withComp.length > 0)
+  for (const [gid, lid, n] of withComp) assert.ok(fx.expect[gid][lid].pt_server >= fx.expect[gid][lid].pt + n)
 })
 
 test('前の形の本文は、body から累計と記録ごとの連数を除いた物', () => {
@@ -40,7 +47,8 @@ test('expect は同じ ws の端末の数えと同じ', () => {
   for (const [gid, byListener] of Object.entries(per)) {
     for (const [lid, want] of Object.entries(byListener as Record<string, Row>)) {
       const st = listenerState(fx.ws, gid, lid)
-      const got: Row = { paid: st.paid, pt: st.pt, haipos_used: st.haiposUsed, owned: [...st.owned].sort(), exhaustible_left: exhaustibleLeft(fx.ws, gacha(gid), lid) }
+      // サーバーの pt はコンプの pt を含む（comp_pt は残っている記録のコンプ＋累計の comp_pt）
+      const got: Row = { paid: st.paid, pt: st.pt, pt_server: st.pt + tallyOf(fx.ws, gid, lid).comp_pt, haipos_used: st.haiposUsed, owned: [...st.owned].sort(), exhaustible_left: exhaustibleLeft(fx.ws, gacha(gid), lid) }
       assert.deepEqual(got, want, `${gid} ${lid}`)
     }
   }

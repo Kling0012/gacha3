@@ -90,6 +90,7 @@ export interface ListenerTally {
   rolls: number // 有料と配ポスの連数
   paid?: number // 有料の連数（天井の累計）。#124 の直しより前の保存には無い
   pt: number
+  comp_pt?: number // コンプの pt（pt には入れない）。取り込みでサーバーの pt にそろえるため（#228）
   haipos: number // 配ポスを使った回数
   prizes: Record<string, number> // 景品ごとに出た数
 }
