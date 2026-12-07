@@ -59,7 +59,7 @@ from app.services.gacha_engine import (
     get_set_drawn_prize_ids,
     get_target_won_prize_ids,
 )
-from app.services.probability_service import calculate_prize_probabilities, validate_gacha_set_probability
+from app.services.probability_service import calculate_prize_probabilities, fixed_shares, pickup_weights, validate_gacha_set_probability
 from app.services.pt import convert_pt_to_rolls, cost_for_rolls
 from app.services.gacha_engine import effective_bundles
 from app.services.project import is_project_owner, refuse_solo, touch_project_used
@@ -104,12 +104,16 @@ def _build_prize_response(p, calculated_probability: Optional[float] = None) -> 
         file=file_dict,
         calculated_probability=calculated_probability,
         is_pending=bool(getattr(p, "is_pending", False)),
+        is_pickup=bool(p.is_pickup),
+        comp_eligible=p.comp_eligible is not False,
     )
 
 
-def _calc_fixed_probabilities(prizes_orm) -> dict:
-    """Calculate per-prize probabilities for fixed probability mode (tag probability divided equally)."""
+def _calc_fixed_probabilities(gs, prizes_orm) -> dict:
+    """Calculate per-prize probabilities for fixed probability mode (tag probability divided equally).
+    ピックアップのある等級は probability_service.fixed_shares の割り方（#381）。"""
     from collections import defaultdict
+    from decimal import Decimal
     prizes_by_tag = defaultdict(list)
     for p in prizes_orm:
         if p.tag_id and p.tag and p.tag.probability is not None:
@@ -117,6 +121,10 @@ def _calc_fixed_probabilities(prizes_orm) -> dict:
     prob_map = {}
     for tag_prizes in prizes_by_tag.values():
         tag_prob = float(tag_prizes[0].tag.probability)
+        if any(p.is_pickup for p in tag_prizes):
+            for pid, share in fixed_shares(gs, tag_prizes, Decimal(str(tag_prizes[0].tag.probability))).items():
+                prob_map[pid] = float(share)
+            continue
         per = tag_prob / len(tag_prizes)
         for p in tag_prizes:
             prob_map[p.id] = per
@@ -131,12 +139,13 @@ def _build_set_response(gs, prizes_list=None, prizes_copied: int = None) -> Gach
         prizes_orm = gs.prizes or []
         is_fixed = gs.probability_mode and getattr(gs.probability_mode, 'value', gs.probability_mode) == 'fixed'
         if is_fixed:
-            prob_map = _calc_fixed_probabilities(prizes_orm)
+            prob_map = _calc_fixed_probabilities(gs, prizes_orm)
             prizes = [_build_prize_response(p, calculated_probability=prob_map.get(p.id)) for p in prizes_orm]
         else:
             total_weight = sum(p.weight for p in prizes_orm)
+            eff = pickup_weights(gs, prizes_orm)  # ピックアップが無ければ重みそのもの（#381）
             if total_weight:
-                prob_map = {p.id: (p.weight / total_weight) * 100 for p in prizes_orm}
+                prob_map = {p.id: (float(eff[p.id]) / total_weight) * 100 for p in prizes_orm}
             else:
                 prob_map = {}
             prizes = [_build_prize_response(p, calculated_probability=prob_map.get(p.id)) for p in prizes_orm]
@@ -163,6 +172,7 @@ def _build_set_response(gs, prizes_list=None, prizes_copied: int = None) -> Gach
         bundles=effective_bundles(gs),
         show_rates=bool(getattr(gs, "show_rates", False)),
         completion_pt=gs.completion_pt,
+        pickup_rate=gs.pickup_rate or 200,
         free_roll_count=gs.free_roll_count,
         distributed_at=gs.distributed_at,
         sort_order=gs.sort_order or 0,
@@ -240,6 +250,7 @@ async def create_new_gacha_set(
         bundles=effective_bundles(gacha_set),
         show_rates=bool(gacha_set.show_rates),
         completion_pt=gacha_set.completion_pt,
+        pickup_rate=gacha_set.pickup_rate or 200,
         free_roll_count=gacha_set.free_roll_count,
         distributed_at=gacha_set.distributed_at,
         sort_order=gacha_set.sort_order or 0,
@@ -570,6 +581,7 @@ async def update_gacha_set_detail(
         completion_pt=gacha_data.completion_pt,
         free_roll_count=gacha_data.free_roll_count,
         bundles=gacha_data.bundles,
+        pickup_rate=gacha_data.pickup_rate,
         explicit=gacha_data.model_fields_set,
     )
 
@@ -703,7 +715,7 @@ async def fixed_to_weight(
     prizes = list(gs.prizes)
     tag_ids = {p.tag_id for p in prizes if p.tag_id is not None}
     tags = {t.id: t for t in (await db.execute(select(PrizeTag).where(PrizeTag.id.in_(tag_ids)))).scalars().all()} if tag_ids else {}
-    probs = calculate_prize_probabilities(gs, prizes, tags)
+    probs = calculate_prize_probabilities(gs, prizes, tags, pickup=False)  # ピックアップは重みに写した後も掛かる（#381）
     if not probs or sum(probs.values()) <= 0:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="今の確率が決まっていないので、重みに写せません")
     for p in prizes:
@@ -907,7 +919,8 @@ async def update_prize(
             sent == {"file_id"} and prize_data.file_id is not None
             and not prize.is_lose and prize.file_id is None
         )
-        if not attach_only:
+        # コンプの対象は確率に効かないので、引いた後も変えられる（#382）
+        if not attach_only and sent != {"comp_eligible"}:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="既にガチャ実行履歴があるため景品を編集できません"
@@ -925,6 +938,12 @@ async def update_prize(
         prize.lose_message = prize_data.lose_message
     if prize_data.point_value is not None:
         prize.point_value = prize_data.point_value
+    if prize_data.is_pickup is not None:
+        prize.is_pickup = prize_data.is_pickup
+    if prize_data.comp_eligible is not None:
+        prize.comp_eligible = prize_data.comp_eligible
+    if prize.is_lose and prize.is_pickup:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="ハズレはピックアップにできません")
     if prize_data.file_id is not None:
         from app.models.file import File as _File
         f = await db.get(_File, prize_data.file_id)

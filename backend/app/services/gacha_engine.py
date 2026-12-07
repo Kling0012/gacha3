@@ -263,6 +263,7 @@ async def copy_gacha_set(
         bundles=copy.deepcopy(source_set.bundles),
         show_rates=bool(source_set.show_rates),
         completion_pt=source_set.completion_pt,
+        pickup_rate=source_set.pickup_rate or 200,
         free_roll_count=source_set.free_roll_count or 0,
         status=GachaSetStatus.DRAFT.value
     )
@@ -287,6 +288,8 @@ async def copy_gacha_set(
             lose_message=prize.lose_message,
             point_value=prize.point_value,
             is_placeholder=bool(prize.is_placeholder),
+            is_pickup=bool(prize.is_pickup),
+            comp_eligible=bool(prize.comp_eligible),
         )
         db.add(new_prize)
 
@@ -342,7 +345,7 @@ async def copy_loaded_set_across(
     fixed = bool(src.is_fixed_probability)
     weights = {p.id: p.weight for p in prizes}
     if fixed:
-        probs = calculate_prize_probabilities(src, prizes, src_tags)
+        probs = calculate_prize_probabilities(src, prizes, src_tags, pickup=False)  # ピックアップは写した先でも掛かる（#381）
         if probs and sum(probs.values()) > 0:
             weights = {p.id: int(round(float(probs.get(p.id, 0)) * 10000)) for p in prizes}
 
@@ -382,6 +385,7 @@ async def copy_loaded_set_across(
         bundles=copy.deepcopy(src.bundles),
         show_rates=bool(src.show_rates),
         completion_pt=src.completion_pt,
+        pickup_rate=src.pickup_rate or 200,
         free_roll_count=src.free_roll_count or 0,
         status=GachaSetStatus.DRAFT.value,
     )
@@ -393,7 +397,8 @@ async def copy_loaded_set_across(
     for p in prizes:
         db.add(GachaPrize(gacha_set_id=new_set.id, file_id=file_map.get(p.file_id), tag_id=tag_map.get(p.tag_id),
                           name=p.name, description=p.description, weight=weights.get(p.id, p.weight), is_lose=p.is_lose,
-                          lose_message=p.lose_message, point_value=p.point_value, is_placeholder=bool(p.is_placeholder)))
+                          lose_message=p.lose_message, point_value=p.point_value, is_placeholder=bool(p.is_placeholder),
+                          is_pickup=bool(p.is_pickup), comp_eligible=bool(p.comp_eligible)))
     await db.flush()
     return new_set
 
@@ -416,6 +421,7 @@ async def update_gacha_set(
     free_roll_count: Optional[int] = None,
     pity_rules: Optional[List[Dict]] = None,
     project_id: Optional[int] = None,
+    pickup_rate: Optional[int] = None,
     bundles=None,
     explicit: Optional[set] = None,
 ) -> GachaSet:
@@ -484,6 +490,8 @@ async def update_gacha_set(
         gacha_set.completion_pt = completion_pt
     if free_roll_count is not None:
         gacha_set.free_roll_count = free_roll_count
+    if pickup_rate is not None:
+        gacha_set.pickup_rate = pickup_rate
 
     # PATCH で null を明示した項目は外す（None は「送られていない」と区別できないため）
     for field in explicit or ():
@@ -1179,10 +1187,11 @@ async def _yield_loop() -> None:
     await asyncio.sleep(0)
 
 
-def _pick(candidates: List[GachaPrize]) -> Optional[GachaPrize]:
+def _pick(candidates: List[GachaPrize], pickup_rate: int = 200) -> Optional[GachaPrize]:
     if not candidates:
         return None
-    weights = [max(0, p.weight or 0) for p in candidates]
+    # ピックアップは w·f（#381）。ピックアップが無ければ今と同じ整数の重み
+    weights = [max(0, p.weight or 0) * (pickup_rate / 100 if p.is_pickup and not p.is_lose else 1) for p in candidates]
     if sum(weights) <= 0:  # 重み 0 だけ（天井で名指し）なら等しく
         return random.choice(candidates)
     return random.choices(candidates, weights=weights)[0]
@@ -1226,7 +1235,7 @@ def apply_pity_rules(
         return out
 
     def take(rule):
-        p = _pick(candidates(rule))
+        p = _pick(candidates(rule), gacha_set.pickup_rate or 200)
         if p is not None and gacha_set.is_exhaustible:
             taken.add(p.id)
         return p
@@ -1519,7 +1528,7 @@ async def roll_gacha(
         comp_prizes: List[GachaPrize] = []
         seen_prize_ids = set()
         for prize in gacha_set.prizes:
-            if prize.is_lose or prize.id in seen_prize_ids:
+            if prize.is_lose or not prize.comp_eligible or prize.id in seen_prize_ids:  # コンプの対象だけ（#382）
                 continue
             if gacha_set.is_exhaustible and prize.id in already_won_prize_ids:
                 continue

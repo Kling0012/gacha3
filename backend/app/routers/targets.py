@@ -433,7 +433,7 @@ async def _rates_for(db: AsyncSession, set_ids: set) -> list:
             pct = round(float(prob.get(p.id, 0)) * 100, 3)
             tag = p.tag if not p.is_lose else None
             rows.append({"name": p.name, "tag_name": tag.name if tag else None, "tag_color": tag.color if tag else None,
-                         "is_lose": p.is_lose, "percent": pct, "_order": (tag.sort_order if tag else (-2 if p.is_lose else -1))})
+                         "is_lose": p.is_lose, "is_pickup": bool(p.is_pickup), "percent": pct, "_order": (tag.sort_order if tag else (-2 if p.is_lose else -1))})
             key = tag.name if tag else ("ハズレ" if p.is_lose else None)
             if key:
                 t = by_tag.setdefault(key, {"name": key, "color": tag.color if tag else None, "percent": 0.0, "_order": rows[-1]["_order"]})

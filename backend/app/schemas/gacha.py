@@ -34,6 +34,8 @@ class GachaPrizeUpdate(BaseModel):
     point_value: Optional[int] = Field(None, ge=0)
     file_id: Optional[int] = None
     tag_id: Optional[int] = None
+    is_pickup: Optional[bool] = None  # 同じ等級の中で出やすくする（#381）。確率に効くので引いた後は変えられない
+    comp_eligible: Optional[bool] = None  # コンプで渡す（#382）。引いた後も変えられる
 
 
 class GachaPrizeResponse(GachaPrizeBase):
@@ -48,6 +50,8 @@ class GachaPrizeResponse(GachaPrizeBase):
     file: Optional[dict] = None
     calculated_probability: Optional[float] = None  # 計算後の実際の確率（%）
     is_pending: bool = False  # 仮置きのまま（ファイル未設定）
+    is_pickup: bool = False
+    comp_eligible: bool = True
 
     class Config:
         from_attributes = True
@@ -179,6 +183,7 @@ class GachaSetUpdate(BaseModel):
     show_rates: Optional[bool] = None
     completion_pt: Optional[int] = Field(None, ge=1)
     free_roll_count: Optional[int] = Field(None, ge=1)
+    pickup_rate: Optional[Literal[150, 200, 300, 500]] = None  # ピックアップの倍率（百分率、#381）
 
     @field_validator("pity_rules")
     @classmethod
@@ -204,6 +209,7 @@ class GachaSetResponse(GachaSetBase):
     show_rates: bool = False
     completion_pt: Optional[int] = None
     free_roll_count: int = 0
+    pickup_rate: int = 200
     distributed_at: Optional[datetime] = None
     sort_order: int = 0  # イベントの中の並び（#356）
     created_at: datetime

@@ -11,6 +11,45 @@ from app.models.gacha import GachaSet, GachaPrize, ProbabilityMode
 from app.models.prize_tag import PrizeTag
 
 
+PICKUP_RATES = (150, 200, 300, 500)  # ピックアップの倍率（百分率、#381）
+
+
+def pickup_factor(gacha_set: GachaSet, prize: GachaPrize) -> Decimal:
+    """f_i: ピックアップの景品は倍率、他は 1。ハズレは付けられないが、付いていても 1 として扱う。"""
+    if getattr(prize, "is_pickup", False) and not prize.is_lose:
+        return Decimal(gacha_set.pickup_rate or 200) / Decimal(100)
+    return Decimal(1)
+
+
+def pickup_weights(gacha_set: GachaSet, prizes: List[GachaPrize]) -> Dict[int, Decimal]:
+    """重みモードのピックアップ（#381）。等級（tag_id、等級なしは 1 つの組）ごとに
+    e_i = w_i·f_i·W_g / Σ w_j·f_j で配り直す。組の合計の重みは変わらない。
+    組の全部がピックアップ・どれも違う・W_g=0 なら w_i のまま（今とまったく同じ値）。prizes は今引ける景品だけを渡す。"""
+    groups: Dict[Optional[int], List[GachaPrize]] = defaultdict(list)
+    for p in prizes:
+        groups[p.tag_id].append(p)
+    out: Dict[int, Decimal] = {}
+    for g in groups.values():
+        f = {p.id: pickup_factor(gacha_set, p) for p in g}
+        w_g = sum(Decimal(p.weight or 0) for p in g)
+        if w_g <= 0 or len(set(f.values())) == 1:
+            out.update({p.id: Decimal(p.weight or 0) for p in g})
+            continue
+        s = sum(Decimal(p.weight or 0) * f[p.id] for p in g)
+        out.update({p.id: Decimal(p.weight or 0) * f[p.id] * w_g / s for p in g})
+    return out
+
+
+def fixed_shares(gacha_set: GachaSet, tag_prizes: List[GachaPrize], tag_probability: Decimal) -> Dict[int, Decimal]:
+    """固定確率モード: 等級の確率 P_t を P_t·f_i/Σf_j で分ける（ピックアップが無ければ等分と同じ値）。"""
+    f = {p.id: pickup_factor(gacha_set, p) for p in tag_prizes}
+    if len(set(f.values())) == 1:
+        per = tag_probability / len(tag_prizes)
+        return {p.id: per for p in tag_prizes}
+    total = sum(f.values())
+    return {p.id: tag_probability * f[p.id] / total for p in tag_prizes}
+
+
 class ProbabilityValidationResult:
     """Result of probability validation."""
     
@@ -46,7 +85,8 @@ class ProbabilityValidationResult:
 def validate_fixed_probability_mode(
     gacha_set: GachaSet,
     prizes: List[GachaPrize],
-    tags: Dict[int, PrizeTag]
+    tags: Dict[int, PrizeTag],
+    pickup: bool = True,
 ) -> ProbabilityValidationResult:
     """
     Validate fixed probability mode configuration.
@@ -96,10 +136,10 @@ def validate_fixed_probability_mode(
         tag_probability = Decimal(str(tag.probability))
         result.tag_probabilities[tag_id] = tag_probability
 
-        per_prize = tag_probability / len(tag_prizes)
-        for prize in tag_prizes:
-            result.prize_probabilities[prize.id] = per_prize
-            total_probability += per_prize
+        shares = fixed_shares(gacha_set, tag_prizes, tag_probability) if pickup else {p.id: tag_probability / len(tag_prizes) for p in tag_prizes}
+        for prize_id, share in shares.items():
+            result.prize_probabilities[prize_id] = share
+            total_probability += share
 
     result.total_probability = total_probability
 
@@ -146,9 +186,10 @@ def validate_weight_mode(
         return result
     
     # Calculate probabilities as percentages
+    eff = pickup_weights(gacha_set, prizes)
     for prize in prizes:
         if prize.weight >= 1:
-            prob = Decimal(str(prize.weight)) / Decimal(str(total_weight)) * Decimal("100")
+            prob = eff[prize.id] / Decimal(str(total_weight)) * Decimal("100")
             result.prize_probabilities[prize.id] = prob
     
     result.total_probability = Decimal("100")
@@ -175,7 +216,8 @@ def calculate_prize_probabilities(
     gacha_set: GachaSet,
     prizes: List[GachaPrize],
     tags: Dict[int, PrizeTag],
-    available_prize_ids: Optional[List[int]] = None
+    available_prize_ids: Optional[List[int]] = None,
+    pickup: bool = True,
 ) -> Dict[int, Decimal]:
     """
     Calculate actual probabilities for each prize.
@@ -189,6 +231,7 @@ def calculate_prize_probabilities(
         tags: Tags dictionary (tag_id -> PrizeTag)
         available_prize_ids: If provided, only these prizes are considered available
                             (for exhaustible mode)
+        pickup: False なら倍率を掛けない元の値（固定確率から重みに写す所。写した後もピックアップは残すので二重に掛けない）
     
     Returns:
         Dictionary mapping prize_id to probability (0.0 to 1.0)
@@ -203,7 +246,7 @@ def calculate_prize_probabilities(
     
     if gacha_set.is_fixed_probability:
         # Fixed mode: use calculated probabilities
-        result = validate_fixed_probability_mode(gacha_set, prizes, tags)
+        result = validate_fixed_probability_mode(gacha_set, prizes, tags, pickup=pickup)
         
         # Convert from percentage (0-100) to proportion (0-1)
         for prize_id, prob in result.prize_probabilities.items():
@@ -215,15 +258,15 @@ def calculate_prize_probabilities(
             for prize_id in probabilities:
                 probabilities[prize_id] = probabilities[prize_id] / total
     else:
-        # Weight mode: calculate based on weights
-        available_prizes = [p for p in prizes]
-        total_weight = sum(p.weight for p in available_prizes)
+        # Weight mode: calculate based on weights（ピックアップは今引ける景品の中の等級ごとに配り直す、#381）
+        total_weight = sum(p.weight for p in prizes)
         
         if total_weight == 0:
             return {}
         
-        for prize in available_prizes:
-            probabilities[prize.id] = Decimal(str(prize.weight)) / Decimal(str(total_weight))
+        eff = pickup_weights(gacha_set, prizes) if pickup else {p.id: Decimal(p.weight) for p in prizes}
+        for prize in prizes:
+            probabilities[prize.id] = eff[prize.id] / Decimal(str(total_weight))
     
     return probabilities
 
