@@ -736,7 +736,7 @@ async def get_set_drawn_prize_ids(
         .distinct()
     )
     # 取り込みの開始値で出ている景品も（全員の分、#228）
-    return {row[0] for row in result.fetchall()} | set((await roll_store.tally(db, gacha_set_id)).prizes)
+    return {row[0] for row in result.fetchall()} | set((await roll_store.tally(db, gacha_set_id, None, everyone=True)).prizes)
 
 
 async def _acquire_gacha_set_lock(db: AsyncSession, gacha_set_id: int) -> None:

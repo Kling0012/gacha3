@@ -94,7 +94,7 @@ async def count_rolls(db: AsyncSession, *conds, cum_only: bool = False, no_pity:
     return int(await db.scalar(select(total(L)).where(*where)) or 0)
 
 
-async def count_paid(db: AsyncSession, gacha_set_id: int, target_id: int) -> int:
+async def count_paid(db: AsyncSession, gacha_set_id: int, target_id: Optional[int]) -> int:
     """天井（回数・n 連ごと・残り全部確定）の累計＝そのリスナーのそのガチャの有料の 1 回の数（記録＋取り込みの開始値、#124・#228）。"""
     return await count_rolls(db, lambda L: L.c.gacha_set_id == gacha_set_id, lambda L: L.c.target_id == target_id, paid_only=True) + \
         (await tally(db, gacha_set_id, target_id)).paid_rolls
@@ -102,17 +102,18 @@ async def count_paid(db: AsyncSession, gacha_set_id: int, target_id: int) -> int
 
 @dataclass
 class Tally:
-    """取り込みの開始値（#228）。target_id=None はそのガチャの全員の和（target_id が決まってから数える所では渡さない）。"""
+    """取り込みの開始値（#228）。"""
     paid_rolls: int = 0
     pt_spent: int = 0
     haipos_used: bool = False
     prizes: Dict[int, int] = field(default_factory=dict)
 
 
-async def tally(db: AsyncSession, gacha_set_id: int, target_id: Optional[int] = None) -> Tally:
-    """開始値（gacha_target_tallies、取り込みで 1 行）。target_id を絞るか、None でそのガチャの全員の和。"""
+async def tally(db: AsyncSession, gacha_set_id: int, target_id: Optional[int], *, everyone: bool = False) -> Tally:
+    """開始値（gacha_target_tallies、取り込みで 1 行）。そのリスナーの分。everyone=True はそのガチャの全員の和。
+    target_id=None（まだいない人の試し引き）は lines() の数えと同じく 0。"""
     q = select(GachaTargetTally).where(GachaTargetTally.gacha_set_id == gacha_set_id)
-    if target_id is not None:
+    if not everyone:
         q = q.where(GachaTargetTally.target_id == target_id)
     out = Tally()
     for t in (await db.scalars(q)).all():

@@ -163,3 +163,15 @@ def test_migration_target_tallies_adds_and_drops_table():
         with Operations.context(MigrationContext.configure(c)):
             mig.downgrade()
         assert "gacha_target_tallies" not in sa.inspect(c).get_table_names()
+
+
+async def test_new_person_test_roll_has_no_start_values(client, db_session, test_user_token):
+    """まだいない人の試し引きは開始値 0。ほかの人の累計をその人の分にしない。"""
+    h = H(test_user_token)
+    out = await _import(client, h, FX["body"])
+    pid, m = out["project_id"], out["id_mappings"]
+    # 引切（1 人ごと、景品 3 個）: l1 の開始値で q1 が出ていても、新しい人は 3 個全部引ける
+    r = await client.post(f"/api/projects/{pid}/gacha-sets/{m['gachas']['g2']}/test-roll", json={"name": "新しい人", "count": 3}, headers=h)
+    assert r.status_code == 200, r.text
+    assert r.json()["total_rolls"] == 3
+    assert await roll_store.count_paid(db_session, m["gachas"]["g1"], None) == 0
