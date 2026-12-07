@@ -48,3 +48,15 @@ def public_profile(user: User, dl_token: str) -> Optional[dict]:
         "links": user.profile_links or [],
     }
     return out if any(out.values()) else None
+
+
+def profile_with_next_stream(user: User, dl_token: str, nxt: Optional[dict]) -> Optional[dict]:
+    """public_profile に次の配信を足す。ほかの欄が空でも回があれば「次の配信」だけの profile を出す（show_next が ON の時）。"""
+    out = public_profile(user, dl_token)
+    if out is None and nxt is None:
+        return None
+    out = out or {"handle": None, "bio": None, "icon_url": None, "links": []}
+    if nxt:
+        out["next_stream"] = {"title": nxt["title"], "starts_at": nxt["starts_at"].isoformat(),
+                              "ends_at": nxt["ends_at"].isoformat()}
+    return out

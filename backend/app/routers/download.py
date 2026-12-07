@@ -8,6 +8,7 @@ from fastapi.responses import StreamingResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 import os
 import urllib.parse
+from datetime import datetime, timezone
 from typing import Optional
 
 from app.database import get_db
@@ -22,7 +23,8 @@ from app.services.download import (
 )
 from app.services.gacha_engine import get_all_gacha_history_for_target, history_rolls_page
 from app.services.file_upload import get_file_by_id
-from app.services.profile import public_profile, render_icon
+from app.services.profile import profile_with_next_stream, render_icon
+from app.services.schedule import next_public_stream
 
 
 router = APIRouter()
@@ -97,7 +99,10 @@ async def get_download_info(
     from app.services.receive_page import page_extras
     response.update(await page_extras(db, target.project.owner, target.project))
     if not target.is_archived:
-        profile = public_profile(target.project.owner, dl_token)
+        owner = target.project.owner
+        nxt = (await next_public_stream(db, owner.id, datetime.now(timezone.utc))
+               if owner.profile_show_next else None)
+        profile = profile_with_next_stream(owner, dl_token, nxt)
         if profile:
             response["profile"] = profile
         await mark_target_info_opened(db, target)

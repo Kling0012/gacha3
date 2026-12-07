@@ -8,7 +8,7 @@ import { exhaustibleLeft, listenerState, roll as rollLocal, RollError, toDraw, t
 import { nameKey, sameName } from '../domain/names.ts'
 import { LOSE_TAG_ID, tagsForServer } from '../domain/tags.ts'
 import {
-  ApiError, type Api, type AuthUser, type DLFile, type DLHistorySet, type DLPage, type DLText, type FileItem, type GachaPrize, type GachaSet,
+  ApiError, type Api, type AuthUser, type DLFile, type DLHistorySet, type DLPage, type DLProfile, type DLText, type FileItem, type GachaPrize, type GachaSet,
   type DiscordChannel, type DiscordChannels, type DiscordForTarget, type HistoryItem, type MyLink, type PrizeOverride, type PrizeTag, type Profile, type Project, type RollBody, type RollResponse, type ServerPityRule, type Target,
   type Occurrence, type Schedule, type ScheduleIn,
 } from './types.ts'
@@ -1037,8 +1037,14 @@ export const api: Api = {
       if (t.is_archived) return { target_name: t.archived_name ?? '', is_archived: true, message: 'このリンクは無効化されています', project_name: null, streamer_name: null }
       t.receive_last_opened_at = now(); save()
       const pf = owner?.profile
+      const profile: DLProfile | null = pf && (pf.handle || pf.bio || pf.links.length || pf.icon_file_id || (pf.show_next && mySchedules(owner!.id).some((s) => s.is_public))) ? { handle: pf.handle, bio: pf.bio, links: pf.links, icon_url: pf.icon_file_id ? demoIcon(pf.icon_file_id) : null } : null
+      if (profile && pf!.show_next) {
+        const nxt = expand(mySchedules(owner!.id).filter((s) => s.is_public), new Date().toISOString(), new Date(Date.now() + 400 * 86_400_000).toISOString())
+          .filter((o) => !o.skipped && Date.parse(o.ends_at) > Date.now())[0]
+        if (nxt) profile.next_stream = { title: nxt.title, starts_at: nxt.starts_at, ends_at: nxt.ends_at }
+      }
       return { target_name: t.name, is_archived: false, project_name: p?.name ?? null, streamer_name: owner?.username ?? null, file_count: dlFrom(t).total_files,
-        ...(pf && (pf.handle || pf.bio || pf.links.length || pf.icon_file_id) ? { profile: { handle: pf.handle, bio: pf.bio, links: pf.links, icon_url: pf.icon_file_id ? demoIcon(pf.icon_file_id) : null } } : {}) }
+        ...(profile ? { profile } : {}) }
     }
     const l = db.local[tok]
     if (l) { l.opened_at = now(); save(); return { target_name: l.target_name, is_archived: false, project_name: l.project_name, streamer_name: l.streamer_name } }

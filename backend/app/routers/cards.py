@@ -116,7 +116,6 @@ async def put_card_design(data: CardDesignIn, user: User = Depends(get_current_u
     if row is None:
         row = CardDesign(user_id=user.id)
         db.add(row)
-<<<<<<< HEAD
     # 切れたプランの値は、GET が伏せて返した既定値で上書きせずに残す（プランが戻った時に使う、#408）
     old = row.tokens or {}
     tags = [t for t in data.tags if t in TAG_PRESETS][:4] if can_pick_tags(tier) else old.get("tags", ["ガチャボックス"])
@@ -126,15 +125,10 @@ async def put_card_design(data: CardDesignIn, user: User = Depends(get_current_u
         row.image_id = data.image_id
     else:
         tokens.update({k: old[k] for k in ("watermark_show", "watermark_text") if k in old})
-    row.template, row.tokens = data.template, tokens
-=======
-    row.template, row.image_id = data.template, data.image_id
-    sched = {k: getattr(data, k) for k in SCHED_KEYS}
-    # 週間予定の画像の設定を送らない保存では、今の値を残す
-    sched.update({k: v for k, v in (row.tokens or {}).items() if k in SCHED_KEYS and k not in data.model_fields_set})
-    row.tokens = {"ratio": data.ratio, "dense": data.dense, "watermark_show": data.watermark_show, "watermark_text": wt,
-                  "use_theme": data.use_theme, "tags": tags, **sched}
->>>>>>> ef0e6d9 (feat: 週間予定の画像を作る（公開の予定だけ・横縦正方形・500 円は自分の画像とロゴの非表示）)
+    # 週間予定の画像の設定（#392）。送らない保存では今の値を残し、切れた間は伏せ値で上書きしない
+    sched = {k: v for k, v in old.items() if k in SCHED_KEYS and k not in data.model_fields_set}
+    sched.update({k: getattr(data, k) for k in SCHED_KEYS if k in data.model_fields_set and (pro or k == "sched_ratio")})
+    row.template, row.tokens = data.template, {**tokens, **sched}
     await db.commit()
     return await _out(db, user, row)
 

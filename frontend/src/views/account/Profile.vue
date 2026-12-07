@@ -8,6 +8,14 @@ import { api, ApiError, type DLProfile, type FileItem, type Profile } from '../.
 import { user } from '../../store/session.ts'
 import { toast } from '../../toast.ts'
 import { ICON_MAX_BYTES, ICON_TYPES, isHttpUrl, isTooLongUrl } from '../../domain/profile.ts'
+import { addDays, mondayOf } from '../../domain/schedule.ts'
+
+const midnight = (date: string): string => {
+  const [y, m, d] = date.split('-').map(Number)
+  const off = -new Date(y, m - 1, d).getTimezoneOffset()
+  const p2 = (n: number) => String(n).padStart(2, '0')
+  return `${date}T00:00:00${off < 0 ? '-' : '+'}${p2(Math.floor(Math.abs(off) / 60))}:${p2(Math.abs(off) % 60)}`
+}
 
 const MAX_LINKS = 3
 const handle = ref('')
@@ -67,11 +75,24 @@ watch(iconId, async (id) => {
 })
 onBeforeUnmount(dropSrc)
 
-const preview = computed<DLProfile | null>(() => {
-  const p = { handle: handle.value.trim() || null, bio: bio.value.trim() || null, icon_url: iconSrc.value,
+const preview = ref<DLProfile | null>(null)
+// 見本の「次の配信」は配信予定の公開の回のうち、終わりが今より後で一番早い物（サーバーの next_public_stream と同じ考え）
+watch([handle, bio, iconSrc, links, showNext], async () => {
+  const base = { handle: handle.value.trim() || null, bio: bio.value.trim() || null, icon_url: iconSrc.value,
     links: links.value.filter(isHttpUrl).map((url) => ({ url: url.trim() })) }
-  return p.handle || p.bio || p.icon_url || p.links.length ? p : null
-})
+  const has = base.handle || base.bio || base.icon_url || base.links.length
+  let next: DLProfile['next_stream']
+  if (showNext.value && user.value) {
+    try {
+      const week = mondayOf(new Date())
+      const occ = (await api.occurrences(midnight(addDays(week, -2)), midnight(addDays(week, 9))))
+        .filter((o) => o.is_public && !o.skipped && Date.parse(o.ends_at) > Date.now())
+        .sort((a, b) => Date.parse(a.starts_at) - Date.parse(b.starts_at))[0]
+      if (occ) next = { title: occ.title, starts_at: occ.starts_at, ends_at: occ.ends_at }
+    } catch { /* 見本の次の配信が出ないだけ */ }
+  }
+  preview.value = has || next ? { ...base, next_stream: next ?? null } : null
+}, { deep: true, immediate: true })
 
 async function upload(e: Event) {
   const input = e.target as HTMLInputElement
@@ -130,6 +151,10 @@ async function save() {
           </div>
           <label class="field">ID<input v-model="handle" maxlength="50" autocomplete="off" autocapitalize="off" spellcheck="false" /></label>
           <label class="field">ひとこと<textarea v-model="bio" maxlength="160" rows="3" /></label>
+          <label class="ac-switch">
+            <input type="checkbox" role="switch" v-model="showNext" />
+            <span>次の配信を表示する<span class="small muted">配信予定の公開の回から自動で表示</span></span>
+          </label>
           <fieldset ref="box" class="pf-links">
             <legend>リンク</legend>
             <div v-for="(_, i) in links" :key="i" class="pf-link">

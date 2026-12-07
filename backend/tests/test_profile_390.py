@@ -83,9 +83,42 @@ async def test_clearing_everything_hides_profile(client, test_user_token, test_t
 
 
 async def test_show_next_alone_does_not_add_profile(client, test_user_token, test_target):
-    """次の配信は s3a の next_public_stream が回を返す時だけ。予定が無ければ何も足さない（s3a の push 後に最後のコミットでつなぐ）"""
+    """次の配信は s3a の next_public_stream が回を返す時だけ。予定が無ければ何も足さない"""
     assert (await _put(client, test_user_token, show_next=True)).json()["show_next"] is True
     assert "profile" not in await _info(client, test_target)
+
+
+async def test_show_next_with_schedule_adds_next_stream(client, db_session, test_user, test_user_token, test_target):
+    """ON で公開の回があれば、ほかの欄が空でも次の配信だけの profile を出す"""
+    from app.models.schedule import StreamSchedule
+    from datetime import date, time
+    db_session.add(StreamSchedule(user_id=test_user.id, title="夜の配信", kind="once",
+                                  date=date(2026, 12, 8), start_time=time(21, 0), end_time=time(23, 0)))
+    await db_session.commit()
+    assert (await _put(client, test_user_token, show_next=True)).status_code == 200
+    p = (await _info(client, test_target))["profile"]
+    assert p["next_stream"]["title"] == "夜の配信"
+    assert p["next_stream"]["starts_at"].startswith("2026-12-08T21:00")
+    assert p["handle"] is None and p["bio"] is None and p["icon_url"] is None and p["links"] == []
+
+
+async def test_show_next_off_and_private_and_past_hides_next_stream(client, db_session, test_user, test_user_token, test_target):
+    """OFF・非公開の回・終わった回は出さない"""
+    from app.models.schedule import StreamSchedule
+    from datetime import date, time
+    db_session.add(StreamSchedule(user_id=test_user.id, title="非公開", kind="once", is_public=False,
+                                  date=date(2026, 12, 8), start_time=time(21, 0), end_time=time(23, 0)))
+    db_session.add(StreamSchedule(user_id=test_user.id, title="終わった回", kind="once",
+                                  date=date(2026, 12, 1), start_time=time(21, 0), end_time=time(23, 0)))
+    await db_session.commit()
+    await _put(client, test_user_token, show_next=False, handle="example")
+    p = (await _info(client, test_target))["profile"]
+    assert p["handle"] == "example"
+    assert "next_stream" not in p
+    await _put(client, test_user_token, show_next=True, handle="example")
+    p = (await _info(client, test_target))["profile"]
+    assert p["handle"] == "example"
+    assert "next_stream" not in p
 
 
 async def test_non_http_links_are_rejected(client, test_user_token):

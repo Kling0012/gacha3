@@ -5,6 +5,10 @@ import type { DLProfile } from '../api/types.ts'
 import { PROFILE_LINK_ICON, profileLinkKind, profileLinkLabel } from '../domain/profile.ts'
 
 withDefaults(defineProps<{ name: string; profile?: DLProfile | null; /** 見本では見出しにしない */ heading?: string }>(), { heading: 'h1' })
+
+// '12月10日木 21:00〜23:00'（API の ISO の時差をそのまま見せる）
+const nextWhen = (s: string, e: string) =>
+  `${Number(s.slice(5, 7))}月${Number(s.slice(8, 10))}日${'月火水木金土日'[(new Date(s).getDay() + 6) % 7]} ${s.slice(11, 16)}〜${e.slice(11, 16)}`
 </script>
 
 <template>
@@ -24,6 +28,9 @@ withDefaults(defineProps<{ name: string; profile?: DLProfile | null; /** 見本�
           <a class="btn sm" :href="l.url" target="_blank" rel="noopener noreferrer"><Icon :name="PROFILE_LINK_ICON[profileLinkKind(l.url)]" size="sm" /><span class="shead-lbl">{{ profileLinkLabel(l.url) }}</span></a>
         </li>
       </ul>
+      <p v-if="profile.next_stream" class="shead-next small">
+        <Icon name="calendar" size="sm" />次の配信は {{ profile.next_stream.title }} {{ nextWhen(profile.next_stream.starts_at, profile.next_stream.ends_at) }}
+      </p>
     </div>
   </div>
 </template>
@@ -42,6 +49,7 @@ withDefaults(defineProps<{ name: string; profile?: DLProfile | null; /** 見本�
 .shead-links li { min-width: 0; max-width: 100%; }
 .shead-links .btn { max-width: 100%; min-height: 44px; }
 .shead-lbl { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.shead-next { display: flex; align-items: center; gap: var(--space-1); margin: 0; overflow-wrap: anywhere; }
 @media (orientation: landscape) and (max-height: 500px) {
   .shead { gap: var(--space-2); }
   .shead-icon { width: 44px; height: 44px; }
