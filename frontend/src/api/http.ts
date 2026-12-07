@@ -426,6 +426,8 @@ export const http: Api = {
 
   // サイト管理
   adminStats: () => get('/api/auth/admin/stats'),
+  adminUsage: (q) => get(`/api/auth/admin/stats/usage${qs(q)}`),
+  planView: () => req('POST', '/api/metrics/plan-view'),
   adminUsers: () => get('/api/auth/admin/users'),
   adminCreateUser: (body) => post('/api/auth/admin/users', body),
   async adminSetRole(id, site_role) { await patch(`/api/auth/admin/users/${id}/role${qs({ site_role })}`, {}) },

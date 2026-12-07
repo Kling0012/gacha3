@@ -138,6 +138,12 @@ form.ac-acts { align-items: flex-end; }
 .ac-stats dt { font-size: var(--text-sm); color: var(--color-muted-foreground); }
 .ac-stats dd { margin: 0; font-size: var(--text-xl); font-weight: 700; overflow-wrap: anywhere; }
 .ac-search { max-width: 420px; }
+/* サイト管理の利用状況（#379）: 見出しと期間の切り替えを 1 行に、割合ごとの人数は入るだけ横に並べる */
+.ac-usage-h { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-3); }
+.ac-usage-h > .seg { flex: 0 1 260px; }
+.ac-ratio { display: grid; grid-template-columns: repeat(auto-fit, minmax(96px, 1fr)); gap: var(--space-3); margin: 0; }
+.ac-ratio dt { font-size: var(--text-sm); color: var(--color-muted-foreground); }
+.ac-ratio dd { margin: 0; font-size: var(--text-lg); font-weight: 700; }
 .ac-use { display: block; width: 100%; height: 6px; margin-top: 4px; }
 .acct-stack .list > li > button.item { width: 100%; text-align: left; background: none; border: 0; font: inherit; color: inherit; cursor: pointer; }
 @media (hover: hover) and (pointer: fine) { .acct-stack .list > li > button.item:hover { background: var(--color-muted); } }

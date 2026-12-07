@@ -1,15 +1,16 @@
 <script setup lang="ts">
 // 運営のユーザー（super_admin だけ、docs/design/mock の viewAdminUsers）: 数・ユーザー（追加・権限・停止・容量と期限・パスワード・削除）。招待・Discord は別ページ。
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import Icon from '../../components/Icon.vue'
 import LoadError from '../../components/account/LoadError.vue'
 import SettingsTabs from '../../components/SettingsTabs.vue'
-import { api, type AdminStats, type AdminUser } from '../../api/index.ts'
+import { api, type AdminStats, type AdminUsage, type AdminUser } from '../../api/index.ts'
 import { user } from '../../store/session.ts'
 import { toast } from '../../toast.ts'
 import { errText, fmtBytes, num } from '../../components/account/util.ts'
 import { usagePct } from '../../domain/listing.ts'
 import { PLAN_QUOTA_BYTES, bytesLabel } from '../../domain/plan.ts'
+import { USAGE_DAYS, periodOf } from '../../domain/siteUsage.ts'
 
 const stats = ref<AdminStats | null>(null)
 const users = ref<AdminUser[] | null>(null)
@@ -27,6 +28,22 @@ async function load() {
   try { [stats.value, users.value] = await Promise.all([api.adminStats(), api.adminUsers()]) } catch (e) { loadErr.value = e }
 }
 onMounted(load)
+
+// 利用状況（#379）: 期間を切り替えたら読み直す。後から返った古い期間の答えは捨てる
+const days = ref<number>(30)
+const usage = ref<AdminUsage | null>(null)
+const usageErr = ref('')
+let usageSeq = 0
+async function loadUsage() {
+  const n = ++usageSeq
+  usageErr.value = ''
+  try {
+    const u = await api.adminUsage(periodOf(days.value))
+    if (n === usageSeq) usage.value = u
+  } catch (e) { if (n === usageSeq) usageErr.value = errText(e, '利用状況を読み込めませんでした') }
+}
+watch(days, loadUsage)
+onMounted(loadUsage)
 
 async function run(fn: () => Promise<unknown>, done: string) {
   busy.value = true
@@ -102,6 +119,35 @@ function del(u: AdminUser) {
               <button class="btn quiet" type="button" @click="adding = false">取り消し</button>
             </div>
           </form>
+        </section>
+
+        <section class="stack" aria-labelledby="us-h">
+          <div class="ac-usage-h">
+            <h2 id="us-h">利用状況</h2>
+            <fieldset class="seg"><legend class="sr-only">期間</legend>
+              <label v-for="d in USAGE_DAYS" :key="d"><input v-model.number="days" type="radio" name="us-days" :value="d" />{{ d }} 日</label>
+            </fieldset>
+          </div>
+          <p v-if="usageErr" class="err" role="alert"><Icon name="alert" size="sm" />{{ usageErr }}</p>
+          <template v-else-if="usage">
+            <div class="pe-stats">
+              <div class="card pe-stat"><span class="pe-stat-l">引いた回数</span><span class="pe-stat-n">{{ num(usage.draws.draws) }}<small>回</small></span><span class="pe-stat-sub num">{{ num(usage.draws.rolls) }} 連</span></div>
+              <div class="card pe-stat"><span class="pe-stat-l">容量の使用</span><span class="pe-stat-n">{{ fmtBytes(usage.storage.used_bytes) }}</span><span class="pe-stat-sub num">無料の枠を超えた人 {{ num(usage.storage.over_free) }} 人</span></div>
+              <div class="card pe-stat"><span class="pe-stat-l">プランの表示</span><span class="pe-stat-n">{{ num(usage.plan.views) }}<small>回</small></span></div>
+              <div class="card pe-stat"><span class="pe-stat-l">お申し込み</span><span class="pe-stat-n">{{ num(usage.plan.checkout_completed) }}<small>件</small></span><span class="pe-stat-sub num">開始 {{ num(usage.plan.checkout_started) }} 件</span></div>
+            </div>
+            <div class="card card-b stack">
+              <h3 class="pe-stat-l">容量の上限に対する使用</h3>
+              <dl class="ac-ratio num">
+                <div><dt>50% 未満</dt><dd>{{ num(usage.storage.ratio.under_50) }} 人</dd></div>
+                <div><dt>50〜80%</dt><dd>{{ num(usage.storage.ratio.under_80) }} 人</dd></div>
+                <div><dt>80〜100%</dt><dd>{{ num(usage.storage.ratio.upto_100) }} 人</dd></div>
+                <div><dt>100% 超</dt><dd>{{ num(usage.storage.ratio.over_100) }} 人</dd></div>
+                <div><dt>上限なし</dt><dd>{{ num(usage.storage.unlimited) }} 人</dd></div>
+              </dl>
+            </div>
+          </template>
+          <p v-else class="small muted" aria-live="polite">読み込み中…</p>
         </section>
 
         <label class="field ac-search">ユーザーを検索

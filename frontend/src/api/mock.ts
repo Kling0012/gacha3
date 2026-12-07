@@ -991,6 +991,8 @@ export const api: Api = {
   async createInvitation() { await wait(); me(); return { invite_url: `${location.origin}${location.pathname}#/invite?token=demo` } },
   async deleteInvitation() { await wait() },
   async adminStats() { throw new ApiError(403, 'この操作にはサイト管理者権限が必要です') },
+  async adminUsage() { throw new ApiError(403, 'この操作にはサイト管理者権限が必要です') },
+  async planView() {},
   async adminUsers() { throw new ApiError(403, 'この操作にはサイト管理者権限が必要です') },
   async adminCreateUser() { throw new ApiError(403, 'この操作にはサイト管理者権限が必要です') },
   async adminSetRole() { throw new ApiError(403, '') },
