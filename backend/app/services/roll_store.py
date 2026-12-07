@@ -17,7 +17,7 @@ from typing import Any, Dict, Iterable, List, Optional, Sequence
 from sqlalchemy import and_, case, false, func, insert, literal, or_, select, union_all
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models.gacha import GachaDraw, GachaDrawItem, GachaRoll
+from app.models.gacha import GachaDraw, GachaDrawItem, GachaRoll, GachaTargetTally
 
 PITY, FREE, COMP, SWAP = 1, 2, 4, 8
 
@@ -95,8 +95,33 @@ async def count_rolls(db: AsyncSession, *conds, cum_only: bool = False, no_pity:
 
 
 async def count_paid(db: AsyncSession, gacha_set_id: int, target_id: int) -> int:
-    """天井（回数・n 連ごと・残り全部確定）の累計＝そのリスナーのそのガチャの有料の 1 回の数（#124）。"""
-    return await count_rolls(db, lambda L: L.c.gacha_set_id == gacha_set_id, lambda L: L.c.target_id == target_id, paid_only=True)
+    """天井（回数・n 連ごと・残り全部確定）の累計＝そのリスナーのそのガチャの有料の 1 回の数（記録＋取り込みの開始値、#124・#228）。"""
+    return await count_rolls(db, lambda L: L.c.gacha_set_id == gacha_set_id, lambda L: L.c.target_id == target_id, paid_only=True) + \
+        (await tally(db, gacha_set_id, target_id)).paid_rolls
+
+
+@dataclass
+class Tally:
+    """取り込みの開始値（#228）。target_id=None はそのガチャの全員の和（target_id が決まってから数える所では渡さない）。"""
+    paid_rolls: int = 0
+    pt_spent: int = 0
+    haipos_used: bool = False
+    prizes: Dict[int, int] = field(default_factory=dict)
+
+
+async def tally(db: AsyncSession, gacha_set_id: int, target_id: Optional[int] = None) -> Tally:
+    """開始値（gacha_target_tallies、取り込みで 1 行）。target_id を絞るか、None でそのガチャの全員の和。"""
+    q = select(GachaTargetTally).where(GachaTargetTally.gacha_set_id == gacha_set_id)
+    if target_id is not None:
+        q = q.where(GachaTargetTally.target_id == target_id)
+    out = Tally()
+    for t in (await db.scalars(q)).all():
+        out.paid_rolls += t.paid_rolls
+        out.pt_spent += t.pt_spent
+        out.haipos_used = out.haipos_used or t.haipos_used
+        for pid, n in (t.prizes or {}).items():
+            out.prizes[int(pid)] = out.prizes.get(int(pid), 0) + int(n)
+    return out
 
 
 async def sum_pt(db: AsyncSession, *conds) -> int:

@@ -1418,13 +1418,14 @@ async def gacha_progress(
     owned: list = []
     if target_id is not None:
         base = (lambda L: L.c.gacha_set_id == gacha_set_id, lambda L: L.c.target_id == target_id)
-        rolls = await roll_store.count_paid(db, gacha_set_id, target_id)
-        pt = await roll_store.sum_pt(db, *base)
+        rolls = await roll_store.count_paid(db, gacha_set_id, target_id)  # 記録＋取り込みの開始値（#228）
+        start = await roll_store.tally(db, gacha_set_id, target_id)
+        pt = await roll_store.sum_pt(db, *base) + start.pt_spent
         L = roll_store.lines()
         owned = sorted(set((await db.execute(
             select(L.c.gacha_prize_id).join(GachaPrize, L.c.gacha_prize_id == GachaPrize.id)
             .where(L.c.gacha_set_id == gacha_set_id, L.c.target_id == target_id, GachaPrize.is_lose == False)  # noqa: E712
-        )).scalars().all()))
+        )).scalars().all()) | {p.id for p in gs.prizes if p.id in start.prizes and not p.is_lose})
 
     remaining = None
     if gs.is_exhaustible and (target_id is not None or gs.is_exhaustible_set):

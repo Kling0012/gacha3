@@ -22,10 +22,11 @@ from app.models.gacha import (
     GachaDraw,
     GachaSetStatus,
     GachaPityGrant,
+    GachaTargetTally,
 )
 from app.models.target import Target
 from app.models.file import File
-from app.models.distribution import Distribution
+from app.models.distribution import Distribution, DistributionBonusUse
 from app.models.prize_tag import PrizeTag
 from app.config import settings
 from app.schemas.project import LocalImportPayload
@@ -278,6 +279,11 @@ async def import_local_project(
         for r in draw.results:
             if r.prize_local_id is not None and r.prize_local_id not in gacha_prize_ids[draw.gacha_local_id]:
                 raise HTTPException(status_code=422, detail="引いた記録に存在しない景品参照があります")
+    for gid, by_listener in (payload.tallies or {}).items():
+        if gid not in gacha_prize_ids or set(by_listener) - listener_local_ids:
+            raise HTTPException(status_code=422, detail="累計に存在しないガチャ・メンバー参照があります")
+        if any(set(t.prizes) - gacha_prize_ids[gid] for t in by_listener.values()):
+            raise HTTPException(status_code=422, detail="累計に存在しない景品参照があります")
 
     project = Project(
         name=payload.project.name,
@@ -429,6 +435,7 @@ async def import_local_project(
     roll_counters: dict = {}
     won_by_target: dict = {}
     used_stock: dict = {}
+    bonus_used: set = set()
     # 古い順に番号を振る（端末は新しい順に持っている、#123-5）
     ordered = sorted(enumerate(payload.draws), key=lambda x: (x[1].at is None, x[1].at.timestamp() if x[1].at else 0, -x[0]))
     for _, draw_data in ordered:
@@ -440,7 +447,13 @@ async def import_local_project(
         await db.flush()
         first = True
         draw_rolls = []
-        for result in draw_data.results:
+        paid_n, haipos_n = draw_data.paid_rolls, draw_data.haipos_rolls or 0
+        if haipos_n > 0:
+            bonus_used.add((set_id, target_id))  # 配ポスを実際に使った記録（1 人 1 回、#228）
+        for pos, result in enumerate(draw_data.results):
+            # 並びの位置で有料・配ポス・天井のおまけを分ける（交換の位置も数える）。paid_rolls が無い古い形は今まで通り
+            paid = paid_n is not None and pos < paid_n
+            free = paid_n is not None and paid_n <= pos < paid_n + haipos_n
             if result.prize_local_id is None:
                 # 好きな物と交換の権利（#123-3）。配信者が回す画面の「交換待ち」で選ぶ
                 if result.is_pity and draw_data.gacha_local_id in choice_placeholder:
@@ -456,15 +469,40 @@ async def import_local_project(
                 gacha_prize_id=prize_id_map[result.prize_local_id],
                 roll_number=roll_counters[key],
                 is_pity=result.is_pity,
-                is_free_draw=False,
+                is_free_draw=free,
                 is_comp=draw_data.kind == "comp",
+                is_swap=paid and result.is_pity,
                 pt_spent=draw_data.pt_spent if first else 0,
             ))
             first = False
         # 1 回の引きは 1 行（2026-11-22）
         await roll_store.write_draw(db, gacha_set_id=set_id, target_id=target_id, rolls=draw_rolls, draw=draw)
 
-    # 在庫: 端末は上限を持ち、サーバーは残りを持つ。配った分を引く（#123-1）
+    for set_id, target_id in sorted(bonus_used):
+        db.add(DistributionBonusUse(gacha_set_id=set_id, target_id=target_id))
+
+    # 記録から消えた分の累計（#228）は開始値の 1 行に。同じ参加にまとまるリスナーは足し合わせる。ダミーの引きは作らない
+    starts: dict = {}
+    for gid, by_listener in (payload.tallies or {}).items():
+        for lid, t in by_listener.items():
+            key = (gacha_id_map[gid], listener_id_map[lid])
+            row = starts.setdefault(key, GachaTargetTally(gacha_set_id=key[0], target_id=key[1], paid_rolls=0, pt_spent=0,
+                                                         haipos_used=False, prizes={}, source="local_import"))
+            row.paid_rolls += t.paid
+            row.pt_spent += t.pt + t.comp_pt  # サーバーの pt はコンプの pt を含む
+            row.haipos_used = row.haipos_used or t.haipos > 0
+            prizes = dict(row.prizes)
+            for plid, n in t.prizes.items():
+                if n > 0:
+                    k = str(prize_id_map[plid])
+                    prizes[k] = prizes.get(k, 0) + n
+                    fid = prize_file_map.get(plid)
+                    if fid:
+                        used_stock[fid] = used_stock.get(fid, 0) + n
+            row.prizes = prizes
+    db.add_all(starts.values())
+
+    # 在庫: 端末は上限を持ち、サーバーは残りを持つ。配った分を引く（#123-1）。累計の分も
     for fid, n in used_stock.items():
         f = file_objs.get(fid)
         if f is not None and f.stock_quantity is not None:
