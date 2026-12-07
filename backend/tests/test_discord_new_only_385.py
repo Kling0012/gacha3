@@ -1,10 +1,11 @@
 """「新しく取った景品だけ送る」（#385）。Discord の API は差し替える。"""
 import pathlib
+from datetime import datetime, timezone
 
 import pytest
 import sqlalchemy as sa
 
-from app.models.gacha import GachaTargetTally
+from app.models.gacha import GachaRoll, GachaSet, GachaTargetTally
 from app.services import gacha_engine
 from tests.test_discord_bot import GUILD, _owner, bg_session, fake  # noqa: F401
 
@@ -44,7 +45,7 @@ def lines(body):
 
 @pytest.fixture
 def make(client, test_user_token, test_project, db_session, fake, bg_session):  # noqa: F811
-    async def build(**set_extra):
+    async def build(shared=None, **set_extra):
         calls, _ = fake
         h = {"Authorization": f"Bearer {test_user_token}"}
         pid = test_project.id
@@ -61,6 +62,9 @@ def make(client, test_user_token, test_project, db_session, fake, bg_session):  
             f = (await client.post(f"/api/projects/{pid}/files/text", json={"label": name, "content": name}, headers=h)).json()
             ids[name] = (await client.post(f"{base}/prizes", json={"name": name, "weight": 1, "file_id": f["id"]}, headers=h)).json()["id"]
         ids["ハズレ"] = (await client.post(f"{base}/prizes", json={"name": "ハズレ", "weight": 1, "is_lose": True}, headers=h)).json()["id"]
+        if shared:  # (名前, 同じファイルを使う景品)
+            fid = next(p["file_id"] for p in (await client.get(base, headers=h)).json()["prizes"] if p["name"] == shared[1])
+            ids[shared[0]] = (await client.post(f"{base}/prizes", json={"name": shared[0], "weight": 1, "file_id": fid}, headers=h)).json()["id"]
         assert (await client.post(f"{base}/activate", headers=h)).status_code == 200
         return Env(client, h, pid, calls, r.json()["id"], t["id"], ids)
 
@@ -166,3 +170,81 @@ def test_migration_s2_discord_msg_keeps_existing_rows_as_before():
             mig.downgrade()
         assert [col["name"] for col in sa.inspect(c).get_columns("projects")] == ["id"]
         assert [col["name"] for col in sa.inspect(c).get_columns("gacha_sets")] == ["id"]
+
+
+async def _resend(e, draw_id):
+    return await e.client.post(f"/api/projects/{e.pid}/draws/d{draw_id}/resend", headers=e.h)
+
+
+async def test_shared_file_already_owned_is_not_new(make, pick):
+    e = await make(discord_new_only=True, shared=("A2", "A"))
+    await e.roll(pick, "A")
+    r = await e.roll(pick, "A2", "B")
+    assert lines(e.sent()[-1]) == ["B"]
+    assert (await _resend(e, r["draw_id"])).status_code == 200
+    assert lines(e.sent()[-1]) == ["B"]
+
+
+async def test_resend_sends_what_was_new_at_that_draw(make, pick):
+    e = await make(discord_new_only=True)
+    first = await e.roll(pick, "A", "A", "ハズレ")
+    second = await e.roll(pick, "A", "B")
+    third = await e.roll(pick, "B", "ハズレ")
+    feed = len(e.sent("52"))
+    for r, want in ((first, ["A ×2"]), (second, ["B"])):
+        assert (await _resend(e, r["draw_id"])).status_code == 200
+        assert lines(e.sent()[-1]) == want  # 後の引きに影響されない
+    n = len(e.sent())
+    assert (await _resend(e, third["draw_id"])).status_code == 409
+    assert len(e.sent()) == n and len(e.sent("52")) == feed
+
+
+async def test_resend_follows_void_and_import_start_value(make, pick, db_session):
+    e = await make(discord_new_only=True)
+    db_session.add(GachaTargetTally(gacha_set_id=e.sid, target_id=e.tid, prizes={str(e.ids["C"]): 1}))
+    await db_session.commit()
+    first = await e.roll(pick, "A")
+    second = await e.roll(pick, "A", "B", "C")
+    assert (await e.client.post(f"/api/projects/{e.pid}/draws/d{first['draw_id']}/void", headers=e.h)).status_code == 200
+    assert (await _resend(e, second["draw_id"])).status_code == 200
+    assert sorted(lines(e.sent()[-1])) == ["A", "B"]
+
+
+async def test_resend_of_legacy_rows(make, pick, db_session):
+    e = await make(discord_new_only=True)
+    pid_a, pid_b = e.ids["A"], e.ids["B"]
+    rows = [GachaRoll(gacha_set_id=e.sid, target_id=e.tid, gacha_prize_id=p, roll_number=k + 1,
+                      rolled_at=datetime(2026, 1, k + 1, tzinfo=timezone.utc)) for k, p in enumerate((pid_a, pid_a, pid_b))]
+    db_session.add_all(rows)
+    await db_session.commit()
+    ids = [r.id for r in rows]
+    url = f"/api/projects/{e.pid}/draws/r{{}}/resend"
+    assert (await e.client.post(url.format(ids[1]), headers=e.h)).status_code == 409
+    assert (await e.client.post(url.format(ids[2]), headers=e.h)).status_code == 200
+    assert lines(e.sent()[-1]) == ["B"]
+
+
+async def test_resend_comp_and_off_setting(make, pick):
+    e = await make(discord_new_only=True, completion_pt=1000, shared=("A2", "A"))
+    await e.roll(pick, "B")
+    r = await e.client.post(f"{e.base}/roll", json={"target_id": e.tid, "comp": True}, headers=e.h)
+    live = sorted(lines(e.sent()[-1]))
+    assert live == ["A", "A2", "C"]
+    assert (await _resend(e, r.json()["draw_id"])).status_code == 200
+    assert sorted(lines(e.sent()[-1])) == live
+    assert (await e.client.patch(e.base, json={"discord_new_only": False}, headers=e.h)).status_code == 200
+    assert (await _resend(e, r.json()["draw_id"])).status_code == 200
+    assert sorted(lines(e.sent()[-1])) == ["A", "A2", "B", "C"]  # 切なら全部
+
+
+async def test_pity_replacement_with_the_same_file_is_still_new(make, pick, db_session):
+    """確定枠で初めての A を同じファイルの A2 に置き換えても、新しい物として送る。"""
+    e = await make(discord_new_only=True, shared=("A2", "A"))
+    gs = await db_session.get(GachaSet, e.sid)
+    gs.pity_enabled = True
+    gs.pity_rules = [{"type": "per_draw", "draw_count": 1, "minimum_count": 1, "prize_ids": [e.ids["A2"]]}]
+    await db_session.commit()
+    r = await e.roll(pick, "A")
+    assert lines(e.sent()[-1]) == ["A2（天井）"]
+    assert (await _resend(e, r["draw_id"])).status_code == 200
+    assert lines(e.sent()[-1]) == ["A2（天井）"]

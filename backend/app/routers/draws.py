@@ -86,6 +86,7 @@ async def resend_draw(pid: int, ref: str, user: User = Depends(get_current_user)
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="このメンバーには Discord の送り先がありません")
     if d["voided"]:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="取り消した記録は送れません")
+    from app.models.gacha import GachaSet
     from app.models.project import Project
     from app.models.target import Target
     from app.services import discord, discord_bot
@@ -93,9 +94,15 @@ async def resend_draw(pid: int, ref: str, user: User = Depends(get_current_user)
     t = await db.get(Target, d["target_id"])
     template = (await db.get(Project, pid)).discord_message_template
     res = draw_edit.message_for(d)
+    listed = None  # 全部
+    if (await db.get(GachaSet, d["gacha_set_id"])).discord_new_only:  # 回した時と同じく新しい物だけ（#385）
+        new = await draw_edit.new_prize_ids(db, pid, ref)
+        listed = [r for r in res["results"] if r["prize_id"] in new]
+        if not listed:
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="この引きには新しく取った景品が無いので、送る物がありません")
     link = discord.full_url(share_path(t.short_code)) if t and not t.is_archived and t.short_code else None
     draw, _, _ = await draw_edit.resolve(db, pid, ref)
     await draw_edit._log(db, pid, user.id, "resend", draw, {"rolls": d["rolls"]}, target_id=d["target_id"])
     await db.commit()
-    await discord_bot.send_if_set(pid, d["target_id"], discord.roll_message(res, link, template=template), discord.roll_message(res, None, template=template))
+    await discord_bot.send_if_set(pid, d["target_id"], discord.roll_message(res, link, listed=listed, template=template), discord.roll_message(res, None, listed=listed, template=template))
     return {"ok": True}

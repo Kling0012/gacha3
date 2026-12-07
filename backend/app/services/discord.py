@@ -46,10 +46,10 @@ def fill(template: Optional[str], values: dict, default: str) -> str:
 
 
 def new_wins(result: dict) -> list:
-    """この引きの前に持っていなかった当たり（#385）。owned_prize_ids は抽選が書く前に数えた所持（取り消し以外の記録と取り込みの開始値）。
-    同じガチャの抽選は roll_gacha の排他で順番になるので、同時に引いても二重には載らない。"""
-    owned = result["owned_prize_ids"]
-    return [r for r in result["results"] if not r["is_lose"] and r["prize_id"] not in owned]
+    """この引きで初めて持った景品の当たり（#385）。抽選の is_new（ファイル単位。ファイルの無い景品は景品単位）を使う。
+    is_new は 1 個目にしか立たないので、同じ景品の 2 個目からも載せる（×N）。"""
+    new = {r["prize_id"] for r in result["results"] if r["is_new"]}
+    return [r for r in result["results"] if not r["is_lose"] and r["prize_id"] in new]
 
 
 def roll_message(result: dict, dl_url: Optional[str], *, listed: Optional[list] = None, template: Optional[str] = None) -> dict:

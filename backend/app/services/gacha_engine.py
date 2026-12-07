@@ -1606,7 +1606,6 @@ async def roll_gacha(
         return {
             "target_id": target_id,
             "target_name": target.name,
-            "owned_prize_ids": already_owned_prize_ids,
             "gacha_set_id": gacha_set_id,
             "gacha_set_name": gacha_set.name,
             "draw_mode": gacha_set.draw_mode,
@@ -1669,7 +1668,6 @@ async def roll_gacha(
         return {
             "target_id": target_id,
             "target_name": target.name,
-            "owned_prize_ids": already_owned_prize_ids,
             "gacha_set_id": gacha_set_id,
             "gacha_set_name": gacha_set.name,
             "draw_mode": gacha_set.draw_mode,
@@ -1990,6 +1988,13 @@ async def roll_gacha(
             pity_roll_number += 1
             actual_rolls += 1
 
+    # 天井の置き換えで中身が変わるので、is_new は確定した並びで付け直す（同じファイルの置き換え・ファイルの無い天井の景品）
+    held = already_owned_file_ids | {f"p{i}" for i in already_owned_prize_ids}
+    for r in results:
+        key = r["file_id"] or f"p{r['prize_id']}"
+        r["is_new"] = not r["is_lose"] and key not in held
+        held.add(key)
+
     if not is_test:
         if roll_objs:
             # 古い形で create_draw=False（"legacy" の pt の口）は引きの行が無く、累計に数えていた。kind を入れた引きも数えるので同じ
@@ -2025,7 +2030,6 @@ async def roll_gacha(
     return {
         "target_id": target_id,
         "target_name": target.name,
-        "owned_prize_ids": already_owned_prize_ids,  # この引きの前に持っていた当たり（#385）
         "gacha_set_id": gacha_set_id,
         "gacha_set_name": gacha_set.name,
         "draw_mode": gacha_set.draw_mode,
