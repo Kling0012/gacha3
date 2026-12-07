@@ -153,7 +153,8 @@ async function save() {
 
 <style scoped>
 .pf-form { align-content: start; gap: var(--space-4); }
-.pf-form .field select, .pf-form .field textarea { width: 100%; }
+.pf-form .field select { width: 100%; }
+.pf-form textarea { width: 100%; min-width: 0; padding: var(--space-2) var(--space-3); border: 1px solid var(--color-input); border-radius: var(--radius-md); background: var(--color-card); color: var(--color-foreground); font: inherit; font-size: var(--text-md); font-weight: 400; resize: vertical; }
 .pf-form .ac-up { justify-self: start; }
 .pf-links { display: grid; gap: var(--space-2); min-width: 0; margin: 0; padding: 0; border: 0; }
 .pf-links legend { margin-bottom: var(--space-2); padding: 0; font-size: var(--text-sm); font-weight: 600; }
