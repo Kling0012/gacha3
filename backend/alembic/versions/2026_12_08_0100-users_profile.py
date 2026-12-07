@@ -3,14 +3,14 @@
 足すだけ。既存の行は空のまま（次の配信を出すは false）。down は足した列を消すだけ。
 
 Revision ID: s3_profile_001
-Revises: target_tallies_001
+Revises: s2_discord_msg_001
 Create Date: 2026-12-08 01:00:00
 """
 import sqlalchemy as sa
 from alembic import op
 
 revision = "s3_profile_001"
-down_revision = "target_tallies_001"
+down_revision = "s2_discord_msg_001"
 branch_labels = None
 depends_on = None
 
