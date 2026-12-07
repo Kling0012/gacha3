@@ -170,10 +170,21 @@ def set_stats():
     )
 
 
+async def tallied_sets(db: AsyncSession, gacha_set_ids: Sequence[int]) -> set:
+    """取り込みの開始値（#228）を持つガチャ。記録が全部消えていても抽選済みとして扱う（表示の連数には足さない）。"""
+    if not gacha_set_ids:
+        return set()
+    return set((await db.scalars(
+        select(GachaTargetTally.gacha_set_id).where(GachaTargetTally.gacha_set_id.in_(list(gacha_set_ids))).distinct()
+    )).all())
+
+
 async def set_has_rolls(db: AsyncSession, gacha_set_id: int) -> bool:
     if await db.scalar(select(GachaRoll.id).where(GachaRoll.gacha_set_id == gacha_set_id).limit(1)):
         return True
-    return bool(await db.scalar(select(GachaDrawItem.id).where(GachaDrawItem.gacha_set_id == gacha_set_id).limit(1)))
+    if await db.scalar(select(GachaDrawItem.id).where(GachaDrawItem.gacha_set_id == gacha_set_id).limit(1)):
+        return True
+    return bool(await tallied_sets(db, [gacha_set_id]))
 
 
 # ---- 書く ----

@@ -264,3 +264,23 @@ async def test_export_import_keeps_start_values(client, db_session, test_user_to
     del doc["records"]["target_tallies"]
     r = await client.post("/api/projects/import", json={"document": doc, "include_participants": True, "include_records": True}, headers=h)
     assert r.status_code == 201, r.text
+
+
+async def test_start_only_gacha_is_drawn(client, test_user_token):
+    """記録が全部 1000 件の外へ消え、開始値だけを持つガチャも抽選済み。確率に効く変更と出た景品の削除を断る。表示の連数は 0 のまま。"""
+    h = H(test_user_token)
+    body = copy.deepcopy(FX["body"])
+    body["draws"] = [d for d in body["draws"] if d["gacha_local_id"] != "g1"]
+    out = await _import(client, h, body)
+    pid, m = out["project_id"], out["id_mappings"]
+    sid, p1 = m["gachas"]["g1"], m["prizes"]["p1"]
+    base = f"/api/projects/{pid}/gacha-sets/{sid}"
+    s = (await client.get(base, headers=h)).json()
+    assert (s["can_edit"], s["has_rolls"], s["roll_count"]) == (False, True, 0)
+    assert (await client.patch(f"{base}/prizes/{p1}", json={"weight": 999}, headers=h)).status_code == 400
+    assert (await client.patch(base, json={"pity_enabled": True, "pity_count": 1}, headers=h)).status_code == 400
+    assert (await client.delete(f"{base}/prizes/{p1}", headers=h)).status_code == 400
+    r = await client.patch(f"{base}/prizes/bulk", json={"ids": [p1], "delete": True}, headers=h)
+    assert r.status_code == 200 and r.json()["skipped"] == [p1], r.text
+    r = await client.post(f"/api/projects/{pid}/gacha-sets/bulk", json={"ids": [sid], "action": "delete"}, headers=h)
+    assert r.status_code == 200 and r.json()["skipped"] == [sid], r.text
