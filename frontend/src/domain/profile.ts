@@ -8,6 +8,8 @@ const parse = (url: string): URL | null => {
   } catch { return null }
 }
 export const isHttpUrl = (url: string) => !!parse(url)
+/** サーバーは保存する形（日本語は %XX）で 500 字まで数える */
+export const isTooLongUrl = (url: string) => (parse(url)?.href.length ?? 0) > 500
 
 const under = (host: string, ...domains: string[]) => domains.some((d) => host === d || host.endsWith(`.${d}`))
 

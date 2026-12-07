@@ -6,7 +6,7 @@ from typing import Annotated, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from fastapi.concurrency import run_in_threadpool
-from pydantic import AnyUrl, BaseModel, ConfigDict, Field, UrlConstraints
+from pydantic import AnyUrl, BaseModel, ConfigDict, Field, UrlConstraints, field_validator
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
@@ -183,7 +183,15 @@ async def set_username(data: UsernameIn, user: User = Depends(get_current_user),
 # 自分の分だけを読み書きする（課金に依存しない）。PUT は丸ごと置き換え。
 
 class ProfileLink(BaseModel):
-    url: Annotated[AnyUrl, UrlConstraints(allowed_schemes=["http", "https"], host_required=True, max_length=500)]
+    url: Annotated[AnyUrl, UrlConstraints(allowed_schemes=["http", "https"], host_required=True)]
+
+    @field_validator("url")
+    @classmethod
+    def _stored_length(cls, v):
+        # 日本語は %XX に伸びる。保存する形で数えないと、読み出した値を保存し直せない
+        if len(str(v)) > 500:
+            raise ValueError("リンクが長すぎます")
+        return v
 
 
 class ProfileIn(BaseModel):

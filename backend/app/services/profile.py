@@ -1,5 +1,6 @@
 """受け取りページの配信者欄（#390）: 公開 API に出す中身と、アイコンの作り直し。"""
 import io
+from functools import lru_cache
 from typing import Optional
 
 from app.models.user import User
@@ -10,6 +11,7 @@ ICON_MAX_PIXELS = 40_000_000  # 展開でメモリを使い切らない上限
 ICON_SIDE = 256
 
 
+@lru_cache(maxsize=128)  # 上げたファイルの中身は変わらないので、開かれるたびに作り直さない（1 枚は数十 KB まで）
 def render_icon(path: str) -> bytes:
     """画像を 256px までの WebP に作り直す（元のファイルは公開しない。EXIF などは持ち出さない）。
     画像でない・開けない・大きすぎる物は ValueError。"""

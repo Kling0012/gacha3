@@ -2,7 +2,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { isHttpUrl, PROFILE_LINK_ICON, profileLinkKind, profileLinkLabel } from '../src/domain/profile.ts'
+import { isHttpUrl, isTooLongUrl, PROFILE_LINK_ICON, profileLinkKind, profileLinkLabel } from '../src/domain/profile.ts'
 
 const src = (f: string) => readFileSync(new URL(`../src/${f}`, import.meta.url), 'utf8')
 
@@ -23,6 +23,11 @@ test('似た文字列のホストは種類にしない', () => {
 test('http と https だけをリンクにする', () => {
   assert.ok(isHttpUrl('https://example.com/') && isHttpUrl(' http://example.com '))
   for (const u of ['javascript:alert(1)', 'data:text/html,x', 'ftp://example.com/', 'example.com', '']) assert.ok(!isHttpUrl(u), u)
+})
+
+test('長さは保存する形で数える', () => {
+  assert.ok(!isTooLongUrl('https://example.com/' + 'あ'.repeat(50)))
+  assert.ok(isTooLongUrl('https://example.com/' + 'あ'.repeat(100)))
 })
 
 test('その他のリンクはホスト名で呼ぶ', () => {

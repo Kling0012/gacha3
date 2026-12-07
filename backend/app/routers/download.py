@@ -113,7 +113,6 @@ async def get_streamer_icon(dl_token: str, request: Request, db: AsyncSession = 
     f = await get_file_by_id(db, owner.profile_icon_file_id, owner_id=owner.id) if owner and owner.profile_icon_file_id else None
     if f is None or f.file_type != "file" or not os.path.exists(f.file_path):
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="画像が見つかりません")
-    # shortcut: 開くたびに作り直す（ブラウザは 1 日持つ）。負荷が目立てば作った画像を保存する
     try:
         data = await run_in_threadpool(render_icon, f.file_path)
     except ValueError:

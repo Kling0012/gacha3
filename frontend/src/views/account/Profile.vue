@@ -7,7 +7,7 @@ import StreamerHead from '../../components/StreamerHead.vue'
 import { api, ApiError, type DLProfile, type FileItem, type Profile } from '../../api/index.ts'
 import { user } from '../../store/session.ts'
 import { toast } from '../../toast.ts'
-import { ICON_MAX_BYTES, ICON_TYPES, isHttpUrl } from '../../domain/profile.ts'
+import { ICON_MAX_BYTES, ICON_TYPES, isHttpUrl, isTooLongUrl } from '../../domain/profile.ts'
 
 const MAX_LINKS = 3
 const handle = ref('')
@@ -78,7 +78,7 @@ async function upload(e: Event) {
 
 async function save() {
   const urls = links.value.map((u) => u.trim()).filter(Boolean)
-  linkError.value = urls.every(isHttpUrl) ? '' : 'リンクは http か https で始まる URL を入力してください'
+  linkError.value = !urls.every(isHttpUrl) ? 'リンクは http か https で始まる URL を入力してください' : urls.some(isTooLongUrl) ? 'リンクが長すぎます' : ''
   if (linkError.value) return
   busy.value = true
   try {
@@ -116,7 +116,7 @@ async function save() {
           <fieldset class="pf-links">
             <legend>リンク</legend>
             <div v-for="(_, i) in links" :key="i" class="pf-link">
-              <input v-model="links[i]" type="url" maxlength="500" inputmode="url" placeholder="https://" :aria-label="`リンク ${i + 1}`" :aria-invalid="!!linkError && !!links[i].trim() && !isHttpUrl(links[i])" />
+              <input v-model="links[i]" type="url" maxlength="500" inputmode="url" placeholder="https://" :aria-label="`リンク ${i + 1}`" :aria-invalid="!!linkError && !!links[i].trim() && (!isHttpUrl(links[i]) || isTooLongUrl(links[i]))" />
               <button class="btn icon quiet" type="button" :aria-label="`リンク ${i + 1} を削除`" @click="links.splice(i, 1)"><Icon name="trash" /></button>
             </div>
             <p v-if="linkError" class="small pf-err" role="alert">{{ linkError }}</p>

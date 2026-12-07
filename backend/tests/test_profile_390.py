@@ -12,6 +12,7 @@ from PIL import Image
 
 from app.middleware.rate_limit import _fallback_store
 from app.models.file import File
+from app.models.user import User
 
 
 @pytest.fixture(autouse=True)
@@ -100,6 +101,13 @@ async def test_too_long_text_is_rejected(client, test_user_token):
     assert (await _put(client, test_user_token, handle="a" * 51)).status_code == 422
     assert (await _put(client, test_user_token, bio="あ" * 161)).status_code == 422
     assert (await _put(client, test_user_token, links=[{"url": "https://example.com/" + "a" * 500}])).status_code == 422
+
+
+async def test_saved_links_can_be_saved_again(client, test_user_token):
+    """保存の形（日本語は %XX に伸びる）で長さを数える。通った値は読み出してそのまま保存し直せる。"""
+    assert (await _put(client, test_user_token, links=[{"url": "https://example.com/" + "あ" * 100}])).status_code == 422
+    saved = (await _put(client, test_user_token, links=[{"url": "https://example.com/" + "あ" * 50}])).json()["links"]
+    assert (await _put(client, test_user_token, links=saved)).status_code == 200
 
 
 async def test_requires_login(client):
@@ -194,3 +202,13 @@ def test_migration_adds_empty_columns_and_drops_them():
             mig.downgrade()
         assert not cols & {x["name"] for x in sa.inspect(c).get_columns("users")}
         assert c.exec_driver_sql("SELECT email FROM users").scalar() == "a@example.com"
+
+
+async def test_admin_deleting_user_with_icon(client, db_session, test_user, test_user_token, super_admin_token, tmp_path):
+    """アイコンを設定した人も管理者が消せる。本番と同じく外部キーを効かせる（ON DELETE SET NULL で外れる）"""
+    await db_session.execute(sa.text("PRAGMA foreign_keys=ON"))
+    f = await _image(db_session, test_user, tmp_path)
+    await _put(client, test_user_token, icon_file_id=f.id)
+    r = await client.delete(f"/api/auth/admin/users/{test_user.id}", headers=H(super_admin_token))
+    assert r.status_code == 200, r.text
+    assert await db_session.get(User, test_user.id) is None and await db_session.get(File, f.id) is None
