@@ -93,15 +93,21 @@ async def put_card_design(data: CardDesignIn, user: User = Depends(get_current_u
         img = await db.get(DesignImage, data.image_id)
         if img is None or img.user_id != user.id:
             raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="画像が見つかりません")
-    tags = [t for t in data.tags if t in TAG_PRESETS][:4] if can_pick_tags(tier) else ["ガチャボックス"]
     wt = (data.watermark_text or "").strip()[:40] or None
     row = (await db.execute(select(CardDesign).where(CardDesign.user_id == user.id))).scalars().first()
     if row is None:
         row = CardDesign(user_id=user.id)
         db.add(row)
-    row.template, row.image_id = data.template, data.image_id
-    row.tokens = {"ratio": data.ratio, "dense": data.dense, "watermark_show": data.watermark_show, "watermark_text": wt,
-                  "use_theme": data.use_theme, "tags": tags}
+    # 切れたプランの値は、GET が伏せて返した既定値で上書きせずに残す（プランが戻った時に使う、#408）
+    old = row.tokens or {}
+    tags = [t for t in data.tags if t in TAG_PRESETS][:4] if can_pick_tags(tier) else old.get("tags", ["ガチャボックス"])
+    tokens = {"ratio": data.ratio, "dense": data.dense, "watermark_show": data.watermark_show, "watermark_text": wt,
+              "use_theme": data.use_theme, "tags": tags}
+    if pro:
+        row.image_id = data.image_id
+    else:
+        tokens.update({k: old[k] for k in ("watermark_show", "watermark_text") if k in old})
+    row.template, row.tokens = data.template, tokens
     await db.commit()
     return await _out(db, user, row)
 
