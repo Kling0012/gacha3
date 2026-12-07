@@ -16,7 +16,7 @@ from sqlalchemy.orm import selectinload
 from typing import Optional, List, Dict
 from fastapi import HTTPException, status
 
-from app.models.gacha import GachaSet, GachaPrize, GachaDraw, GachaRoll, DeferredPityGrant, GachaPityGrant, GachaSetStatus, DrawMode, ProbabilityMode
+from app.models.gacha import GachaSet, GachaPrize, GachaDraw, GachaRoll, DeferredPityGrant, GachaPityGrant, GachaSetStatus, DrawMode, ProbabilityMode, PrizeFileOverride
 from app.models.target import Target
 from app.models.distribution import Distribution
 from app.models.distribution import DistributionBonusUse
@@ -277,8 +277,9 @@ async def copy_gacha_set(
     new_set.pity_rules = remap_rule_tags(new_set.pity_rules, tag_map)
 
     # Copy all prizes
+    prize_map = {}
     for prize in source_set.prizes:
-        new_prize = GachaPrize(
+        new_prize = prize_map[prize.id] = GachaPrize(
             gacha_set_id=new_set.id,
             file_id=prize.file_id,
             tag_id=tag_map.get(prize.tag_id, prize.tag_id) if prize.tag_id is not None else None,
@@ -293,6 +294,12 @@ async def copy_gacha_set(
             comp_eligible=bool(prize.comp_eligible),
         )
         db.add(new_prize)
+    await db.flush()
+
+    # メンバーごとのファイル（#383）: 同じイベントの複製はメンバーが同じなので、新しい景品に付け替えて写す
+    if prize_map:
+        for o in (await db.scalars(select(PrizeFileOverride).where(PrizeFileOverride.gacha_prize_id.in_(list(prize_map))))).all():
+            db.add(PrizeFileOverride(gacha_prize_id=prize_map[o.gacha_prize_id].id, target_id=o.target_id, file_id=o.file_id))
 
     await db.commit()
     new_set = await get_gacha_set_by_id(db, new_set.id)
