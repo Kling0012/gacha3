@@ -106,7 +106,7 @@ async def export_project(db: AsyncSession, project: Project, include_participant
         doc["records"] = {
             "draws": [{"id": str(d.id), "gacha_id": str(d.gacha_set_id), "participant_id": str(d.target_id), "kind": d.kind, "at": _iso(d.created_at)} for d in draws],
             "rolls": [{"gacha_id": str(r.gacha_set_id), "participant_id": str(r.target_id), "prize_id": str(r.gacha_prize_id), "roll_number": r.roll_number,
-                       "is_pity": r.is_pity, "is_free_draw": r.is_free_draw, "is_comp": r.is_comp, "pt_spent": r.pt_spent,
+                       "is_pity": r.is_pity, "is_free_draw": r.is_free_draw, "is_comp": r.is_comp, "is_swap": r.is_swap, "pt_spent": r.pt_spent,
                        "draw_id": str(r.draw_id) if r.draw_id is not None else None, "at": _iso(r.rolled_at)} for r in rolls],
             "pity_grants": [{"gacha_id": str(g.gacha_set_id), "participant_id": str(g.target_id), "prize_id": str(g.gacha_prize_id), "status": g.status,
                              "granted_at": _iso(g.granted_at), "at": _iso(g.created_at)} for g in grants],
@@ -286,10 +286,11 @@ async def import_project(db: AsyncSession, user_id: int, doc: dict, include_part
             row = dict(gacha_prize_id=prize_map[str(r["prize_id"])], roll_number=r["roll_number"], is_pity=bool(r.get("is_pity")),
                        is_free_draw=bool(r.get("is_free_draw")), is_comp=bool(r.get("is_comp")), pt_spent=r.get("pt_spent") or 0)
             if nd_id is None:
+                # 引きの無い古い行は置き換えの印を持たない（gacha_rolls に列が無い）
                 db.add(GachaRoll(gacha_set_id=set_map[str(r["gacha_id"])], target_id=part_map[str(r["participant_id"])],
                                  draw_id=None, rolled_at=_dt(r.get("at")), **row))
             else:
-                by_draw.setdefault(nd_id, []).append(row)
+                by_draw.setdefault(nd_id, []).append(dict(row, is_swap=bool(r.get("is_swap"))))
         if by_draw:
             ndraws = {d.id: d for d in (await db.scalars(select(GachaDraw).where(GachaDraw.id.in_(list(by_draw))))).all()}
             for nd_id, rows in by_draw.items():

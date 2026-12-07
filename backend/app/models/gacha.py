@@ -1,7 +1,7 @@
 """
 Gacha-related models: GachaSet, GachaPrize, GachaDraw, GachaRoll.
 """
-from sqlalchemy import Column, Integer, String, DateTime, Boolean, Text, ForeignKey, Numeric, JSON, UniqueConstraint, Index
+from sqlalchemy import Column, Integer, String, DateTime, Boolean, Text, ForeignKey, Numeric, JSON, UniqueConstraint, Index, false
 from sqlalchemy.orm import relationship
 from sqlalchemy.sql import func
 from app.database import Base
@@ -196,6 +196,8 @@ class GachaDrawItem(Base):
     is_pity = Column(Boolean, default=False, nullable=False)
     is_free_draw = Column(Boolean, default=False, nullable=False)
     is_comp = Column(Boolean, default=False, nullable=False)
+    # 確定枠（per_draw）で中身を置き換えた有料の行（is_pity と一緒に立つ）。天井の累計に数える（#124-5）
+    is_swap = Column(Boolean, default=False, nullable=False, server_default=false())
     count = Column(Integer, nullable=False)
     pt_spent = Column(Integer, default=0, nullable=False)
     created_at = Column(DateTime(timezone=True), nullable=False)

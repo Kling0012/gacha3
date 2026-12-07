@@ -19,21 +19,29 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.gacha import GachaDraw, GachaDrawItem, GachaRoll
 
-PITY, FREE, COMP = 1, 2, 4
+PITY, FREE, COMP, SWAP = 1, 2, 4, 8
 
 
-def _flags(is_pity: bool, is_free: bool, is_comp: bool) -> int:
-    return (PITY if is_pity else 0) | (FREE if is_free else 0) | (COMP if is_comp else 0)
+def _flags(is_pity: bool, is_free: bool, is_comp: bool, is_swap: bool = False) -> int:
+    return (PITY if is_pity else 0) | (FREE if is_free else 0) | (COMP if is_comp else 0) | (SWAP if is_swap else 0)
+
+
+def _paid(is_pity, is_free, is_comp, is_swap):
+    """有料の 1 回か（天井の累計に入るか、#124）。配ポス・コンプ・天井のおまけ・kind が comp/pity の引きは外し、
+    確定枠で置き換えた有料の行（is_swap）は入れる。kind が NULL（入れる前の引き・引きの無い行）は普通の引き。"""
+    return case((and_(is_comp == False, is_free == False, or_(is_pity == False, is_swap == True),  # noqa: E712
+                      func.coalesce(GachaDraw.kind, "").notin_(("comp", "pity"))), True), else_=False)
 
 
 _COLS = ("rid", "gacha_set_id", "target_id", "gacha_prize_id", "is_pity", "is_free_draw", "is_comp",
-         "pt_spent", "draw_id", "rolled_at", "n", "in_cum")
+         "pt_spent", "draw_id", "rolled_at", "n", "in_cum", "paid")
 
 
 def lines(name: str = "roll_lines", cols: Optional[Sequence[str]] = None, include_voided: bool = False):
     """2 つの形を同じ列で並べた SQL。列: rid（古い形は gacha_rolls.id、新しい形は -items.id）・gacha_set_id・target_id・
     gacha_prize_id・is_pity・is_free_draw・is_comp・pt_spent・draw_id・rolled_at・n（何連分か）・
-    in_cum（天井の累計に入るか＝引きが無いかコンプ以外。今までの `GachaDraw.id IS NULL OR kind != 'comp'` と同じ）。
+    in_cum（番号の基準に入るか＝引きが無いかコンプ以外。今までの `GachaDraw.id IS NULL OR kind != 'comp'` と同じ）・
+    paid（天井の累計に入る有料の 1 回か。_paid、古い形は置き換えの印が無いので置き換えた行は数えない）。
     cols で要る列だけに絞れる（n は必ず入る）。
     include_voided=True は履歴の一覧用（#274）: 取り消した引きの行も出し、列 voided（取り消しの印）を足す。
     直した古い 1 連 1 行（gacha_rolls の印つき）はどちらでも出さない（中身は新しい形の行にある）。集計には使わない。"""
@@ -44,6 +52,7 @@ def lines(name: str = "roll_lines", cols: Optional[Sequence[str]] = None, includ
         "is_comp": GachaRoll.is_comp, "pt_spent": GachaRoll.pt_spent, "draw_id": GachaRoll.draw_id,
         "rolled_at": GachaRoll.rolled_at, "n": literal(1),
         "in_cum": case((or_(GachaDraw.id.is_(None), GachaDraw.kind != "comp"), True), else_=False),
+        "paid": _paid(GachaRoll.is_pity, GachaRoll.is_free_draw, GachaRoll.is_comp, false()),
     }
     new = {
         "rid": -GachaDrawItem.id, "gacha_set_id": GachaDrawItem.gacha_set_id, "target_id": GachaDrawItem.target_id,
@@ -51,6 +60,7 @@ def lines(name: str = "roll_lines", cols: Optional[Sequence[str]] = None, includ
         "is_comp": GachaDrawItem.is_comp, "pt_spent": GachaDrawItem.pt_spent, "draw_id": GachaDrawItem.draw_id,
         "rolled_at": GachaDrawItem.created_at, "n": GachaDrawItem.count,
         "in_cum": case((GachaDraw.kind != "comp", True), else_=False),
+        "paid": _paid(GachaDrawItem.is_pity, GachaDrawItem.is_free_draw, GachaDrawItem.is_comp, GachaDrawItem.is_swap),
     }
     if include_voided:
         old["voided"] = new["voided"] = case((GachaDraw.voided_at.isnot(None), True), else_=False)
@@ -72,14 +82,21 @@ def total(L):
     return func.coalesce(func.sum(L.c.n), 0)
 
 
-async def count_rolls(db: AsyncSession, *conds, cum_only: bool = False, no_pity: bool = False) -> int:
+async def count_rolls(db: AsyncSession, *conds, cum_only: bool = False, no_pity: bool = False, paid_only: bool = False) -> int:
     L = lines()
     where = [c(L) if callable(c) else c for c in conds]
     if cum_only:
         where.append(L.c.in_cum == True)  # noqa: E712
     if no_pity:
         where.append(L.c.is_pity == False)  # noqa: E712
+    if paid_only:
+        where.append(L.c.paid == True)  # noqa: E712
     return int(await db.scalar(select(total(L)).where(*where)) or 0)
+
+
+async def count_paid(db: AsyncSession, gacha_set_id: int, target_id: int) -> int:
+    """天井（回数・n 連ごと・残り全部確定）の累計＝そのリスナーのそのガチャの有料の 1 回の数（#124）。"""
+    return await count_rolls(db, lambda L: L.c.gacha_set_id == gacha_set_id, lambda L: L.c.target_id == target_id, paid_only=True)
 
 
 async def sum_pt(db: AsyncSession, *conds) -> int:
@@ -136,7 +153,7 @@ async def set_has_rolls(db: AsyncSession, gacha_set_id: int) -> bool:
 # ---- 書く ----
 
 def build_seq(rolls: Sequence[dict]) -> tuple[dict, Optional[int]]:
-    """1 連ずつの dict（gacha_prize_id・roll_number・is_pity・is_free_draw・is_comp・pt_spent）から seq を作る。"""
+    """1 連ずつの dict（gacha_prize_id・roll_number・is_pity・is_free_draw・is_comp・is_swap（無ければ false）・pt_spent）から seq を作る。"""
     pal: List[int] = []
     pos: Dict[int, int] = {}
     idx: List[int] = []
@@ -151,7 +168,7 @@ def build_seq(rolls: Sequence[dict]) -> tuple[dict, Optional[int]]:
             j = pos[pid] = len(pal)
             pal.append(pid)
         idx.append(j)
-        f = _flags(r.get("is_pity"), r.get("is_free_draw"), r.get("is_comp"))
+        f = _flags(r.get("is_pity"), r.get("is_free_draw"), r.get("is_comp"), r.get("is_swap"))
         if f:
             flags[str(k)] = f
         pt = int(r.get("pt_spent") or 0)
@@ -199,7 +216,7 @@ async def write_draw(
     at = draw.created_at or now
     groups: Dict[tuple, List[int]] = {}
     for r in rolls:
-        key = (int(r["gacha_prize_id"]), bool(r.get("is_pity")), bool(r.get("is_free_draw")), bool(r.get("is_comp")))
+        key = (int(r["gacha_prize_id"]), bool(r.get("is_pity")), bool(r.get("is_free_draw")), bool(r.get("is_comp")), bool(r.get("is_swap")))
         g = groups.get(key)
         if g is None:
             groups[key] = [1, int(r.get("pt_spent") or 0)]
@@ -208,8 +225,8 @@ async def write_draw(
             g[1] += int(r.get("pt_spent") or 0)
     await db.execute(insert(GachaDrawItem), [
         dict(draw_id=draw.id, gacha_set_id=gacha_set_id, target_id=target_id, gacha_prize_id=pid,
-             is_pity=p, is_free_draw=fr, is_comp=c, count=n, pt_spent=pt, created_at=at)
-        for (pid, p, fr, c), (n, pt) in groups.items()
+             is_pity=p, is_free_draw=fr, is_comp=c, is_swap=sw, count=n, pt_spent=pt, created_at=at)
+        for (pid, p, fr, c, sw), (n, pt) in groups.items()
     ])
     return draw
 
@@ -232,6 +249,7 @@ class RollView:
     rolled_at: Optional[datetime]
     draw_index: Optional[int] = None
     voided: bool = False
+    is_swap: bool = False
     prize: Any = None
     target: Any = None
     gacha_set: Any = None
@@ -250,7 +268,7 @@ def expand(draw: GachaDraw) -> List[RollView]:
             id=f"d{draw.id}-{k}", gacha_set_id=draw.gacha_set_id, target_id=draw.target_id, gacha_prize_id=int(pal[j]),
             roll_number=int(nums[k]) if nums else first + k, is_pity=bool(f & PITY), is_free_draw=bool(f & FREE),
             is_comp=bool(f & COMP), pt_spent=int(pts.get(str(k), 0)), draw_id=draw.id, rolled_at=draw.created_at, draw_index=k,
-            voided=draw.voided_at is not None,
+            voided=draw.voided_at is not None, is_swap=bool(f & SWAP),
         ))
     return out
 

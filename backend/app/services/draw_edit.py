@@ -93,7 +93,7 @@ async def to_compact(db: AsyncSession, draw: Optional[GachaDraw], roll: Optional
 
 def _as_dict(r: roll_store.RollView) -> dict:
     return dict(gacha_prize_id=r.gacha_prize_id, roll_number=r.roll_number, is_pity=r.is_pity,
-                is_free_draw=r.is_free_draw, is_comp=r.is_comp, pt_spent=r.pt_spent)
+                is_free_draw=r.is_free_draw, is_comp=r.is_comp, is_swap=r.is_swap, pt_spent=r.pt_spent)
 
 
 async def _rewrite(db: AsyncSession, draw: GachaDraw, rolls: List[dict]) -> None:

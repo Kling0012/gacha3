@@ -1398,7 +1398,7 @@ async def gacha_progress(
     db: AsyncSession = Depends(get_db),
 ):
     """回す画面用: そのリスナーのこのガチャの全履歴から、天井の累計（連数・pt）・持っている景品・引切の残り（#122）。
-    連数は天井と同じ数え方（天井のおまけ・コンプを除く）。"""
+    連数は天井と同じ数え方（有料の 1 回、roll_store.count_paid）。"""
     from sqlalchemy import func
     from app.models.file import File
     from app.models.gacha import GachaPrize
@@ -1418,7 +1418,7 @@ async def gacha_progress(
     owned: list = []
     if target_id is not None:
         base = (lambda L: L.c.gacha_set_id == gacha_set_id, lambda L: L.c.target_id == target_id)
-        rolls = await roll_store.count_rolls(db, *base, cum_only=True, no_pity=True)
+        rolls = await roll_store.count_paid(db, gacha_set_id, target_id)
         pt = await roll_store.sum_pt(db, *base)
         L = roll_store.lines()
         owned = sorted(set((await db.execute(
