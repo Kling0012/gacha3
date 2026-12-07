@@ -260,6 +260,24 @@ async def test_member_file_count_uses_override(client, db_session, test_user, te
     assert (many[test_target.id]["file_ids"], many[test_target2.id]["file_ids"]) == ([special.id], [default.id])
 
 
+async def test_moving_gacha_to_other_event_drops_overrides(client, db_session, test_user, test_user_token, test_project, test_target, tmp_path):
+    # 抽選前のガチャはメンバーを連れずに別のイベントへ移る。移す前のイベントのメンバーの割当は外す
+    gs = GachaSet(project_id=test_project.id, name="移すガチャ", draw_mode=DrawMode.REPEATABLE.value, status=GachaSetStatus.DRAFT.value)
+    db_session.add(gs)
+    await db_session.flush()
+    a = GachaPrize(gacha_set_id=gs.id, file_id=(await _file(db_session, test_user, tmp_path, "default.png")).id, name="A", weight=1)
+    db_session.add(a)
+    dest = Project(name="移す先", created_by=test_user.id, status=ProjectStatus.ACTIVE.value)
+    db_session.add(dest)
+    await db_session.commit()
+    await _override(client, test_user_token, test_project, gs, a, test_target, await _file(db_session, test_user, tmp_path, "special.png"))
+
+    r = await client.post(f"/api/projects/{test_project.id}/gacha-sets/bulk", json={"ids": [gs.id], "action": "move", "to_project_id": dest.id},
+                          headers=_h(test_user_token))
+    assert r.json()["processed"] == [gs.id]
+    assert (await client.get(_url(dest, gs, a), headers=_h(test_user_token))).json() == []
+
+
 def test_migration_creates_and_drops_the_table():
     """リビジョン ID で引いて、表を作り・消せる（head に依存しない）。"""
     import sqlalchemy as sa

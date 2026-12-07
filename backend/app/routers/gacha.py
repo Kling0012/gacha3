@@ -402,6 +402,11 @@ async def bulk_gacha_sets(
         for i, set_id in enumerate(processed):
             sets_by_id[set_id].project_id = data.to_project_id
             sets_by_id[set_id].sort_order = (-1 if top is None else top) + 1 + i
+        # メンバーごとのファイル（#383）は移す前のイベントのメンバーの物なので外す（メンバーは移らない）
+        from sqlalchemy import delete as _delete
+        from app.models.gacha import PrizeFileOverride
+        await db.execute(_delete(PrizeFileOverride).where(PrizeFileOverride.gacha_prize_id.in_(
+            select(GachaPrize.id).where(GachaPrize.gacha_set_id.in_(processed)))))
 
     if data.action == "delete":
         for set_id in processed:
