@@ -157,7 +157,7 @@ async def get_my_projects(
     counts = await project_counts(db, current_user.id, [p.id for p in projects])
     by_status = dict((await db.execute(
         select(Project.status, func.count(Project.id))
-        .where(Project.created_by == current_user.id).group_by(Project.status))).all())
+        .where(Project.created_by == current_user.id, Project.is_solo == False).group_by(Project.status))).all())  # noqa: E712
 
     result = []
     for project in projects:
@@ -792,7 +792,7 @@ async def get_project_gacha_sets_for_filter(
     result = await db.execute(
         select(GachaSet)
         .where(GachaSet.project_id == project_id)
-        .order_by(GachaSet.created_at.desc())
+        .order_by(GachaSet.sort_order, GachaSet.id)
     )
     gacha_sets = list(result.scalars().all())
     from app.services import roll_store

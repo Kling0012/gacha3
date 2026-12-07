@@ -327,7 +327,7 @@ async def projects_mine(user: User = Depends(get_current_user), db: AsyncSession
     """イベントごとの、結果を送るサーバー（null = 送らない）。終えたイベントは出さない。"""
     gs = {g.guild_id for g in await guilds.guilds_of(db, user)}
     await db.commit()
-    ps = (await db.scalars(select(Project).where(Project.created_by == user.id, Project.status != "archived").order_by(Project.id.desc()))).all()
+    ps = (await db.scalars(select(Project).where(Project.created_by == user.id, Project.status != "archived", Project.is_solo == False).order_by(Project.id.desc()))).all()
     return {"items": [{"id": p.id, "name": p.name, "guild_id": p.discord_send_guild_id if p.discord_send_guild_id in gs else None} for p in ps]}
 
 

@@ -14,12 +14,14 @@ import { itemsOf } from '../domain/rollItems.ts'
 
 interface DBDraw { id: number; gacha_set_id: number; target_id: number; kind: Draw['kind']; pt_spent: number; paid_rolls: number; haipos_rolls: number; created_at: string; results: { prize_id: number | null; is_pity: boolean; pity_rule_index: number | null }[] }
 interface DBTarget { id: number; project_id: number; name: string; dl_token: string; is_archived: boolean; archived_at: string | null; archived_name: string | null; created_at: string; updated_at: string | null; receive_last_opened_at: string | null; common: { file_id: number; added_at: string }[] }
-type DBSet = Omit<GachaSet, 'prizes' | 'roll_count' | 'has_rolls' | 'can_edit'>
+// sort_order が無い古い保存は 0 として id 順に並ぶ
+type DBSet = Omit<GachaSet, 'prizes' | 'roll_count' | 'duplicate_count' | 'has_rolls' | 'can_edit' | 'sort_order' | 'last_rolled_at'> & { sort_order?: number }
 interface LocalReceive { listener_local_id: string; opened_at: string | null; project_name: string; streamer_name: string | null; target_name: string; items: { id: number; name: string; tag: string | null; color: string | null; set: string; set_id: number; at: string; lose: boolean; pity: boolean }[] }
 interface DB {
   v: 2; seq: number; session: number | null
   users: { id: number; email: string; password: string; username: string | null; pt_yen_rate?: number | null }[]
-  projects: { id: number; owner: number; name: string; description: string | null; status: string; created_at: string; pinned?: boolean; last_used_at?: string | null }[]
+  // shortcut: solo（単体のガチャの隠れたイベント、#346 案 A）は取り込みだけが見る。デモは単体を作らないので、一覧から外す処理は入れていない
+  projects: { id: number; owner: number; name: string; description: string | null; status: string; created_at: string; pinned?: boolean; last_used_at?: string | null; solo?: boolean }[]
   files: FileItem[]; tags: PrizeTag[]; sets: DBSet[]; prizes: GachaPrize[]; targets: DBTarget[]; draws: DBDraw[]
   resets: { email: string; code: string; tries: number }[]
   invites: { token: string; email: string | null; expires_at: string; used: boolean }[]
@@ -81,11 +83,31 @@ function projectOut(p: DB['projects'][number]): Project {
     file_count: db.files.filter((f) => f.project_id === p.id).length,
     gacha_set_count: db.sets.filter((s) => s.project_id === p.id).length }
 }
+/** 被り = 当たりの数 − 当たりの景品の種類（ハズレは数えない）。 */
+const dupOf = (wins: (string | number)[]) => wins.length - new Set(wins).size
 function setOut(s: DBSet): GachaSet {
   const prizes = db.prizes.filter((p) => p.gacha_set_id === s.id)
   const total = prizes.reduce((a, p) => a + p.weight, 0)
-  const rolls = db.draws.filter((d) => d.gacha_set_id === s.id).reduce((a, d) => a + d.results.length, 0)
-  return { ...structuredClone(s), prizes: prizes.map((p) => ({ ...p, calculated_probability: total ? Math.round((p.weight / total) * 10000) / 100 : 0 })), roll_count: rolls, has_rolls: rolls > 0, can_edit: true }
+  const draws = db.draws.filter((d) => d.gacha_set_id === s.id)
+  const rolls = draws.reduce((a, d) => a + d.results.length, 0)
+  const wonBy = new Map<number, number[]>()
+  for (const d of draws) for (const r of d.results) {
+    const p = r.prize_id ? prizes.find((x) => x.id === r.prize_id) : undefined
+    if (p && !p.is_lose) wonBy.set(d.target_id, [...(wonBy.get(d.target_id) ?? []), p.id])
+  }
+  const duplicate_count = [...wonBy.values()].reduce((a, w) => a + dupOf(w), 0)
+  const last = draws.reduce<string | null>((a, d) => (a && a > d.created_at ? a : d.created_at), null)
+  return { ...structuredClone(s), sort_order: s.sort_order ?? 0, last_rolled_at: last, prizes: prizes.map((p) => ({ ...p, calculated_probability: total ? Math.round((p.weight / total) * 10000) / 100 : 0 })), roll_count: rolls, duplicate_count, has_rolls: rolls > 0, can_edit: true }
+}
+const nextOrder = (pid: number) => Math.max(-1, ...db.sets.filter((x) => x.project_id === pid).map((x) => x.sort_order ?? 0)) + 1
+// コピー: レアリティと景品を写し、そのイベントの並びの最後に入れる
+function cloneSet(s: DBSet, pid: number, name: string, draw_mode: GachaSet['draw_mode']) {
+  const c: DBSet = { ...structuredClone(s), id: nid(), project_id: pid, name, draw_mode, status: 'draft', source_set_id: s.id, created_at: now(), sort_order: nextOrder(pid) }
+  db.sets.push(c)
+  const tm = new Map<number, number>()
+  for (const t of db.tags.filter((x) => x.gacha_set_id === s.id)) { const id = nid(); tm.set(t.id, id); db.tags.push({ ...t, id, project_id: pid, gacha_set_id: c.id, created_at: now() }) }
+  for (const p of db.prizes.filter((x) => x.gacha_set_id === s.id)) db.prizes.push({ ...p, id: nid(), gacha_set_id: c.id, tag_id: p.tag_id != null ? tm.get(p.tag_id) ?? p.tag_id : null, created_at: now() })
+  return c
 }
 // ---- デモの Discord
 const D_PER_CATEGORY = 50
@@ -524,13 +546,54 @@ export const api: Api = {
   },
 
   // ---- ガチャ
-  async listSets(pid) { await wait(); owned(pid); return db.sets.filter((s) => s.project_id === pid).sort((a, b) => b.created_at.localeCompare(a.created_at)).map(setOut) },
+  async listSets(pid) { await wait(); owned(pid); return db.sets.filter((s) => s.project_id === pid).sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0) || a.id - b.id).map(setOut) },
+  async reorderSets(pid, ids) {
+    await wait(); owned(pid)
+    const mine = db.sets.filter((s) => s.project_id === pid)
+    if (ids.length !== mine.length || new Set(ids).size !== ids.length || !mine.every((s) => ids.includes(s.id))) throw new ApiError(422, 'すべてのガチャを 1 回ずつ並べてください')
+    for (const s of mine) s.sort_order = ids.indexOf(s.id)
+    save()
+  },
+  async importSources(pid) {
+    await wait(); owned(pid)
+    const u = me()
+    const have = new Set(db.tags.filter((t) => t.project_id === pid).map((t) => t.name))
+    const ps = new Map(db.projects.filter((p) => p.owner === u.id && p.id !== pid).map((p) => [p.id, p]))
+    return db.sets.filter((s) => ps.has(s.project_id)).map((s) => {
+      const p = ps.get(s.project_id)!; const o = setOut(s); const names = db.tags.filter((t) => t.gacha_set_id === s.id).map((t) => t.name)
+      return { gacha_set_id: s.id, name: s.name, status: s.status, mode: p.solo ? 'move' as const : 'copy' as const, project_id: p.id, project_name: p.solo ? null : p.name,
+        last_rolled_at: o.last_rolled_at, roll_count: o.roll_count, tag_names: names, new_tag_names: names.filter((n) => !have.has(n)) }
+    }).sort((a, b) => (b.last_rolled_at ?? '').localeCompare(a.last_rolled_at ?? '') || b.gacha_set_id - a.gacha_set_id)
+  },
+  async importSets(pid, items) {
+    await wait(); owned(pid)
+    const u = me()
+    if (!items.length || items.length > 50 || new Set(items.map((x) => x.gacha_set_id)).size !== items.length) throw new ApiError(422, '取り込むガチャを選び直してください')
+    // 先に全部を確かめてから変える（1 件でも不正なら何も変えない）
+    const srcs = items.map((x) => {
+      const s = db.sets.find((y) => y.id === x.gacha_set_id); const p = s && db.projects.find((q) => q.id === s.project_id && q.owner === u.id)
+      if (!s || !p) throw new ApiError(404, 'ガチャセットが見つかりません')
+      if (p.id === pid || (x.mode === 'move') !== !!p.solo) throw new ApiError(422, 'このガチャは取り込めません')
+      return { s, p, mode: x.mode }
+    })
+    const have = new Set(db.tags.filter((t) => t.project_id === pid).map((t) => t.name)); const added = new Set<string>()
+    const out = srcs.map(({ s, p, mode }) => {
+      for (const t of db.tags.filter((x) => x.gacha_set_id === s.id)) if (!have.has(t.name)) { added.add(t.name); have.add(t.name) }
+      if (mode === 'copy') return cloneSet(s, pid, s.name, s.draw_mode)
+      Object.assign(s, { project_id: pid, status: 'draft', sort_order: nextOrder(pid) })
+      for (const t of db.tags) if (t.gacha_set_id === s.id) t.project_id = pid
+      for (const t of db.targets) if (t.project_id === p.id) t.project_id = pid
+      return s
+    })
+    save(); return { items: out.map((s) => ({ id: s.id, name: s.name })), added_tag_names: [...added] }
+  },
   async getSet(pid, sid) { await wait(60); return setOut(setOf(pid, sid)) },
   async createSet(pid, body) {
     await wait(); owned(pid)
     const s: DBSet = { id: nid(), project_id: pid, description: null, draw_mode: 'repeatable', probability_mode: 'weight', status: 'draft', source_set_id: null,
       pity_enabled: false, pity_count: null, created_at: now(), pt_per_roll: 300, bundles: [], comp_pt: null, haipos_free_rolls: null, pity_rules: [], ...body, show_rates: body.show_rates ?? false, name: body.name || '新しいガチャ' }
     delete (s as Partial<typeof s> & { tags?: unknown }).tags
+    s.sort_order = nextOrder(pid)
     db.sets.push(s)
     // レアリティはガチャごと: 渡された物か、いちばん新しいガチャの物を写す
     const last = db.sets.filter((x) => x.project_id === pid && x.id !== s.id && db.tags.some((t) => t.gacha_set_id === x.id)).sort((a, b) => b.id - a.id)[0]
@@ -556,11 +619,7 @@ export const api: Api = {
     owned(pid)
     const from = db.sets.find((x) => x.id === sid)
     const s = setOf(from ? from.project_id : pid, sid)
-    const c: DBSet = { ...structuredClone(s), id: nid(), project_id: pid, name: body.name?.trim() || `${s.name} のコピー`, draw_mode: body.draw_mode ?? s.draw_mode, status: 'draft', source_set_id: s.id, created_at: now() }
-    db.sets.push(c)
-    const tm = new Map<number, number>()
-    for (const t of db.tags.filter((x) => x.gacha_set_id === s.id)) { const id = nid(); tm.set(t.id, id); db.tags.push({ ...t, id, project_id: pid, gacha_set_id: c.id, created_at: now() }) }
-    for (const p of db.prizes.filter((x) => x.gacha_set_id === s.id)) db.prizes.push({ ...p, id: nid(), gacha_set_id: c.id, tag_id: p.tag_id != null ? tm.get(p.tag_id) ?? p.tag_id : null, created_at: now() })
+    const c = cloneSet(s, pid, body.name?.trim() || `${s.name} のコピー`, body.draw_mode ?? s.draw_mode)
     save(); return setOut(c)
   },
   async finishSet(pid, sid) { await wait(); const s = setOf(pid, sid); s.status = 'distributed'; save() },
@@ -840,24 +899,32 @@ export const api: Api = {
     if (t) {
       if (t.is_archived) return { target_name: t.archived_name ?? '', is_archived: true, sets: [] }
       const m = new Map<number, DLHistorySet>()
+      const won = new Map<number, (string | number)[]>()
       for (const r of historyRows(t.project_id).filter((x) => x.target_id === t.id).reverse()) {
-        const s = m.get(r.gacha_set_id) ?? { gacha_set_id: r.gacha_set_id, gacha_set_name: r.gacha_set_name ?? '', total_rolls: 0, wins: 0, loses: 0, pity_count: 0, rolls: [] }
-        s.total_rolls++; if (r.is_lose) s.loses++; else s.wins++; if (r.is_pity) s.pity_count++
+        const s = m.get(r.gacha_set_id) ?? { gacha_set_id: r.gacha_set_id, gacha_set_name: r.gacha_set_name ?? '', total_rolls: 0, wins: 0, loses: 0, pity_count: 0, distinct_prizes: 0, duplicates: 0, rolls: [] }
+        s.total_rolls++; if (r.is_lose) s.loses++; else { s.wins++; won.set(r.gacha_set_id, [...(won.get(r.gacha_set_id) ?? []), r.prize_id ?? r.prize_name ?? ""]) } if (r.is_pity) s.pity_count++
         s.rolls.push({ roll_number: r.roll_number, prize_name: r.prize_name ?? '', is_lose: r.is_lose, is_pity: r.is_pity, rolled_at: r.rolled_at })
         m.set(r.gacha_set_id, s)
       }
-      return { target_name: t.name, is_archived: false, sets: [...m.values()].map((s) => ({ ...s, next_offset: null })) }
+      return { target_name: t.name, is_archived: false, sets: [...m.values()].map((s) => {
+        const w = won.get(s.gacha_set_id) ?? []
+        return { ...s, distinct_prizes: new Set(w).size, duplicates: dupOf(w), next_offset: null }
+      }) }
     }
     const l = db.local[tok]
     if (!l) noLink()
     const m = new Map<number, DLHistorySet>()
+    const won = new Map<number, string[]>()  // ローカルの記録は景品の ID を持たないので名前で種類を数える
     l.items.forEach((x, i) => {
-      const s = m.get(x.set_id) ?? { gacha_set_id: x.set_id, gacha_set_name: x.set, total_rolls: 0, wins: 0, loses: 0, pity_count: 0, rolls: [] }
-      s.total_rolls++; if (x.lose) s.loses++; else s.wins++; if (x.pity) s.pity_count++
+      const s = m.get(x.set_id) ?? { gacha_set_id: x.set_id, gacha_set_name: x.set, total_rolls: 0, wins: 0, loses: 0, pity_count: 0, distinct_prizes: 0, duplicates: 0, rolls: [] }
+      s.total_rolls++; if (x.lose) s.loses++; else { s.wins++; won.set(x.set_id, [...(won.get(x.set_id) ?? []), x.name]) } if (x.pity) s.pity_count++
       s.rolls.push({ roll_number: i + 1, prize_name: x.name, is_lose: x.lose, is_pity: x.pity, rolled_at: x.at })
       m.set(x.set_id, s)
     })
-    return { target_name: l.target_name, is_archived: false, sets: [...m.values()].map((s) => ({ ...s, next_offset: null })) }
+    return { target_name: l.target_name, is_archived: false, sets: [...m.values()].map((s) => {
+      const w = won.get(s.gacha_set_id) ?? []
+      return { ...s, distinct_prizes: new Set(w).size, duplicates: dupOf(w), next_offset: null }
+    }) }
   },
   async dlHistoryRolls(tok, sid, kind, offset) {
     const s = (await api.dlHistory(tok)).sets.find((x) => x.gacha_set_id === sid)

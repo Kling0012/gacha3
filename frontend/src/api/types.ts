@@ -69,10 +69,16 @@ export interface GachaPrize {
 export interface GachaSet {
   id: number; project_id: number; name: string; description: string | null; draw_mode: DrawMode; probability_mode: ProbabilityMode
   status: 'draft' | 'active' | 'distributed'; source_set_id: number | null; pity_enabled: boolean; pity_count: number | null
-  created_at: Iso; prizes: GachaPrize[]; roll_count: number; has_rolls: boolean; can_edit: boolean
+  created_at: Iso; prizes: GachaPrize[]; roll_count: number; /** メンバーごとの被り（当たり − 景品の種類）の合計 */ duplicate_count: number; has_rolls: boolean; can_edit: boolean
   // 仕様 3 章（#7・#8）・3.1（#18〜#23）
   pt_per_roll: number | null; bundles: Bundle[]; comp_pt: number | null; haipos_free_rolls: number | null; pity_rules: ServerPityRule[]
   show_rates: boolean // 受け取りページに排出率を出す（#109）
+  sort_order: number; last_rolled_at: Iso | null // 配信者が決めた並び（#356）と最後に回した時
+}
+/** 取り込める既存のガチャ（#356）。単体のガチャは move（記録ごと移す）、ほかのイベントのガチャは copy */
+export interface ImportSource {
+  gacha_set_id: number; name: string; status: GachaSet['status']; mode: 'move' | 'copy'; project_id: number; project_name: string | null
+  last_rolled_at: Iso | null; roll_count: number; tag_names: string[]; new_tag_names: string[]
 }
 export type GachaSetPatch = Partial<Pick<GachaSet, 'name' | 'description' | 'draw_mode' | 'probability_mode' | 'pity_enabled' | 'pity_count' | 'pt_per_roll' | 'bundles' | 'comp_pt' | 'haipos_free_rolls' | 'pity_rules' | 'show_rates'>>
 export type PrizeCreate = { name?: string; weight: number; is_lose?: boolean; lose_message?: string | null; file_id?: number | null; tag_id?: number | null
@@ -191,7 +197,7 @@ export interface DLPage { target_name: string; is_archived: boolean; files: DLFi
 /** 仕様 4 章: info に project_name・streamer_name を足す。 */
 export interface DownloadInfo { target_name: string; is_archived: boolean; message?: string; project_name: string | null; streamer_name: string | null; file_count?: number
   /** 広告を出すか（配信者のプランで決まる、無ければ出す）・デザイン（2026-11-24 有料化） */ ads?: boolean; theme?: import('../domain/theme.ts').PageTheme }
-export interface DLHistorySet { gacha_set_id: number; gacha_set_name: string; total_rolls: number; wins: number; loses: number; pity_count: number; rolls: { roll_number: number; prize_name: string; is_lose: boolean; is_pity: boolean; rolled_at: Iso }[]; next_offset?: number | null }
+export interface DLHistorySet { gacha_set_id: number; gacha_set_name: string; total_rolls: number; wins: number; loses: number; pity_count: number; /** 当たりの景品の種類の数 */ distinct_prizes: number; /** 被り（当たり − 景品の種類） */ duplicates: number; rolls: { roll_number: number; prize_name: string; is_lose: boolean; is_pity: boolean; rolled_at: Iso }[]; next_offset?: number | null }
 /** 等級の色はタグ名から（受け取りの応答は tag_name だけ）。 */
 export interface DLTagColor { [tag_name: string]: string }
 
@@ -251,6 +257,9 @@ export interface Api {
   /** POST /api/projects/{pid}/gacha-sets（tags を渡さなければ、いちばん新しいガチャのレアリティを写す） */ createSet(pid: number, body: { name: string; draw_mode?: DrawMode; tags?: { name: string; color?: string | null; sort_order: number }[] } & GachaSetPatch): Promise<GachaSet>
   /** PATCH /api/projects/{pid}/gacha-sets/{sid} */ updateSet(pid: number, sid: number, body: GachaSetPatch): Promise<GachaSet>
   /** POST /api/projects/{pid}/gacha-sets/{sid}/copy */ copySet(pid: number, sid: number, body?: { name?: string; draw_mode?: DrawMode }): Promise<GachaSet>
+  /** PUT /api/projects/{pid}/gacha-sets/order — そのイベントの全ガチャをちょうど 1 回ずつ */ reorderSets(pid: number, ids: number[]): Promise<void>
+  /** GET /api/projects/{pid}/gacha-sets/import-sources — 最近回した順 */ importSources(pid: number): Promise<ImportSource[]>
+  /** POST /api/projects/{pid}/gacha-sets/import — 準備中・並びの最後に入る */ importSets(pid: number, items: { gacha_set_id: number; mode: ImportSource['mode'] }[]): Promise<{ items: { id: number; name: string }[]; added_tag_names: string[] }>
   /** DELETE /api/projects/{pid}/gacha-sets/{sid} */ deleteSet(pid: number, sid: number): Promise<void>
   /** POST /api/projects/{pid}/gacha-sets/{sid}/archive — 終える（回せなくなるだけ、D9） */ finishSet(pid: number, sid: number): Promise<void>
   /** POST /api/projects/{pid}/gacha-sets/{sid}/activate — 終えたのを戻す */ reopenSet(pid: number, sid: number): Promise<void>

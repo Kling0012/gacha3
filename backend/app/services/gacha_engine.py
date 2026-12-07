@@ -138,7 +138,7 @@ async def get_project_gacha_sets(
             selectinload(GachaSet.prizes).selectinload(GachaPrize.file),
         )
         .where(GachaSet.project_id == project_id)
-        .order_by(GachaSet.created_at.desc())
+        .order_by(GachaSet.sort_order, GachaSet.id)
     )
     if exclude_distributed:
         query = query.where(GachaSet.status != GachaSetStatus.DISTRIBUTED.value)
@@ -307,15 +307,31 @@ async def copy_gacha_set_across(
     - レアリティは元のガチャの物を全部、写したガチャの物として作る（ガチャごと、2026-11-27）。
     - 固定確率は元のイベントのレアリティの確率で決まるので、元と同じ確率の重みに写して重み方式にする（D10 と同じ）。
     """
-    from app.models.file import File
-    from app.models.prize_tag import PrizeTag
     from app.models.project import Project
-    from app.services.probability_service import calculate_prize_probabilities
 
     src = await get_gacha_set_by_id(db, source_set_id)
     src_project = await db.get(Project, src.project_id) if src else None
     if not src or not src_project or src_project.created_by != user_id:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="コピー元のガチャセットが見つかりません")
+
+    new_set = await copy_loaded_set_across(db, src, target_project_id, user_id, new_name, draw_mode)
+    await db.commit()
+    return await get_gacha_set_by_id(db, new_set.id)
+
+
+async def copy_loaded_set_across(
+    db: AsyncSession,
+    src: GachaSet,
+    target_project_id: int,
+    user_id: int,
+    new_name: Optional[str] = None,
+    draw_mode: Optional[str] = None,
+) -> GachaSet:
+    """copy_gacha_set_across の中身。読み込んで持ち主を確かめた src を受け取り、commit しない（#356 の取り込みが 1 つの取引で使う）。"""
+    from app.models.file import File
+    from app.models.prize_tag import PrizeTag
+    from app.models.project import Project
+    from app.services.probability_service import calculate_prize_probabilities
 
     prizes = list(src.prizes)
     src_tag_ids = {p.tag_id for p in prizes if p.tag_id is not None}
@@ -375,8 +391,8 @@ async def copy_gacha_set_across(
         db.add(GachaPrize(gacha_set_id=new_set.id, file_id=file_map.get(p.file_id), tag_id=tag_map.get(p.tag_id),
                           name=p.name, description=p.description, weight=weights.get(p.id, p.weight), is_lose=p.is_lose,
                           lose_message=p.lose_message, point_value=p.point_value, is_placeholder=bool(p.is_placeholder)))
-    await db.commit()
-    return await get_gacha_set_by_id(db, new_set.id)
+    await db.flush()
+    return new_set
 
 
 async def update_gacha_set(
@@ -2106,13 +2122,15 @@ async def get_target_gacha_summary(
     """Get a target's gacha summary for a set. 数は SQL で数え、rolls は limit 行ずつ（next_offset で続き）。"""
     from sqlalchemy import case
     L = roll_store.lines()
-    total, loses = (await db.execute(
-        select(roll_store.total(L), func.coalesce(func.sum(case((GachaPrize.is_lose == True, L.c.n), else_=0)), 0))  # noqa: E712
+    total, loses, distinct = (await db.execute(
+        select(roll_store.total(L), func.coalesce(func.sum(case((GachaPrize.is_lose == True, L.c.n), else_=0)), 0),  # noqa: E712
+               func.count(func.distinct(case((GachaPrize.is_lose == False, L.c.gacha_prize_id)))))  # noqa: E712
         .join(GachaPrize, L.c.gacha_prize_id == GachaPrize.id)
         .where(L.c.gacha_set_id == gacha_set_id, L.c.target_id == target_id)
     )).one()
     if not total:
-        return {"total_rolls": 0, "wins": 0, "loses": 0, "file_ids": [], "rolls": [], "next_offset": None}
+        return {"total_rolls": 0, "wins": 0, "loses": 0, "distinct_prizes": 0, "duplicates": 0,
+                "file_ids": [], "rolls": [], "next_offset": None}
     file_ids = [r[0] for r in (await db.execute(
         select(GachaPrize.file_id).join(L, L.c.gacha_prize_id == GachaPrize.id)
         .where(L.c.gacha_set_id == gacha_set_id, L.c.target_id == target_id,
@@ -2120,7 +2138,9 @@ async def get_target_gacha_summary(
         .distinct()
     )).all()]
     rolls, nxt = await history_rolls_page(db, target_id, gacha_set_id, "all", offset, limit, with_file=True)
-    return {"total_rolls": int(total), "wins": int(total) - int(loses), "loses": int(loses),
+    wins = int(total) - int(loses)
+    return {"total_rolls": int(total), "wins": wins, "loses": int(loses),
+            "distinct_prizes": int(distinct), "duplicates": wins - int(distinct),
             "file_ids": file_ids, "rolls": rolls, "next_offset": nxt}
 
 
@@ -2141,6 +2161,7 @@ async def get_all_gacha_history_for_target(
             L.c.gacha_set_id, GachaSet.name, roll_store.total(L),
             func.coalesce(func.sum(case((GachaPrize.is_lose == True, L.c.n), else_=0)), 0),  # noqa: E712
             func.coalesce(func.sum(case((L.c.is_pity == True, L.c.n), else_=0)), 0),  # noqa: E712
+            func.count(func.distinct(case((GachaPrize.is_lose == False, L.c.gacha_prize_id)))),  # noqa: E712
         )
         .join(GachaPrize, L.c.gacha_prize_id == GachaPrize.id)
         .outerjoin(GachaSet, L.c.gacha_set_id == GachaSet.id)
@@ -2149,7 +2170,7 @@ async def get_all_gacha_history_for_target(
         .order_by(L.c.gacha_set_id)
     )).all()
     out = []
-    for gs_id, name, total, loses, pity in groups:
+    for gs_id, name, total, loses, pity, distinct in groups:
         rolls, nxt = await history_rolls_page(db, target_id, gs_id, "all", 0, limit)
         out.append({
             "gacha_set_id": gs_id,
@@ -2158,6 +2179,8 @@ async def get_all_gacha_history_for_target(
             "wins": int(total) - int(loses),
             "loses": int(loses),
             "pity_count": int(pity),
+            "distinct_prizes": int(distinct),
+            "duplicates": int(total) - int(loses) - int(distinct),
             "rolls": rolls,
             "next_offset": nxt,
         })
