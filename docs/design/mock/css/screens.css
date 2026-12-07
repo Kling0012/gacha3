@@ -224,7 +224,16 @@
 .hero h1 { font-size: clamp(32px, 4.4vw, 52px); line-height: 1.35; letter-spacing: 0; }
 .lead { font-size: var(--text-lg); color: var(--color-muted-foreground); max-width: 34em; }
 .cta { --od-gap: var(--s3); padding-top: var(--s2); }
-.shot { border: 1px solid var(--color-border); border-radius: var(--r-lg); background: var(--color-card); }
+/* トップの図解（ファイルを置く → 抽選する → 受け取る）。押せる物に見えないよう、枠・角丸・影・背景は使わない */
+.flow { display: grid; justify-items: start; gap: var(--s2); width: 100%; max-width: 440px; margin: 0 auto; }
+.flow-step { display: grid; grid-template-columns: 56px minmax(0, 1fr); align-items: center; column-gap: var(--s4); }
+.flow-ic { display: grid; place-items: center; width: 56px; height: 56px; color: var(--color-muted-foreground); }
+.flow-ar { display: grid; place-items: center; width: 56px; height: 32px; color: var(--color-input); }
+.flow-tx { display: grid; gap: var(--s2); }
+.flow-t { display: block; font-size: var(--text-xl); font-weight: 600; line-height: 1.4; }
+.flow-each { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s3); }
+.flow-main { color: var(--color-primary-text); }
+.flow-main .flow-ic { color: inherit; }
 .sec { display: grid; gap: var(--s6); padding-top: var(--s12); padding-bottom: var(--s12); border-top: 1px solid var(--color-border); }
 .sec > h2 { font-size: var(--text-2xl); line-height: 1.35; }
 .grid3 { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s4); }

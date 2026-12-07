@@ -29,6 +29,12 @@ test('モック: js はどれも文法として読める', () => {
   assert.deepEqual(bad, [])
 })
 
+test('モック: css・js が見る画像がすべてある', () => {
+  const imgs = new Set(refs.flatMap((r) => [...readFileSync(join(DIR, r), 'utf8').matchAll(/assets\/[\w./-]+/g)].map((m) => m[0])))
+  assert.ok(imgs.size > 0)
+  assert.deepEqual([...imgs].filter((r) => !existsSync(join(DIR, r))), [])
+})
+
 test('モック: 手元の PC のパスを含めない', () => {
   const bad = files(DIR).filter((f) => /\.(html|css|js)$/.test(f) && /file:\/\/\/|[A-Z]:\\Users\\|AppData/.test(readFileSync(join(DIR, f), 'utf8')))
   assert.deepEqual(bad, [])

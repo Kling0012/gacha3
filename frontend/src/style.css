@@ -51,7 +51,7 @@
   --tap: 48px;           /* iOS 44pt と Android 48dp の大きい方 */
   /* 配信者の画面の枠（上のバーの高さ・PC の左の列の幅） */
   --top-h: 56px; --side-w: 248px;
-  --icon-sm: 16px; --icon-md: 20px; --icon-lg: 24px;
+  --icon-sm: 16px; --icon-md: 20px; --icon-lg: 24px; --icon-xl: 32px; --icon-xxl: 48px;
   --shadow-sheet: 0 -1px 0 var(--color-border);
 
   /* 動き（入りは減速・出は加速、出は入りの 7 割） */
@@ -114,6 +114,8 @@ button, a, label, summary, select, [role="button"] { cursor: pointer; touch-acti
 svg.i { width: var(--icon-md); height: var(--icon-md); flex: none; }
 svg.i.sm { width: var(--icon-sm); height: var(--icon-sm); }
 svg.i.lg { width: var(--icon-lg); height: var(--icon-lg); }
+svg.i.xl { width: var(--icon-xl); height: var(--icon-xl); }
+svg.i.xxl { width: var(--icon-xxl); height: var(--icon-xxl); }
 
 /* 1 枚の画面 */
 .page {

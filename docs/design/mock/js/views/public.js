@@ -21,8 +21,24 @@ function viewTop() {
         </div>
         <p class="small muted">今ある機能はすべて無料。アカウントなしで使い始められる。</p>
       </div>
-      <figure>
-        <picture><source srcset="assets/home/run-in-dark.webp" media="(prefers-color-scheme: dark)"><img class="od-media shot" src="assets/home/run-in-light.webp" width="608" height="452" alt="ガチャ実行画面 参加者と連数を選んで抽選する"></picture>
+      <figure class="flow" aria-hidden="true">
+        <div class="flow-step">
+          <span class="flow-ic">${icon('upload', 'xxl', 1)}</span>
+          <span class="flow-t">ファイルを置く</span>
+        </div>
+        <span class="flow-ar">${icon('arrowD', 'xl', 1.5)}</span>
+        <div class="flow-step">
+          <span class="flow-ic">${icon('gift', 'xxl', 1)}</span>
+          <span class="flow-t">抽選する</span>
+        </div>
+        <span class="flow-ar">${icon('arrowD', 'xl', 1.5)}</span>
+        <div class="flow-step flow-main">
+          <span class="flow-ic">${icon('user', 'xxl', 1)}</span>
+          <span class="flow-tx">
+            <span class="flow-t">当たった人が受け取る</span>
+            <span class="flow-each">${[0, 1, 2].map(() => icon('pageUser', 'xxl', 1)).join('')}</span>
+          </span>
+        </div>
       </figure>
     </section>
     <section class="wrap sec" aria-labelledby="pain-h">
