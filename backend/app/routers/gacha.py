@@ -889,6 +889,7 @@ async def remove_prize(
             detail="この操作にはイベントオーナー権限が必要です"
         )
 
+    await _set_in_project(db, project_id, gacha_set_id)
     await delete_gacha_prize(db, gacha_set_id, prize_id)
 
     return {"message": "景品を削除しました"}
@@ -1499,6 +1500,11 @@ async def get_target_summary(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
             detail="gacha_set_id を指定してください"
         )
+
+    await _set_in_project(db, project_id, gacha_set_id)
+    target = await db.get(Target, target_id)
+    if target is None or target.project_id != project_id:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="メンバーが見つかりません")
 
     summary = await get_target_gacha_summary(db, gacha_set_id, target_id, offset=offset, limit=limit)
     return summary
