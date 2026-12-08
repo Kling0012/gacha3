@@ -95,6 +95,14 @@
 .page.run .actionbar .conv strong { font-size: var(--text-lg); }
 .page.run .actionbar .btn.big { width: auto; flex: 0 1 auto; min-height: 48px; font-size: var(--text-md); padding: 0 var(--space-6); }
 @media (max-width: 639px) { .page.run .actionbar .btn.big { flex: 1 1 100%; } }
+/* 縦向きの狭い画面では、下のタブの上に画面の幅いっぱいで貼り付ける（style.css の帯をここで上書きする） */
+@media (max-width: 767px) and (orientation: portrait) {
+  .page.run.has-action { padding-bottom: calc(176px + env(safe-area-inset-bottom)); }
+  .page.run .actionbar { position: fixed; left: 0; right: 0; bottom: calc(var(--tabs-h, 0px) + env(safe-area-inset-bottom)); z-index: var(--z-bar); margin: 0; border-width: 1px 0 0; border-radius: 0; }
+  .page.run .actionbar > .inner { max-width: 568px; margin: 0 auto; }
+  body:has(.tabbar.ev) .page.run .actionbar { bottom: calc(60px + env(safe-area-inset-bottom)); }
+  body:has(.tabbar:not(.ev)) .page.run .actionbar { bottom: calc(60px + env(safe-area-inset-bottom)); }
+}
 .run-err { flex-basis: 100%; }
 .page.run .actionbar .lbl { display: inline-flex; align-items: center; gap: var(--space-1); min-width: 0; white-space: nowrap; }
 .page.run .actionbar .lbl .q { display: inline-block; max-width: 9.5em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; }

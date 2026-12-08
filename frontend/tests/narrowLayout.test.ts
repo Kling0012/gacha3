@@ -34,7 +34,8 @@ test('履歴のイベント切り替えは検索欄の下の段に置ける', ()
 })
 
 test('スマホの抽選操作は下の固定帯で、下のタブ分の余白を持つ', () => {
-  const css = read('style.css')
+  // run.css は style.css の後に読む。sticky の指定に勝たせるため、ここに置く
+  const css = read('styles/run.css')
   assert.match(css, /@media \(max-width: 767px\) and \(orientation: portrait\)[\s\S]*\.page\.run \.actionbar[\s\S]*position: fixed/)
   assert.match(css, /tabbar\.ev/)
 })
