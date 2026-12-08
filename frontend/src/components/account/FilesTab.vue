@@ -25,7 +25,9 @@ const used = computed(() => summary.value?.total_bytes ?? 0)
 const pct = computed(() => usagePct(used.value, plan.value?.quota_bytes ?? null))
 // 「ファイル景品のしくみ」は閉じたらそのまま（次に開いた時も閉じて出す）
 const GUIDE_KEY = 'gacha3-files-guide'
-const guideOpen = ref(localStorage.getItem(GUIDE_KEY) !== 'closed')
+const guideOpen = ref(localStorage.getItem(GUIDE_KEY) === 'open')
+// 狭い画面の絞り込み（並べ替え・表示件数・札）は畳んでおく
+const moreOpen = ref(false)
 function onGuide(e: Event) { guideOpen.value = (e.target as HTMLDetailsElement).open; localStorage.setItem(GUIDE_KEY, guideOpen.value ? 'open' : 'closed') }
 const files = ref<FileItem[] | null>(null)
 const summary = ref<FileListSummary | null>(null)
@@ -157,7 +159,7 @@ async function createText() {
     <p class="err" role="alert"><template v-if="addErr"><Icon name="alert" size="sm" />{{ addErr }}</template></p>
 
     <details class="card fguide" :open="guideOpen" @toggle="onGuide">
-      <summary><Icon name="chevron" size="sm" class="chev" /><span class="fg-t">ファイル景品のしくみ</span><span class="small muted fg-s">置いておけば、当たった人が自分で受け取ります</span></summary>
+      <summary><Icon name="chevron" size="sm" class="chev" /><span class="fg-t">ファイル景品のしくみ</span><span class="small muted fg-s">置いておけば、当たった人が自分で受け取ります</span><span class="small muted num fg-count">3 ステップ</span></summary>
       <div class="fguide-b">
         <ol class="fguide-steps">
           <li><span class="step-n num">1</span><div><p class="fg-st">ここにアップロード</p><p class="small muted">ボイス・画像・動画・PDF などを置きます。一度置けば、すべてのイベントのガチャで使えます。</p></div></li>
@@ -178,6 +180,8 @@ async function createText() {
 
     <div class="card toolbar fl-tools" role="search" aria-label="ファイルを検索・並べ替える">
       <label class="field q">検索<input v-model="q" type="search" autocomplete="off" enterkeyhint="search" placeholder="名前・内容" /></label>
+      <button class="btn quiet fl-more-btn" type="button" :aria-expanded="moreOpen" aria-controls="fl-more" @click="moreOpen = !moreOpen">絞り込み<Icon name="chevron" size="sm" class="chev" /></button>
+      <div id="fl-more" class="fl-more" :class="{ open: moreOpen }">
       <label class="field">並べ替え<select v-model="sort">
         <option value="created_at:desc">新しい順</option><option value="created_at:asc">古い順</option>
         <option value="original_name:asc">名前順</option><option value="original_name:desc">名前の逆順</option>
@@ -192,6 +196,7 @@ async function createText() {
         <fieldset class="chips"><legend class="small muted">在庫</legend>
           <label v-for="k in STOCKS" :key="k.v" class="fchip"><input v-model="stockSt" type="radio" name="fl-stock" :value="k.v" />{{ k.l }}</label>
         </fieldset>
+      </div>
       </div>
     </div>
 
@@ -260,6 +265,13 @@ async function createText() {
 .fguide > summary .chev { transition: transform var(--dur-enter) var(--ease-out); }
 .fguide[open] > summary .chev { transform: rotate(90deg); }
 .fg-t { flex: 1 1 0; min-width: 0; font-weight: 700; }
+.fguide > summary { cursor: pointer; }
+@media (max-width: 767px) {
+  .fguide > summary { flex-wrap: nowrap; min-height: 48px; gap: var(--space-2); }
+  .fg-t { flex: 1 1 auto; }
+  .fg-s { display: none; }
+  .fg-count { flex: none; white-space: nowrap; }
+}
 .fg-st { font-weight: 600; }
 .fguide-b { display: grid; gap: var(--space-4); padding: 0 var(--space-4) var(--space-4); }
 .fguide-steps { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-4); margin: 0; padding: 0; list-style: none; }
@@ -271,6 +283,16 @@ async function createText() {
 .linkish.inline { min-height: 0; display: inline; }
 /* 絞り込み: 検索・並べ替え・表示件数を 1 行、種類と在庫の札をその下 */
 .fl-tools > .field:not(.q) { flex: 0 1 180px; }
+/* 狭い画面: 検索だけ常に出し、並べ替え・表示件数・札は畳む（一覧の先頭が 1 画面目に入るように） */
+.fl-more { display: contents; }
+.fl-more-btn { display: none; }
+.fl-more-btn .chev { transform: rotate(90deg); }
+.fl-more-btn[aria-expanded="true"] .chev { transform: rotate(-90deg); }
+@media (max-width: 767px) {
+  .fl-more-btn { display: inline-flex; }
+  .fl-more { display: none; flex-basis: 100%; }
+  .fl-more.open { display: contents; }
+}
 .chiprow { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-6); flex: 1 1 100%; min-width: 0; }
 .fchip .num { margin-left: 2px; }
 /* ファイルのカード: 2 列、768px から 3 列、1024px から 4 列。「編集」を開いたカードは 1 行を全部使う */

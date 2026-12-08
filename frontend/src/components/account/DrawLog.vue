@@ -187,8 +187,12 @@ const csv = (kind: 'listener' | 'rows') => downloadText(`${csvName.value}-${kind
 <template>
   <div class="pe-stack-md">
     <section class="card pe-filter" role="search" :aria-label="k === 'person' ? '抽選の記録を絞り込む' : k === 'event' ? 'このイベントの中で絞り込む' : 'すべてのイベントで絞り込む'">
-      <label class="field pe-q">検索<input v-model="q" type="search" autocomplete="off" enterkeyhint="search" :placeholder="k === 'person' ? '景品・ガチャの名前' : '景品・参加者・ガチャの名前'" /></label>
-      <label v-if="k !== 'event'" class="field">イベント<select v-model="ev"><option value="">すべてのイベント</option><option v-for="e in events ?? []" :key="e.id" :value="String(e.id)">{{ e.name }}</option></select></label>
+      <div class="pe-q-row">
+        <label class="field pe-q">検索<input v-model="q" type="search" autocomplete="off" enterkeyhint="search" :placeholder="k === 'person' ? '景品・ガチャの名前' : '景品・参加者・ガチャの名前'" /></label>
+      </div>
+      <div v-if="k !== 'event'" class="pe-event-row">
+        <label class="field">イベント<select v-model="ev"><option value="">すべてのイベント</option><option v-for="e in events ?? []" :key="e.id" :value="String(e.id)">{{ e.name }}</option></select></label>
+      </div>
       <label v-if="k !== 'person'" class="field">参加者<select v-model="who"><option value="">{{ k === 'event' ? 'このイベントの全員' : 'すべての参加者' }}</option><option v-for="p in people" :key="p.id" :value="String(p.id)">{{ p.name }} さん</option></select></label>
       <label v-if="k === 'event'" class="field">引き方<select v-model="mode"><option value="">すべて</option><option v-for="m in (['repeatable', 'exhaustible_target', 'exhaustible_set'] as const)" :key="m" :value="m">{{ modeLabel(m) }}</option></select></label>
       <span class="pe-brk" aria-hidden="true" />
