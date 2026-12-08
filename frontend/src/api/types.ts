@@ -17,7 +17,7 @@ export interface Profile { handle: string | null; bio: string | null; links: { u
 /** 受け取りページに出す物。profile は何か設定している時だけ現れる */
 export interface DLProfile { handle: string | null; bio: string | null; links: { url: string }[]; icon_url: string | null; next_stream?: { title: string; starts_at: Iso; ends_at: Iso } | null }
 // ---- サイト管理（super_admin）・招待・公開一覧
-export interface AdminUser { id: number; email: string; username: string | null; site_role: string; is_active: boolean; storage_quota_bytes: number | null; /** プランを含めた容量の上限 */ quota_bytes?: number | null; file_expiry_days: number | null; total_upload_bytes: number | null; /** ログインなしの端末の持ち主（#389） */ is_guest?: boolean; created_at: Iso }
+export interface AdminUser { id: number; email: string; username: string | null; site_role: string; is_active: boolean; storage_quota_bytes: number | null; /** プランを含めた容量の上限 */ quota_bytes?: number | null; file_expiry_days: number | null; total_upload_bytes: number | null; created_at: Iso }
 /** サイト管理の Discord の値: 値は返らず、入っているか（configured）と画面から入れた値か（saved）だけ */
 export type DiscordSecretKey = 'discord_bot_token' | 'discord_client_id' | 'discord_client_secret'
 /** Bot の常駐する本体の状態（Redis、止まっていれば null） */

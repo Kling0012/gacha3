@@ -307,11 +307,37 @@ async def test_guest_cannot_log_in_or_receive_mail(client, db_session):
     send.assert_not_called()
 
 
-async def test_site_admin_list_marks_guests(client, test_user, super_admin_token):
+# ---- サイト管理はアカウントだけを数えて並べる（ゲストが発行しても見え方が変わらない）
+
+async def _admin(client, token, path):
+    r = await client.get(f"/api/auth/admin/{path}", headers={"Authorization": f"Bearer {token}"})
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+async def test_site_admin_list_has_no_guests(client, test_user, super_admin_token):
+    before = await _admin(client, super_admin_token, "users")
+    for i, dev in enumerate((DEV_A, DEV_B)):
+        assert (await _post(_body(dev=dev), ip=f"10.0.2.{i}")).status_code == 200
+    assert await _admin(client, super_admin_token, "users") == before
+    # 件数の上限の枠もゲストに使わせない
+    assert sorted(u["email"] for u in await _admin(client, super_admin_token, "users?limit=2")) == sorted(u["email"] for u in before)
+
+
+async def test_site_admin_counts_skip_guests(client, test_user, super_admin_token):
+    before = await _admin(client, super_admin_token, "stats")
     assert (await _post(_body())).status_code == 200
-    rows = (await client.get("/api/auth/admin/users", headers={"Authorization": f"Bearer {super_admin_token}"})).json()
-    assert [(u["username"], u["email"].endswith("@guest.example")) for u in rows if u["is_guest"]] == [(None, True)]
-    assert {u["email"]: u["is_guest"] for u in rows}[test_user.email] is False
+    assert await _admin(client, super_admin_token, "stats") == before
+
+
+async def test_site_admin_usage_skips_guests_only(client, test_user_token, super_admin_token):
+    path = "stats/usage?from=2026-12-08&to=2026-12-08"
+    before = await _admin(client, super_admin_token, path)
+    assert (await _post(_body())).status_code == 200
+    assert await _admin(client, super_admin_token, path) == before
+    # ログインした人の端末の引きは今まで通り数える
+    assert (await _post({**_body(), "guest": False}, headers={"Authorization": f"Bearer {test_user_token}"})).status_code == 200
+    assert (await _admin(client, super_admin_token, path))["draws"] == {"draws": 1, "rolls": 2}
 
 
 def test_migration_by_revision():
