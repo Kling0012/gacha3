@@ -922,14 +922,10 @@ async def update_prize(
 
     sent = {k for k in prize_data.model_fields_set if getattr(prize_data, k) is not None or k in ("file_id", "tag_id")}
     if gacha_set._has_rolls:
-        # 引いた後も、ファイル未設定の当たり景品にファイルを設定することだけはできる（仮置きの仕上げ。
-        # 先に引いた人の受け取りページにも同じリンクで出る）。それ以外は今まで通り断る
-        attach_only = (
-            sent == {"file_id"} and prize_data.file_id is not None
-            and not prize.is_lose and prize.file_id is None
-        )
-        # コンプの対象は確率に効かないので、引いた後も変えられる（#382）
-        if not attach_only and sent != {"comp_eligible"}:
+        # 引いた後も、確率に効かない欄（名前・説明・ハズレの文言・コンプの対象 #382・当たりのファイル）は直せる（#275）。
+        # 前に引いた人の受け取りページ・履歴にも新しい名前・ファイルで出る。ファイルの解除と確率に効く欄は断る
+        file_off = "file_id" in sent and prize_data.file_id != prize.file_id and (prize.is_lose or prize_data.file_id is None)
+        if sent - {"name", "description", "lose_message", "comp_eligible", "file_id"} or file_off:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="既にガチャ実行履歴があるため景品を編集できません"
@@ -961,10 +957,16 @@ async def update_prize(
         owner = await db.scalar(select(Project.created_by).where(Project.id == project_id))
         if f is None or f.owner_id != owner:
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="ファイルが見つかりません")
-        was_pending_after_rolls = bool(gacha_set._roll_count) and prize.file_id is None
+        changed_after_rolls = gacha_set._has_rolls and prize.file_id != f.id
+        if changed_after_rolls and prize.file_id is not None:
+            # 在庫は 1 個ずつファイルで数えるので、在庫を持つファイルが絡む差し替えは記録と食い違う
+            old = await db.get(_File, prize.file_id)
+            if f.stock_quantity is not None or (old is not None and old.stock_quantity is not None):
+                raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST,
+                                    detail="既にガチャ実行履歴があるため、在庫を設定したファイルは差し替えられません。複製して調整してください")
         prize.file_id = prize_data.file_id
-        if was_pending_after_rolls:
-            # 先に引いた人の配布（Distribution.file_ids）にも入れる。受け取りページは記録から作るので、同じリンクで出る
+        if changed_after_rolls:
+            # 先に引いた人の配布（Distribution.file_ids）も作り直す。受け取りページは記録から作るので、同じリンクで出る
             from app.services import roll_store as _rs
             from app.services.draw_edit import _resync_distribution
             L = _rs.lines(cols=("target_id", "gacha_prize_id"))

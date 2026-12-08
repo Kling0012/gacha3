@@ -57,13 +57,17 @@ async def test_other_edits_after_draw_still_rejected(client, test_user_token, te
     prize = (await client.post(f"{base}/prizes", json={"name": "仮", "weight": 10}, headers=h)).json()
     await client.post(f"{base}/activate", headers=h)
     await client.post(f"{base}/roll", json={"target_id": test_target.id, "count": 1}, headers=h)
-    for body in ({"name": "別名"}, {"weight": 3}, {"file_id": test_file.id, "name": "別名"}):
+    # 名前は引いた後も直せる（#275）。確率に効く欄と一緒に送ると全体を断る
+    for body in ({"weight": 3}, {"file_id": test_file.id, "weight": 3}):
         r = await client.patch(f"{base}/prizes/{prize['id']}", json=body, headers=h)
         assert r.status_code == 400, (body, r.text)
 
 
-async def test_file_cannot_be_swapped_after_draw(client, test_user_token, test_project, test_target, test_file, test_file2):
+async def test_file_with_stock_cannot_be_swapped_after_draw(client, db_session, test_user_token, test_project, test_target, test_file, test_file2):
+    """在庫を持たないファイル同士の差し替えは引いた後もできる（#275）。在庫が絡む差し替えは断る"""
     h = {"Authorization": f"Bearer {test_user_token}"}
+    test_file2.stock_quantity = 1
+    await db_session.commit()
     base, _ = await _set(client, h, test_project.id)
     prize = (await client.post(f"{base}/prizes", json={"name": "画像", "weight": 10, "file_id": test_file.id}, headers=h)).json()
     assert prize["is_pending"] is False
