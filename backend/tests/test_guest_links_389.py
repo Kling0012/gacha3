@@ -291,6 +291,29 @@ async def test_no_store_on_refusals(client, db_session, monkeypatch):
     assert {x.headers.get("cache-control") for x in got} == {NO_STORE}
 
 
+
+# ---- ゲストはアカウントとして使えない
+
+async def test_guest_cannot_log_in_or_receive_mail(client, db_session):
+    from app.utils.security import create_access_token
+    assert (await _post(_body())).status_code == 200
+    guest = await db_session.scalar(sa.select(User).where(User.is_guest.is_(True)))
+    r = await client.post("/api/auth/login", json={"email": guest.email, "password": "example-password"})
+    assert r.status_code == 401
+    me = await client.get("/api/auth/me", headers={"Authorization": f"Bearer {create_access_token({'sub': guest.id})}"})
+    assert me.status_code == 401
+    with patch("app.routers.auth.send_password_reset_email") as send:
+        assert (await client.post("/api/auth/forgot-password", json={"email": guest.email})).status_code == 200
+    send.assert_not_called()
+
+
+async def test_site_admin_list_marks_guests(client, test_user, super_admin_token):
+    assert (await _post(_body())).status_code == 200
+    rows = (await client.get("/api/auth/admin/users", headers={"Authorization": f"Bearer {super_admin_token}"})).json()
+    assert sorted((u["is_guest"], u["username"]) for u in rows if u["is_guest"]) == [(True, "ゲスト")]
+    assert {u["email"]: u["is_guest"] for u in rows}[test_user.email] is False
+
+
 def test_migration_by_revision():
     """migration w2_guest_links_001（revision ID で引く）: 列を足し、既存の行は今まで通りの値。戻すと消える。"""
     from pathlib import Path

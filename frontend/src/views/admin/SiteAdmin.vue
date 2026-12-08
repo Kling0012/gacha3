@@ -162,6 +162,7 @@ function del(u: AdminUser) {
                   <span class="sub num">{{ u.email }}<template v-if="u.total_upload_bytes || quotaOf(u)"> · {{ fmtBytes(u.total_upload_bytes ?? 0) }}<template v-if="quotaOf(u)"> / {{ bytesLabel(quotaOf(u)!) }}</template></template></span>
                   <meter v-if="usagePct(u.total_upload_bytes, quotaOf(u)) != null" class="ac-use" min="0" max="100" low="80" high="95" optimum="0" :value="usagePct(u.total_upload_bytes, quotaOf(u))!" :aria-label="`${u.username ?? u.email} の容量 ${usagePct(u.total_upload_bytes, quotaOf(u))}%`" /></span>
                 <span v-if="u.site_role === 'super_admin'" class="badge hot">管理者</span>
+                <span v-if="u.is_guest" class="badge">ゲスト</span>
                 <span v-if="!u.is_active" class="badge bad">停止中</span>
                 <Icon name="chevron" class="ac-chev" :class="{ open: openId === u.id }" />
               </button>

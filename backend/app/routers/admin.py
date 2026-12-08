@@ -54,6 +54,7 @@ async def list_users(
             "quota_bytes": quota_for(user.storage_quota_bytes, tiers[user.id]),
             "file_expiry_days": user.file_expiry_days,
             "total_upload_bytes": sum(f.file_size for f in user.uploaded_files),
+            "is_guest": user.is_guest,
             "created_at": user.created_at,
         }
         responses.append(UserResponse.model_validate(user_dict))
@@ -89,6 +90,7 @@ async def get_user(
         "quota_bytes": await effective_quota(db, user),
         "file_expiry_days": user.file_expiry_days,
         "total_upload_bytes": sum(f.file_size for f in user.uploaded_files),
+        "is_guest": user.is_guest,
         "created_at": user.created_at,
     }
     return UserResponse.model_validate(user_dict)

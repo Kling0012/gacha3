@@ -161,6 +161,11 @@ async def get_current_user(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="アカウントが無効化されています"
         )
+    if user.is_guest:  # ログインなしの端末の持ち主（#389）はログインできない
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="ユーザーが見つかりません",
+        )
 
     return user
 
@@ -885,7 +890,7 @@ async def forgot_password(
     """
     user = await get_user_by_email(db, data.email)
 
-    if user:
+    if user and not user.is_guest:  # ゲスト（#389）にはメールを送らない
         # Invalidate any existing reset tokens for this user
         result = await db.execute(
             select(PasswordResetToken).where(
