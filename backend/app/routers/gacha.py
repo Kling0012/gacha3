@@ -6,7 +6,7 @@ from fastapi.responses import JSONResponse
 from app.services import discord, gacha_import, roll_store
 from app.services import discord_bot
 from app.services import watch
-from sqlalchemy import func, select
+from sqlalchemy import case, func, select, update
 from datetime import datetime, timezone
 from sqlalchemy.ext.asyncio import AsyncSession
 from typing import List, Optional
@@ -25,6 +25,7 @@ from app.schemas.gacha import (
     GachaSetImportRequest,
     GachaSetOrderRequest,
     GachaPrizeBulkRequest,
+    GachaPrizeOrderRequest,
     GachaSetCopyResponse,
     GachaPrizeCreate,
     GachaPrizeResponse,
@@ -65,7 +66,7 @@ from app.services.probability_service import calculate_prize_probabilities, fixe
 from app.services.pt import convert_pt_to_rolls, cost_for_rolls
 from app.services.gacha_engine import effective_bundles
 from app.services.project import is_project_owner, refuse_solo, touch_project_used
-from app.models.gacha import DeferredPityGrant, GachaDraw, GachaPityGrant, GachaPrize, GachaSet, GachaSetStatus
+from app.models.gacha import DeferredPityGrant, GachaDraw, GachaPityGrant, GachaPrize, GachaSet, GachaSetStatus, in_display_order
 from app.models.target import Target
 from app.models.project import Project
 from app.models.prize_tag import PrizeTag
@@ -138,7 +139,7 @@ def _build_set_response(gs, prizes_list=None, prizes_copied: int = None) -> Gach
     if prizes_list is not None:
         prizes = prizes_list
     else:
-        prizes_orm = gs.prizes or []
+        prizes_orm = in_display_order(gs.prizes or [])  # 表示の並び（#275）。抽選の並びは gs.prizes のまま
         is_fixed = gs.probability_mode and getattr(gs.probability_mode, 'value', gs.probability_mode) == 'fixed'
         if is_fixed:
             prob_map = _calc_fixed_probabilities(gs, prizes_orm)
@@ -504,6 +505,31 @@ async def bulk_gacha_prizes(
 
     await db.commit()
     return {"processed": processed, "skipped": skipped}
+
+
+@router.put("/projects/{project_id}/gacha-sets/{gacha_set_id}/prizes/order", response_model=GachaSetResponse)
+async def reorder_gacha_prizes(
+    project_id: int,
+    gacha_set_id: int,
+    data: GachaPrizeOrderRequest,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """景品の表示順（#275）。確率に効かないので抽選済みでも通る。抽選の並び（重みの大きい順）は変えない。"""
+    if not await is_project_owner(db, current_user.id, project_id):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="この操作にはイベントオーナー権限が必要です")
+    await _set_in_project(db, project_id, gacha_set_id)
+    found = dict((await db.execute(select(GachaPrize.id, GachaPrize.gacha_set_id).where(GachaPrize.id.in_(data.ids)))).all())
+    if any(found.get(i) != gacha_set_id for i in data.ids):
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="景品が見つかりません")
+    mine = set((await db.scalars(select(GachaPrize.id).where(GachaPrize.gacha_set_id == gacha_set_id))).all())
+    if len(data.ids) != len(set(data.ids)) or set(data.ids) != mine:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="このガチャの景品をすべて 1 回ずつ並べてください")
+    if data.ids:
+        await db.execute(update(GachaPrize).where(GachaPrize.gacha_set_id == gacha_set_id, GachaPrize.id.in_(data.ids))
+                         .values(sort_order=case({pid: i for i, pid in enumerate(data.ids)}, value=GachaPrize.id)))
+    await db.commit()
+    return _build_set_response(await get_gacha_set_by_id(db, gacha_set_id, project_id))
 
 
 @router.get("/projects/{project_id}/gacha-sets/{gacha_set_id}", response_model=GachaSetResponse)

@@ -292,6 +292,7 @@ async def copy_gacha_set(
             is_placeholder=bool(prize.is_placeholder),
             is_pickup=bool(prize.is_pickup),
             comp_eligible=bool(prize.comp_eligible),
+            sort_order=prize.sort_order,
         )
         db.add(new_prize)
     await db.flush()
@@ -407,7 +408,7 @@ async def copy_loaded_set_across(
         db.add(GachaPrize(gacha_set_id=new_set.id, file_id=file_map.get(p.file_id), tag_id=tag_map.get(p.tag_id),
                           name=p.name, description=p.description, weight=weights.get(p.id, p.weight), is_lose=p.is_lose,
                           lose_message=p.lose_message, point_value=p.point_value, is_placeholder=bool(p.is_placeholder),
-                          is_pickup=bool(p.is_pickup), comp_eligible=bool(p.comp_eligible)))
+                          is_pickup=bool(p.is_pickup), comp_eligible=bool(p.comp_eligible), sort_order=p.sort_order))
     await db.flush()
     return new_set
 

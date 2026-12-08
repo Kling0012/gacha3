@@ -10,7 +10,7 @@ from fastapi import HTTPException, status
 from app.services.names import name_key
 
 from app.models.target import Target
-from app.models.gacha import GachaRoll, GachaPrize, GachaSet
+from app.models.gacha import GachaRoll, GachaPrize, GachaSet, prize_display_key
 from app.services import roll_store
 from app.models.distribution import Distribution
 from app.models.file import File
@@ -354,6 +354,11 @@ async def get_target_dl_page_data(
     _far = _dt.min.replace(tzinfo=_tz.utc)
     rolls.sort(key=lambda r: roll_store._aware(r.rolled_at) or _far, reverse=True)
     await roll_store.hydrate(db, rolls, gacha_set=True)
+    # 表示順（#275）を持つガチャは、そのガチャの中を表示順にする（画面はガチャごとにまとめる）。無いガチャは新しく当てた順のまま
+    ordered = set((await db.scalars(select(GachaPrize.gacha_set_id).where(
+        GachaPrize.gacha_set_id.in_({r.gacha_set_id for r in rolls}), GachaPrize.sort_order.isnot(None)).distinct())).all())
+    if ordered:
+        rolls.sort(key=lambda r: prize_display_key(r.prize) if r.gacha_set_id in ordered else (False, 0, 0, 0))
     # この人が受け取るファイル（割当があれば割当、#383）
     from app.services import prize_override
     own = await prize_override.files_of(db, target.id)
