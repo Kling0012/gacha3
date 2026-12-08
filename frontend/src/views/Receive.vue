@@ -20,6 +20,7 @@ import { useActState } from '../composables/actState.ts'
 import RingTry from '../components/RingTry.vue'
 import StreamerHead from '../components/StreamerHead.vue'
 import { isRing } from '../domain/ringtry.ts'
+import { untilLine } from '../domain/guestLinks.ts'
 
 const props = defineProps<{ token: string }>()
 const info = ref<DownloadInfo | null>(null)
@@ -67,7 +68,7 @@ watch(() => props.token, async (t) => {
   } catch (e) {
     error.value = e instanceof ApiError ? e.message : '読み込めませんでした'
     errStatus.value = e instanceof ApiError ? e.status : null
-    if (errStatus.value === 404) void keep(markDeviceLinkInvalid(t, true))
+    if (errStatus.value === 404 || errStatus.value === 410) void keep(markDeviceLinkInvalid(t, true))
   } finally {
     loading.value = false
   }
@@ -185,7 +186,7 @@ const hint = useAdsHint(() => `/dl/${props.token}`, () => !!info.value && !archi
     <template v-else-if="error || archived">
       <div class="card empty">
         <Icon name="alert" />
-        <h1>{{ error || info?.message || 'このリンクは無効化されています' }}</h1>
+        <h1>{{ errStatus === 410 ? '受け取りの期限が切れました' : error || info?.message || 'このリンクは無効化されています' }}</h1>
         <p class="muted small">配信者に新しいリンクの発行を依頼してください。</p>
       </div>
       <AdSlot name="empty" variant="banner" :off="errorAdOff(info, errStatus)" />
@@ -201,7 +202,7 @@ const hint = useAdsHint(() => `/dl/${props.token}`, () => !!info.value && !archi
             <div class="od-stat"><span class="small muted">受け取る人</span><strong class="od-truncate">{{ info.target_name }} さん</strong></div>
             <div class="od-stat"><span class="small muted">景品</span><strong class="num od-nowrap">{{ total.toLocaleString('ja-JP') }} 件</strong></div>
           </div>
-          <p class="hint">このリンクに期限はありません。いつでも再度開けます。</p>
+          <p class="hint">{{ info.expires_at ? untilLine(info.expires_at) : 'このリンクに期限はありません。いつでも再度開けます。' }}</p>
         </header>
         <div class="rcv-act show-lg">
           <div v-if="page.total_files" class="card card-b rcv-save">

@@ -21,7 +21,7 @@ interface DBTarget { id: number; project_id: number; name: string; dl_token: str
 interface DBOverride { id: number; prize_id: number; target_id: number; file_id: number }
 // sort_order が無い古い保存は 0 として id 順に並ぶ
 type DBSet = Omit<GachaSet, 'prizes' | 'roll_count' | 'duplicate_count' | 'has_rolls' | 'can_edit' | 'sort_order' | 'last_rolled_at'> & { sort_order?: number }
-interface LocalReceive { listener_local_id: string; opened_at: string | null; project_name: string; streamer_name: string | null; target_name: string; items: { id: number; name: string; tag: string | null; color: string | null; set: string; set_id: number; at: string; lose: boolean; pity: boolean }[] }
+interface LocalReceive { listener_local_id: string; opened_at: string | null; expires_at?: string | null; project_name: string; streamer_name: string | null; target_name: string; items: { id: number; name: string; tag: string | null; color: string | null; set: string; set_id: number; at: string; lose: boolean; pity: boolean }[] }
 interface DB {
   v: 2; seq: number; session: number | null
   users: { id: number; email: string; password: string; username: string | null; pt_yen_rate?: number | null; profile?: Profile }[]
@@ -320,6 +320,12 @@ function silentWav(): string {
   return `data:audio/wav;base64,${btoa(String.fromCharCode(...b))}`
 }
 function noLink(): never { throw new ApiError(404, '無効なダウンロードリンクです') }
+// 期限の切れたログインなしのリンクは 410（#389）
+function liveLocal(tok: string): LocalReceive | undefined {
+  const l = db.local[tok]
+  if (l?.expires_at && Date.parse(l.expires_at) <= Date.now()) throw new ApiError(410, '期限切れです')
+  return l
+}
 
 // ---- 配信予定（#391）。時刻は予定の timezone。夏時間の境目の時差は近似（デモだけ）
 function scheduleOf(id: number): DBSchedule {
@@ -1024,7 +1030,7 @@ export const api: Api = {
     await wait(260)
     const t = findTarget(tok)
     if (t) return t.is_archived ? { target_name: t.archived_name ?? '', is_archived: true, files: [], text_entries: [], common_files: [], common_text_entries: [], total_files: 0, total_size: 0 } : dlFrom(t)
-    const l = db.local[tok]
+    const l = liveLocal(tok)
     if (l) return localDl(l)
     noLink()
   },
@@ -1046,8 +1052,8 @@ export const api: Api = {
       return { target_name: t.name, is_archived: false, project_name: p?.name ?? null, streamer_name: owner?.username ?? null, file_count: dlFrom(t).total_files,
         ...(profile ? { profile } : {}) }
     }
-    const l = db.local[tok]
-    if (l) { l.opened_at = now(); save(); return { target_name: l.target_name, is_archived: false, project_name: l.project_name, streamer_name: l.streamer_name } }
+    const l = liveLocal(tok)
+    if (l) { l.opened_at = now(); save(); return { target_name: l.target_name, is_archived: false, project_name: l.project_name, streamer_name: l.streamer_name, ...(l.expires_at ? { expires_at: l.expires_at } : {}) } }
     noLink()
   },
   async dlHistory(tok) {
@@ -1205,9 +1211,9 @@ export const api: Api = {
   },
 
   // ---- ローカルモードの受け取りリンク
-  async publishDraw(ws, gachaId, listenerId) {
+  async publishDraw(ws, gachaId, listenerId, guest) {
     await wait(120)
-    const u = me()
+    const u = guest ? { username: 'ゲスト' } : me()
     const listener = ws.listeners.find((l) => l.local_id === listenerId)
     const tagOf = new Map(ws.tags.map((t) => [t.local_id, t]))
     const items: LocalReceive['items'] = []
@@ -1224,9 +1230,19 @@ export const api: Api = {
       })
     }
     let tok = Object.keys(db.local).find((k) => db.local[k].listener_local_id === listenerId) ?? token()
-    db.local[tok] = { listener_local_id: listenerId, opened_at: db.local[tok]?.opened_at ?? null, project_name: ws.gachas.find((g) => g.local_id === gachaId)?.name ?? '', streamer_name: u.username, target_name: listener?.name ?? '', items }
+    // ログインなしで出したリンクは最初に出した時から 30 日（#389）。足しても延ばさない
+    const expires_at = db.local[tok] ? db.local[tok].expires_at ?? null : guest ? new Date(Date.now() + 30 * 86_400_000).toISOString() : null
+    db.local[tok] = { listener_local_id: listenerId, opened_at: db.local[tok]?.opened_at ?? null, expires_at, project_name: ws.gachas.find((g) => g.local_id === gachaId)?.name ?? '', streamer_name: u.username, target_name: listener?.name ?? '', items }
     save()
-    return { token: tok, dl_url: dlUrl(tok) }
+    return { token: tok, dl_url: dlUrl(tok), expires_at }
+  },
+  async claimDevice() {
+    await wait(120)
+    me()
+    const moved = Object.values(db.local).filter((x) => x.expires_at && Date.parse(x.expires_at) > Date.now())
+    for (const x of moved) x.expires_at = null
+    save()
+    return moved.length > 0
   },
   openedAt(listenerId) {
     db = load()
