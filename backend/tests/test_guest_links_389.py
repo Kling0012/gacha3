@@ -1,0 +1,169 @@
+"""ログインなしの端末の受け取りリンク（#389、SPEC2 w2c）。外のネットワークには触れない（Redis は使わず手元の数え方）。"""
+from datetime import datetime, timedelta, timezone
+from unittest.mock import AsyncMock, patch
+
+import pytest
+import sqlalchemy as sa
+from httpx import ASGITransport, AsyncClient
+
+from app.config import settings
+from app.database import Base
+from app.main import app
+from app.middleware.rate_limit import _fallback_store
+from app.models.gacha import GachaDraw
+from app.models.project import Project
+from app.models.target import Target
+from app.models.user import User
+
+DEV_A = "example-deviceaaaa0000000000000001"
+DEV_B = "example-devicebbbb0000000000000002"
+
+
+def _body(dev=DEV_A, listener="みるく", draws=None, gacha="デジタル"):
+    return {"device_key": dev, "gacha_name": gacha, "listener_name": listener, "guest": True,
+            "draws": draws if draws is not None else [_draw("d1", ["スタンプ", "ハズレ"])]}
+
+
+def _draw(lid, names):
+    return {"local_id": lid, "at": "2026-12-08T10:00:00+09:00", "kind": "count", "pt_spent": 0,
+            "results": [{"name": n, "is_lose": n == "ハズレ", "is_pity": False, "tag": None} for n in names]}
+
+
+async def _post(body, ip="10.0.0.1", headers=None):
+    """IP を変えて送る（client の差し替えは app.dependency_overrides を使い回す）。"""
+    async with AsyncClient(transport=ASGITransport(app=app, client=(ip, 1234)), base_url="http://test") as c:
+        return await c.post("/api/local-links", json=body, headers=headers or {})
+
+
+@pytest.fixture(autouse=True)
+def _memory_limits():
+    _fallback_store.clear()
+    with patch("app.middleware.rate_limit._get_redis", AsyncMock(return_value=None)):
+        yield
+    _fallback_store.clear()
+
+
+async def _counts(db):
+    return tuple([await db.scalar(sa.select(sa.func.count()).select_from(m)) for m in (User, Project, Target, GachaDraw)])
+
+
+# ---- 発行
+
+async def test_guest_publishes_and_page_opens(client, db_session):
+    r = await client.post("/api/local-links", json=_body())
+    assert r.status_code == 200, r.text
+    j = r.json()
+    exp = datetime.fromisoformat(j["expires_at"])
+    assert abs(exp - (datetime.now(timezone.utc) + timedelta(days=30))) < timedelta(minutes=1)
+    page = (await client.get(j["dl_url"].replace("/dl/", "/api/dl/"))).json()
+    assert [x["original_name"] for x in page["text_entries"]] == ["スタンプ"]
+    guest = await db_session.scalar(sa.select(User).where(User.is_guest.is_(True)))
+    assert guest is not None and guest.password_hash.startswith("!")
+
+
+async def test_signed_in_publish_has_no_expiry_or_limits(client, test_user_token, monkeypatch):
+    monkeypatch.setattr(settings, "GUEST_DEVICE_BYTES", 1)
+    monkeypatch.setattr(settings, "GUEST_SITE_BYTES", 1)
+    h = {"Authorization": f"Bearer {test_user_token}"}
+    for i in range(7):
+        r = await client.post("/api/local-links", json={**_body(listener=f"人{i}"), "guest": False}, headers=h)
+        assert r.status_code == 200, r.text
+        assert r.json()["expires_at"] is None
+
+
+async def test_new_link_6th_per_device_is_429(client):
+    for i in range(5):
+        assert (await _post(_body(listener=f"人{i}"), ip=f"10.0.1.{i}")).status_code == 200
+    r = await _post(_body(listener="人5"), ip="10.0.1.99")
+    assert r.status_code == 429 and r.headers["Retry-After"] == "3600"
+
+
+async def test_new_link_6th_per_ip_is_429_across_devices(client):
+    for i in range(3):
+        assert (await _post(_body(listener=f"人{i}"))).status_code == 200
+    for i in range(2):
+        assert (await _post(_body(dev=DEV_B, listener=f"人{i}"))).status_code == 200
+    assert (await _post(_body(dev=DEV_B, listener="人9"))).status_code == 429
+
+
+async def test_adding_to_existing_link_passes_beyond_five(client):
+    for i in range(7):
+        r = await _post(_body(draws=[_draw(f"d{i}", ["スタンプ"])]))
+        assert r.status_code == 200 and r.json()["added"] == 1
+
+
+async def test_too_large_is_413_and_writes_nothing(client, db_session, monkeypatch):
+    monkeypatch.setattr(settings, "GUEST_DEVICE_BYTES", 50)
+    before = await _counts(db_session)
+    r = await _post(_body(draws=[_draw("d1", ["スタンプ" * 20])]))
+    assert r.status_code == 413
+    assert await _counts(db_session) == before
+
+
+async def test_site_total_full_is_503_for_guests_only(client, db_session, test_user_token, monkeypatch):
+    assert (await _post(_body())).status_code == 200
+    monkeypatch.setattr(settings, "GUEST_SITE_BYTES", 1)
+    before = await _counts(db_session)
+    assert (await _post(_body(dev=DEV_B))).status_code == 503
+    assert await _counts(db_session) == before
+    r = await _post({**_body(dev=DEV_B), "guest": False}, headers={"Authorization": f"Bearer {test_user_token}"})
+    assert r.status_code == 200
+
+
+async def test_without_guest_flag_and_login_is_401(client):
+    assert (await _post({**_body(), "guest": False})).status_code == 401
+
+
+# ---- 他の端末の物は取れない・混ざらない
+
+async def test_other_device_gets_its_own_link_and_cannot_touch_others(client):
+    a = (await _post(_body())).json()
+    page_a = (await client.get(a["dl_url"].replace("/dl/", "/api/dl/"))).json()
+    b = (await _post(_body(dev=DEV_B, draws=[_draw("d1", ["別の景品"]), _draw("d2", ["別の景品"])]))).json()
+    assert b["dl_url"] != a["dl_url"] and b["project_id"] != a["project_id"]
+    assert (await client.get(a["dl_url"].replace("/dl/", "/api/dl/"))).json() == page_a
+
+
+async def test_device_key_is_not_stored_in_plain(client, db_session, test_user_token):
+    assert (await _post(_body())).status_code == 200
+    found = []
+    for t in Base.metadata.sorted_tables:
+        for row in (await db_session.execute(sa.select(t))).all():
+            found += [t.name for v in row if isinstance(v, str) and DEV_A in v]
+    assert found == []
+
+
+def test_migration_by_revision():
+    """migration w2_guest_links_001（revision ID で引く）: 列を足し、既存の行は今まで通りの値。戻すと消える。"""
+    from pathlib import Path
+
+    from alembic.config import Config
+    from alembic.migration import MigrationContext
+    from alembic.operations import Operations
+    from alembic.script import ScriptDirectory
+
+    backend = Path(__file__).resolve().parents[1]
+    cfg = Config(str(backend / "alembic.ini"))
+    cfg.set_main_option("script_location", str(backend / "alembic"))
+    mig = ScriptDirectory.from_config(cfg).get_revision("w2_guest_links_001").module
+    eng = sa.create_engine("sqlite://")
+    with eng.begin() as c:
+        c.exec_driver_sql("CREATE TABLE users (id INTEGER PRIMARY KEY, email VARCHAR(255))")
+        c.exec_driver_sql("CREATE TABLE targets (id INTEGER PRIMARY KEY, name VARCHAR(255))")
+        c.exec_driver_sql("INSERT INTO users (id, email) VALUES (1, 'a@example.com')")
+        c.exec_driver_sql("INSERT INTO targets (id, name) VALUES (1, 'みるく')")
+        with Operations.context(MigrationContext.configure(c)):
+            mig.upgrade()
+        insp = sa.inspect(c)
+        cols = {x["name"]: x["nullable"] for x in insp.get_columns("users") + insp.get_columns("targets")}
+        assert {k: cols[k] for k in ("is_guest", "guest_key_hash", "expires_at", "guest_bytes")} == {
+            "is_guest": False, "guest_key_hash": True, "expires_at": True, "guest_bytes": False}
+        assert c.exec_driver_sql("SELECT is_guest, guest_key_hash FROM users").one() == (0, None)
+        assert c.exec_driver_sql("SELECT expires_at, guest_bytes FROM targets").one() == (None, 0)
+        assert {i["name"]: i["unique"] for i in insp.get_indexes("users")}["ix_users_guest_key_hash"]
+    with eng.begin() as c:
+        with Operations.context(MigrationContext.configure(c)):
+            mig.downgrade()
+        insp = sa.inspect(c)
+        assert [x["name"] for x in insp.get_columns("users")] == ["id", "email"]
+        assert [x["name"] for x in insp.get_columns("targets")] == ["id", "name"]

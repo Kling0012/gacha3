@@ -48,6 +48,9 @@ class User(Base):
     profile_bio = Column(String(160), nullable=True)
     profile_links = Column(JSON, nullable=True)  # [{url}] 最大 3 つ
     profile_show_next = Column(Boolean, nullable=False, default=False, server_default="0")
+    # ログインなしの端末の持ち主（#389）。ログイン・メールの対象にしない。端末の目印は sha256 だけを持つ
+    is_guest = Column(Boolean, nullable=False, default=False, server_default="0")
+    guest_key_hash = Column(String(64), unique=True, index=True, nullable=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     updated_at = Column(DateTime(timezone=True), onupdate=func.now())
 
