@@ -1,8 +1,10 @@
 """段 0 の 4b（利用者の決定 A、2026-12-08）: 引いた回を全部取り消したガチャも抽選済み。
 
 取り消した記録は景品を指したまま残るので、確率に効く欄（重み・景品の削除など）は止め、画面の欄も隠す（can_edit=false）。
-表示の連数（roll_count）は取り消しを除いたまま。
+表示の連数（roll_count）は取り消しを除いたまま。まとめての移動も止める（#416）。削除は記録ごと消えるので今まで通り。
 """
+from sqlalchemy import select
+
 from app.models.gacha import GachaSet
 
 H = lambda t: {"Authorization": f"Bearer {t}"}  # noqa: E731
@@ -57,3 +59,24 @@ async def test_all_voided_fixed_set_cannot_convert_to_weight(client, db_session,
     await db_session.commit()
     r = await client.post(f"{base}/to-weight", headers=h)
     assert r.status_code == 400 and "既にガチャ実行履歴" in r.json()["detail"], r.text
+
+
+async def test_bulk_move_skips_all_voided_set(client, db_session, test_user_token, test_project, test_target):
+    """全部取り消したガチャはまとめての移動から外し skipped で返す（#416: 取り消した記録が元のイベントのメンバーを指したまま残るため）。"""
+    h = H(test_user_token)
+    base, _ = await _all_voided(client, h, test_project.id, test_target.id)
+    sid = int(base.rsplit("/", 1)[1])
+    dst = (await client.post("/api/projects", json={"name": "移動先"}, headers=h)).json()["id"]
+    r = await client.post(f"/api/projects/{test_project.id}/gacha-sets/bulk", json={"ids": [sid], "action": "move", "to_project_id": dst}, headers=h)
+    assert r.status_code == 200 and r.json() == {"processed": [], "skipped": [sid]}, r.text
+    assert await db_session.scalar(select(GachaSet.project_id).where(GachaSet.id == sid)) == test_project.id
+
+
+async def test_bulk_delete_still_removes_all_voided_set(client, test_user_token, test_project, test_target):
+    """まとめての削除は今まで通り、全部取り消したガチャも消す（記録ごと消えるため）。"""
+    h = H(test_user_token)
+    base, _ = await _all_voided(client, h, test_project.id, test_target.id)
+    sid = int(base.rsplit("/", 1)[1])
+    r = await client.post(f"/api/projects/{test_project.id}/gacha-sets/bulk", json={"ids": [sid], "action": "delete"}, headers=h)
+    assert r.status_code == 200 and r.json() == {"processed": [sid], "skipped": []}, r.text
+    assert (await client.get(base, headers=h)).status_code == 404

@@ -379,11 +379,17 @@ async def bulk_gacha_sets(
         select(GachaSet).where(GachaSet.project_id == project_id, GachaSet.id.in_(data.ids))
     )).all()
     sets_by_id = {gacha_set.id: gacha_set for gacha_set in sets}
-    roll_counts = await roll_store.set_roll_counts(db, list(sets_by_id))
-    tallied = await roll_store.tallied_sets(db, list(sets_by_id))
-    skipped = [set_id for set_id in data.ids
-               if set_id not in sets_by_id
-               or (data.action in {"delete", "move"} and (roll_counts.get(set_id, 0) > 0 or set_id in tallied))]
+    ids = list(sets_by_id)
+    if data.action == "move":
+        # 取り消した引きも数える（#416: 取り消した記録は移す前のイベントのメンバーを指したまま残るため）
+        locked = await roll_store.sets_with_rolls(db, ids)
+    elif data.action == "delete":
+        # 削除は記録ごと消えるので、取り消しを除いた連数と取り込みの開始値で判定する
+        roll_counts = await roll_store.set_roll_counts(db, ids)
+        locked = {set_id for set_id in ids if roll_counts.get(set_id, 0) > 0} | await roll_store.tallied_sets(db, ids)
+    else:
+        locked = set()
+    skipped = [set_id for set_id in data.ids if set_id not in sets_by_id or set_id in locked]
     processed = [set_id for set_id in data.ids if set_id in sets_by_id and set_id not in skipped]
 
     if data.action == "activate":
