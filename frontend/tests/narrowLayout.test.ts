@@ -17,6 +17,13 @@ test('狭い画面の横スクロール部品は端の合図と現在項目の�
   assert.match(tpl('views/people/PersonDetail.vue'), /pe-tabs-scroll/)
 })
 
+test('続きの合図は、メニューの置き場所によらず出せる（display: none で打ち消さない）', () => {
+  const css = read('style.css')
+  assert.doesNotMatch(css, /\.nav-scroll-edge[^{}]*\{[^}]*display:\s*none/)
+  // ページの地の上に載る参加者詳細の切り替えは、カードの色ではなく地の色でぼかす
+  assert.match(css, /\.pe-tabs-scroll \.nav-scroll-edge\.left[^{]*\{[^}]*--color-background/)
+})
+
 test('履歴のイベント切り替えは検索欄の下の段に置ける', () => {
   const t = tpl('components/account/DrawLog.vue')
   const search = t.indexOf('class="field pe-q"')

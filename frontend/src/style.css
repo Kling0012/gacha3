@@ -418,13 +418,6 @@ details.fold > .body .row { flex-wrap: wrap; }
   .page.run.has-action { padding-bottom: calc(76px + env(safe-area-inset-bottom)); }
   .run .actionbar .btn.big { min-height: 48px; }
 }
-@media (max-width: 767px) and (orientation: portrait) {
-  .page.run.has-action { padding-bottom: calc(176px + env(safe-area-inset-bottom)); }
-  .page.run .actionbar { position: fixed; left: 0; right: 0; bottom: calc(var(--tabs-h, 0px) + env(safe-area-inset-bottom)); z-index: var(--z-bar); margin: 0; border-width: 1px 0 0; border-radius: 0; }
-  .page.run .actionbar > .inner { max-width: 568px; margin: 0 auto; }
-  body:has(.tabbar.ev) .page.run .actionbar { bottom: calc(60px + env(safe-area-inset-bottom)); }
-  body:has(.tabbar:not(.ev)) .page.run .actionbar { bottom: calc(60px + env(safe-area-inset-bottom)); }
-}
 
 /* ===== 配信者の画面の枠と共通の部品（docs/design/mock の新しいデザイン、2026-11-28） =====
    モックの --s1〜--s12・--r-* は、ここの --space-*・--radius-* に置き換える（刻みを 2 つ持たない。モックの --s5 は --space-4）。
@@ -448,7 +441,9 @@ details.fold > .body .row { flex-wrap: wrap; }
 .nav-scroll-edge.on { opacity: 1; }
 .nav-scroll-edge.left { left: 0; background: linear-gradient(90deg, var(--color-card), transparent); }
 .nav-scroll-edge.right { right: 0; background: linear-gradient(270deg, var(--color-card), transparent); }
-.acct-nav .nav-scroll-edge, .pe-tabs-scroll .nav-scroll-edge { display: none; }
+/* カードの上に載らない参加者詳細の切り替えは、地の色でぼかす */
+.pe-tabs-scroll .nav-scroll-edge.left { background: linear-gradient(90deg, var(--color-background), transparent); }
+.pe-tabs-scroll .nav-scroll-edge.right { background: linear-gradient(270deg, var(--color-background), transparent); }
 .gnav-strip .gnav-b[aria-current]::after { bottom: 0; }
 .top-q { flex: none; min-width: 44px; min-height: 44px; gap: var(--space-1); padding: 0 var(--space-3); font-size: var(--text-sm); }
 .evsw { flex: 0 1 auto; width: auto; max-width: 240px; min-height: 44px; font-size: var(--text-sm); font-weight: 600; }
