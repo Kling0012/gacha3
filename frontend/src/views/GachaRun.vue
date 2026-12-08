@@ -13,7 +13,8 @@ import { useReveal } from '../composables/reveal.ts'
 import { revealTier, revealVars, topSort } from '../domain/reveal.ts'
 import type { Draw } from '../domain/types.ts'
 import { addDraw, addListener, findGacha, ready, snapshot, ws } from '../store/workspace.ts'
-import { registrationOpen, user } from '../store/session.ts'
+import { user } from '../store/session.ts'
+import { guestNote, rememberGuest } from '../domain/guestLinks.ts'
 import { copyText, toast } from '../toast.ts'
 import { drawCards, shareCard } from '../domain/card.ts'
 import { openPreview } from '../composables/adsHint.ts'
@@ -67,6 +68,9 @@ interface Shown { outcome: RollOutcome; listenerName: string; listenerId: string
 const shown = ref<Shown | null>(null)
 const link = ref<string | null>(null)
 let dlUrl: string | null = null // link は短いリンクを優先するので、プレビューの印に使う長いリンクを別に持つ
+// ログインなしで出したリンクの期限と、出せなかった理由（上限・回数・受け付けの停止、#389）
+const guestUntil = ref<string | null>(null)
+const linkErr = ref('')
 
 function draw() {
   error.value = ''
@@ -85,6 +89,8 @@ function draw() {
     still.value = viaKey.value
     shown.value = { outcome: o, listenerName: l.name, listenerId: l.local_id, trial: trial.value, at }
     link.value = null
+    guestUntil.value = null
+    linkErr.value = ''
     haipos.value = false
     void nextTick(() => resultEl.value?.focus())
   } catch (e) {
@@ -145,11 +151,18 @@ async function copyShare() {
 const openOwn = () => openPreview(dlUrl)
 async function copyLink() {
   if (!shown.value || !g.value) return
+  linkErr.value = ''
   try {
-    if (!link.value) { const r = await api.publishDraw(snapshot(), g.value.local_id, shown.value.listenerId); link.value = r.share_url || r.dl_url; dlUrl = r.dl_url }
+    if (!link.value) {
+      const r = await api.publishDraw(snapshot(), g.value.local_id, shown.value.listenerId, !user.value)
+      link.value = r.share_url || r.dl_url; dlUrl = r.dl_url
+      guestUntil.value = r.expires_at
+      if (r.expires_at) rememberGuest(r.expires_at)
+    }
     toast((await copyText(link.value!)) ? '受け取りリンクをコピーしました' : 'コピーできませんでした')
   } catch (e) {
-    toast(e instanceof ApiError ? e.message : 'リンクを作れませんでした')
+    if (e instanceof ApiError && [413, 429, 503].includes(e.status)) linkErr.value = e.message
+    else toast(e instanceof ApiError ? e.message : 'リンクを作れませんでした')
   }
 }
 
@@ -245,15 +258,16 @@ const time = (iso: string) => new Date(iso).toLocaleTimeString('ja-JP', { hour: 
         <p v-if="shown.outcome.stock_out_prize_names.length" class="small muted">在庫切れ: {{ shown.outcome.stock_out_prize_names.join('、') }}</p>
         <p v-if="shown.trial" class="small muted">テスト抽選の結果は記録されません。</p>
         <template v-else>
-          <div v-if="user" class="run-acts">
+          <div class="run-acts">
             <button class="btn primary" type="button" @click="copyLink"><Icon name="link" size="sm" />受け取りリンクをコピー</button>
             <a v-if="link" class="btn" :href="link" target="_blank" rel="noopener" @click="openOwn"><Icon name="eye" size="sm" />受け取りページを表示</a>
           </div>
+          <p v-if="guestUntil" class="small muted">{{ guestNote(guestUntil) }}</p>
+          <p v-if="linkErr" class="err" role="alert"><Icon name="alert" size="sm" />{{ linkErr }}</p>
           <div class="run-acts">
             <button class="btn quiet" type="button" @click="copyShare"><Icon name="copy" size="sm" />X 用にコピー</button>
             <button class="btn quiet" type="button" :disabled="carding" @click="saveCard"><Icon name="image" size="sm" />画像で共有</button>
           </div>
-          <p v-if="!user && registrationOpen" class="small muted">受け取りリンクは<RouterLink to="/signup">アカウント作成</RouterLink>の後に出せます。このガチャはそのまま引き継げます。</p>
         </template>
       </div>
     </section>

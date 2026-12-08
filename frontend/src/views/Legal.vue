@@ -16,7 +16,7 @@ const SECS = (d: Tokushoho) => [
   { h: '販売業者と運営責任者', p: [
     `販売業者: ${d.seller_name}`,
     `運営責任者: ${d.representative}`,
-    d.address_disclose_on_request ? '住所と電話番号: お支払いの請求があれば遅滞なく開示します' : `住所: ${d.address}`,
+    d.address_disclose_on_request ? '住所と電話番号: 請求があった場合は、遅滞なく開示します' : `住所: ${d.address}`,
     ...(d.address_disclose_on_request ? [] : [`電話番号: ${d.phone}`]),
     `メールアドレス: ${d.email}`,
     ...(d.hours ? [`お問い合わせの受付時間: ${d.hours}`] : []),

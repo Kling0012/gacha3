@@ -32,12 +32,13 @@ async def list_users(
     db: AsyncSession = Depends(get_db)
 ):
     """
-    List all users.
+    List all users. ログインなしの端末の持ち主（ゲスト、#389）はアカウントではないので並べない。
     """
     from sqlalchemy.orm import selectinload
     from app.models.file import File as FileModel
     result = await db.execute(
-        select(User).options(selectinload(User.uploaded_files)).offset(skip).limit(limit).order_by(User.created_at.desc())
+        select(User).options(selectinload(User.uploaded_files)).where(User.is_guest.is_(False))
+        .offset(skip).limit(limit).order_by(User.created_at.desc())
     )
     users = result.scalars().all()
     from app.services.entitlements import quota_for, tiers_of
@@ -362,23 +363,24 @@ async def get_stats(
     db: AsyncSession = Depends(get_db)
 ):
     """
-    Get system statistics.
+    Get system statistics. ゲスト（#389）とその持ち物は数えない。
     """
+    account = User.is_guest.is_(False)
     # Count users
-    user_count = await db.scalar(select(func.count(User.id)))
+    user_count = await db.scalar(select(func.count(User.id)).where(account))
     
     # Count active users
     active_user_count = await db.scalar(
-        select(func.count(User.id)).where(User.is_active == True)
+        select(func.count(User.id)).where(account, User.is_active == True)
     )
     
     # Count super admins
     admin_count = await db.scalar(
-        select(func.count(User.id)).where(User.site_role == "super_admin")
+        select(func.count(User.id)).where(account, User.site_role == "super_admin")
     )
     
     # Count projects
-    project_count = await db.scalar(select(func.count(Project.id)))
+    project_count = await db.scalar(select(func.count(Project.id)).join(User, User.id == Project.created_by).where(account))
     
     return {
         "users": {

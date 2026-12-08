@@ -159,8 +159,8 @@ async def import_sets(db: AsyncSession, user_id: int, dest_id: int, items) -> Tu
         .where(GachaSet.id.in_(out_ids)).execution_options(populate_existing=True)
     )).all()}
     counts = await roll_store.set_roll_counts(db, out_ids)
-    tallied = await roll_store.tallied_sets(db, out_ids)
+    drawn = await roll_store.sets_with_rolls(db, out_ids)
     for s in sets.values():
         s._roll_count = counts.get(s.id, 0)
-        s._tallied = s.id in tallied
+        s._has_rolls = s.id in drawn
     return [sets[i] for i in out_ids], added

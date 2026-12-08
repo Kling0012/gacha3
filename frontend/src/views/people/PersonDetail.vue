@@ -3,6 +3,7 @@
 // 見出し（pt を記録・この人で実行）・数字の要約 4 枚・切り替え（イベントごと・抽選の記録・pt の動き・当たった景品）・受け取りリンク・Discord の送り先・アーカイブ。
 // モックに無い「名前の変更と統合」は畳んだカードに置く。削除の API は無いので、モックの「削除」の所はアーカイブ
 import { computed, ref, watch } from 'vue'
+import { useHorizontalScroll } from '../../composables/horizontalScroll.ts'
 import { useRouter } from 'vue-router'
 import Icon from '../../components/Icon.vue'
 import Rarity from '../../components/Rarity.vue'
@@ -29,6 +30,7 @@ type Tab = 'events' | 'draws' | 'pt' | 'prize'
 const tab = ref<Tab>('events')
 const ptCount = ref<number | null>(null)
 const ptLog = ref<InstanceType<typeof PtLog>>()
+const personTabs = useHorizontalScroll<HTMLElement>(computed(() => tab.value))
 
 // 要約の「抽選した回数」と「最後に抽選した日」: 取り消していない抽選だけ（全部のイベントの履歴をこの人で絞る）。「この人で実行」は最後に抽選したイベントへ
 const live = ref<{ summary: DrawSummary; last: string | null; lastPid: number | null } | null>(null)
@@ -124,11 +126,15 @@ async function restore() {
       </section>
 
       <div>
-        <div class="pe-tabs pe-kind" role="group" aria-label="この人の記録を切り替える">
+        <div class="pe-tabs-scroll">
+        <span class="nav-scroll-edge left" :class="{ on: personTabs.s.left }" aria-hidden="true" />
+        <div :ref="personTabs.setEl" class="pe-tabs pe-kind" role="group" aria-label="この人の記録を切り替える">
           <button class="fchip" type="button" :aria-pressed="tab === 'events'" @click="tab = 'events'"><Icon name="box" size="sm" />イベントごと<span class="num">{{ num(p.participations.length) }}</span></button>
           <button class="fchip" type="button" :aria-pressed="tab === 'draws'" @click="tab = 'draws'"><Icon name="history" size="sm" />抽選の記録<span v-if="live" class="num">{{ num(live.summary.draw_count) }}</span></button>
           <button class="fchip" type="button" :aria-pressed="tab === 'pt'" @click="tab = 'pt'"><Icon name="list" size="sm" />pt の動き<span v-if="ptCount != null" class="num">{{ num(ptCount) }}</span></button>
           <button class="fchip" type="button" :aria-pressed="tab === 'prize'" @click="tab = 'prize'"><Icon name="gift" size="sm" />当たった景品<span v-if="prizes" class="num">{{ num(prizes.length) }}</span></button>
+        </div>
+        <span class="nav-scroll-edge right" :class="{ on: personTabs.s.right }" aria-hidden="true" />
         </div>
 
         <section v-show="tab === 'events'" class="card" aria-labelledby="pp-h">

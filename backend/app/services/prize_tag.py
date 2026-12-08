@@ -170,6 +170,14 @@ async def create_tag(
     return tag
 
 
+async def _used_by_drawn_set(db: AsyncSession, tag_id: int) -> bool:
+    """その等級を使う景品が、抽選済みのガチャ（取り消した引きも数える）にあるか。確率と削除を止める判定（4b）。"""
+    from app.models.gacha import GachaPrize
+    from app.services import roll_store
+    set_ids = (await db.scalars(select(GachaPrize.gacha_set_id).where(GachaPrize.tag_id == tag_id).distinct())).all()
+    return bool(await roll_store.sets_with_rolls(db, set_ids))
+
+
 async def update_tag(
     db: AsyncSession,
     tag_id: int,
@@ -212,6 +220,9 @@ async def update_tag(
     if color is not None:
         tag.color = color
     if probability is not None:
+        if (tag.probability is None or float(tag.probability) != probability) and await _used_by_drawn_set(db, tag.id):
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST,
+                                detail="既にガチャ実行履歴があるため、この等級の確率は変更できません。複製して調整してください")
         tag.probability = probability
     if sort_order is not None:
         tag.sort_order = sort_order
@@ -239,6 +250,10 @@ async def delete_tag(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="タグが見つかりません"
         )
+
+    if await _used_by_drawn_set(db, tag.id):
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST,
+                            detail="既にガチャ実行履歴があるため、この等級は削除できません。複製して調整してください")
 
     # Nullify tag_id on prizes
     from app.models.gacha import GachaPrize

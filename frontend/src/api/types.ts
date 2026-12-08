@@ -215,7 +215,8 @@ export interface DLPage { target_name: string; is_archived: boolean; files: DLFi
 /** 仕様 4 章: info に project_name・streamer_name を足す。 */
 export interface DownloadInfo { target_name: string; is_archived: boolean; message?: string; project_name: string | null; streamer_name: string | null; file_count?: number
   /** 広告を出すか（配信者のプランで決まる、無ければ出す）・デザイン（2026-11-24 有料化） */ ads?: boolean; theme?: import('../domain/theme.ts').PageTheme
-  /** 配信者欄（#390）。何も設定していなければ無い */ profile?: DLProfile }
+  /** 配信者欄（#390）。何も設定していなければ無い */ profile?: DLProfile
+  /** ログインなしで出した受け取りリンクの期限（#389）。期限の無いリンクには無い */ expires_at?: Iso }
 export interface DLHistorySet { gacha_set_id: number; gacha_set_name: string; total_rolls: number; wins: number; loses: number; pity_count: number; /** 当たりの景品の種類の数 */ distinct_prizes: number; /** 被り（当たり − 景品の種類） */ duplicates: number; rolls: { roll_number: number; prize_name: string; is_lose: boolean; is_pity: boolean; rolled_at: Iso }[]; next_offset?: number | null }
 /** 等級の色はタグ名から（受け取りの応答は tag_name だけ）。 */
 export interface DLTagColor { [tag_name: string]: string }
@@ -304,6 +305,7 @@ export interface Api {
   /** POST /api/projects/{pid}/gacha-sets/{sid}/prizes */ addPrize(pid: number, sid: number, body: PrizeCreate): Promise<GachaPrize>
   /** PATCH /api/projects/{pid}/gacha-sets/{sid}/prizes/{prid} */ updatePrize(pid: number, sid: number, prid: number, body: PrizePatch): Promise<GachaPrize>
   /** DELETE /api/projects/{pid}/gacha-sets/{sid}/prizes/{prid} */ removePrize(pid: number, sid: number, prid: number): Promise<void>
+  /** PUT /api/projects/{pid}/gacha-sets/{sid}/prizes/order — 景品の表示順（#275）。そのガチャの全景品をちょうど 1 回ずつ。抽選済みでも通る */ reorderPrizes(pid: number, sid: number, ids: number[]): Promise<GachaSet>
   /** POST /api/projects/{pid}/gacha-sets/{sid}/roll */ roll(pid: number, sid: number, body: RollBody): Promise<RollResponse>
   /** POST /api/projects/{pid}/gacha-sets/{sid}/test-roll（#16、何も書かない） */ testRoll(pid: number, sid: number, body: RollBody): Promise<RollResponse>
 
@@ -428,7 +430,10 @@ export interface Api {
   /** DELETE /api/schedules/{id}/skips/{date} */ unskipDate(id: number, date: string): Promise<Schedule>
 
   // ローカルモードの受け取りリンク（取り込み前の端末のガチャ）。本物はアカウントの roll の dl_url を使う。
-  publishDraw(ws: Workspace, gachaId: string, listenerId: string): Promise<{ dl_url: string; share_url?: string | null; token: string }>
+  /** guest はログインしていない時（#389）。その時のリンクには期限 expires_at が付く */
+  publishDraw(ws: Workspace, gachaId: string, listenerId: string, guest: boolean): Promise<{ dl_url: string; share_url?: string | null; token: string; expires_at: Iso | null }>
+  /** POST /api/local-links/claim: この端末でログイン前に出したリンクを自分のアカウントへ移す。移した物が無ければ false */
+  claimDevice(): Promise<boolean>
   openedAt(listenerId: string): string | null
 }
 

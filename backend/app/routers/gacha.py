@@ -6,7 +6,7 @@ from fastapi.responses import JSONResponse
 from app.services import discord, gacha_import, roll_store
 from app.services import discord_bot
 from app.services import watch
-from sqlalchemy import func, select
+from sqlalchemy import case, func, select, update
 from datetime import datetime, timezone
 from sqlalchemy.ext.asyncio import AsyncSession
 from typing import List, Optional
@@ -25,6 +25,7 @@ from app.schemas.gacha import (
     GachaSetImportRequest,
     GachaSetOrderRequest,
     GachaPrizeBulkRequest,
+    GachaPrizeOrderRequest,
     GachaSetCopyResponse,
     GachaPrizeCreate,
     GachaPrizeResponse,
@@ -65,7 +66,7 @@ from app.services.probability_service import calculate_prize_probabilities, fixe
 from app.services.pt import convert_pt_to_rolls, cost_for_rolls
 from app.services.gacha_engine import effective_bundles
 from app.services.project import is_project_owner, refuse_solo, touch_project_used
-from app.models.gacha import DeferredPityGrant, GachaDraw, GachaPityGrant, GachaPrize, GachaSet, GachaSetStatus
+from app.models.gacha import DeferredPityGrant, GachaDraw, GachaPityGrant, GachaPrize, GachaSet, GachaSetStatus, in_display_order
 from app.models.target import Target
 from app.models.project import Project
 from app.models.prize_tag import PrizeTag
@@ -138,7 +139,7 @@ def _build_set_response(gs, prizes_list=None, prizes_copied: int = None) -> Gach
     if prizes_list is not None:
         prizes = prizes_list
     else:
-        prizes_orm = gs.prizes or []
+        prizes_orm = in_display_order(gs.prizes or [])  # 表示の並び（#275）。抽選の並びは gs.prizes のまま
         is_fixed = gs.probability_mode and getattr(gs.probability_mode, 'value', gs.probability_mode) == 'fixed'
         if is_fixed:
             prob_map = _calc_fixed_probabilities(gs, prizes_orm)
@@ -153,7 +154,7 @@ def _build_set_response(gs, prizes_list=None, prizes_copied: int = None) -> Gach
             prizes = [_build_prize_response(p, calculated_probability=prob_map.get(p.id)) for p in prizes_orm]
     total_weight = sum(p.weight for p in gs.prizes) if gs.prizes else 0
     roll_count = int(getattr(gs, "_roll_count", 0) or 0)
-    has_rolls = roll_count > 0 or bool(getattr(gs, "_tallied", False))
+    has_rolls = bool(getattr(gs, "_has_rolls", False))  # 取り消した引き・取り込みの開始値も数える（4b・#228）
     return GachaSetResponse(
         id=gs.id,
         project_id=gs.project_id,
@@ -350,10 +351,10 @@ async def list_gacha_sets(
         rows = (await db.execute(filtered)).all()
     sets = [row[0] for row in rows]
     stats = {row[0].id: (int(row[1] or 0), row[2], int(row[3] or 0)) for row in rows}
-    tallied = await roll_store.tallied_sets(db, [gacha_set.id for gacha_set in sets])
+    drawn = await roll_store.sets_with_rolls(db, [gacha_set.id for gacha_set in sets])
     for gacha_set in sets:
         gacha_set._roll_count, gacha_set._last_rolled_at, gacha_set._duplicate_count = stats[gacha_set.id]
-        gacha_set._tallied = gacha_set.id in tallied
+        gacha_set._has_rolls = gacha_set.id in drawn
 
     items = []
     for gacha_set in sets:
@@ -472,16 +473,12 @@ async def bulk_gacha_prizes(
     prizes_by_id = {prize.id: prize for prize in prizes}
     skipped: list[int] = []
     processed: list[int] = []
+    if await roll_store.set_has_rolls(db, gacha_set_id):
+        # 抽選済みのガチャは重み・等級・削除のどれも変えない（取り消した引き・開始値も数える、4b・#228）
+        return {"processed": processed, "skipped": list(data.ids)}
     if data.delete:
-        prize_lines = roll_store.lines(cols=("gacha_prize_id",))
-        drawn_ids = set((await db.scalars(
-            select(prize_lines.c.gacha_prize_id)
-            .where(prize_lines.c.gacha_prize_id.in_(list(prizes_by_id)), prize_lines.c.n > 0)
-            .group_by(prize_lines.c.gacha_prize_id)
-        )).all())
-        drawn_ids |= set((await roll_store.tally(db, gacha_set_id, None, everyone=True)).prizes)  # 開始値で出た景品も（#228）
         for prize_id in data.ids:
-            if prize_id not in prizes_by_id or prize_id in drawn_ids:
+            if prize_id not in prizes_by_id:
                 skipped.append(prize_id)
             else:
                 await db.delete(prizes_by_id[prize_id])
@@ -508,6 +505,31 @@ async def bulk_gacha_prizes(
 
     await db.commit()
     return {"processed": processed, "skipped": skipped}
+
+
+@router.put("/projects/{project_id}/gacha-sets/{gacha_set_id}/prizes/order", response_model=GachaSetResponse)
+async def reorder_gacha_prizes(
+    project_id: int,
+    gacha_set_id: int,
+    data: GachaPrizeOrderRequest,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """景品の表示順（#275）。確率に効かないので抽選済みでも通る。抽選の並び（重みの大きい順）は変えない。"""
+    if not await is_project_owner(db, current_user.id, project_id):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="この操作にはイベントオーナー権限が必要です")
+    await _set_in_project(db, project_id, gacha_set_id)
+    found = dict((await db.execute(select(GachaPrize.id, GachaPrize.gacha_set_id).where(GachaPrize.id.in_(data.ids)))).all())
+    if any(found.get(i) != gacha_set_id for i in data.ids):
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="景品が見つかりません")
+    mine = set((await db.scalars(select(GachaPrize.id).where(GachaPrize.gacha_set_id == gacha_set_id))).all())
+    if len(data.ids) != len(set(data.ids)) or set(data.ids) != mine:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="このガチャの景品をすべて 1 回ずつ並べてください")
+    if data.ids:
+        await db.execute(update(GachaPrize).where(GachaPrize.gacha_set_id == gacha_set_id, GachaPrize.id.in_(data.ids))
+                         .values(sort_order=case({pid: i for i, pid in enumerate(data.ids)}, value=GachaPrize.id)))
+    await db.commit()
+    return _build_set_response(await get_gacha_set_by_id(db, gacha_set_id, project_id))
 
 
 @router.get("/projects/{project_id}/gacha-sets/{gacha_set_id}", response_model=GachaSetResponse)
@@ -721,7 +743,7 @@ async def fixed_to_weight(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="ガチャセットが見つかりません")
     if not gs.is_fixed_probability:
         return _build_set_response(gs)
-    if gs._roll_count or gs._tallied:
+    if gs._has_rolls:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST,
                             detail="既にガチャ実行履歴があるため編集できません。複製して新しいセットを作成してください。")
     prizes = list(gs.prizes)
@@ -925,15 +947,11 @@ async def update_prize(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="景品が見つかりません")
 
     sent = {k for k in prize_data.model_fields_set if getattr(prize_data, k) is not None or k in ("file_id", "tag_id")}
-    if gacha_set._roll_count or gacha_set._tallied:
-        # 引いた後も、ファイル未設定の当たり景品にファイルを設定することだけはできる（仮置きの仕上げ。
-        # 先に引いた人の受け取りページにも同じリンクで出る）。それ以外は今まで通り断る
-        attach_only = (
-            sent == {"file_id"} and prize_data.file_id is not None
-            and not prize.is_lose and prize.file_id is None
-        )
-        # コンプの対象は確率に効かないので、引いた後も変えられる（#382）
-        if not attach_only and sent != {"comp_eligible"}:
+    if gacha_set._has_rolls:
+        # 引いた後も、確率に効かない欄（名前・説明・ハズレの文言・コンプの対象 #382・当たりのファイル）は直せる（#275）。
+        # 前に引いた人の受け取りページ・履歴にも新しい名前・ファイルで出る。ファイルの解除と確率に効く欄は断る
+        file_off = "file_id" in sent and prize_data.file_id != prize.file_id and (prize.is_lose or prize_data.file_id is None)
+        if sent - {"name", "description", "lose_message", "comp_eligible", "file_id"} or file_off:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="既にガチャ実行履歴があるため景品を編集できません"
@@ -965,10 +983,16 @@ async def update_prize(
         owner = await db.scalar(select(Project.created_by).where(Project.id == project_id))
         if f is None or f.owner_id != owner:
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="ファイルが見つかりません")
-        was_pending_after_rolls = bool(gacha_set._roll_count) and prize.file_id is None
+        changed_after_rolls = gacha_set._has_rolls and prize.file_id != f.id
+        if changed_after_rolls and prize.file_id is not None:
+            # 在庫は 1 個ずつファイルで数えるので、在庫を持つファイルが絡む差し替えは記録と食い違う
+            old = await db.get(_File, prize.file_id)
+            if f.stock_quantity is not None or (old is not None and old.stock_quantity is not None):
+                raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST,
+                                    detail="既にガチャ実行履歴があるため、在庫を設定したファイルは差し替えられません。複製して調整してください")
         prize.file_id = prize_data.file_id
-        if was_pending_after_rolls:
-            # 先に引いた人の配布（Distribution.file_ids）にも入れる。受け取りページは記録から作るので、同じリンクで出る
+        if changed_after_rolls:
+            # 先に引いた人の配布（Distribution.file_ids）も作り直す。受け取りページは記録から作るので、同じリンクで出る
             from app.services import roll_store as _rs
             from app.services.draw_edit import _resync_distribution
             L = _rs.lines(cols=("target_id", "gacha_prize_id"))

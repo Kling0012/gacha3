@@ -123,7 +123,7 @@ async def get_gacha_set_by_id(
     if gs is not None:
         # 連数は数だけ数える（前は全部の行を読んでいた）。画面の roll_count・has_rolls はこれを使う
         gs._roll_count = (await roll_store.set_roll_counts(db, [gs.id])).get(gs.id, 0)
-        gs._tallied = gs.id in await roll_store.tallied_sets(db, [gs.id])
+        gs._has_rolls = await roll_store.set_has_rolls(db, gs.id)  # 取り消した引きも数える（4b）
     return gs
 
 
@@ -146,10 +146,10 @@ async def get_project_gacha_sets(
     result = await db.execute(query)
     sets = list(result.scalars().all())
     counts = await roll_store.set_roll_counts(db, [s.id for s in sets])
-    tallied = await roll_store.tallied_sets(db, [s.id for s in sets])
+    drawn = await roll_store.sets_with_rolls(db, [s.id for s in sets])
     for s in sets:
         s._roll_count = counts.get(s.id, 0)
-        s._tallied = s.id in tallied
+        s._has_rolls = s.id in drawn
     return sets
 
 
@@ -292,6 +292,7 @@ async def copy_gacha_set(
             is_placeholder=bool(prize.is_placeholder),
             is_pickup=bool(prize.is_pickup),
             comp_eligible=bool(prize.comp_eligible),
+            sort_order=prize.sort_order,
         )
         db.add(new_prize)
     await db.flush()
@@ -407,7 +408,7 @@ async def copy_loaded_set_across(
         db.add(GachaPrize(gacha_set_id=new_set.id, file_id=file_map.get(p.file_id), tag_id=tag_map.get(p.tag_id),
                           name=p.name, description=p.description, weight=weights.get(p.id, p.weight), is_lose=p.is_lose,
                           lose_message=p.lose_message, point_value=p.point_value, is_placeholder=bool(p.is_placeholder),
-                          is_pickup=bool(p.is_pickup), comp_eligible=bool(p.comp_eligible)))
+                          is_pickup=bool(p.is_pickup), comp_eligible=bool(p.comp_eligible), sort_order=p.sort_order))
     await db.flush()
     return new_set
 

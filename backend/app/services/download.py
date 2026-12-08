@@ -20,7 +20,8 @@ async def get_target_by_dl_token(
     db: AsyncSession,
     dl_token: str
 ) -> Optional[Target]:
-    """Get a target by download token."""
+    """Get a target by download token. 期限の切れたゲストのリンクは 410（#389）。"""
+    from app.services.guest_links import refuse_expired
     result = await db.execute(
         select(Target)
         .options(
@@ -28,7 +29,9 @@ async def get_target_by_dl_token(
         )
         .where(Target.dl_token == dl_token)
     )
-    return result.scalar_one_or_none()
+    target = result.scalar_one_or_none()
+    refuse_expired(target)
+    return target
 
 
 def build_download_info_response(

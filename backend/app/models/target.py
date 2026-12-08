@@ -1,7 +1,7 @@
 """
 Target model for gacha recipients (viewers).
 """
-from sqlalchemy import Column, Integer, String, DateTime, Boolean, ForeignKey, Text, JSON
+from sqlalchemy import BigInteger, Column, Integer, String, DateTime, Boolean, ForeignKey, Text, JSON
 from sqlalchemy.orm import relationship
 from sqlalchemy.sql import func
 from app.database import Base
@@ -28,6 +28,9 @@ class Target(Base):
     # 「人」（D1）。Discord の送り先・名前の重複の判定は人の側（listeners）
     listener_id = Column(Integer, ForeignKey("listeners.id"), nullable=True, index=True)
     common_files = Column(JSON, nullable=True, default=list)  # List of file IDs added as "common files" (not from gacha)
+    # ゲストのリンクの期限と預かった量（#389）。ログインした人のリンクは NULL・0（期限なし・数えない）。後始末で量は 0 に戻す
+    expires_at = Column(DateTime(timezone=True), nullable=True, index=True)
+    guest_bytes = Column(BigInteger, nullable=False, default=0, server_default="0")
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     updated_at = Column(DateTime(timezone=True), onupdate=func.now())
 

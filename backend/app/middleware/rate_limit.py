@@ -101,25 +101,26 @@ def _is_rate_limited_memory(key: str, limit: int, window: int = 60) -> bool:
     return False
 
 
-async def check_rate_limit(request: Request, limit: int, prefix: str) -> None:
+async def check_rate_limit(request: Request, limit: int, prefix: str, window: int = 60, ident: Optional[str] = None,
+                           detail: str = "リクエスト回数が多すぎます。しばらく待ってから再度お試しください。") -> None:
     """
     Check rate limit for the given request.
     Raises HTTP 429 if limit exceeded.
+    window は秒、ident は数える単位（既定は IP。端末ごとに数える時は端末の目印のハッシュを渡す）。
     """
-    client_ip = _get_client_ip(request)
-    key = f"ratelimit:{prefix}:{client_ip}"
+    key = f"ratelimit:{prefix}:{ident if ident is not None else _get_client_ip(request)}"
 
     redis = await _get_redis()
     if redis:
-        limited = await _is_rate_limited_redis(redis, key, limit)
+        limited = await _is_rate_limited_redis(redis, key, limit, window)
     else:
-        limited = _is_rate_limited_memory(key, limit)
+        limited = _is_rate_limited_memory(key, limit, window)
 
     if limited:
         raise HTTPException(
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-            detail="リクエスト回数が多すぎます。しばらく待ってから再度お試しください。",
-            headers={"Retry-After": "60"},
+            detail=detail,
+            headers={"Retry-After": str(window)},
         )
 
 

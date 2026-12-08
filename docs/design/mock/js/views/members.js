@@ -411,8 +411,8 @@ function viewHistory() {
   return `${head}
   <div class="stack-lg">
     ${ps.length ? `<section class="card card-b hist-f" aria-label="${hp ? `${esc(pName(hp))} の中で絞り込む` : 'すべてのイベントで絞り込む'}">
-      <div class="hist-top">${dfSearch('hist', '景品・参加者・ガチャ名')}
-      <div class="fld"><p class="lbl">イベント</p>${evPick('hist', { cur: hp ? hp.id : 'all', act: 'hist-p', all: `すべてのイベント（${num(pts.reduce((a, x) => a + x.n, 0))}）`, label: 'イベントで絞り込む', solo: true })}</div></div>
+      ${dfSearch('hist', '景品・参加者・ガチャ名')}
+      <div class="fld df-event"><p class="lbl">イベント</p>${evPick('hist', { cur: hp ? hp.id : 'all', act: 'hist-p', all: `すべてのイベント（${num(pts.reduce((a, x) => a + x.n, 0))}）`, label: 'イベントで絞り込む', solo: true })}</div>
       ${filtWrap('hist', sc.n - (hp ? 1 : 0), `<div class="fld"><p class="lbl">参加者</p>${personPick('hm', { only: new Set(ppl.keys()), cur: sc.m || 'all', all: hp ? 'このイベントの全員' : 'すべての参加者', act: 'hist-m', label: '参加者で絞り込む' })}</div>
       ${dateChips('hist')}
       ${dfGachaField('hist', dfPairs(sc.base), hp)}
@@ -451,7 +451,7 @@ function viewFiles() {
   const kinds = [['all', 'すべて'], ['image', '画像'], ['video', '動画'], ['audio', '音声'], ['file', 'その他']];
   const cnt = (k) => (k === 'all' ? lib.length : lib.filter((f) => fKind(f) === k).length);
   const nf = needFileList(); const nfG = nf[0];
-  const guide = `<details class="card fguide" ${DB.fgOpen === false ? '' : 'open'}><summary data-fk="fguide">${icon('chevR', 'sm chev')}<span class="row-title od-fill">ファイル景品のしくみ</span><span class="small muted num">3 ステップ</span></summary>
+  const guide = `<details class="card fguide" ${DB.fgOpen === false ? '' : 'open'}><summary data-fk="fguide">${icon('chevR', 'sm chev')}<span class="row-title od-fill">ファイル景品のしくみ</span></summary>
       <div class="fguide-b">
         <ol class="fguide-steps">
           <li><span class="step-n num">1</span><p class="row-title">ここにアップロード</p></li>

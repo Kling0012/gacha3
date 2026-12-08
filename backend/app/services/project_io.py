@@ -33,7 +33,7 @@ VERSION = 1
 SET_FIELDS = ["name", "description", "draw_mode", "probability_mode", "pity_enabled", "pity_count", "point_ceiling_enabled",
               "point_ceiling_count", "pt_per_roll", "bundle_count", "bundle_price", "show_rates", "bundles", "completion_pt",
               "free_roll_count", "status", "pickup_rate", "discord_new_only"]
-PRIZE_FIELDS = ["name", "description", "weight", "is_lose", "lose_message", "point_value", "is_placeholder", "is_pickup", "comp_eligible"]
+PRIZE_FIELDS = ["name", "description", "weight", "is_lose", "lose_message", "point_value", "is_placeholder", "is_pickup", "comp_eligible", "sort_order"]
 
 
 def _iso(d: Optional[datetime]) -> Optional[str]:

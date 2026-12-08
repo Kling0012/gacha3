@@ -454,7 +454,7 @@ async def _rates_for(db: AsyncSession, set_ids: set) -> list:
         return []
     from sqlalchemy import select
     from sqlalchemy.orm import selectinload
-    from app.models.gacha import GachaPrize, GachaSet
+    from app.models.gacha import GachaPrize, GachaSet, in_display_order
     from app.services.probability_service import calculate_prize_probabilities
 
     sets = (await db.scalars(
@@ -466,20 +466,24 @@ async def _rates_for(db: AsyncSession, set_ids: set) -> list:
         prizes = list(gs.prizes or [])
         tags = {p.tag.id: p.tag for p in prizes if p.tag is not None}
         prob = calculate_prize_probabilities(gs, prizes, tags)
+        # 表示順（#275）を持つガチャは、等級の中を表示順で並べる。無ければ今まで通り確率の高い順
+        shown = {p.id: i for i, p in enumerate(in_display_order(prizes))} if any(p.sort_order is not None for p in prizes) else None
         rows, by_tag = [], {}
         for p in prizes:
             pct = round(float(prob.get(p.id, 0)) * 100, 3)
             tag = p.tag if not p.is_lose else None
             rows.append({"name": p.name, "tag_name": tag.name if tag else None, "tag_color": tag.color if tag else None,
-                         "is_lose": p.is_lose, "is_pickup": bool(p.is_pickup), "percent": pct, "_order": (tag.sort_order if tag else (-2 if p.is_lose else -1))})
+                         "is_lose": p.is_lose, "is_pickup": bool(p.is_pickup), "percent": pct, "_order": (tag.sort_order if tag else (-2 if p.is_lose else -1)),
+                         "_shown": shown[p.id] if shown else 0})
             key = tag.name if tag else ("ハズレ" if p.is_lose else None)
             if key:
                 t = by_tag.setdefault(key, {"name": key, "color": tag.color if tag else None, "percent": 0.0, "_order": rows[-1]["_order"]})
                 t["percent"] = round(t["percent"] + pct, 3)
-        rows.sort(key=lambda r: (-r["_order"], -r["percent"], r["name"]))
+        rows.sort(key=lambda r: (-r["_order"], r["_shown"], -r["percent"], r["name"]))
         tag_rows = sorted(by_tag.values(), key=lambda t: -t["_order"])
         for r in rows + tag_rows:
             r.pop("_order", None)
+            r.pop("_shown", None)
         out.append({"gacha_set_id": gs.id, "tags": tag_rows, "prizes": rows})
     return out
 

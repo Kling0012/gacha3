@@ -47,6 +47,13 @@ class Settings(BaseSettings):
     SHORT_LINK_BLOCK_SECONDS: int = 900
     DOWNLOAD_RATE_LIMIT_PER_MINUTE: int = 20  # Max download attempts per IP per minute
     REGISTER_RATE_LIMIT_PER_MINUTE: int = 5  # Max invitation registrations per IP per minute
+    # ログインなしの端末の受け取りリンク（#389）。ゲストの持ち物だけに効く。回数は 1 時間に、端末ごと・IP ごと
+    GUEST_LINK_DAYS: int = 30
+    GUEST_DEVICE_BYTES: int = 100 * 1024 * 1024
+    GUEST_SITE_BYTES: int = 20 * 1024 * 1024 * 1024
+    GUEST_CREATE_PER_HOUR: int = 5
+    GUEST_APPEND_PER_HOUR: int = 60
+    GUEST_CLEANUP_SECONDS: int = 3600
     OPEN_REGISTRATION: bool = False
     IMPORT_MAX_GACHAS: int = 50
     IMPORT_MAX_PRIZES: int = 500

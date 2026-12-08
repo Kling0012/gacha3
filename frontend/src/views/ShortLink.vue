@@ -20,7 +20,7 @@ watch(() => props.code, async (c) => {
   try {
     await router.replace(await api.resolveShort(c))
   } catch (e) {
-    error.value = e instanceof ApiError && e.status === 429 ? e.message : 'このリンクは無効化されています'
+    error.value = e instanceof ApiError && e.status === 429 ? e.message : e instanceof ApiError && e.status === 410 ? '受け取りの期限が切れました' : 'このリンクは無効化されています'
     errStatus.value = e instanceof ApiError ? e.status : null
   }
 }, { immediate: true })

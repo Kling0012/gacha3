@@ -264,6 +264,11 @@ class GachaSetOrderRequest(BaseModel):
     ids: List[int]
 
 
+class GachaPrizeOrderRequest(BaseModel):
+    """ガチャの景品の表示順（#275）。そのガチャの全部の景品の id をちょうど 1 回ずつ。"""
+    ids: List[int]
+
+
 class GachaSetImportItem(BaseModel):
     gacha_set_id: int
     mode: Literal["move", "copy"]

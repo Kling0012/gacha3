@@ -354,6 +354,7 @@ export const http: Api = {
   },
   updatePrize: (pid, sid, prid, body) => patch(`/api/projects/${pid}/gacha-sets/${sid}/prizes/${prid}`, body),
   removePrize: (pid, sid, prid) => del(`/api/projects/${pid}/gacha-sets/${sid}/prizes/${prid}`),
+  async reorderPrizes(pid, sid, ids) { await put(`/api/projects/${pid}/gacha-sets/${sid}/prizes/order`, { ids }); return http.getSet(pid, sid) },
   async roll(pid, sid, body) { await ensureActive(pid, sid); return rollOut(await post(`/api/projects/${pid}/gacha-sets/${sid}/roll`, rollBody(body))) },
   async testRoll(pid, sid, body) { await ensureActive(pid, sid); return rollOut(await post(`/api/projects/${pid}/gacha-sets/${sid}/test-roll`, rollBody(body))) },
 
@@ -482,7 +483,7 @@ export const http: Api = {
   unskipDate: (id, date) => del(`/api/schedules/${id}/skips/${date}`),
 
   // 端末のガチャ: 押したリスナーの、そのガチャの記録だけを送って受け取りリンクを出す（#107）
-  async publishDraw(ws, gachaId, listenerId) {
+  async publishDraw(ws, gachaId, listenerId, guest) {
     const g = ws.gachas.find((x) => x.local_id === gachaId)
     const l = ws.listeners.find((x) => x.local_id === listenerId)
     if (!g || !l) throw new ApiError(404, 'ガチャかメンバーが見つかりません')
@@ -496,9 +497,10 @@ export const http: Api = {
         return [{ name: p.name, is_lose: p.is_lose, is_pity: r.is_pity, tag: t ? { name: t.name, color: t.color, sort_order: t.sort_order } : null }]
       }),
     }))
-    const r = await post<{ dl_url: string; share_url?: string | null }>('/api/local-links', { device_key: deviceKey(), gacha_name: g.name || 'ガチャ', listener_name: l.name, draws })
+    const r = await post<{ dl_url: string; share_url?: string | null; expires_at?: string | null }>('/api/local-links', { device_key: deviceKey(), gacha_name: g.name || 'ガチャ', listener_name: l.name, draws, guest })
     const url = abs(r.dl_url)!
-    return { dl_url: url, share_url: abs(r.share_url), token: url.split('/dl/')[1] ?? '' }
+    return { dl_url: url, share_url: abs(r.share_url), token: url.split('/dl/')[1] ?? '', expires_at: r.expires_at ?? null }
   },
+  async claimDevice() { return (await post<{ project_id: number } | undefined>('/api/local-links/claim', { device_key: deviceKey() })) !== undefined },
   openedAt: () => null,
 }

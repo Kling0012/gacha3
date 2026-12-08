@@ -98,6 +98,9 @@ async def get_download_info(
     )
     from app.services.receive_page import page_extras
     response.update(await page_extras(db, target.project.owner, target.project))
+    if target.expires_at is not None:  # ログインなしの受け取りリンクの期限（#389）。受け取りページに日付で出す
+        from app.services.guest_links import iso
+        response["expires_at"] = iso(target.expires_at)
     if not target.is_archived:
         owner = target.project.owner
         nxt = (await next_public_stream(db, owner.id, datetime.now(timezone.utc))

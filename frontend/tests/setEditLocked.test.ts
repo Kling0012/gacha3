@@ -31,7 +31,7 @@ before(async () => {
   const noop = () => {}
   Object.assign(globalThis, {
     localStorage: { getItem: () => null, setItem: noop, removeItem: noop },
-    document: { activeElement: null, createElement: () => ({}), querySelector: () => null, addEventListener: noop, removeEventListener: noop },
+    document: { activeElement: null, createElement: () => ({}), querySelector: () => null, getElementById: () => null, addEventListener: noop, removeEventListener: noop },
     window: { addEventListener: noop, removeEventListener: noop },
   })
   const out = await build({
@@ -223,4 +223,63 @@ test('Discord を連携していれば抽選済みでも切り替えて保存で
   assert.match(v.text(), /個人チャンネルに送る景品新しい景品だけ/)
   guilds = []
   v.app.unmount()
+})
+
+// #275: 抽選済みでも確率に効かない欄（表示の並び・ファイルの差し替え）は直せる。在庫が絡む差し替えと使っている等級の削除は出さない
+const file = (id: number, stock_quantity: number | null) => ({ id, project_id: 1, filename: `f${id}`, original_name: `ファイル${id}`, file_size: 1024, mime_type: 'image/png', uploaded_by: 1, file_type: 'file', text_content: null, stock_quantity, created_at: '' })
+const twoWins = [prize(1, '壁紙', 7), prize(3, 'ポスター', 7), prize(2, 'ハズレ券', null, true)]
+
+test('抽選済み: 同じ等級の中で上へ・下へ並べ替えて、全部の景品の並びを送る', async () => {
+  const sent: unknown[] = []
+  const v = await open(false, { prizes: twoWins }, { reorderPrizes: async (_p: number, _s: number, ids: number[]) => { sent.push(ids); return { id: 1, prizes: [] } } })
+  const [up] = v.labelled(/^壁紙 を上へ$/), [down] = v.labelled(/^壁紙 を下へ$/)
+  assert.ok(up && down, '上へ・下へのボタン')
+  assert.equal(up.props.disabled, true, '先頭は上へ動かせない')
+  await v.click(down)
+  assert.deepEqual(sent, [[3, 1, 2]])
+  v.app.unmount()
+})
+
+test('景品が 1 つだけの等級には並べ替えのボタンを出さない', async () => {
+  const v = await open(true)
+  assert.equal(v.labelled(/を(上|下)へ$/).filter((n) => /壁紙/.test(n.props['aria-label'])).length, 0)
+  v.app.unmount()
+})
+
+async function swap(stocks: [number | null, number | null]) {
+  const v = await open(false, { prizes: [{ ...prize(1, '壁紙', 7), file_id: 40 }, prize(2, 'ハズレ券', null, true)] },
+    { listFiles: async () => ({ items: [file(40, stocks[0]), file(41, stocks[1])], total: 2, page: 1, page_size: 200, pages: 1 }) })
+  await v.click(v.button('変更')[0])
+  assert.equal(v.button('ファイルを解除').length, 0, '抽選済みはファイルを解除できない')
+  await v.click(v.find((n) => n.tag === 'button' && n.props.class === 'item pick' && textOf(n).includes('ファイル41'))[0])
+  return v
+}
+
+test('抽選済み: 在庫を持たないファイル同士は差し替えを送る', async () => {
+  const v = await swap([null, null])
+  assert.deepEqual(v.saved, [[1, { file_id: 41 }]])
+  assert.doesNotMatch(v.text(), /在庫を設定したファイルを差し替えられません/)
+  v.app.unmount()
+})
+
+test('抽選済み: 在庫が絡む差し替えは送らず、案内と「複製して調整」を出す', async () => {
+  for (const stocks of [[5, null], [null, 3]] as [number | null, number | null][]) {
+    const v = await swap(stocks)
+    assert.deepEqual(v.saved, [], String(stocks))
+    assert.match(v.text(), /抽選したガチャでは、在庫を設定したファイルを差し替えられません。/)
+    assert.equal(v.button('複製して調整').length, 2, '確率の欄と案内の 2 か所')
+    v.app.unmount()
+  }
+})
+
+test('抽選済み: 景品が使っている等級は削除を出さず、使っていない等級は出す', async () => {
+  const tags = [{ id: 7, project_id: 1, gacha_set_id: 1, name: 'SSR', color: '#f00', sort_order: 1, probability: null, created_at: '' },
+    { id: 8, project_id: 1, gacha_set_id: 1, name: 'UR', color: '#00f', sort_order: 2, probability: null, created_at: '' }]
+  const drawn = await open(false, {}, { listTags: async () => tags })
+  assert.equal(drawn.labelled(/^SSR を削除$/).length, 0)
+  assert.equal(drawn.labelled(/^UR を削除$/).length, 1)
+  drawn.app.unmount()
+  const fresh = await open(true, {}, { listTags: async () => tags })
+  assert.equal(fresh.labelled(/^SSR を削除$/).length, 1)
+  fresh.app.unmount()
 })

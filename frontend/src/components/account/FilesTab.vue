@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // ファイルの画面（docs/design/mock の viewFiles、2026-11-28）: 見出し・「ファイル景品のしくみ」・使用容量・絞り込み・ファイルのカード。
 // カードの「編集」で、名前・在庫・原価・種類をその場で変える（前の表と一覧の操作をそのまま持つ）。
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import Icon from '../Icon.vue'
 import PlanHint from '../PlanHint.vue'
 import { storageHint } from '../../domain/planHint.ts'
@@ -11,7 +11,7 @@ import { features } from '../../store/features.ts'
 import { toast } from '../../toast.ts'
 import { errText, fileIcon, fmtBytes, isUrl, num, optInt } from './util.ts'
 import { middleName } from '../../domain/middle.ts'
-import { SHARE_LINK_NOTE, capName } from '../../domain/files.ts'
+import { SHARE_LINK_NOTE, capName, guideOpenAt } from '../../domain/files.ts'
 import { usagePct } from '../../domain/listing.ts'
 import { bytesLabel } from '../../domain/plan.ts'
 import { KIND_LABEL, KINDS as ITEM_KINDS, kindOfFile, type ItemKind } from '../../domain/prizeKind.ts'
@@ -23,9 +23,16 @@ const plan = ref<MyPlan | null>(null)
 onMounted(() => { paid.plan().then((p) => { plan.value = p }).catch(() => {}) })
 const used = computed(() => summary.value?.total_bytes ?? 0)
 const pct = computed(() => usagePct(used.value, plan.value?.quota_bytes ?? null))
-// 「ファイル景品のしくみ」は閉じたらそのまま（次に開いた時も閉じて出す）
+// 「ファイル景品のしくみ」は閉じたらそのまま（次に開いた時も閉じて出す）。狭い画面だけ最初から畳む
 const GUIDE_KEY = 'gacha3-files-guide'
-const guideOpen = ref(localStorage.getItem(GUIDE_KEY) !== 'closed')
+const guideOpen = ref(guideOpenAt(localStorage.getItem(GUIDE_KEY), window.innerWidth <= 767))
+// 狭い画面の絞り込み（並べ替え・表示件数・札）は畳んでおく。PC では元の並びのまま出す
+const moreOpen = ref(false)
+const mqNarrow = matchMedia('(max-width: 767px)')
+const narrow = ref(mqNarrow.matches)
+const onNarrow = (e: MediaQueryListEvent) => { narrow.value = e.matches }
+mqNarrow.addEventListener('change', onNarrow)
+onBeforeUnmount(() => mqNarrow.removeEventListener('change', onNarrow))
 function onGuide(e: Event) { guideOpen.value = (e.target as HTMLDetailsElement).open; localStorage.setItem(GUIDE_KEY, guideOpen.value ? 'open' : 'closed') }
 const files = ref<FileItem[] | null>(null)
 const summary = ref<FileListSummary | null>(null)
@@ -178,14 +185,15 @@ async function createText() {
 
     <div class="card toolbar fl-tools" role="search" aria-label="ファイルを検索・並べ替える">
       <label class="field q">検索<input v-model="q" type="search" autocomplete="off" enterkeyhint="search" placeholder="名前・内容" /></label>
-      <label class="field">並べ替え<select v-model="sort">
+      <button class="btn quiet fl-more-btn" type="button" :aria-expanded="moreOpen" @click="moreOpen = !moreOpen">絞り込み<Icon name="chevron" size="sm" class="chev" /></button>
+      <label v-show="moreOpen || !narrow" class="field">並べ替え<select v-model="sort">
         <option value="created_at:desc">新しい順</option><option value="created_at:asc">古い順</option>
         <option value="original_name:asc">名前順</option><option value="original_name:desc">名前の逆順</option>
         <option value="file_size:desc">大きい順</option><option value="file_size:asc">小さい順</option>
         <option value="stock_quantity:asc">在庫の少ない順</option>
       </select></label>
-      <label class="field">表示件数<select v-model.number="size"><option :value="20">20 件</option><option :value="50">50 件</option><option :value="100">100 件</option><option :value="200">200 件</option></select></label>
-      <div class="chiprow">
+      <label v-show="moreOpen || !narrow" class="field">表示件数<select v-model.number="size"><option :value="20">20 件</option><option :value="50">50 件</option><option :value="100">100 件</option><option :value="200">200 件</option></select></label>
+      <div v-show="moreOpen || !narrow" class="chiprow">
         <fieldset class="chips"><legend class="small muted">種類</legend>
           <label v-for="k in KINDS" :key="k.v" class="fchip"><input v-model="kind" type="radio" name="fl-kind" :value="k.v" />{{ k.l }}<span v-if="summary" class="num muted">{{ num(kindCount(k.v)) }}</span></label>
         </fieldset>
@@ -260,6 +268,12 @@ async function createText() {
 .fguide > summary .chev { transition: transform var(--dur-enter) var(--ease-out); }
 .fguide[open] > summary .chev { transform: rotate(90deg); }
 .fg-t { flex: 1 1 0; min-width: 0; font-weight: 700; }
+.fguide > summary { cursor: pointer; }
+@media (max-width: 767px) {
+  .fguide > summary { flex-wrap: nowrap; min-height: 48px; gap: var(--space-2); }
+  .fg-t { flex: 1 1 auto; }
+  .fg-s { display: none; }
+}
 .fg-st { font-weight: 600; }
 .fguide-b { display: grid; gap: var(--space-4); padding: 0 var(--space-4) var(--space-4); }
 .fguide-steps { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-4); margin: 0; padding: 0; list-style: none; }
@@ -271,6 +285,13 @@ async function createText() {
 .linkish.inline { min-height: 0; display: inline; }
 /* 絞り込み: 検索・並べ替え・表示件数を 1 行、種類と在庫の札をその下 */
 .fl-tools > .field:not(.q) { flex: 0 1 180px; }
+/* 狭い画面: 検索だけ常に出し、並べ替え・表示件数・札は畳む（一覧の先頭が 1 画面目に入るように） */
+.fl-more-btn { display: none; }
+.fl-more-btn .chev { transform: rotate(90deg); }
+.fl-more-btn[aria-expanded="true"] .chev { transform: rotate(-90deg); }
+@media (max-width: 767px) {
+  .fl-more-btn { display: inline-flex; }
+}
 .chiprow { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-6); flex: 1 1 100%; min-width: 0; }
 .fchip .num { margin-left: 2px; }
 /* ファイルのカード: 2 列、768px から 3 列、1024px から 4 列。「編集」を開いたカードは 1 行を全部使う */

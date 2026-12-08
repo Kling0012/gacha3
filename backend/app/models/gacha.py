@@ -132,6 +132,7 @@ class GachaPrize(Base):
     is_placeholder = Column(Boolean, default=False, nullable=False, server_default="false")
     is_pickup = Column(Boolean, default=False, nullable=False, server_default="false")  # 同じ等級の中で出やすくする（#381）
     comp_eligible = Column(Boolean, default=True, nullable=False, server_default="true")  # コンプで渡す（#382）
+    sort_order = Column(Integer, nullable=True)  # 表示順（#275）。NULL は今の並び。抽選の並びには使わない
     created_at = Column(DateTime(timezone=True), server_default=func.now())
 
     # Relationships
@@ -152,6 +153,18 @@ class GachaPrize(Base):
 
 def __repr__(self):
           return f"<GachaPrize(id={self.id}, name={self.name}, weight={self.weight})>"
+
+
+def prize_display_key(p: "GachaPrize") -> tuple:
+    """表示の並び（#275）: 並び順の無い物は最後, 並び順, 重みの大きい順, id。"""
+    return (p.sort_order is None, p.sort_order or 0, -p.weight, p.id)
+
+
+def in_display_order(prizes) -> list:
+    """1 つのガチャの景品を表示の並びにする。並び順を 1 つも持たなければ渡された順（GachaSet.prizes の重みの大きい順）のまま。
+    抽選は GachaSet.prizes の順で引くので、抽選の処理には使わない。"""
+    prizes = list(prizes)
+    return sorted(prizes, key=prize_display_key) if any(p.sort_order is not None for p in prizes) else prizes
 
 
 class GachaDraw(Base):

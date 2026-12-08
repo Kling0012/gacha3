@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { allFiles, capName, SHARE_LINK_NOTE } from '../src/domain/files.ts'
+import { allFiles, capName, guideOpenAt, SHARE_LINK_NOTE } from '../src/domain/files.ts'
 import type { FileItem, FileQuery } from '../src/api/types.ts'
 
 test('allFiles: 201 件目以降も読む（#132）', async () => {
@@ -45,4 +45,24 @@ test('capName: 使用容量の説明のプランの呼び方', () => {
   assert.equal(capName(0), '無料プラン')
   assert.equal(capName(300), '300 円プラン')
   assert.equal(capName(500), '500 円プラン')
+})
+
+test('「ファイル景品のしくみ」の既定は、狭い画面でだけ畳む（768px 以上は元の動き）', () => {
+  const vue = readFileSync(new URL('../src/components/account/FilesTab.vue', import.meta.url), 'utf8')
+  assert.match(vue, /guideOpenAt\(/, '幅で既定を決める guideOpenAt を通す')
+  assert.match(vue, /innerWidth <= 767/, '767px 以下を狭い画面とする')
+})
+
+test('しくみの見出しに補足の札を増やさない（3 ステップ は出さない）', () => {
+  const vue = readFileSync(new URL('../src/components/account/FilesTab.vue', import.meta.url), 'utf8')
+  assert.doesNotMatch(vue, /3 ステップ/)
+  assert.doesNotMatch(vue, /fg-count/)
+})
+
+test('guideOpenAt: 閉じた記録は PC でも狭い画面でも効く。記録が無ければ狭い画面だけ畳む', () => {
+  assert.equal(guideOpenAt(null, false), true)
+  assert.equal(guideOpenAt(null, true), false)
+  assert.equal(guideOpenAt('closed', false), false)
+  assert.equal(guideOpenAt('closed', true), false)
+  assert.equal(guideOpenAt('open', true), true)
 })

@@ -17,7 +17,7 @@ from typing import Any, Dict, Iterable, List, Optional, Sequence
 from sqlalchemy import and_, case, false, func, insert, literal, or_, select, union_all
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models.gacha import GachaDraw, GachaDrawItem, GachaRoll, GachaTargetTally
+from app.models.gacha import GachaDraw, GachaDrawItem, GachaRoll, GachaSet, GachaTargetTally
 
 PITY, FREE, COMP, SWAP = 1, 2, 4, 8
 
@@ -196,12 +196,19 @@ async def tallied_sets(db: AsyncSession, gacha_set_ids: Sequence[int]) -> set:
     )).all())
 
 
+async def sets_with_rolls(db: AsyncSession, gacha_set_ids: Sequence[int]) -> set:
+    """一度でも引いたガチャ（確率に効く欄を止める判定）。取り消した引きの行も数える（4b: 記録が景品を指したまま残るため）。
+    取り込みの開始値だけのガチャも（#228）。表示の連数（set_roll_counts）とは別。"""
+    if not gacha_set_ids:
+        return set()
+    drawn = or_(select(GachaRoll.id).where(GachaRoll.gacha_set_id == GachaSet.id).exists(),
+                select(GachaDrawItem.id).where(GachaDrawItem.gacha_set_id == GachaSet.id).exists())
+    out = set((await db.scalars(select(GachaSet.id).where(GachaSet.id.in_(list(gacha_set_ids)), drawn))).all())
+    return out | await tallied_sets(db, gacha_set_ids)
+
+
 async def set_has_rolls(db: AsyncSession, gacha_set_id: int) -> bool:
-    if await db.scalar(select(GachaRoll.id).where(GachaRoll.gacha_set_id == gacha_set_id).limit(1)):
-        return True
-    if await db.scalar(select(GachaDrawItem.id).where(GachaDrawItem.gacha_set_id == gacha_set_id).limit(1)):
-        return True
-    return bool(await tallied_sets(db, [gacha_set_id]))
+    return gacha_set_id in await sets_with_rolls(db, [gacha_set_id])
 
 
 # ---- 書く ----

@@ -2,11 +2,13 @@
 
 端末ごとに 1 つのイベント（Project.local_key）にまとめ、ガチャ・景品・等級・リスナーは名前で見つけるか作る。
 同じ端末の同じ引き（Draw.local_id）は二度入れない。送られるのは押したリスナーの、そのガチャの記録だけ。
+ログインなしでも出せる（#389）。その時の持ち主は端末ごとのゲストで、期限・容量・回数の上限は services/guest_links.py。
+ログインした後に /claim で、その端末のゲストの持ち物を自分のアカウントへ移せる。
 """
 from datetime import datetime, timezone
 from typing import List, Optional
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -15,12 +17,12 @@ from sqlalchemy.orm import selectinload
 from app.database import get_db
 from app.models.file import File
 from app.models.gacha import GachaDraw, GachaPrize, GachaSet, GachaSetStatus
-from app.services import roll_store
+from app.services import guest_links, roll_store
 from app.models.prize_tag import PrizeTag
 from app.models.project import Project
 from app.models.target import Target
 from app.models.user import User
-from app.routers.auth import get_current_user
+from app.routers.auth import COOKIE_NAME, get_current_user
 from app.utils.short_code import share_path
 
 router = APIRouter()
@@ -52,23 +54,61 @@ class LocalLinkRequest(BaseModel):
     gacha_name: str = Field(..., min_length=1, max_length=255)
     listener_name: str = Field(..., min_length=1, max_length=255)
     draws: List[LocalDraw] = Field(..., max_length=1000)
+    # 画面がログインしていないと分かっている時だけ真（#389）。偽でログインの印が無ければ今まで通り 401（切れた cookie を黙ってゲストにしない）
+    guest: bool = False
+
+
+class ClaimRequest(BaseModel):
+    device_key: str = Field(..., min_length=8, max_length=64, pattern=r"^[A-Za-z0-9_-]+$")
+
+
+@router.post("/claim")
+async def claim_device_links(data: ClaimRequest, current_user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    """ログインした人が、この端末でログイン前に出した受け取りリンクを自分のアカウントへ移す（#389）。移す物が無ければ 204。"""
+    project_id = await guest_links.claim(db, current_user, data.device_key)
+    if project_id is None:
+        return Response(status_code=status.HTTP_204_NO_CONTENT)
+    return {"project_id": project_id}
+
+
+async def signed_in_user(request: Request, db: AsyncSession = Depends(get_db)) -> Optional[User]:
+    """ログインの印が無ければ None。印があれば今まで通り確かめる（無効なら 401）。"""
+    if not request.cookies.get(COOKIE_NAME) and not request.headers.get("Authorization"):
+        return None
+    return await get_current_user(request, db)
 
 
 @router.post("")
-async def publish_local_draws(data: LocalLinkRequest, current_user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
-    project = await db.scalar(select(Project).where(Project.created_by == current_user.id, Project.local_key == data.device_key))
+async def publish_local_draws(data: LocalLinkRequest, request: Request, current_user: Optional[User] = Depends(signed_in_user),
+                              db: AsyncSession = Depends(get_db)):
+    guest = current_user is None
+    if guest and not data.guest:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="認証が必要です")
+    # ゲストは端末ごとの持ち主で、目印はハッシュだけを持つ。ログインした人は今まで通り
+    key = guest_links.key_hash(data.device_key) if guest else data.device_key
+    owner = await guest_links.find_guest(db, key) if guest else current_user
+    project = await db.scalar(select(Project).where(Project.created_by == owner.id, Project.local_key == key)) if owner else None
+    # 期限の切れたリンクには足さず、新しいリンクにする（期限は延ばさない）
+    target = await db.scalar(select(Target).where(Target.project_id == project.id, Target.name == data.listener_name.strip(),
+                                                  Target.is_archived.is_(False), guest_links.live())) if project else None
+    if guest:
+        await guest_links.check_rate(request, key, new_link=target is None)
+        owner = owner or await guest_links.add_guest(db, key)
+    used = 0  # ゲストが新しく預ける量（文字の UTF-8 のバイト数と記録の行）
+
     if project is None:
-        project = Project(name="端末のガチャ", created_by=current_user.id, local_key=data.device_key, is_public=False, allow_search=False)
+        project = Project(name="端末のガチャ", created_by=owner.id, local_key=key, is_public=False, allow_search=False)
         db.add(project)
         await db.flush()
 
-    target = await db.scalar(select(Target).where(Target.project_id == project.id, Target.name == data.listener_name.strip(), Target.is_archived.is_(False)))
     if target is None:
         from app.services.listeners import add_listener
-        lis = await add_listener(db, current_user.id, data.listener_name.strip(), check=False)  # 名前でまとめない（D1）
-        target = Target(project_id=project.id, name=data.listener_name.strip(), dl_token=Target.generate_dl_token(), listener_id=lis.id)
+        lis = await add_listener(db, owner.id, data.listener_name.strip(), check=False)  # 名前でまとめない（D1）
+        target = Target(project_id=project.id, name=data.listener_name.strip(), dl_token=Target.generate_dl_token(), listener_id=lis.id,
+                        expires_at=guest_links.new_expiry() if guest else None)
         db.add(target)
         await db.flush()
+        used += guest_links.text_bytes(target.name)
 
     gacha_set = await db.scalar(
         select(GachaSet).options(selectinload(GachaSet.prizes)).where(GachaSet.project_id == project.id, GachaSet.name == data.gacha_name.strip())
@@ -79,12 +119,14 @@ async def publish_local_draws(data: LocalLinkRequest, current_user: User = Depen
         db.add(gacha_set)
         await db.flush()
         await db.refresh(gacha_set, attribute_names=["prizes"])
+        used += guest_links.text_bytes(gacha_set.name)
 
     # レアリティはガチャごと（2026-11-27）: このガチャのレアリティだけを名前で使い、無ければこのガチャの物として作る
     tags = {t.name: t for t in (await db.scalars(select(PrizeTag).where(PrizeTag.gacha_set_id == gacha_set.id))).all()}
     prizes = {(p.name, p.is_lose): p for p in gacha_set.prizes}
 
     async def prize_for(r: LocalResult) -> GachaPrize:
+        nonlocal used
         key = (r.name.strip(), r.is_lose)
         if key in prizes:
             return prizes[key]
@@ -96,18 +138,21 @@ async def publish_local_draws(data: LocalLinkRequest, current_user: User = Depen
                 db.add(t)
                 await db.flush()
                 tags[t.name] = t
+                used += guest_links.text_bytes(t.name)
             tag_id = t.id
         file_id = None
         if not r.is_lose:
             f = File(project_id=project.id, filename="text_entry", original_name=key[0], file_path="", file_size=0,
-                     mime_type="text/plain", uploaded_by=current_user.id, file_type="text", text_content=key[0])
+                     mime_type="text/plain", uploaded_by=owner.id, file_type="text", text_content=key[0])
             db.add(f)
             await db.flush()
             file_id = f.id
+            used += guest_links.text_bytes(f.text_content)
         p = GachaPrize(gacha_set_id=gacha_set.id, name=key[0], weight=1, is_lose=r.is_lose, tag_id=tag_id, file_id=file_id)
         db.add(p)
         await db.flush()
         prizes[key] = p
+        used += guest_links.text_bytes(p.name)
         return p
 
     seen = set((await db.scalars(select(GachaDraw.local_id).where(
@@ -132,6 +177,14 @@ async def publish_local_draws(data: LocalLinkRequest, current_user: User = Depen
                 won_files.add(p.file_id)
         await roll_store.write_draw(db, gacha_set_id=gacha_set.id, target_id=target.id, rolls=rolls, draw=draw)
         added += 1
+        used += guest_links.ROW_BYTES * len(rolls)
+    if guest:
+        try:
+            await guest_links.check_room(db, owner.id, used)
+        except HTTPException:
+            await db.rollback()  # 上限を超える要求は何も書かない
+            raise
+        target.guest_bytes = (target.guest_bytes or 0) + used
     await db.commit()
 
     if won_files:
@@ -144,4 +197,5 @@ async def publish_local_draws(data: LocalLinkRequest, current_user: User = Depen
         "added": added,
         "dl_url": f"/dl/{target.dl_token}",
         "share_url": share_path(target.short_code),
+        "expires_at": guest_links.iso(target.expires_at),
     }

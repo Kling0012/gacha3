@@ -1,6 +1,7 @@
 """サイト管理の利用状況（#379）: 引いた回数・容量・プランの表示と申し込み。
 
 日の区切りは日本時間。期間は from の 0 時から to の次の日の 0 時まで。
+ログインなしの端末の持ち主（ゲスト、#389）はアカウントではないので、人数にも引いた回数にも数えない。
 BILLING_ENABLED が false の設置では、プランまわりの数は数えず 0 を返す。
 """
 from datetime import date, datetime, time, timedelta, timezone
@@ -12,7 +13,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.billing import BillingEvent
 from app.models.file import File
+from app.models.gacha import GachaSet
 from app.models.page_view import PageViewDaily
+from app.models.project import Project
 from app.models.user import User
 from app.services import roll_store
 from app.services.entitlements import billing_enabled, plan_quota_bytes, quota_for, tiers_of
@@ -42,7 +45,7 @@ async def add_view(db: AsyncSession, page: str) -> None:
 
 
 async def _storage(db: AsyncSession) -> dict:
-    users = (await db.execute(select(User.id, User.storage_quota_bytes))).all()
+    users = (await db.execute(select(User.id, User.storage_quota_bytes).where(User.is_guest.is_(False)))).all()
     used = {int(u): int(b) for u, b in (await db.execute(
         select(File.uploaded_by, func.coalesce(func.sum(File.file_size), 0))
         .where(File.file_type == "file").group_by(File.uploaded_by))).all()}
@@ -83,7 +86,10 @@ async def _plan(db: AsyncSession, start: date, end: date, lo: datetime, hi: date
 
 async def usage(db: AsyncSession, start: date, end: date) -> dict:
     lo, hi = bounds(start, end)
-    draws, rolls = await roll_store.draw_totals(db, lambda L: L.c.rolled_at >= lo, lambda L: L.c.rolled_at < hi)
+    guest_sets = (select(GachaSet.id).join(Project, Project.id == GachaSet.project_id)
+                  .join(User, User.id == Project.created_by).where(User.is_guest.is_(True)))
+    draws, rolls = await roll_store.draw_totals(db, lambda L: L.c.rolled_at >= lo, lambda L: L.c.rolled_at < hi,
+                                                lambda L: L.c.gacha_set_id.not_in(guest_sets))
     return {
         "from": start.isoformat(), "to": end.isoformat(),
         "draws": {"draws": draws, "rolls": rolls},

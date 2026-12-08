@@ -8,6 +8,8 @@ import { gachaRolls } from '../domain/tally.ts'
 import { addGacha, exportJson, importJson, ready, storage, ws } from '../store/workspace.ts'
 import { registrationOpen, user } from '../store/session.ts'
 import { toast } from '../toast.ts'
+import { api, ApiError } from '../api/index.ts'
+import { forgetGuest, guestPending } from '../domain/guestLinks.ts'
 
 const router = useRouter()
 const fileInput = ref<HTMLInputElement>()
@@ -38,6 +40,23 @@ async function importFile(e: Event) {
   if (fileInput.value) fileInput.value.value = ''
 }
 
+// ログイン前にこの端末で出した受け取りリンクを、アカウントに移す（#389）。出したことのある端末にだけ出す
+const pending = ref(guestPending())
+const claiming = ref(false)
+async function claim() {
+  claiming.value = true
+  try {
+    const moved = await api.claimDevice()
+    forgetGuest()
+    pending.value = false
+    toast(moved ? '受け取りリンクをアカウントに移しました' : '移せる受け取りリンクはありません')
+  } catch (e) {
+    toast(e instanceof ApiError ? e.message : '移せませんでした')
+  } finally {
+    claiming.value = false
+  }
+}
+
 function price(g: (typeof ws.gachas)[number]) {
   if (g.pt.pt_per_roll == null) return '値段未設定'
   const b = g.pt.bundles[0]
@@ -61,6 +80,10 @@ function price(g: (typeof ws.gachas)[number]) {
 
     <div class="stack-md">
       <p v-if="storage === 'memory'" class="err" role="status"><Icon name="alert" size="sm" />この端末では保存できません。閉じると消えます。</p>
+      <div v-if="user && pending" class="card card-b lg-claim">
+        <p class="small">ログイン前にこの端末で発行した受け取りリンクがあります。</p>
+        <button class="btn primary sm" type="button" :disabled="claiming" @click="claim">アカウントに移す</button>
+      </div>
 
       <section v-if="ready && ws.gachas.length" class="card" aria-labelledby="mine">
         <div class="card-h"><h2 id="mine">作成したガチャ</h2><span class="small muted num">{{ ws.gachas.length.toLocaleString('ja-JP') }} 件</span></div>
@@ -110,5 +133,7 @@ function price(g: (typeof ws.gachas)[number]) {
 .tpl-t { font-weight: 700; }
 .tpl-s { font-size: var(--text-xs); color: var(--color-muted-foreground); }
 .tools { justify-content: center; }
+.lg-claim { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); }
+.lg-claim p { margin: 0; min-width: 0; flex: 1 1 16em; }
 .file:focus-within { outline: 3px solid var(--color-ring); outline-offset: 2px; }
 </style>

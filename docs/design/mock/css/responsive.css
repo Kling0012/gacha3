@@ -56,11 +56,9 @@
   .topbar-in { gap: var(--s1); }
   .evsw > summary > svg:first-child { display: none; }
   .top-q { display: none; }
-  /* 履歴：検索欄とイベントの切り替えを横並びにして、一覧の最初の行が最初に見えるようにする */
-  .hist-top { gap: var(--s2); }
-  .hist-top .fld.df-q { flex: 1 1 130px; max-width: none; }
-  .hist-top > .fld:not(.df-q) { flex: 1 1 150px; max-width: none; }
-  .hist-top .evpick > summary { padding-left: var(--s3); padding-right: var(--s2); }
+  /* 履歴: 検索欄を先に 1 行、イベントの切り替えを 2 段目に置く */
+  .hist-f .df-q, .hist-f .df-event { flex: 1 1 100%; max-width: none; }
+  .hist-f .df-event select { width: 100%; }
   /* 招待の一覧：狭い画面ではボタンを 2 段目に回す（1 文字ずつ折り返さない） */
   .inv-rows > li { flex-wrap: wrap; row-gap: var(--s2); }
   .inv-rows .inv-act { display: flex; flex: 1 1 100%; justify-content: flex-end; gap: var(--s2); }

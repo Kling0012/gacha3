@@ -84,7 +84,7 @@ async def test_ok_returns_values_and_prices(client: AsyncClient, legal_on):
     assert "いつでも" in b["cancellation"]
     assert "期間の終わりまで" in b["cancellation"]
     assert "次の請求は発生しません" in b["cancellation"]
-    assert "日割りの返金はしない" in b["refund"]
+    assert b["refund"] == "デジタルの役務のため、日割りでの返金は行いません。法令で返金が求められる場合を除きます。"
     assert "ブラウザ" in b["environment"]
     assert "すぐに切り替わります" in b["plan_change"]
     assert "期間の終わり" in b["plan_change"]
