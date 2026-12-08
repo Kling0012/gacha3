@@ -13,6 +13,7 @@ from app.database import get_db
 from app.middleware.rate_limit import record_short_link_failure, short_link_blocked
 from app.models.listener import Listener
 from app.models.target import Target
+from app.services.guest_links import refuse_expired
 from app.utils.short_code import PATTERN
 
 router = APIRouter()
@@ -21,9 +22,10 @@ router = APIRouter()
 @router.get("/{code}")
 async def resolve_short_link(code: str, request: Request, db: AsyncSession = Depends(get_db)):
     if PATTERN.match(code):
-        token = await db.scalar(select(Target.dl_token).where(Target.short_code == code))
-        if token:
-            return {"to": f"/dl/{token}"}
+        target = await db.scalar(select(Target).where(Target.short_code == code))
+        if target:
+            refuse_expired(target)  # 期限の切れたゲストのリンクは 410（#389）
+            return {"to": f"/dl/{target.dl_token}"}
         token = await db.scalar(select(Listener.dl_token).where(Listener.short_code == code))
         if token:
             return {"to": f"/dl/all/{token}"}

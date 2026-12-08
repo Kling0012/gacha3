@@ -2,23 +2,33 @@
 
 持ち主は端末ごとのゲスト（users.is_guest）。端末の目印は sha256 だけを guest_key_hash と projects.local_key に持つ。
 リンク（targets）は最初に出した時から GUEST_LINK_DAYS 日で期限が切れる。預かった量は targets.guest_bytes に数える。
-ログインした人のリンクは期限が NULL・量が 0 なので、ここの上限も期限も効かない。
+期限が切れたリンクは 410 を返し、定期の後始末で記録・配布を消す（量が 0 ＝ 消し終えた印）。生きているリンクが
+残っていないイベントは景品・テキストの項目も消す。リンクの行は 410 を返すために残す。
+ログインした人のリンクは期限が NULL・量が 0 なので、ここの上限も期限も後始末も効かない。
 """
+import asyncio
 import hashlib
+import logging
 import secrets
 from datetime import datetime, timedelta, timezone
 from typing import Optional
 
 from fastapi import HTTPException, Request, status
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
 from app.middleware.rate_limit import check_rate_limit
+from app.models.distribution import Distribution, DistributionBonusUse
+from app.models.file import File
+from app.models.gacha import (DeferredPityGrant, GachaDraw, GachaDrawItem, GachaDrawLog, GachaPityGrant, GachaPrize, GachaRoll,
+                              GachaSet, GachaTargetTally, PrizeFileOverride)
+from app.models.prize_tag import PrizeTag
 from app.models.project import Project
 from app.models.target import Target
 from app.models.user import User
 
+log = logging.getLogger(__name__)
 ROW_BYTES = 64  # 記録 1 行を預かる量の目安
 RATE_DETAIL = "受け取りリンクの発行の回数が上限に達しました。しばらく待ってからもう一度お試しください"
 
@@ -45,6 +55,16 @@ def _aware(dt: datetime) -> datetime:
 
 def expired(target: Target, at: Optional[datetime] = None) -> bool:
     return target.expires_at is not None and _aware(target.expires_at) <= (at or now())
+
+
+def iso(dt: Optional[datetime]) -> Optional[str]:
+    return _aware(dt).isoformat() if dt else None
+
+
+def refuse_expired(target: Optional[Target]) -> None:
+    """期限の切れたリンクの受け取りの口は、中身を出さずに 410。"""
+    if target is not None and expired(target):
+        raise HTTPException(status_code=status.HTTP_410_GONE, detail="期限切れです")
 
 
 def live():
@@ -89,3 +109,52 @@ async def check_room(db: AsyncSession, owner_id: int, adding: int) -> None:
     if await site_bytes(db) + adding > settings.GUEST_SITE_BYTES:
         raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
                             detail="ログインなしの受け取りリンクの受け付けを止めています。ログインすると発行できます")
+
+
+async def purge_target(db: AsyncSession, target: Target) -> None:
+    """そのリンクの記録と配布を消し、預かった量を 0 にする。リンクの行は 410 を返すために残す。"""
+    tid = target.id
+    for m in (GachaDrawLog, GachaRoll, GachaDrawItem, GachaPityGrant, DeferredPityGrant, GachaTargetTally,
+              PrizeFileOverride, DistributionBonusUse, Distribution, GachaDraw):
+        await db.execute(delete(m).where(m.target_id == tid))
+    target.guest_bytes = 0
+
+
+async def purge_project_items(db: AsyncSession, project_id: int) -> None:
+    """生きているリンクが残っていないゲストのイベントの、景品・等級・ガチャ・テキストの項目を消す。"""
+    set_ids = select(GachaSet.id).where(GachaSet.project_id == project_id)
+    await db.execute(delete(GachaPrize).where(GachaPrize.gacha_set_id.in_(set_ids)))
+    await db.execute(delete(PrizeTag).where(PrizeTag.project_id == project_id))
+    await db.execute(delete(GachaSet).where(GachaSet.project_id == project_id))
+    await db.execute(delete(File).where(File.project_id == project_id, File.file_type == "text"))
+
+
+async def purge_expired(db: AsyncSession, at: Optional[datetime] = None) -> int:
+    """期限の切れたゲストのリンクの中身を消す（定期の後始末）。持ち主がゲストでない物には触れない。"""
+    at = at or now()
+    targets = (await db.scalars(select(Target).join(Project, Project.id == Target.project_id).join(User, User.id == Project.created_by)
+                                .where(User.is_guest.is_(True), Target.expires_at <= at, Target.guest_bytes > 0))).all()
+    for t in targets:
+        await purge_target(db, t)
+    for pid in {t.project_id for t in targets}:
+        alive = await db.scalar(select(func.count()).select_from(Target).where(
+            Target.project_id == pid, Target.expires_at.is_(None) | (Target.expires_at > at)))
+        if not alive:
+            await purge_project_items(db, pid)
+    await db.commit()
+    return len(targets)
+
+
+async def cleanup_loop() -> None:
+    from app.database import async_session_maker
+    while True:
+        try:
+            async with async_session_maker() as db:
+                n = await purge_expired(db)
+            if n:
+                log.info("expired guest links purged: %d", n)
+        except asyncio.CancelledError:
+            raise
+        except Exception as e:  # 表がまだ無い（migration 前）など。次の周回でやり直す
+            log.warning("guest links cleanup failed: %s", type(e).__name__)
+        await asyncio.sleep(settings.GUEST_CLEANUP_SECONDS)

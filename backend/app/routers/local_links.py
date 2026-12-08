@@ -183,5 +183,5 @@ async def publish_local_draws(data: LocalLinkRequest, request: Request, current_
         "added": added,
         "dl_url": f"/dl/{target.dl_token}",
         "share_url": share_path(target.short_code),
-        "expires_at": target.expires_at.isoformat() if target.expires_at else None,
+        "expires_at": guest_links.iso(target.expires_at),
     }

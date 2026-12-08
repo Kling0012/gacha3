@@ -84,8 +84,9 @@ async def list_receive_links(db: AsyncSession, user_id: int) -> list[dict]:
         .order_by(ViewerReceiveLink.added_at.desc(), ViewerReceiveLink.id.desc())
     )).all()
     out = []
+    from app.services.guest_links import expired
     for link, target, project_name, streamer_name in rows:
-        if target.is_archived:
+        if target.is_archived or expired(target):  # 期限の切れたゲストのリンク（#389）も止めたリンクとして出す
             status = "archived"
         elif link.dl_token != target.dl_token:
             status = "rotated"

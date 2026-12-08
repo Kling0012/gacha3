@@ -133,6 +133,67 @@ async def test_device_key_is_not_stored_in_plain(client, db_session, test_user_t
     assert found == []
 
 
+
+# ---- 期限
+
+async def _expire(db, dl_url):
+    t = await db.scalar(sa.select(Target).where(Target.dl_token == dl_url.split("/dl/")[1]))
+    t.expires_at = datetime.now(timezone.utc) - timedelta(seconds=1)
+    await db.commit()
+    return t
+
+
+async def test_expired_link_is_410_on_every_receive_path(client, db_session):
+    j = (await _post(_body())).json()
+    tok = j["dl_url"].split("/dl/")[1]
+    t = await _expire(db_session, j["dl_url"])
+    paths = [f"/api/dl/{tok}", j["share_url"].replace("/s/", "/api/s/"), f"/api/download/{tok}", f"/api/download/{tok}/info",
+             f"/api/download/{tok}/gacha-history", f"/api/download/{tok}/gacha-history/rolls?gacha_set_id=1",
+             f"/api/download/{tok}/file/1", f"/api/download/{tok}/icon"]
+    for p in paths:
+        r = await client.get(p)
+        assert (r.status_code, r.json()) == (410, {"detail": "期限切れです"}), p
+    assert t.guest_bytes > 0  # 開いても中身は消さない（消すのは後始末）
+
+
+async def test_adding_after_expiry_makes_a_new_link(client, db_session):
+    j = (await _post(_body())).json()
+    await _expire(db_session, j["dl_url"])
+    k = (await _post(_body(draws=[_draw("d2", ["スタンプ"])]))).json()
+    assert k["dl_url"] != j["dl_url"] and k["added"] == 1
+    assert (await client.get(j["dl_url"].replace("/dl/", "/api/dl/"))).status_code == 410
+
+
+async def test_info_has_expiry_only_for_guest_links(client, test_user_token):
+    g = (await _post(_body())).json()
+    info = (await client.get(g["dl_url"].replace("/dl/", "/api/download/") + "/info")).json()
+    assert info["expires_at"] == g["expires_at"]
+    s = (await _post({**_body(), "guest": False}, headers={"Authorization": f"Bearer {test_user_token}"})).json()
+    assert "expires_at" not in (await client.get(s["dl_url"].replace("/dl/", "/api/download/") + "/info")).json()
+
+
+async def test_cleanup_removes_expired_guest_records_and_keeps_signed_in(client, db_session, test_user_token):
+    from app.models.file import File
+    from app.services import guest_links
+    g1 = (await _post(_body())).json()
+    g2 = (await _post(_body(listener="あお", draws=[_draw("d9", ["スタンプ"])]))).json()
+    s = (await _post({**_body(), "guest": False}, headers={"Authorization": f"Bearer {test_user_token}"})).json()
+    t1 = await _expire(db_session, g1["dl_url"])
+    ts = await _expire(db_session, s["dl_url"])  # ログインした人の物に期限が付いていても消さない
+    draws = lambda tid: db_session.scalar(sa.select(sa.func.count()).select_from(GachaDraw).where(GachaDraw.target_id == tid))
+    files = lambda pid: db_session.scalar(sa.select(sa.func.count()).select_from(File).where(File.project_id == pid))
+    assert await guest_links.purge_expired(db_session) == 1
+    assert (await draws(t1.id), t1.guest_bytes) == (0, 0)
+    assert await draws(g2["target_id"]) == 1 and await files(g1["project_id"]) == 1  # 生きているリンクの景品は残す
+    assert await draws(ts.id) == 1 and await files(s["project_id"]) == 1
+    t2 = await _expire(db_session, g2["dl_url"])
+    assert await guest_links.purge_expired(db_session) == 1
+    assert (await draws(t2.id), await files(g1["project_id"])) == (0, 0)
+    assert await db_session.get(Target, t1.id) is not None  # 410 を返すために行は残す
+    assert (await client.get(g1["dl_url"].replace("/dl/", "/api/dl/"))).status_code == 410
+    assert await draws(ts.id) == 1 and await files(s["project_id"]) == 1
+
+
 def test_migration_by_revision():
     """migration w2_guest_links_001（revision ID で引く）: 列を足し、既存の行は今まで通りの値。戻すと消える。"""
     from pathlib import Path

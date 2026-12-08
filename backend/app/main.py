@@ -85,8 +85,12 @@ async def lifespan(app: FastAPI):
     # サイト管理で入れた秘密の設定（Discord のトークンなど）を読み、数秒おきに読み直す
     from app.services import site_secrets
     secrets_task = asyncio.create_task(site_secrets.refresh_loop())
+    # 期限の切れたログインなしの受け取りリンクの中身を消す（#389）
+    from app.services import guest_links
+    guest_task = asyncio.create_task(guest_links.cleanup_loop())
     yield
     secrets_task.cancel()
+    guest_task.cancel()
     # Shutdown
     logger.info("Shutting down...")
 
