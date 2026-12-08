@@ -310,7 +310,7 @@ async def test_guest_cannot_log_in_or_receive_mail(client, db_session):
 async def test_site_admin_list_marks_guests(client, test_user, super_admin_token):
     assert (await _post(_body())).status_code == 200
     rows = (await client.get("/api/auth/admin/users", headers={"Authorization": f"Bearer {super_admin_token}"})).json()
-    assert sorted((u["is_guest"], u["username"]) for u in rows if u["is_guest"]) == [(True, "ゲスト")]
+    assert [(u["username"], u["email"].endswith("@guest.example")) for u in rows if u["is_guest"]] == [(None, True)]
     assert {u["email"]: u["is_guest"] for u in rows}[test_user.email] is False
 
 

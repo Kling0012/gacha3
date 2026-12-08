@@ -78,9 +78,10 @@ async def find_guest(db: AsyncSession, key: str) -> Optional[User]:
 
 
 async def add_guest(db: AsyncSession, key: str) -> User:
-    # メールは届かない予約済みの名前（RFC 2606）。パスワードは「!」で始めて、パスワードでは入れない形にする
+    # メールは届かない予約済みの名前（RFC 2606）。パスワードは「!」で始めて、パスワードでは入れない形にする。
+    # 名前は空（受け取りページは既定の「配信者」と出す）
     u = User(email=f"guest-{secrets.token_hex(12)}@guest.example", password_hash="!" + secrets.token_urlsafe(24),
-             username="ゲスト", is_guest=True, guest_key_hash=key, password_disabled=True)
+             is_guest=True, guest_key_hash=key, password_disabled=True)
     db.add(u)
     await db.flush()
     return u
