@@ -7,6 +7,11 @@ export const SHARE_LINK_NOTE = {
   body: '容量が足りないときや大きなファイルは、Google ドライブ・Dropbox・OneDrive などの共有リンクをテキストの景品にできます。',
 } as const
 
+/** 「ファイル景品のしくみ」の案内を開いて出すか。記録が無ければ狭い画面だけ畳む（#377 は狭い画面の不具合） */
+export function guideOpenAt(saved: string | null, narrow: boolean): boolean {
+  return saved ? saved === 'open' : !narrow
+}
+
 /** 使用容量の説明に出すプランの呼び方。「無料」は「無料プラン」と呼ぶ */
 export function capName(tier: Tier): string {
   const p = PLANS.find((x) => x.tier === tier)
