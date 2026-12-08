@@ -4,10 +4,10 @@ import { computed, onMounted, ref, watch } from 'vue'
 import Icon from '../../components/Icon.vue'
 import LoadError from '../../components/account/LoadError.vue'
 import SettingsTabs from '../../components/SettingsTabs.vue'
-import { api, type AdminStats, type AdminUsage, type AdminUser } from '../../api/index.ts'
+import { api, type AdminGuestLink, type AdminGuestLinks, type AdminStats, type AdminUsage, type AdminUser } from '../../api/index.ts'
 import { user } from '../../store/session.ts'
 import { toast } from '../../toast.ts'
-import { errText, fmtBytes, num } from '../../components/account/util.ts'
+import { errText, fmtBytes, num, timeText } from '../../components/account/util.ts'
 import { usagePct } from '../../domain/listing.ts'
 import { PLAN_QUOTA_BYTES, bytesLabel } from '../../domain/plan.ts'
 import { USAGE_DAYS, periodOf } from '../../domain/siteUsage.ts'
@@ -44,6 +44,28 @@ async function loadUsage() {
 }
 watch(days, loadUsage)
 onMounted(loadUsage)
+
+// ログインなしの預かり分（#417）: 新しい順に読み、さらに表示で次のページを続ける。停止した行はその場で期限切れにする
+const guest = ref<AdminGuestLinks | null>(null)
+const guestRows = ref<AdminGuestLink[]>([])
+const guestErr = ref('')
+async function loadGuest(next = false) {
+  if (next) busy.value = true
+  try {
+    const g = await api.adminGuestLinks({ page: next && guest.value ? guest.value.page + 1 : 1 })
+    const seen = new Set(next ? guestRows.value.map((l) => l.id) : [])  // 読む間に増えた分でずれた行は重ねない
+    guestRows.value = [...(next ? guestRows.value : []), ...g.items.filter((l) => !seen.has(l.id))]
+    guest.value = g
+  } catch (e) {
+    if (next) toast(errText(e, '読み込めませんでした')); else guestErr.value = errText(e, '読み込めませんでした')
+  } finally { if (next) busy.value = false }
+}
+onMounted(() => loadGuest())
+async function stopGuest(l: AdminGuestLink) {
+  if (!confirm(`リンク ${l.id} を停止します。元に戻せません。`)) return
+  busy.value = true
+  try { Object.assign(l, await api.adminStopGuestLink(l.id)); toast('停止しました') } catch (e) { toast(errText(e, 'できませんでした')) } finally { busy.value = false }
+}
 
 async function run(fn: () => Promise<unknown>, done: string) {
   busy.value = true
@@ -145,6 +167,34 @@ function del(u: AdminUser) {
                 <div><dt>100% 超</dt><dd>{{ num(usage.storage.ratio.over_100) }} 人</dd></div>
                 <div><dt>上限なし</dt><dd>{{ num(usage.storage.unlimited) }} 人</dd></div>
               </dl>
+            </div>
+          </template>
+          <p v-else class="small muted" aria-live="polite">読み込み中…</p>
+        </section>
+
+        <section class="stack" aria-labelledby="gl-h">
+          <h2 id="gl-h">ログインなしの受け取りリンク</h2>
+          <p v-if="guestErr" class="err" role="alert"><Icon name="alert" size="sm" />{{ guestErr }}</p>
+          <template v-else-if="guest">
+            <div class="pe-stats two">
+              <div class="card pe-stat"><span class="pe-stat-l">預かりの容量</span><span class="pe-stat-n">{{ fmtBytes(guest.total_bytes) }}</span></div>
+              <div class="card pe-stat"><span class="pe-stat-l">リンク</span><span class="pe-stat-n">{{ num(guest.count) }}<small>件</small></span></div>
+            </div>
+            <div class="card">
+              <ul v-if="guestRows.length" class="list" aria-label="ログインなしの受け取りリンクの一覧">
+                <li v-for="l in guestRows" :key="l.id" class="item">
+                  <span class="ac-kind" aria-hidden="true"><Icon name="link" size="sm" /></span>
+                  <span class="grow"><span class="title num">リンク {{ l.id }}</span>
+                    <span class="sub num">{{ timeText(l.created_at) }} 作成 · {{ fmtBytes(l.bytes) }}</span></span>
+                  <span v-if="l.expired" class="badge bad">期限切れ</span>
+                  <button v-else class="btn" type="button" :disabled="busy" :aria-label="`リンク ${l.id} を停止`" @click="stopGuest(l)">停止</button>
+                </li>
+              </ul>
+              <p v-else class="card-b small muted">預かっているリンクはありません。</p>
+              <div v-if="guestRows.length < guest.count" class="pe-more">
+                <span class="small muted num" role="status">{{ num(guestRows.length) }} / {{ num(guest.count) }} 件</span>
+                <button class="btn" type="button" :disabled="busy" @click="loadGuest(true)">さらに表示</button>
+              </div>
             </div>
           </template>
           <p v-else class="small muted" aria-live="polite">読み込み中…</p>
