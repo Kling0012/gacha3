@@ -413,6 +413,29 @@ async def get_usage_stats(
     return await site_usage.usage(db, start, end)
 
 
+# --- ログインなしの預かり分（#417）: main.py が super_admin 以外には 404 で付ける ---
+guest_router = APIRouter()
+
+
+@guest_router.get("/guest-links")
+async def list_guest_links(
+    page: int = Query(1, ge=1),
+    page_size: int = Query(50, ge=1, le=100),
+    db: AsyncSession = Depends(get_db),
+):
+    from app.services import guest_links
+    return await guest_links.held_page(db, page, page_size)
+
+
+@guest_router.post("/guest-links/{target_id}/disable")
+async def disable_guest_link(target_id: int, db: AsyncSession = Depends(get_db)):
+    from app.services import guest_links
+    row = await guest_links.stop(db, target_id)
+    if row is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="リンクが見つかりません")
+    return row
+
+
 # --- Discord の Bot の設定（2026-11-22）: 値は入れるだけ。応答は「入っているか」だけで、値は返さない ---
 class DiscordSecretsIn(BaseModel):
     """空でない文字列は入れ替える。clear に挙げた鍵は画面の値を消して環境変数に戻す。書かない鍵はそのまま。"""

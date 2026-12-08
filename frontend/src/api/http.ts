@@ -462,6 +462,8 @@ export const http: Api = {
   adminDeleteInvitation: (id) => del(`/api/auth/admin/invitations/${id}`),
   adminDiscord: () => get('/api/auth/admin/discord'),
   adminSaveDiscord: (body) => req('PUT', '/api/auth/admin/discord', body),
+  adminGuestLinks: (q) => get(`/api/auth/admin/guest-links${qs(q)}`),
+  adminStopGuestLink: (id) => post(`/api/auth/admin/guest-links/${id}/disable`),
 
   // 自分の景品
   async addMyLink(link) {

@@ -197,6 +197,15 @@ async def get_current_super_admin(
     return current_user
 
 
+async def get_super_admin_or_404(
+    current_user: Optional[User] = Depends(get_current_user_optional)
+) -> User:
+    """入口を見せないサイト管理の口（#417）: サイト管理者以外には、無い口と同じ 404 を返す。"""
+    if current_user is None or current_user.site_role != "super_admin":
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not Found")
+    return current_user
+
+
 # ==================== Registration ====================
 
 class RegisterRequest(BaseModel):

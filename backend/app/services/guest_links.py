@@ -147,6 +147,37 @@ async def purge_expired(db: AsyncSession, at: Optional[datetime] = None) -> int:
     return len(targets)
 
 
+def _held(q):
+    """後始末の前のゲストのリンク（量が 0 なら消し終えている）。"""
+    return (q.join(Project, Project.id == Target.project_id).join(User, User.id == Project.created_by)
+            .where(User.is_guest.is_(True), Target.guest_bytes > 0))
+
+
+def _row(t: Target, at: datetime) -> dict:
+    return {"id": t.id, "created_at": iso(t.created_at), "bytes": int(t.guest_bytes), "expires_at": iso(t.expires_at),
+            "expired": expired(t, at)}
+
+
+async def held_page(db: AsyncSession, page: int, page_size: int) -> dict:
+    """サイト管理の預かり分（#417）: 合計と、新しい順の 1 ページ。"""
+    count, total = (await db.execute(_held(select(func.count(Target.id), func.coalesce(func.sum(Target.guest_bytes), 0))
+                                           .select_from(Target)))).one()
+    rows = (await db.scalars(_held(select(Target)).order_by(Target.id.desc()).offset((page - 1) * page_size).limit(page_size))).all()
+    at = now()
+    return {"count": int(count), "total_bytes": int(total), "page": page, "page_size": page_size, "items": [_row(t, at) for t in rows]}
+
+
+async def stop(db: AsyncSession, target_id: int) -> Optional[dict]:
+    """そのリンクだけ期限切れにする（#417）。中身は消さず、期限切れの後始末に任せる。預かり中のゲストのリンクでなければ None。"""
+    t = await db.scalar(_held(select(Target)).where(Target.id == target_id))
+    if t is None:
+        return None
+    if not expired(t):
+        t.expires_at = now()
+        await db.commit()
+    return _row(t, now())
+
+
 async def claim(db: AsyncSession, user: User, device_key: str) -> Optional[int]:
     """端末のゲストの生きているリンクを、イベントごと user のアカウントへ移し、期限と上限を外す。
     期限の切れたリンクは移さない（中身を消してゲストの別のイベントに残す）。移す物が無ければ None。"""

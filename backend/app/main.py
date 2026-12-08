@@ -222,7 +222,7 @@ async def health_check(db: AsyncSession = Depends(get_db)):
 
 # Include routers
 from app.routers import auth, projects, files, gacha, download, targets, tags, admin, my_links, receive_links, local_links, short_links, discord_bot, listeners, dashboard, public, draws, watch, plan, account, passkeys, oauth, billing, design, cards, metrics, legal, schedule
-from app.routers.auth import get_current_super_admin
+from app.routers.auth import get_current_super_admin, get_super_admin_or_404
 
 app.include_router(auth.router, prefix="/api/auth", tags=["auth"])
 app.include_router(projects.history_router, prefix="/api", tags=["projects"])
@@ -266,6 +266,12 @@ app.include_router(
     prefix="/api/auth/admin",
     tags=["site-admin"],
     dependencies=[Depends(get_current_super_admin)],
+)
+app.include_router(
+    admin.guest_router,
+    prefix="/api/auth/admin",
+    tags=["site-admin"],
+    dependencies=[Depends(get_super_admin_or_404)],
 )
 
 

@@ -1183,6 +1183,8 @@ export const api: Api = {
   async adminDeleteInvitation() { throw new ApiError(403, '') },
   async adminDiscord() { throw new ApiError(403, '') },
   async adminSaveDiscord() { throw new ApiError(403, '') },
+  async adminGuestLinks() { throw new ApiError(404, '') },
+  async adminStopGuestLink() { throw new ApiError(404, '') },
 
   // ---- 配信予定（#391）
   async listSchedules() { await wait(); return mySchedules(me().id).map(scheduleOut) },

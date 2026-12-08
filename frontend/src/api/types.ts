@@ -31,6 +31,10 @@ export interface AdminUsage {
   storage: { used_bytes: number; users: number; unlimited: number; over_free: number; free_quota_bytes: number; ratio: { under_50: number; under_80: number; upto_100: number; over_100: number } }
   plan: { views: number; checkout_started: number; checkout_completed: number }
 }
+/** ログインなしの預かり分（#417）。後始末の前のリンクだけ。expired は期限切れか停止した物 */
+export interface AdminGuestLink { id: number; created_at: Iso; bytes: number; expires_at: Iso; expired: boolean }
+/** count・total_bytes は全体、items は新しい順の 1 ページ */
+export interface AdminGuestLinks { count: number; total_bytes: number; page: number; page_size: number; items: AdminGuestLink[] }
 export interface Invitation { id: number; token: string; site_role: string; invite_email: string | null; created_by_email: string; expires_at: Iso; used_at: Iso | null; used_by_email: string | null; created_at: Iso; is_used: boolean; is_expired: boolean }
 export interface PublicProject { id: number; name: string; description: string | null; target_count: number; gacha_set_count: number; created_at: Iso; is_public?: boolean }
 // 公開イベントのページ（D8、ログイン不要）
@@ -414,6 +418,8 @@ export interface Api {
   /** DELETE /api/auth/admin/invitations/{id} */ adminDeleteInvitation(id: number): Promise<void>
   /** GET /api/auth/admin/discord */ adminDiscord(): Promise<DiscordSecrets>
   /** PUT /api/auth/admin/discord: 空でない値は入れ替え、clear の鍵は消す */ adminSaveDiscord(body: Partial<Record<DiscordSecretKey, string>> & { clear?: DiscordSecretKey[] }): Promise<DiscordSecrets>
+  /** GET /api/auth/admin/guest-links?page=: サイト管理者以外は 404 */ adminGuestLinks(q: { page: number }): Promise<AdminGuestLinks>
+  /** POST /api/auth/admin/guest-links/{id}/disable: そのリンクだけ 410 にする */ adminStopGuestLink(id: number): Promise<AdminGuestLink>
 
   // 自分の景品（#28〜#30）
   /** POST /api/me/receive-links */ addMyLink(link: string): Promise<MyLink>
