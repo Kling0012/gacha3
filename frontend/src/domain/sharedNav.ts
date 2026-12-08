@@ -1,5 +1,5 @@
 // 配信者の画面の枠のメニュー（docs/design/mock の新しいデザイン、2026-11-28）:
-// - 上のバーの共通のメニュー: イベント・参加者・ファイル。イベントの中では「イベント」が今いる所になる。
+// - 上のバーの共通のメニュー: イベント・参加者・ファイル・履歴・配信予定。イベントの中では「イベント」が今いる所になる。
 //   全部のイベントのガチャの一覧（モックの「ガチャ」）はサーバーに無いので出さない（#346・#356）。
 // - イベントの中のメニュー（PC は左の列、狭い画面は下のタブ 3 つ＋「その他」）。
 // - アカウントのメニュー: Discord・サイト管理はここ（前の左のメニューから移した）。
@@ -19,15 +19,17 @@ export function navCurrent(i: Pick<NavItem, 'to' | 'match'>, path: string): 'pag
   return i.match(path) ? 'true' : undefined
 }
 
-/** 上のバーの共通のメニュー（すべてのイベントで共通） */
-export function globalNav(): NavItem[] {
-  return [
+/** 上のバーの共通のメニュー（すべてのイベントで共通）。参加者に切り替えている時（viewer）は配信予定を出さない */
+export function globalNav(viewer = false): NavItem[] {
+  const out: NavItem[] = [
     { to: '/p', label: 'イベント', icon: 'box', match: (p) => p === '/p' || /^\/p\/\d+(\/|$)/.test(p) },
     { to: '/listeners', label: '参加者', icon: 'users', match: (p) => p === '/listeners' || p.startsWith('/listeners/') },
     { to: '/files', label: 'ファイル', icon: 'folder', match: (p) => p === '/files' },
     // 全部のイベントの履歴。イベントの中の履歴（/p/:pid/history）はイベントの方
     { to: '/history', label: '履歴', icon: 'history', match: (p) => p === '/history' },
   ]
+  if (!viewer) out.push({ to: '/schedule', label: '配信予定', icon: 'calendar', match: (p) => p === '/schedule' })
+  return out
 }
 
 /** イベントの中のメニュー。ガチャの中身（/g/:sid）はガチャ、その実行（/g/:sid/run）はガチャ実行、参加者の詳しい所（/t/:tid）は参加者 */
@@ -53,9 +55,10 @@ export interface MenuLink { to: string; label: string; icon: string; match: (pat
 export function accountMenu(o: { admin: boolean; billing: boolean; viewer: boolean }): MenuLink[] {
   const streamer = !o.viewer
   const out: (MenuLink | false)[] = [
-    { to: '/settings', label: 'アカウントの設定', icon: 'user', match: (p) => p.startsWith('/settings/') },
+    { to: '/settings', label: 'アカウントの設定', icon: 'user', match: (p) => p.startsWith('/settings/') && p !== '/settings/profile' },
     o.billing && streamer && { to: '/plan', label: 'プラン', icon: 'card', match: (p) => p === '/plan' },
     o.billing && streamer && { to: '/design', label: 'デザイン', icon: 'image', match: (p) => p === '/design' },
+    streamer && { to: '/settings/profile', label: '配信者欄', icon: 'pageUser', match: (p) => p === '/settings/profile' },
     streamer && { to: '/discord', label: 'Discord', icon: 'mail', match: (p) => p === '/discord' || p === '/discord/callback' },
     { to: '/me', label: '受け取った景品', icon: 'gift', match: (p) => p === '/me' },
     o.admin && { to: '/admin', label: '運営の画面', icon: 'shield', match: (p) => p === '/admin' || p.startsWith('/admin/') },

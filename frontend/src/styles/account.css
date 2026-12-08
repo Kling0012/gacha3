@@ -93,6 +93,7 @@ form.ac-acts { align-items: flex-end; }
 .ac-thumb-del { position: absolute; top: -10px; right: -10px; width: 28px; min-height: 28px; height: 28px; border-radius: 50%; background: var(--color-card); border: 1px solid var(--color-border); }
 .ac-up { position: relative; justify-self: start; }
 .ac-up.disabled { opacity: 0.5; }
+.ac-up:focus-within { outline: 3px solid var(--color-ring); outline-offset: 2px; }
 .ac-pv { display: grid; place-items: center; min-height: 300px; padding: var(--space-6) var(--space-4); border: 1px solid var(--color-border); border-radius: var(--radius-lg); background: var(--color-background); color: var(--color-foreground); }
 .ac-pv-card { display: grid; gap: var(--space-3); width: 100%; max-width: 300px; padding: var(--space-4); border: 1px solid var(--color-border); border-radius: var(--radius-lg); background: var(--color-card); color: var(--color-foreground); }
 .ac-pv-card > * { min-width: 0; }

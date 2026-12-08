@@ -7,15 +7,15 @@ import { acctNav } from '../src/domain/acctNav.ts'
 const N = (o: Partial<{ admin: boolean; billing: boolean; viewer: boolean }> = {}) => acctNav({ admin: false, billing: false, viewer: false, ...o })
 const labels = (xs: { to: string; label: string }[]) => xs.map((i) => [i.to, i.label])
 
-test('設定: 課金のある設置はモックの 6 つ（アカウント・ログインと安全・プラン・招待とチケット・受け取りページのデザイン・Discord 連携）', () => {
+test('設定: 課金のある設置はモックの 6 つと配信者欄（#390）', () => {
   assert.deepEqual(labels(N({ billing: true }).settings), [
     ['/settings/account', 'アカウント'], ['/settings/login', 'ログインと安全'], ['/plan', 'プラン'],
-    ['/settings/invite', '招待とチケット'], ['/design', '受け取りページのデザイン'], ['/discord', 'Discord 連携'],
+    ['/settings/invite', '招待とチケット'], ['/design', '受け取りページのデザイン'], ['/settings/profile', '配信者欄'], ['/discord', 'Discord 連携'],
   ])
 })
 
 test('設定: 課金の無い設置はプラン・招待とチケット・デザインを出さない', () => {
-  assert.deepEqual(N().settings.map((i) => i.label), ['アカウント', 'ログインと安全', 'Discord 連携'])
+  assert.deepEqual(N().settings.map((i) => i.label), ['アカウント', 'ログインと安全', '配信者欄', 'Discord 連携'])
 })
 
 test('設定: 参加者に切り替えている時は配信者のページを出さない', () => {
@@ -38,7 +38,7 @@ test('設定のページは左のメニュー（.acct-grid・.acct-nav）の中�
   const nav = readFileSync(new URL('../src/components/SettingsTabs.vue', import.meta.url), 'utf8')
   assert.match(nav, /<div class="acct-grid">\s*<nav class="card acct-nav" aria-label="アカウントの設定">/)
   assert.match(nav, /<div class="acct-main"><slot \/><\/div>/)
-  for (const f of ['account/AccountSettings', 'account/Security', 'account/Plan', 'account/Invite', 'account/Design', 'account/DiscordSettings', 'admin/SiteAdmin', 'admin/AdminInvites', 'admin/AdminDiscord']) {
+  for (const f of ['account/AccountSettings', 'account/Security', 'account/Plan', 'account/Invite', 'account/Design', 'account/Profile', 'account/DiscordSettings', 'admin/SiteAdmin', 'admin/AdminInvites', 'admin/AdminDiscord']) {
     const v = readFileSync(new URL(`../src/views/${f}.vue`, import.meta.url), 'utf8')
     assert.match(v, /<SettingsTabs>\s*<header class="ph">/, f)
   }

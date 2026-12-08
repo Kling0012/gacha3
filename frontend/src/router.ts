@@ -3,7 +3,7 @@ import Top from './views/Top.vue'
 import Receive from './views/Receive.vue'
 import { sessionLoaded, user } from './store/session.ts'
 import { features, featuresLoaded } from './store/features.ts'
-import { signedInHome } from './domain/mode.ts'
+import { homeOf, modeOf, signedInHome } from './domain/mode.ts'
 import { loginTo } from './domain/auth.ts'
 import { isSite } from './site/flag.ts'
 import { isStaleChunk, reloadOnce } from './domain/staleChunk.ts'
@@ -54,6 +54,7 @@ export const router = createRouter({
     { path: '/settings', redirect: '/settings/account' },
     { path: '/settings/account', component: () => import('./views/account/AccountSettings.vue'), meta: { auth: true, title: '設定', global: true } },
     { path: '/settings/login', component: () => import('./views/account/Security.vue'), meta: { auth: true, title: '設定', global: true } },
+    { path: '/settings/profile', component: () => import('./views/account/Profile.vue'), meta: { auth: true, title: '設定', global: true } },
     // 外部ログインの連携から戻る所（/security?oauth=…）も含めて、前の URL はログインのタブへ
     { path: '/security', redirect: (to) => ({ path: '/settings/login', query: to.query }) },
     { path: '/design', component: () => import('./views/account/Design.vue'), meta: { auth: true, title: 'デザイン', global: true } },
@@ -70,6 +71,9 @@ export const router = createRouter({
     { path: '/files', component: () => import('./views/people/Library.vue'), meta: { auth: true, title: '景品ファイル', global: true } },
     // 全部のイベントの履歴（2026-11-28 の新しいデザイン）
     { path: '/history', component: () => import('./views/account/AllHistory.vue'), meta: { auth: true, title: '履歴', global: true } },
+    // 配信予定（#391）。参加者に切り替えている時は参加者の画面へ
+    { path: '/schedule', component: () => import('./views/account/Schedule.vue'), meta: { auth: true, title: '配信予定', global: true },
+      beforeEnter: async () => { await Promise.all([sessionLoaded, featuresLoaded]); return features.value.billing && modeOf(user.value) === 'viewer' ? homeOf('viewer') : true } },
     // 招待はサイト管理の中だけ（D5）
     { path: '/invites', redirect: '/admin/invites' },
     { path: '/admin', component: () => import('./views/admin/SiteAdmin.vue'), meta: { auth: true, title: 'ユーザー', global: true } },

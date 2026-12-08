@@ -10,6 +10,7 @@ import { ApiError } from '../../api/index.ts'
 import { paid, type CardDesign, type DesignImage } from '../../api/paid.ts'
 import { DENSE_LABEL, RATIO_LABEL, TEMPLATE_LABEL, drawCards } from '../../domain/card.ts'
 import { cardOptions, loadPrefs, saveLocal } from '../../store/cardPrefs.ts'
+import { withoutSchedule } from '../../domain/scheduleCard.ts'
 import { toast } from '../../toast.ts'
 
 const d = ref<CardDesign | null>(null)
@@ -41,7 +42,8 @@ async function render() {
 async function save() {
   if (!d.value) return
   busy.value = true
-  try { d.value = await paid.saveCardDesign(d.value); saveLocal(d.value); toast('保存しました') }
+  // 週間予定の画像の設定（sched_*）はここでは変えないので送らない
+  try { d.value = await paid.saveCardDesign(withoutSchedule(d.value)); saveLocal(d.value); toast('保存しました') }
   catch (e) { toast(e instanceof ApiError ? e.message : '保存できませんでした') } finally { busy.value = false }
 }
 function toggleTag(t: string) {

@@ -12,6 +12,9 @@ import EventTabs from './EventTabs.vue'
 import { api, type Project } from '../api/index.ts'
 import { eventNav, globalNav, navCurrent } from '../domain/sharedNav.ts'
 import { pickGroups } from '../domain/projectPick.ts'
+import { modeOf } from '../domain/mode.ts'
+import { features } from '../store/features.ts'
+import { user } from '../store/session.ts'
 
 const props = defineProps<{ pid: number | null; tabs: boolean }>()
 const route = useRoute()
@@ -20,7 +23,8 @@ const projects = ref<Project[]>([])
 watch(() => props.pid, (v) => { if (v != null) api.myProjects().then((ps) => (projects.value = ps)).catch(() => {}) }, { immediate: true })
 const name = computed(() => projects.value.find((p) => p.id === props.pid)?.name ?? '')
 const groups = computed(() => pickGroups(projects.value, props.pid))
-const gnav = globalNav()
+// 参加者に切り替えている時の判定はアカウントのメニュー（AccountMenu.vue）と同じ
+const gnav = computed(() => globalNav(features.value.billing && modeOf(user.value) === 'viewer'))
 const items = computed(() => (props.pid == null ? [] : eventNav(props.pid)))
 const cur = (i: Parameters<typeof navCurrent>[0]) => navCurrent(i, route.path)
 </script>

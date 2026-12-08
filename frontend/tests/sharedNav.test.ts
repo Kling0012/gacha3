@@ -5,8 +5,15 @@ import { accountMenu, adminNav, eventMore, eventNav, eventTabs, globalNav, navCu
 
 const labels = (xs: { to: string; label: string }[]) => xs.map((i) => [i.to, i.label])
 
-test('上のバーの共通のメニュー: イベント・参加者・ファイル・履歴の順（全部のイベントのガチャの一覧は無いので出さない）', () => {
-  assert.deepEqual(labels(globalNav()), [['/p', 'イベント'], ['/listeners', '参加者'], ['/files', 'ファイル'], ['/history', '履歴']])
+test('上のバーの共通のメニュー: イベント・参加者・ファイル・履歴・配信予定の順（全部のイベントのガチャの一覧は無いので出さない）', () => {
+  assert.deepEqual(labels(globalNav()), [['/p', 'イベント'], ['/listeners', '参加者'], ['/files', 'ファイル'], ['/history', '履歴'], ['/schedule', '配信予定']])
+  const sc = globalNav()[4]
+  assert.equal(navCurrent(sc, '/schedule'), 'page')
+  assert.equal(navCurrent(sc, '/p/3'), undefined)
+})
+
+test('参加者に切り替えている時は配信予定を出さない（ほかの共通のメニューは今のまま）', () => {
+  assert.deepEqual(globalNav(true).map((i) => i.to), ['/p', '/listeners', '/files', '/history'])
 })
 
 test('上のバーの履歴は全部のイベントの履歴だけ（イベントの中の履歴はイベント）', () => {
@@ -58,9 +65,9 @@ test('狭い画面の下のタブ: ホーム・ガチャ・ガチャ実行の 3 
 
 const M = (o: Partial<{ admin: boolean; billing: boolean; viewer: boolean }> = {}) => accountMenu({ admin: false, billing: false, viewer: false, ...o })
 
-test('アカウントのメニュー: アカウントの設定・Discord・受け取った景品。課金のある設置はプラン・デザインも', () => {
-  assert.deepEqual(labels(M()), [['/settings', 'アカウントの設定'], ['/discord', 'Discord'], ['/me', '受け取った景品']])
-  assert.deepEqual(M({ billing: true }).map((i) => i.label), ['アカウントの設定', 'プラン', 'デザイン', 'Discord', '受け取った景品'])
+test('アカウントのメニュー: アカウントの設定・配信者欄・Discord・受け取った景品。課金のある設置はプラン・デザインも', () => {
+  assert.deepEqual(labels(M()), [['/settings', 'アカウントの設定'], ['/settings/profile', '配信者欄'], ['/discord', 'Discord'], ['/me', '受け取った景品']])
+  assert.deepEqual(M({ billing: true }).map((i) => i.label), ['アカウントの設定', 'プラン', 'デザイン', '配信者欄', 'Discord', '受け取った景品'])
 })
 
 test('アカウントのメニュー: 運営の画面はサイト管理者にだけ、一番下に', () => {
@@ -70,13 +77,14 @@ test('アカウントのメニュー: 運営の画面はサイト管理者にだ
   assert.ok(a.at(-1)!.match('/admin') && a.at(-1)!.match('/admin/discord') && !a.at(-1)!.match('/administrator'))
 })
 
-test('アカウントのメニュー: 参加者に切り替えている時は配信者のページ（プラン・デザイン・Discord）を出さない', () => {
+test('アカウントのメニュー: 参加者に切り替えている時は配信者のページ（プラン・デザイン・配信者欄・Discord）を出さない', () => {
   assert.deepEqual(M({ billing: true, viewer: true }).map((i) => i.label), ['アカウントの設定', '受け取った景品'])
   assert.deepEqual(M({ billing: true, viewer: true, admin: true }).map((i) => i.label), ['アカウントの設定', '受け取った景品', '運営の画面'])
 })
 
 test('アカウントのメニュー: 今いるページの判定', () => {
-  const [st, dc] = M()
+  const [st, pf, dc] = M()
+  assert.ok(pf.match('/settings/profile') && !st.match('/settings/profile'))
   assert.ok(st.match('/settings/account') && st.match('/settings/login'))
   assert.ok(dc.match('/discord') && dc.match('/discord/callback') && !dc.match('/p/1/discord'))
 })

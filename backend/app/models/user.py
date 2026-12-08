@@ -1,7 +1,7 @@
 """
 User model.
 """
-from sqlalchemy import Column, Integer, String, DateTime, Boolean, BigInteger, JSON, Numeric
+from sqlalchemy import Column, Integer, String, DateTime, Boolean, BigInteger, JSON, Numeric, ForeignKey
 from sqlalchemy.orm import relationship
 from sqlalchemy.sql import func
 from app.database import Base
@@ -41,6 +41,13 @@ class User(Base):
     terms_agreed_at = Column(DateTime(timezone=True), nullable=True)  # 利用規約・プライバシーポリシーに同意した時刻（登録の時、外部ログインの作成も #306 から）。NULL = 記録なし（前からいる人・#306 より前の外部ログイン）
     # 画面の上の案内（初回ガイド）の進み具合（#350）。NULL = 記録なし＝案内の申し出を出さない（前からいる人）
     ui_tour = Column(JSON, nullable=True)
+    # 受け取りページの配信者欄（#390）。どれも空なら今まで通り名前だけ
+    profile_handle = Column(String(50), nullable=True)
+    # files.owner_id が users を指すので循環する。use_alter で表を作る順の循環を切る
+    profile_icon_file_id = Column(Integer, ForeignKey("files.id", ondelete="SET NULL", use_alter=True, name="fk_users_profile_icon_file_id"), nullable=True)
+    profile_bio = Column(String(160), nullable=True)
+    profile_links = Column(JSON, nullable=True)  # [{url}] 最大 3 つ
+    profile_show_next = Column(Boolean, nullable=False, default=False, server_default="0")
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     updated_at = Column(DateTime(timezone=True), onupdate=func.now())
 

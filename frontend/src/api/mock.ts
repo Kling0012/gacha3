@@ -8,11 +8,13 @@ import { exhaustibleLeft, listenerState, roll as rollLocal, RollError, toDraw, t
 import { nameKey, sameName } from '../domain/names.ts'
 import { LOSE_TAG_ID, tagsForServer } from '../domain/tags.ts'
 import {
-  ApiError, type Api, type AuthUser, type DLFile, type DLHistorySet, type DLPage, type DLText, type FileItem, type GachaPrize, type GachaSet,
-  type DiscordChannel, type DiscordChannels, type DiscordForTarget, type HistoryItem, type MyLink, type PrizeOverride, type PrizeTag, type Project, type RollBody, type RollResponse, type ServerPityRule, type Target,
+  ApiError, type Api, type AuthUser, type DLFile, type DLHistorySet, type DLPage, type DLProfile, type DLText, type FileItem, type GachaPrize, type GachaSet,
+  type DiscordChannel, type DiscordChannels, type DiscordForTarget, type HistoryItem, type MyLink, type PrizeOverride, type PrizeTag, type Profile, type Project, type RollBody, type RollResponse, type ServerPityRule, type Target,
+  type Occurrence, type Schedule, type ScheduleIn,
 } from './types.ts'
 import { itemsOf } from '../domain/rollItems.ts'
 import { pickupWeights } from '../domain/rateSim.ts'
+import { addDays, mondayOf, validateSchedule, weekdayOf } from '../domain/schedule.ts'
 
 interface DBDraw { id: number; gacha_set_id: number; target_id: number; kind: Draw['kind']; pt_spent: number; paid_rolls: number; haipos_rolls: number; created_at: string; results: { prize_id: number | null; is_pity: boolean; pity_rule_index: number | null }[] }
 interface DBTarget { id: number; project_id: number; name: string; dl_token: string; is_archived: boolean; archived_at: string | null; archived_name: string | null; created_at: string; updated_at: string | null; receive_last_opened_at: string | null; common: { file_id: number; added_at: string }[] }
@@ -22,7 +24,7 @@ type DBSet = Omit<GachaSet, 'prizes' | 'roll_count' | 'duplicate_count' | 'has_r
 interface LocalReceive { listener_local_id: string; opened_at: string | null; project_name: string; streamer_name: string | null; target_name: string; items: { id: number; name: string; tag: string | null; color: string | null; set: string; set_id: number; at: string; lose: boolean; pity: boolean }[] }
 interface DB {
   v: 2; seq: number; session: number | null
-  users: { id: number; email: string; password: string; username: string | null; pt_yen_rate?: number | null }[]
+  users: { id: number; email: string; password: string; username: string | null; pt_yen_rate?: number | null; profile?: Profile }[]
   // shortcut: solo（単体のガチャの隠れたイベント、#346 案 A）は取り込みだけが見る。デモは単体を作らないので、一覧から外す処理は入れていない
   projects: { id: number; owner: number; name: string; description: string | null; status: string; created_at: string; pinned?: boolean; last_used_at?: string | null; solo?: boolean }[]
   files: FileItem[]; tags: PrizeTag[]; sets: DBSet[]; prizes: GachaPrize[]; targets: DBTarget[]; draws: DBDraw[]
@@ -35,7 +37,9 @@ interface DB {
   overrides?: DBOverride[]
   // デモの Discord（偽のサーバー。本物の Discord には何も送らない）。ch はリスナー（デモでは target）→ チャンネル
   discord?: { pg?: Record<number, string | null>; guild: { id: string; name: string } | null; category_ids: string[]; chans: DiscordChannel[]; ch: Record<number, string>; send_link?: boolean; sent?: Record<number, string>; visible?: string[] | null; feed?: Record<number, string>; msg?: Record<number, string> }
+  schedules?: DBSchedule[]
 }
+type DBSchedule = Schedule & { owner: number }
 
 const KEY = 'gachabox-demo:server:v2'
 const now = () => new Date().toISOString()
@@ -56,6 +60,13 @@ function me(): AuthUser {
   if (!u) throw new ApiError(401, 'ログインしてください')
   return { id: u.id, email: u.email, username: u.username }
 }
+/** ログイン中の行（設定を持つ方） */
+function meRow() {
+  const id = me().id
+  return db.users.find((x) => x.id === id)!
+}
+/** デモの受け取りページのアイコン（本物はサーバーが画像を縮めて返す） */
+const demoIcon = (fid: number) => `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64"><rect width="64" height="64" fill="hsl(${(fid * 47) % 360} 70% 70%)"/></svg>`)}`
 // 景品ライブラリ: 持ち主（無ければ上げたイベントの持ち主）が自分の景品ファイル
 function mineFile(f: FileItem) {
   const u = me()
@@ -310,6 +321,39 @@ function silentWav(): string {
 }
 function noLink(): never { throw new ApiError(404, '無効なダウンロードリンクです') }
 
+// ---- 配信予定（#391）。時刻は予定の timezone。夏時間の境目の時差は近似（デモだけ）
+function scheduleOf(id: number): DBSchedule {
+  const u = me()
+  const s = db.schedules?.find((x) => x.id === id && x.owner === u.id)
+  if (!s) throw new ApiError(404, '予定が見つかりません')
+  return s
+}
+const mySchedules = (uid: number) => (db.schedules ?? []).filter((s) => s.owner === uid).sort((a, b) => a.id - b.id)
+function scheduleOut({ owner: _, ...s }: DBSchedule): Schedule { return structuredClone(s) }
+function scheduleFields(b: ScheduleIn, skips: string[]): Required<ScheduleIn> {
+  const bad = validateSchedule(b)
+  if (bad) throw new ApiError(422, bad)
+  const timezone = b.timezone ?? 'Asia/Tokyo'
+  try { new Intl.DateTimeFormat('en-US', { timeZone: timezone }) } catch { throw new ApiError(422, 'タイムゾーンが正しくありません') }
+  return { ...b, title: b.title.trim(), timezone, skip_dates: [...new Set(b.skip_dates ?? skips)].sort() }
+}
+function zoned(date: string, time: string, timeZone: string): string {
+  const off = new Intl.DateTimeFormat('en-US', { timeZone, timeZoneName: 'longOffset' }).formatToParts(new Date(`${date}T${time}:00Z`)).find((p) => p.type === 'timeZoneName')!.value.slice(3)
+  return `${date}T${time}:00${off || '+00:00'}`
+}
+function expand(list: DBSchedule[], start: string, end: string): Occurrence[] {
+  const from = Date.parse(start), to = Date.parse(end), out: Occurrence[] = []
+  for (const s of list) {
+    // 時差と日をまたぐ回の分、前後 2 日の余裕を持って 1 日ずつ見る
+    for (let d = addDays(start.slice(0, 10), -2); d <= addDays(end.slice(0, 10), 2); d = addDays(d, 1)) {
+      if (!(s.kind === 'once' ? d === s.date : s.weekdays.includes(weekdayOf(d)) && d >= s.starts_on! && (!s.ends_on || d <= s.ends_on))) continue
+      const starts_at = zoned(d, s.start_time, s.timezone), ends_at = zoned(s.end_time <= s.start_time ? addDays(d, 1) : d, s.end_time, s.timezone)
+      if (Date.parse(starts_at) < to && Date.parse(ends_at) > from) out.push({ schedule_id: s.id, title: s.title, kind: s.kind, date: d, starts_at, ends_at, is_public: s.is_public, skipped: s.skip_dates.includes(d) })
+    }
+  }
+  return out.sort((a, b) => Date.parse(a.starts_at) - Date.parse(b.starts_at) || a.schedule_id - b.schedule_id)
+}
+
 function seed(): DB {
   const d: DB = { v: 2, seq: 100, session: null, users: [], projects: [], files: [], tags: [], sets: [], prizes: [], targets: [], draws: [], resets: [], invites: [], links: [], local: {} }
   const at = (daysAgo: number, h = 21) => { const x = new Date(); x.setDate(x.getDate() - daysAgo); x.setHours(h, 12, 0, 0); return x.toISOString() }
@@ -344,6 +388,15 @@ function seed(): DB {
   draw(84, 51, 72, 2, 'count', 0, 1, 0, [67])
   draw(85, 50, 72, 1, 'pt', 300, 1, 0, [65])
   d.invites.push({ token: 'demo', email: null, expires_at: at(-7), used: false })
+  // 配信予定の見本（架空）。今週に休み・日をまたぐ回・非公開が 1 つずつ見えるように
+  const week = mondayOf(new Date())
+  const plan = (id: number, title: string, o: Partial<DBSchedule>): DBSchedule => ({ id, owner: 1, title, kind: 'weekly', date: null, weekdays: [], starts_on: addDays(week, -28), ends_on: null,
+    start_time: '21:00', end_time: '22:00', timezone: 'Asia/Tokyo', skip_dates: [], is_public: true, created_at: at(20), updated_at: null, ...o })
+  d.schedules = [
+    plan(90, '雑談配信', { weekdays: [0, 2, 4], skip_dates: [addDays(week, 2)] }),
+    plan(91, '深夜の歌枠', { weekdays: [5], start_time: '23:00', end_time: '01:00' }),
+    plan(92, '新衣装のおひろめ', { kind: 'once', date: addDays(week, 6), starts_on: null, start_time: '20:00', end_time: '21:30', is_public: false }),
+  ]
   return d
 }
 
@@ -366,6 +419,15 @@ export const api: Api = {
     return { id: u.id, email, username: u.username }
   },
   async logout() { db.session = null; save() },
+  async profile() { await wait(); return { handle: null, bio: null, links: [], icon_file_id: null, show_next: false, ...meRow().profile } },
+  async saveProfile(body) {
+    await wait()
+    if (body.links.length > 3) throw new ApiError(422, 'リンクは 3 つまでです')
+    for (const l of body.links) if (!/^https?:\/\/\S+$/.test(l.url)) throw new ApiError(422, 'リンクは http か https の URL を入れてください')
+    meRow().profile = { handle: body.handle || null, bio: body.bio || null, links: body.links.map((l) => ({ url: l.url.trim() })), icon_file_id: body.icon_file_id, show_next: body.show_next }
+    save()
+    return meRow().profile!
+  },
   async me() { db = load(); try { return me() } catch { return null } },
   async forgotPassword({ email }) {
     await wait()
@@ -485,6 +547,7 @@ export const api: Api = {
     const all = items
     if (q.search) items = items.filter((f) => f.original_name.toLowerCase().includes(q.search!.toLowerCase()))
     if (q.file_type) items = items.filter((f) => f.file_type === q.file_type)
+    if (q.media) items = items.filter((f) => f.mime_type?.startsWith(`${q.media}/`))
     if (q.stock_status === 'unlimited') items = items.filter((f) => f.stock_quantity == null)
     else if (q.stock_status === 'finite') items = items.filter((f) => f.stock_quantity != null && f.stock_quantity > 0)
     else if (q.stock_status === 'out_of_stock') items = items.filter((f) => f.stock_quantity === 0)
@@ -551,6 +614,7 @@ export const api: Api = {
     if (db.prizes.some((p) => p.file_id === fid)) throw new ApiError(400, 'ガチャの景品に使われているので消せません。先に景品から外してください')
     db.files = db.files.filter((f) => !(f.id === fid && mineFile(f)))
     db.overrides = db.overrides?.filter((x) => x.file_id !== fid)
+    for (const u of db.users) if (u.profile?.icon_file_id === fid) u.profile.icon_file_id = null
     for (const t of db.targets) t.common = t.common.filter((c) => c.file_id !== fid)
     save()
   },
@@ -972,7 +1036,15 @@ export const api: Api = {
       const owner = db.users.find((u) => u.id === p?.owner)
       if (t.is_archived) return { target_name: t.archived_name ?? '', is_archived: true, message: 'このリンクは無効化されています', project_name: null, streamer_name: null }
       t.receive_last_opened_at = now(); save()
-      return { target_name: t.name, is_archived: false, project_name: p?.name ?? null, streamer_name: owner?.username ?? null, file_count: dlFrom(t).total_files }
+      const pf = owner?.profile
+      const profile: DLProfile | null = pf && (pf.handle || pf.bio || pf.links.length || pf.icon_file_id || (pf.show_next && mySchedules(owner!.id).some((s) => s.is_public))) ? { handle: pf.handle, bio: pf.bio, links: pf.links, icon_url: pf.icon_file_id ? demoIcon(pf.icon_file_id) : null } : null
+      if (profile && pf!.show_next) {
+        const nxt = expand(mySchedules(owner!.id).filter((s) => s.is_public), new Date().toISOString(), new Date(Date.now() + 400 * 86_400_000).toISOString())
+          .filter((o) => !o.skipped && Date.parse(o.ends_at) > Date.now())[0]
+        if (nxt) profile.next_stream = { title: nxt.title, starts_at: nxt.starts_at, ends_at: nxt.ends_at }
+      }
+      return { target_name: t.name, is_archived: false, project_name: p?.name ?? null, streamer_name: owner?.username ?? null, file_count: dlFrom(t).total_files,
+        ...(profile ? { profile } : {}) }
     }
     const l = db.local[tok]
     if (l) { l.opened_at = now(); save(); return { target_name: l.target_name, is_archived: false, project_name: l.project_name, streamer_name: l.streamer_name } }
@@ -1095,6 +1167,42 @@ export const api: Api = {
   async adminDeleteInvitation() { throw new ApiError(403, '') },
   async adminDiscord() { throw new ApiError(403, '') },
   async adminSaveDiscord() { throw new ApiError(403, '') },
+
+  // ---- 配信予定（#391）
+  async listSchedules() { await wait(); return mySchedules(me().id).map(scheduleOut) },
+  async createSchedule(body) {
+    await wait()
+    const u = me()
+    const s: DBSchedule = { ...scheduleFields(body, []), id: nid(), owner: u.id, created_at: now(), updated_at: now() }
+    ;(db.schedules ??= []).push(s); save()
+    return scheduleOut(s)
+  },
+  async updateSchedule(id, body) {
+    await wait()
+    const s = scheduleOf(id)
+    Object.assign(s, scheduleFields(body, s.skip_dates), { updated_at: now() }); save()
+    return scheduleOut(s)
+  },
+  async deleteSchedule(id) { await wait(); const s = scheduleOf(id); db.schedules = db.schedules!.filter((x) => x !== s); save() },
+  async occurrences(start, end) {
+    await wait()
+    const u = me()
+    const iso = /T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})$/, span = Date.parse(end) - Date.parse(start)
+    if (!iso.test(start) || !iso.test(end) || !(span > 0 && span <= 62 * 86_400_000)) throw new ApiError(422, '期間が正しくありません')
+    return expand(mySchedules(u.id), start, end)
+  },
+  async skipDate(id, date) {
+    await wait()
+    const s = scheduleOf(id)
+    s.skip_dates = [...new Set([...s.skip_dates, date])].sort(); s.updated_at = now(); save()
+    return scheduleOut(s)
+  },
+  async unskipDate(id, date) {
+    await wait()
+    const s = scheduleOf(id)
+    s.skip_dates = s.skip_dates.filter((x) => x !== date); s.updated_at = now(); save()
+    return scheduleOut(s)
+  },
 
   // ---- ローカルモードの受け取りリンク
   async publishDraw(ws, gachaId, listenerId) {

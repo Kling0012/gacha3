@@ -20,6 +20,7 @@ from app.models.billing import (
     EmailVerification, AuthIdentity, WebAuthnCredential, Theme, CardDesign, DesignImage, SharedCard,
 )
 from app.models.page_view import PageViewDaily
+from app.models.schedule import StreamSchedule
 
 __all__ = [
     "User",
@@ -52,4 +53,5 @@ __all__ = [
     "Entitlement", "Subscription", "BillingEvent", "ReferralCode", "Referral", "ReferralBlock", "InviteTicket",
     "EmailVerification", "AuthIdentity", "WebAuthnCredential", "Theme", "CardDesign", "DesignImage", "SharedCard",
     "PageViewDaily",
+    "StreamSchedule",
 ]

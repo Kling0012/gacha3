@@ -7,7 +7,7 @@ import aiofiles
 from pathlib import Path
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select, func, case, or_
+from sqlalchemy import select, func, case, or_, update
 from typing import Optional, List
 from fastapi import HTTPException, status, UploadFile
 
@@ -441,6 +441,10 @@ async def delete_file(
     from sqlalchemy import delete as _delete
     from app.models.gacha import PrizeFileOverride
     await db.execute(_delete(PrizeFileOverride).where(PrizeFileOverride.file_id == file_id))
+
+    # 配信者欄のアイコンに使っていれば外す（PostgreSQL は外部キーでも外れる。試験の SQLite は外れない）
+    from app.models.user import User
+    await db.execute(update(User).where(User.profile_icon_file_id == file_id).values(profile_icon_file_id=None))
 
     # Delete database record
     await db.delete(file)

@@ -9,6 +9,7 @@ import { savedTallies } from '../domain/tally.ts'
 import {
   ApiError, type Api, type AuthUser, type DLPage, type DLTagColor, type FileItem, type GachaPrize, type GachaSet, type GachaSetPatch, type ImportSource,
   type MyLink, type PityGrant, type PrizeOverride, type PrizeTag, type Project, type PublicProject, type RollBody, type RollResponse, type ServerPityRule, type Target, type Person, type PersonDetail, type PtEntry, type Dashboard,
+  type Occurrence, type Schedule,
 } from './types.ts'
 import type { RollItem, UiTour } from './types.ts'
 
@@ -245,6 +246,8 @@ export const http: Api = {
   async register(body) { const r = await post<Json>('/api/auth/register', body); return user(r.user as Json) },
   async login(body) { const r = await post<Json>('/api/auth/login', body); return user(r.user as Json) },
   async logout() { await post('/api/auth/logout') },
+  profile: () => get('/api/me/profile'),
+  saveProfile: (body) => put('/api/me/profile', body),
   async me() {
     try { const r = await get<Json>('/api/auth/me'); return user(r.user as Json) } catch (e) { if (e instanceof ApiError && e.status === 401) return null; throw e }
   },
@@ -468,6 +471,15 @@ export const http: Api = {
   },
   async myLinks() { const r = await get<MyLink[]>('/api/me/receive-links'); return r.map((x) => ({ ...x, dl_url: abs(x.dl_url) })) },
   removeMyLink: (id) => del(`/api/me/receive-links/${id}`),
+
+  // 配信予定（#391）
+  async listSchedules() { return (await get<{ items: Schedule[] }>('/api/schedules')).items },
+  createSchedule: (b) => post('/api/schedules', b),
+  updateSchedule: (id, b) => put(`/api/schedules/${id}`, b),
+  deleteSchedule: (id) => del(`/api/schedules/${id}`),
+  async occurrences(start, end) { return (await get<{ items: Occurrence[] }>(`/api/schedules/occurrences${qs({ start, end })}`)).items },
+  skipDate: (id, date) => post(`/api/schedules/${id}/skips`, { date }),
+  unskipDate: (id, date) => del(`/api/schedules/${id}/skips/${date}`),
 
   // 端末のガチャ: 押したリスナーの、そのガチャの記録だけを送って受け取りリンクを出す（#107）
   async publishDraw(ws, gachaId, listenerId) {
