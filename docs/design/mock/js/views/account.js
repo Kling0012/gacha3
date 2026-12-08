@@ -7,7 +7,7 @@ function acctShell(content) {
   const cur = S.route.name === 'discord-cb' ? 'discord' : S.route.name;
   const btn = ([k, l, ic]) => `<li><button type="button" class="nav-btn" data-act="go" data-to="${k}" data-fk="an-${k}" ${cur === k ? 'aria-current="page"' : ''}>${icon(ic)}<span class="od-truncate">${l}</span></button></li>`;
   return appShell(`<div class="acct-grid">
-    <nav class="card acct-nav" aria-label="アカウントの設定"><p class="nav-lbl">設定</p><ul>${ACCT_NAV.map(btn).join('')}</ul>${ACCT.admin ? `<p class="nav-lbl">運営</p><ul>${ADMIN_NAV.map(btn).join('')}</ul>` : ''}</nav>
+    <nav class="card acct-nav" aria-label="アカウントの設定"><span class="edge left" aria-hidden="true"></span><div class="acct-nav-scroll"><p class="nav-lbl">設定</p><ul>${ACCT_NAV.map(btn).join('')}</ul>${ACCT.admin ? `<p class="nav-lbl">運営</p><ul>${ADMIN_NAV.map(btn).join('')}</ul>` : ''}</div><span class="edge right" aria-hidden="true"></span></nav>
     <div class="acct-main">${content}</div></div>`, false);
 }
 /* 表示形式はアカウントの設定。画面ごとには切り替えない */

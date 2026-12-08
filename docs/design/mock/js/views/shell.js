@@ -67,7 +67,7 @@ function appShell(content, inProject) {
     <button type="button" class="btn sm quiet top-q" data-act="tour" data-id="${tourFor()}" data-fk="top-q" aria-label="使い方" title="この画面の使い方を表示">${icon('help', 'sm')}<span class="top-q-t">使い方</span></button>
     ${acctMenu()}
   </div></header>
-  <div class="gnav-strip${inProject ? ' has-ev' : ''}"><nav class="gnav" aria-label="すべてのイベントで共通のメニュー（狭い画面）">${gnavBtns()}</nav></div>
+  <div class="gnav-strip${inProject ? ' has-ev' : ''}"><span class="edge left" aria-hidden="true"></span><nav class="gnav" aria-label="すべてのイベントで共通のメニュー（狭い画面）">${gnavBtns()}</nav><span class="edge right" aria-hidden="true"></span></div>
   <div class="app-body${inProject ? '' : ' solo'}">
     ${inProject ? `<aside class="side">
       <div class="card side-proj od-stack" style="--od-gap: var(--s1)">

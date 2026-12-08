@@ -45,11 +45,24 @@ function render(o = {}) {
   else if (P()?.solo) html = hubShell(viewProject(r));
   else html = appShell(viewProject(r), true);
   app.innerHTML = html; fillBulk();
+  const strip = app.querySelector('.gnav-strip .gnav');
+  if (strip) {
+    const update = () => {
+      const box = strip.closest('.gnav-strip');
+      box.querySelector('.edge.left').classList.toggle('on', strip.scrollLeft > 1);
+      box.querySelector('.edge.right').classList.toggle('on', strip.scrollLeft + strip.clientWidth < strip.scrollWidth - 1);
+    };
+    strip.addEventListener('scroll', update, { passive: true });
+    update();
+    const current = strip.querySelector('[aria-current]');
+    if (current) current.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+    update();
+  }
   /* 下のタブがある画面では、ページ下のデモツールがタブに隠れないようにする（css/pages.css） */
   document.body.classList.toggle('has-tabs', !!app.querySelector('.tabs'));
   S.anim = false;
   renderDock(); saveDB(); tourPaint();
-  { const nv = app.querySelector('.acct-nav'); const cur = nv && nv.querySelector('[aria-current="page"]'); if (cur && nv.scrollWidth > nv.clientWidth) nv.scrollLeft = Math.max(0, cur.offsetLeft - nv.offsetLeft - 24); }
+  { const nv = app.querySelector('.acct-nav-scroll'); if (nv) { const box = nv.closest('.acct-nav'); const update = () => { box.querySelector('.edge.left').classList.toggle('on', nv.scrollLeft > 1); box.querySelector('.edge.right').classList.toggle('on', nv.scrollLeft + nv.clientWidth < nv.scrollWidth - 1); }; nv.addEventListener('scroll', update, { passive: true }); update(); const cur = nv.querySelector('[aria-current="page"]'); if (cur) cur.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }); update(); } }
   document.title = `${TITLES[r] || ''}${r === 'top' ? '' : ' — ガチャボックス'}`;
   if (o.focus || o.y !== undefined) window.scrollTo(0, o.y || 0);
   if (o.focus) { const h = $('#main h1'); if (h) h.focus({ preventScroll: true }); }

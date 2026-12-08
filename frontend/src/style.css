@@ -418,6 +418,13 @@ details.fold > .body .row { flex-wrap: wrap; }
   .page.run.has-action { padding-bottom: calc(76px + env(safe-area-inset-bottom)); }
   .run .actionbar .btn.big { min-height: 48px; }
 }
+@media (max-width: 767px) and (orientation: portrait) {
+  .page.run.has-action { padding-bottom: calc(176px + env(safe-area-inset-bottom)); }
+  .page.run .actionbar { position: fixed; left: 0; right: 0; bottom: calc(var(--tabs-h, 0px) + env(safe-area-inset-bottom)); z-index: var(--z-bar); margin: 0; border-width: 1px 0 0; border-radius: 0; }
+  .page.run .actionbar > .inner { max-width: 568px; margin: 0 auto; }
+  body:has(.tabbar.ev) .page.run .actionbar { bottom: calc(60px + env(safe-area-inset-bottom)); }
+  body:has(.tabbar:not(.ev)) .page.run .actionbar { bottom: calc(60px + env(safe-area-inset-bottom)); }
+}
 
 /* ===== 配信者の画面の枠と共通の部品（docs/design/mock の新しいデザイン、2026-11-28） =====
    モックの --s1〜--s12・--r-* は、ここの --space-*・--radius-* に置き換える（刻みを 2 つ持たない。モックの --s5 は --space-4）。
@@ -434,9 +441,14 @@ details.fold > .body .row { flex-wrap: wrap; }
 .gnav-b[aria-current] { color: var(--color-primary-text); }
 .gnav-b[aria-current]::after { content: ""; position: absolute; left: var(--space-3); right: var(--space-3); bottom: calc((44px - var(--top-h)) / 2); height: 2px; border-radius: 1px; background: var(--color-primary); }
 /* 狭い画面の共通のメニュー: 上のバーの下の帯。入りきらなければ横にスクロール */
-.gnav-strip { display: none; background: var(--color-card); border-bottom: 1px solid var(--color-border); }
-.gnav-strip .gnav { max-width: 1360px; margin: 0 auto; padding: 0 var(--gutter); overflow-x: auto; scrollbar-width: none; }
+.gnav-strip { position: relative; display: none; background: var(--color-card); border-bottom: 1px solid var(--color-border); }
+.gnav-strip .gnav { max-width: 1360px; margin: 0 auto; padding: 0 var(--gutter); overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; scroll-padding-inline: var(--gutter); }
 .gnav-strip .gnav::-webkit-scrollbar { display: none; }
+.nav-scroll-edge { position: absolute; top: 0; bottom: 0; z-index: 1; width: var(--space-6); opacity: 0; pointer-events: none; transition: opacity var(--dur-enter) var(--ease-out); }
+.nav-scroll-edge.on { opacity: 1; }
+.nav-scroll-edge.left { left: 0; background: linear-gradient(90deg, var(--color-card), transparent); }
+.nav-scroll-edge.right { right: 0; background: linear-gradient(270deg, var(--color-card), transparent); }
+.acct-nav .nav-scroll-edge, .pe-tabs-scroll .nav-scroll-edge { display: none; }
 .gnav-strip .gnav-b[aria-current]::after { bottom: 0; }
 .top-q { flex: none; min-width: 44px; min-height: 44px; gap: var(--space-1); padding: 0 var(--space-3); font-size: var(--text-sm); }
 .evsw { flex: 0 1 auto; width: auto; max-width: 240px; min-height: 44px; font-size: var(--text-sm); font-weight: 600; }
@@ -445,6 +457,7 @@ details.fold > .body .row { flex-wrap: wrap; }
 @media (max-width: 1439px) { .topbar.has-ev .gnav-top { display: none; } .gnav-strip.has-ev { display: block; } }
 @media (max-width: 1279px) { .acct-name { display: none; } }
 @media (max-width: 1023px) { .gnav-top { display: none; } .gnav-strip { display: block; } .evsw { max-width: 160px; } }
+@media (prefers-reduced-motion: reduce) { .nav-scroll-edge { transition: none; } }
 @media (max-width: 639px) { .top-q-t { display: none; } .topbar-in { gap: var(--space-2); } .evsw { max-width: 140px; } }
 @media (max-width: 479px) { .logo-t { display: none; } }
 

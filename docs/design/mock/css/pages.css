@@ -175,11 +175,17 @@
 @media (min-width: 1440px) { .screens { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 @media (max-width: 1023px) {
   .acct-grid, .doc-grid { grid-template-columns: minmax(0, 1fr); gap: var(--s4); }
-  .acct-nav { position: static; display: flex; gap: var(--s1); overflow-x: auto; }
+  .acct-nav { position: relative; display: block; overflow: hidden; }
+  .acct-nav-scroll { display: flex; gap: var(--s1); overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; }
+  .acct-nav-scroll::-webkit-scrollbar { display: none; }
   .acct-nav .nav-lbl { display: none; }
   .acct-nav ul { display: flex; gap: var(--s1); }
   .acct-nav .nav-btn { width: auto; white-space: nowrap; }
   .acct-nav .nav-btn > span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .acct-nav .edge { position: absolute; top: 0; bottom: 0; z-index: 1; width: var(--s6); opacity: 0; pointer-events: none; }
+  .acct-nav .edge.on { opacity: 1; }
+  .acct-nav .edge.left { left: 0; background: linear-gradient(90deg, var(--color-card), transparent); }
+  .acct-nav .edge.right { right: 0; background: linear-gradient(270deg, var(--color-card), transparent); }
   .toc { position: static; }
 }
 @media (max-width: 767px) {

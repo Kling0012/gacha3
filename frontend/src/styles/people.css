@@ -46,19 +46,28 @@
 @media (max-width: 767px) { .pe-stats { --pe-cols: 2; gap: var(--space-3); } .pe-stats.three { --pe-cols: 1; } }
 
 /* 切り替えの札を横に並べる（入りきらなければ横にスクロール） */
-.pe-tabs { display: flex; gap: var(--space-2); overflow-x: auto; padding-bottom: 2px; scrollbar-width: thin; }
+.pe-tabs-scroll { position: relative; min-width: 0; }
+.pe-tabs { display: flex; gap: var(--space-2); overflow-x: auto; overscroll-behavior-x: contain; padding: 0 2px 2px; scrollbar-width: thin; scroll-padding-inline: var(--space-2); }
 .pe-tabs > .fchip { flex: none; }
 .pe-tabs .fchip .num { margin-left: var(--space-1); font-weight: 400; color: var(--color-muted-foreground); }
 
 /* 絞り込みのカード: 欄を横に並べて折り返す。検索は 1 行を使う */
 .pe-filter { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--space-3); padding: var(--space-4); }
 .pe-filter > .field, .pe-filter > fieldset { flex: 1 1 180px; max-width: 280px; min-width: 0; }
-.pe-filter > .pe-q { flex: 1 1 100%; max-width: none; }
+.pe-q-row, .pe-event-row { display: contents; }
+.pe-q-row > .pe-q { flex: 1 1 100%; max-width: none; }
+.pe-event-row > .field { flex: 1 1 180px; max-width: 280px; min-width: 0; }
 .pe-filter > .pe-wide { flex: 1 1 100%; max-width: none; }
 .pe-filter > .pe-fit { flex: 0 1 auto; max-width: none; }
 .pe-filter fieldset { margin: 0; padding: 0; border: 0; }
 .pe-filter legend { padding: 0; margin-bottom: var(--space-1); font-size: var(--text-sm); font-weight: 600; }
 .pe-check { display: inline-flex; align-items: center; gap: var(--space-2); min-height: 44px; font-size: var(--text-sm); }
+@media (max-width: 479px) {
+  .pe-q-row { display: block; flex: 1 1 100%; min-width: 0; }
+  .pe-filter > .pe-q { width: 100%; }
+  .pe-event-row { display: block; flex: 1 1 100%; min-width: 0; }
+  .pe-event-row > .field { width: 100%; max-width: none; }
+}
 
 /* カードの見出しの右の小さな数・下の操作 */
 .pe-count { flex: none; font-size: var(--text-sm); color: var(--color-muted-foreground); font-variant-numeric: tabular-nums; }

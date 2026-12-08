@@ -4,6 +4,7 @@
 //   狭い画面（1024px 未満、イベントの中は 1440px 未満）は共通のメニューを上のバーの下の帯へ。
 // - イベントの中（pid あり）: PC は左の列（イベント一覧へ戻る・イベント名・イベントのメニュー）、狭い画面は下のタブ（EventTabs）。
 import { computed, ref, watch } from 'vue'
+import { useHorizontalScroll } from '../composables/horizontalScroll.ts'
 import { useRoute } from 'vue-router'
 import Icon from './Icon.vue'
 import AccountMenu from './AccountMenu.vue'
@@ -27,6 +28,7 @@ const groups = computed(() => pickGroups(projects.value, props.pid))
 const gnav = computed(() => globalNav(features.value.billing && modeOf(user.value) === 'viewer'))
 const items = computed(() => (props.pid == null ? [] : eventNav(props.pid)))
 const cur = (i: Parameters<typeof navCurrent>[0]) => navCurrent(i, route.path)
+const strip = useHorizontalScroll<HTMLElement>(computed(() => route.fullPath))
 </script>
 
 <template>
@@ -46,9 +48,11 @@ const cur = (i: Parameters<typeof navCurrent>[0]) => navCurrent(i, route.path)
     </div>
   </header>
   <div class="gnav-strip" :class="{ 'has-ev': pid != null }">
-    <nav class="gnav" aria-label="すべてのイベントで共通のメニュー（狭い画面）">
+    <span class="nav-scroll-edge left" :class="{ on: strip.s.left }" aria-hidden="true" />
+    <nav :ref="strip.setEl" class="gnav" aria-label="すべてのイベントで共通のメニュー（狭い画面）">
       <RouterLink v-for="i in gnav" :key="i.to" class="gnav-b" :to="i.to" :aria-current="cur(i)"><Icon :name="i.icon" size="sm" />{{ i.label }}</RouterLink>
     </nav>
+    <span class="nav-scroll-edge right" :class="{ on: strip.s.right }" aria-hidden="true" />
   </div>
   <div class="app-body" :class="{ solo: pid == null }">
     <aside v-if="pid != null" class="side" aria-label="イベント">
