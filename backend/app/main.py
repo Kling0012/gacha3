@@ -65,7 +65,12 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
 
         # Cache control for sensitive endpoints
         # メンバー分の ZIP（#387）は URL が .zip で終わり、CDN が拡張子で溜めてログインなしの人にも返すため、断る応答も含めて保存させない
-        if request.url.path.startswith("/api/auth") or request.url.path.endswith("/prizes.zip"):
+        # 端末の受け取りリンクの発行（#389）と受け取りの口も同じ。受け取りの口はファイルの 200（再生の続きの取得）と、
+        # 口が自分で決めた物（配信者のアイコン）だけ今まで通りにする
+        p = request.url.path
+        receive = p.startswith(("/api/dl/", "/api/download/", "/api/s/")) and "cache-control" not in response.headers and not (
+            "/file/" in p and response.status_code < 400)
+        if p.startswith(("/api/auth", "/api/local-links")) or p.endswith("/prizes.zip") or receive:
             response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, private"
             response.headers["Pragma"] = "no-cache"
 

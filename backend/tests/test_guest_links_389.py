@@ -260,6 +260,37 @@ async def test_claim_keeps_it_separate_when_user_has_same_device_event(client, d
     assert (again["project_id"], again["dl_url"]) == (mine["project_id"], mine["dl_url"])
 
 
+
+# ---- CDN に溜めない
+
+NO_STORE = "no-store, no-cache, must-revalidate, private"
+
+
+async def test_no_store_on_success_responses(client, test_user_token):
+    r = await _post(_body())
+    j = r.json()
+    tok = j["dl_url"].split("/dl/")[1]
+    got = [r, await _claim(client, test_user_token, DEV_B)]
+    for p in (f"/api/dl/{tok}", f"/api/download/{tok}/info", f"/api/download/{tok}/gacha-history",
+              f"/api/download/{tok}/gacha-history/rolls?gacha_set_id=1", j["share_url"].replace("/s/", "/api/s/")):
+        got.append(await client.get(p))
+    assert [(x.status_code < 300, x.headers.get("cache-control")) for x in got] == [(True, NO_STORE)] * len(got)
+
+
+async def test_no_store_on_refusals(client, db_session, monkeypatch):
+    j = (await _post(_body())).json()
+    tok = j["dl_url"].split("/dl/")[1]
+    got = [await _post({**_body(), "device_key": "../x"}), await _post({**_body(), "guest": False}),
+           await client.post("/api/local-links/claim", json={"device_key": DEV_A}),
+           await client.get(f"/api/download/{tok}"), await client.get(f"/api/download/{tok}/file/1")]
+    monkeypatch.setattr(settings, "GUEST_CREATE_PER_HOUR", 0)
+    got.append(await _post(_body(dev=DEV_B)))
+    await _expire(db_session, j["dl_url"])
+    got += [await client.get(f"/api/dl/{tok}"), await client.get(j["share_url"].replace("/s/", "/api/s/"))]
+    assert [x.status_code for x in got] == [422, 401, 401, 404, 404, 429, 410, 410]
+    assert {x.headers.get("cache-control") for x in got} == {NO_STORE}
+
+
 def test_migration_by_revision():
     """migration w2_guest_links_001（revision ID で引く）: 列を足し、既存の行は今まで通りの値。戻すと消える。"""
     from pathlib import Path
