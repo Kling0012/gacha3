@@ -305,6 +305,7 @@ export interface Api {
   /** POST /api/projects/{pid}/gacha-sets/{sid}/prizes */ addPrize(pid: number, sid: number, body: PrizeCreate): Promise<GachaPrize>
   /** PATCH /api/projects/{pid}/gacha-sets/{sid}/prizes/{prid} */ updatePrize(pid: number, sid: number, prid: number, body: PrizePatch): Promise<GachaPrize>
   /** DELETE /api/projects/{pid}/gacha-sets/{sid}/prizes/{prid} */ removePrize(pid: number, sid: number, prid: number): Promise<void>
+  /** PUT /api/projects/{pid}/gacha-sets/{sid}/prizes/order — 景品の表示順（#275）。そのガチャの全景品をちょうど 1 回ずつ。抽選済みでも通る */ reorderPrizes(pid: number, sid: number, ids: number[]): Promise<GachaSet>
   /** POST /api/projects/{pid}/gacha-sets/{sid}/roll */ roll(pid: number, sid: number, body: RollBody): Promise<RollResponse>
   /** POST /api/projects/{pid}/gacha-sets/{sid}/test-roll（#16、何も書かない） */ testRoll(pid: number, sid: number, body: RollBody): Promise<RollResponse>
 

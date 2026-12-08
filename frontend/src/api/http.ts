@@ -354,6 +354,7 @@ export const http: Api = {
   },
   updatePrize: (pid, sid, prid, body) => patch(`/api/projects/${pid}/gacha-sets/${sid}/prizes/${prid}`, body),
   removePrize: (pid, sid, prid) => del(`/api/projects/${pid}/gacha-sets/${sid}/prizes/${prid}`),
+  async reorderPrizes(pid, sid, ids) { await put(`/api/projects/${pid}/gacha-sets/${sid}/prizes/order`, { ids }); return http.getSet(pid, sid) },
   async roll(pid, sid, body) { await ensureActive(pid, sid); return rollOut(await post(`/api/projects/${pid}/gacha-sets/${sid}/roll`, rollBody(body))) },
   async testRoll(pid, sid, body) { await ensureActive(pid, sid); return rollOut(await post(`/api/projects/${pid}/gacha-sets/${sid}/test-roll`, rollBody(body))) },
 

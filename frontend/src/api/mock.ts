@@ -763,6 +763,16 @@ export const api: Api = {
     db.overrides = db.overrides?.filter((x) => x.prize_id !== prid)
     db.prizes = db.prizes.filter((p) => p.id !== prid); save()
   },
+  async reorderPrizes(pid, sid, ids) {
+    await wait(60)
+    const s = setOf(pid, sid)
+    ids.forEach((id) => prizeOf(pid, sid, id))
+    const mine = db.prizes.filter((p) => p.gacha_set_id === sid)
+    if (ids.length !== mine.length || new Set(ids).size !== ids.length) throw new ApiError(422, 'このガチャの景品をすべて 1 回ずつ並べてください')
+    // 模型は景品の配列の順がそのまま表示の順
+    db.prizes = [...db.prizes.filter((p) => p.gacha_set_id !== sid), ...ids.map((id) => mine.find((p) => p.id === id)!)]
+    save(); return setOut(s)
+  },
   async roll(pid, sid, body) { await wait(160); return doRoll(pid, sid, body, true) },
   async progress(pid, sid, tid) {
     await wait()

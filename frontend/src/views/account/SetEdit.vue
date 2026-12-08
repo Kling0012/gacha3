@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import PasteRows from '../../components/PasteRows.vue'
-import { computed, ref, watch } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import Icon from '../../components/Icon.vue'
 import Rarity from '../../components/Rarity.vue'
@@ -139,11 +139,30 @@ async function removePrize(p: GachaPrize) {
   } catch (e) { toast(errText(e, '削除できませんでした')) }
 }
 
+// 表示の並び（#275）: 同じ等級の中で隣と入れ替え、全部の景品の並びを送る。抽選済みでも通る
+async function movePrize(list: GachaPrize[], p: GachaPrize, d: -1 | 1) {
+  const q = list[list.indexOf(p) + d]
+  if (!g.value || !q) return
+  const ids = g.value.prizes.map((x) => x.id)
+  const i = ids.indexOf(p.id), j = ids.indexOf(q.id)
+  ;[ids[i], ids[j]] = [ids[j], ids[i]]
+  try { g.value = await api.reorderPrizes(props.pid, props.sid, ids) } catch (e) { toast(errText(e, '並べ替えられませんでした')); await reload() }
+  // 行が動いても押した側のボタンに戻す（端まで来たら反対側）
+  await nextTick()
+  const btn = (k: string) => document.getElementById(`mv-${k}-${p.id}`) as HTMLButtonElement | null
+  const at = btn(d < 0 ? 'up' : 'dn')
+  ;(at && !at.disabled ? at : btn(d < 0 ? 'dn' : 'up'))?.focus()
+}
+
 const fileName = (id: number | null) => (id ? fileMap.value.get(id)?.original_name ?? 'ファイル' : null)
 function remember(f: FileItem) { if (!fileMap.value.has(f.id)) files.value = [f, ...files.value] }
+// 抽選したガチャで在庫が絡むファイルの差し替え（サーバーが断る、#275）を選んだ景品。その行に案内と「複製して調整」を出す
+const stockLocked = ref<number | null>(null)
 async function attach(p: GachaPrize, f: FileItem | null) {
   if (f) remember(f)
   picking.value = null
+  if (f && !g.value?.can_edit && p.file_id && p.file_id !== f.id && (fileStock(p.file_id) != null || f.stock_quantity != null)) { stockLocked.value = p.id; return }
+  stockLocked.value = null
   await updatePrize(p, { file_id: f?.id ?? null })
   toast(f ? `「${f.original_name}」を設定しました` : 'ファイルを解除しました')
 }
@@ -471,7 +490,7 @@ async function del() {
             <summary class="ge-gh"><Icon name="chevron" size="sm" class="chev" /><Rarity box :name="x.name" :color="x.color" :lose="x.lose" /><span class="grow small muted num">{{ q.trim() ? `${num(x.hits.length)} / ` : '' }}{{ num(x.list.length) }} 件</span><span class="ge-rate num">{{ fmtRate(x.pct) }}%</span></summary>
             <ul class="ge-rows">
               <li v-for="p in x.hits" :key="p.id" :class="{ on: selId === p.id }">
-                <button class="ge-row" type="button" :aria-expanded="selId === p.id" :aria-controls="`pe-${p.id}`" @click="selId = selId === p.id ? null : p.id; picking = null">
+                <button class="ge-row" type="button" :aria-expanded="selId === p.id" :aria-controls="`pe-${p.id}`" @click="selId = selId === p.id ? null : p.id; picking = null; stockLocked = null">
                   <span class="ge-rm"><span class="ge-rt">{{ p.name }}</span><span class="ge-rs">{{ subText(p) }}</span></span>
                   <span v-if="p.is_pending" class="gtag bad">未設定</span>
                   <span v-else-if="p.file_id && fileStock(p.file_id) === 0" class="gtag bad">在庫切れ</span>
@@ -497,11 +516,19 @@ async function del() {
                   </div>
                   <div v-if="picking === p.id" :id="`pk-${p.id}`" class="ge-pick">
                     <FilePicker :pid="pid" :label="`${p.name} のファイル`" @pick="attach(p, $event)" />
-                    <button v-if="p.file_id" class="btn quiet danger" type="button" @click="attach(p, null)">ファイルを解除</button>
+                    <button v-if="p.file_id && g.can_edit" class="btn quiet danger" type="button" @click="attach(p, null)">ファイルを解除</button>
+                  </div>
+                  <div v-if="stockLocked === p.id" class="ge-locked ge-file" role="alert">
+                    <span class="small muted">抽選したガチャでは、在庫を設定したファイルを差し替えられません。</span>
+                    <button class="btn" type="button" @click="copy"><Icon name="copy" size="sm" />複製して調整</button>
                   </div>
                   <PrizeOverrides v-if="!p.is_lose" :pid="pid" :sid="sid" :prize-id="p.id" />
                   <div class="ge-editf">
                     <span class="small muted num">確率 {{ fmtRate(p.calculated_probability ?? 0) }}%</span>
+                    <span v-if="x.list.length > 1" class="ge-ord">
+                      <button :id="`mv-up-${p.id}`" class="btn icon quiet" type="button" :disabled="x.list[0] === p" :aria-label="`${p.name} を上へ`" @click="movePrize(x.list, p, -1)"><Icon name="arrowUp" /></button>
+                      <button :id="`mv-dn-${p.id}`" class="btn icon quiet" type="button" :disabled="x.list[x.list.length - 1] === p" :aria-label="`${p.name} を下へ`" @click="movePrize(x.list, p, 1)"><Icon name="arrowDown" /></button>
+                    </span>
                     <button v-if="g.can_edit" class="btn quiet danger" type="button" @click="removePrize(p); selId = null"><Icon name="trash" size="sm" />削除</button>
                   </div>
                 </div>
@@ -674,7 +701,7 @@ async function del() {
                     <input :value="t.name" class="inline grow" maxlength="20" :aria-label="`レアリティの名前 ${t.name}`" @change="val($event).trim() && tagCall(() => api.updateTag(pid, t.id, { name: val($event).trim() }))" />
                     <button class="btn icon quiet" type="button" :disabled="i === 0" :aria-label="`${t.name} を上へ`" @click="moveTag(i, -1)"><Icon name="arrowUp" /></button>
                     <button class="btn icon quiet" type="button" :disabled="i === sortedTags.length - 1" :aria-label="`${t.name} を下へ`" @click="moveTag(i, 1)"><Icon name="arrowDown" /></button>
-                    <button class="btn icon quiet" type="button" :aria-label="`${t.name} を削除`" @click="delTag(t)"><Icon name="trash" /></button>
+                    <button v-if="g.can_edit || !g.prizes.some((x) => x.tag_id === t.id)" class="btn icon quiet" type="button" :aria-label="`${t.name} を削除`" @click="delTag(t)"><Icon name="trash" /></button>
                   </li>
                 </ul>
                 <form class="stack ge-addtag" novalidate @submit.prevent="addRarity">
