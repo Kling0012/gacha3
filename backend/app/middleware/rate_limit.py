@@ -3,6 +3,7 @@ Rate limiting middleware for authentication and download endpoints.
 Uses Redis for persistent, multi-worker-safe rate limiting.
 Falls back to in-memory if Redis is unavailable.
 """
+import ipaddress
 import time
 import uuid
 import logging
@@ -41,31 +42,45 @@ async def _get_redis():
 _fallback_store: Dict[str, list] = defaultdict(list)
 
 
-def _get_trusted_proxy_ips() -> set:
-    """Parse trusted proxy IPs from config."""
-    return {ip.strip() for ip in settings.TRUSTED_PROXY_IPS.split(",") if ip.strip()}
+def _get_trusted_proxies() -> tuple:
+    """TRUSTED_PROXY_IPS を番地の範囲（CIDR・単一の IP）と、IP として読めない名前に分ける（uvicorn 0.30 の _TrustedHosts と同じ）。"""
+    networks, names = [], set()
+    for item in settings.TRUSTED_PROXY_IPS.split(","):
+        item = item.strip()
+        if not item:
+            continue
+        try:
+            networks.append(ipaddress.ip_network(item, strict=False))
+        except ValueError:
+            names.add(item)
+    return networks, names
+
+
+def _is_trusted_proxy(host: str, trusted: tuple) -> bool:
+    networks, names = trusted
+    if host in names:
+        return True
+    try:
+        addr = ipaddress.ip_address(host)
+    except ValueError:
+        return False
+    return any(addr in net for net in networks)
 
 
 def _get_client_ip(request: Request) -> str:
     """
-    Extract real client IP from request.
-    Only trusts X-Forwarded-For / X-Real-IP headers when the direct
-    connection comes from a known trusted proxy IP.
+    回数制限で数える接続元の IP。
+    接続元が信頼できる中継の時だけ X-Forwarded-For を右から読み、中継の番地を飛ばした最初の番地を使う
+    （左端と X-Real-IP は送る人が書けるので信じない。uvicorn の proxy_headers と同じ決め方）。
+    見つからない時（全部が中継）と、接続元が中継でない時は接続元の IP。
     """
     direct_ip = request.client.host if request.client else "unknown"
-    trusted_proxies = _get_trusted_proxy_ips()
-
-    if direct_ip in trusted_proxies:
-        # Trust forwarded headers only from known proxies
-        forwarded = request.headers.get("X-Forwarded-For")
-        if forwarded:
-            # X-Forwarded-For: client, proxy1, proxy2 — take leftmost (real client)
-            return forwarded.split(",")[0].strip()
-        real_ip = request.headers.get("X-Real-IP")
-        if real_ip:
-            return real_ip.strip()
-
-    # Direct connection or untrusted proxy — use the actual connection IP
+    trusted = _get_trusted_proxies()
+    if _is_trusted_proxy(direct_ip, trusted):
+        hops = ",".join(request.headers.getlist("X-Forwarded-For")).split(",")
+        for host in reversed([h.strip() for h in hops]):
+            if host and not _is_trusted_proxy(host, trusted):
+                return host
     return direct_ip
 
 
