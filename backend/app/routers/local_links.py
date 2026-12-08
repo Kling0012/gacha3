@@ -3,11 +3,12 @@
 端末ごとに 1 つのイベント（Project.local_key）にまとめ、ガチャ・景品・等級・リスナーは名前で見つけるか作る。
 同じ端末の同じ引き（Draw.local_id）は二度入れない。送られるのは押したリスナーの、そのガチャの記録だけ。
 ログインなしでも出せる（#389）。その時の持ち主は端末ごとのゲストで、期限・容量・回数の上限は services/guest_links.py。
+ログインした後に /claim で、その端末のゲストの持ち物を自分のアカウントへ移せる。
 """
 from datetime import datetime, timezone
 from typing import List, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -55,6 +56,19 @@ class LocalLinkRequest(BaseModel):
     draws: List[LocalDraw] = Field(..., max_length=1000)
     # 画面がログインしていないと分かっている時だけ真（#389）。偽でログインの印が無ければ今まで通り 401（切れた cookie を黙ってゲストにしない）
     guest: bool = False
+
+
+class ClaimRequest(BaseModel):
+    device_key: str = Field(..., min_length=8, max_length=64, pattern=r"^[A-Za-z0-9_-]+$")
+
+
+@router.post("/claim")
+async def claim_device_links(data: ClaimRequest, current_user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    """ログインした人が、この端末でログイン前に出した受け取りリンクを自分のアカウントへ移す（#389）。移す物が無ければ 204。"""
+    project_id = await guest_links.claim(db, current_user, data.device_key)
+    if project_id is None:
+        return Response(status_code=status.HTTP_204_NO_CONTENT)
+    return {"project_id": project_id}
 
 
 async def signed_in_user(request: Request, db: AsyncSession = Depends(get_db)) -> Optional[User]:

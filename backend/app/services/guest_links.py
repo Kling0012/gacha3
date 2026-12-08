@@ -14,7 +14,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Optional
 
 from fastapi import HTTPException, Request, status
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
@@ -23,6 +23,7 @@ from app.models.distribution import Distribution, DistributionBonusUse
 from app.models.file import File
 from app.models.gacha import (DeferredPityGrant, GachaDraw, GachaDrawItem, GachaDrawLog, GachaPityGrant, GachaPrize, GachaRoll,
                               GachaSet, GachaTargetTally, PrizeFileOverride)
+from app.models.listener import Listener
 from app.models.prize_tag import PrizeTag
 from app.models.project import Project
 from app.models.target import Target
@@ -143,6 +144,42 @@ async def purge_expired(db: AsyncSession, at: Optional[datetime] = None) -> int:
             await purge_project_items(db, pid)
     await db.commit()
     return len(targets)
+
+
+async def claim(db: AsyncSession, user: User, device_key: str) -> Optional[int]:
+    """端末のゲストの生きているリンクを、イベントごと user のアカウントへ移し、期限と上限を外す。
+    期限の切れたリンクは移さない（中身を消してゲストの別のイベントに残す）。移す物が無ければ None。"""
+    key = key_hash(device_key)
+    guest = await find_guest(db, key)
+    project = await db.scalar(select(Project).where(Project.created_by == guest.id, Project.local_key == key)) if guest else None
+    if project is None:
+        return None
+    at = now()
+    targets = (await db.scalars(select(Target).where(Target.project_id == project.id))).all()
+    alive = [t for t in targets if not expired(t, at)]
+    if not alive:
+        return None
+    gone = [t for t in targets if expired(t, at)]
+    if gone:
+        rest = Project(name="端末のガチャ", created_by=guest.id, is_public=False, allow_search=False)
+        db.add(rest)
+        await db.flush()
+        for t in gone:
+            await purge_target(db, t)
+            t.project_id = rest.id
+    # その人に同じ端末のイベントが既にあれば、移した方は別のイベントとして残す
+    mine = await db.scalar(select(Project.id).where(Project.created_by == user.id, Project.local_key == device_key))
+    project.created_by = user.id
+    if mine:
+        project.local_key, project.name = None, "ログイン前の端末のガチャ"
+    else:
+        project.local_key = device_key  # ログインした人の端末のイベントと同じ形（今まで通り）
+    for t in alive:
+        t.expires_at, t.guest_bytes = None, 0
+    await db.execute(update(Listener).where(Listener.id.in_([t.listener_id for t in alive if t.listener_id])).values(owner_id=user.id))
+    await db.execute(update(File).where(File.project_id == project.id).values(owner_id=user.id, uploaded_by=user.id))
+    await db.commit()
+    return project.id
 
 
 async def cleanup_loop() -> None:

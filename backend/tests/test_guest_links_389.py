@@ -194,6 +194,72 @@ async def test_cleanup_removes_expired_guest_records_and_keeps_signed_in(client,
     assert await draws(ts.id) == 1 and await files(s["project_id"]) == 1
 
 
+
+# ---- ログイン後に移す
+
+async def _claim(client, token, dev=DEV_A):
+    return await client.post("/api/local-links/claim", json={"device_key": dev}, headers={"Authorization": f"Bearer {token}"})
+
+
+async def _owner_of(db, dl_url):
+    t = await db.scalar(sa.select(Target).where(Target.dl_token == dl_url.split("/dl/")[1]))
+    await db.refresh(t)
+    return t, await db.get(Project, t.project_id)
+
+
+async def test_claim_lifts_expiry_and_same_device_adds_to_same_link(client, db_session, test_user, test_user_token):
+    g = (await _post(_body())).json()
+    r = await _claim(client, test_user_token)
+    assert r.status_code == 200 and r.json()["project_id"] == g["project_id"]
+    t, p = await _owner_of(db_session, g["dl_url"])
+    assert (p.created_by, t.expires_at, t.guest_bytes) == (test_user.id, None, 0)
+    h = {"Authorization": f"Bearer {test_user_token}"}
+    k = (await _post({**_body(draws=[_draw("d2", ["スタンプ"])]), "guest": False}, headers=h)).json()
+    assert (k["dl_url"], k["project_id"], k["added"], k["expires_at"]) == (g["dl_url"], g["project_id"], 1, None)
+
+
+async def test_claim_does_not_move_expired_links(client, db_session, test_user, test_user_token):
+    g1 = (await _post(_body())).json()
+    g2 = (await _post(_body(listener="あお"))).json()
+    await _expire(db_session, g1["dl_url"])
+    assert (await _claim(client, test_user_token)).status_code == 200
+    t1, p1 = await _owner_of(db_session, g1["dl_url"])
+    t2, p2 = await _owner_of(db_session, g2["dl_url"])
+    assert p2.created_by == test_user.id and p1.created_by != test_user.id
+    assert (await client.get(g1["dl_url"].replace("/dl/", "/api/dl/"))).status_code == 410
+    only_expired = (await _post(_body(dev=DEV_B))).json()
+    await _expire(db_session, only_expired["dl_url"])
+    assert (await _claim(client, test_user_token, DEV_B)).status_code == 204
+
+
+async def test_claim_needs_the_device_key(client, db_session, test_user_token):
+    g = (await _post(_body())).json()
+    assert (await client.post("/api/local-links/claim", json={"device_key": DEV_A})).status_code == 401
+    assert (await _claim(client, test_user_token, DEV_B)).status_code == 204
+    t, p = await _owner_of(db_session, g["dl_url"])
+    assert t.expires_at is not None and (await db_session.get(User, p.created_by)).is_guest
+
+
+async def test_second_claim_does_nothing(client, db_session, test_user_token, test_other_user_token):
+    g = (await _post(_body())).json()
+    assert (await _claim(client, test_user_token)).status_code == 200
+    assert (await _claim(client, test_user_token)).status_code == 204
+    assert (await _claim(client, test_other_user_token)).status_code == 204
+    _, p = await _owner_of(db_session, g["dl_url"])
+    assert p.name == "端末のガチャ"
+
+
+async def test_claim_keeps_it_separate_when_user_has_same_device_event(client, db_session, test_user_token):
+    h = {"Authorization": f"Bearer {test_user_token}"}
+    mine = (await _post({**_body(), "guest": False}, headers=h)).json()
+    g = (await _post(_body())).json()
+    assert (await _claim(client, test_user_token)).json()["project_id"] == g["project_id"]
+    _, p = await _owner_of(db_session, g["dl_url"])
+    assert (p.local_key, p.name) == (None, "ログイン前の端末のガチャ")
+    again = (await _post({**_body(draws=[_draw("d3", ["スタンプ"])]), "guest": False}, headers=h)).json()
+    assert (again["project_id"], again["dl_url"]) == (mine["project_id"], mine["dl_url"])
+
+
 def test_migration_by_revision():
     """migration w2_guest_links_001（revision ID で引く）: 列を足し、既存の行は今まで通りの値。戻すと消える。"""
     from pathlib import Path
