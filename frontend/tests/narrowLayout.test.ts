@@ -42,5 +42,5 @@ test('スマホの抽選操作は下の固定帯で、下のタブ分の余白�
 
 test('特商法の開示と返金の文は改まった表現にそろえる', () => {
   assert.match(read('views/Legal.vue'), /請求があった場合は、遅滞なく開示します/)
-  assert.match(readFileSync('/srv/hot/wang/wt/g3-w2b/backend/app/routers/legal.py', 'utf8'), /日割りでの返金は行いません。法令で返金が求められる場合を除きます。/)
+  assert.match(readFileSync(new URL('../../backend/app/routers/legal.py', import.meta.url), 'utf8'), /日割りでの返金は行いません。法令で返金が求められる場合を除きます。/)
 })
