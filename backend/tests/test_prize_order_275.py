@@ -42,7 +42,7 @@ async def test_reorder_after_draw_shows_new_order_on_run_receive_and_rates(clien
     assert await _names(client, h, base) == ["A", "B", "C"]  # 並び順が無ければ今のまま（重みの大きい順）
 
     r = await client.put(f"{base}/prizes/order", json={"ids": [ids["C"], ids["A"], ids["B"]]}, headers=h)
-    assert r.status_code == 200, r.text
+    assert r.status_code == 200 and [p["name"] for p in r.json()["prizes"]] == ["C", "A", "B"], r.text
     assert await _names(client, h, base) == ["C", "A", "B"]
     listed = (await client.get(f"/api/projects/{test_project.id}/gacha-sets", headers=h)).json()["items"]
     assert [p["name"] for p in listed[0]["prizes"]] == ["C", "A", "B"]

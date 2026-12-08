@@ -356,7 +356,7 @@ async def get_target_dl_page_data(
     await roll_store.hydrate(db, rolls, gacha_set=True)
     # 表示順（#275）を持つガチャは、そのガチャの中を表示順にする（画面はガチャごとにまとめる）。無いガチャは新しく当てた順のまま
     ordered = set((await db.scalars(select(GachaPrize.gacha_set_id).where(
-        GachaPrize.gacha_set_id.in_({r.gacha_set_id for r in rolls}), GachaPrize.sort_order.isnot(None)).distinct())).all())
+        GachaPrize.gacha_set_id.in_(list({r.gacha_set_id for r in rolls})), GachaPrize.sort_order.isnot(None)).distinct())).all())
     if ordered:
         rolls.sort(key=lambda r: prize_display_key(r.prize) if r.gacha_set_id in ordered else (False, 0, 0, 0))
     # この人が受け取るファイル（割当があれば割当、#383）
