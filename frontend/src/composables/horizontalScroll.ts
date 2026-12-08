@@ -6,17 +6,21 @@ export function useHorizontalScroll<T extends HTMLElement>(active?: Ref<unknown>
   let node: T | null = null
   let resize: ResizeObserver | undefined
   const CURRENT = '[aria-current="page"], [aria-current="true"], [aria-pressed="true"]'
+  let currentW = 0
 
   function update() {
     if (!node) return
     s.left = node.scrollLeft > 1
     s.right = node.scrollLeft + node.clientWidth < node.scrollWidth - 1
   }
-  // 項目の中身（参加者詳細の件数など）が後から届いて広がった時は、横だけ動かして今の項目を見える範囲に戻す（縦には動かさない）
+  // 今の項目の幅が変わった時（参加者詳細の件数が後から届いた時など）だけ、横だけ動かして見える範囲に戻す（縦には動かさない）。
+  // 大きさの知らせは手で送っただけでも来るので、幅が同じなら手で送った位置を動かさない
   function keepCurrent() {
     const current = node?.querySelector<HTMLElement>(CURRENT)
     if (!node || !current) return
     const box = node.getBoundingClientRect(), r = current.getBoundingClientRect()
+    if (Math.round(r.width) === currentW) return
+    currentW = Math.round(r.width)
     if (r.right > box.right) node.scrollLeft += r.right - box.right
     else if (r.left < box.left) node.scrollLeft -= box.left - r.left
   }
@@ -34,6 +38,7 @@ export function useHorizontalScroll<T extends HTMLElement>(active?: Ref<unknown>
   s.reveal = () => {
     if (!node) return
     const current = node.querySelector<HTMLElement>(CURRENT)
+    if (current) currentW = Math.round(current.getBoundingClientRect().width)
     current?.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' })
     update()
   }

@@ -55,7 +55,7 @@ test('項目の中身が後から広がっても、今の項目を横に寄せ�
     scrollLeft = 0
     clientWidth = 300
     scrollWidth = 620
-    box = () => ({ left: 0, right: 300 })
+    box = () => ({ left: 0, right: 300, width: 300 })
     addEventListener() {}
     removeEventListener() {}
     querySelector() { return this.children[3] ?? null }
@@ -71,9 +71,18 @@ test('項目の中身が後から広がっても、今の項目を横に寄せ�
   const strip = new El()
   strip.children = [new El(), new El(), new El(), new El()]
   const current = strip.children[3]
-  current.box = () => ({ left: 520 - strip.scrollLeft, right: 620 - strip.scrollLeft })
+  let grown = false
+  current.box = () => { const width = grown ? 100 : 80, left = 520 - strip.scrollLeft; return { left, right: left + width, width } }
   setEl(strip as unknown as HTMLElement)
   strip.scrollLeft = 300
+  fire()
+  // 人が左端まで送った後に、大きさの変わらない知らせが来ても（手で送っただけでも来る）動かさない
+  strip.scrollLeft = 0
+  fire()
+  assert.equal(strip.scrollLeft, 0, '手で送った位置は動かさない')
+  // 件数が届いて今の項目が広がると、横に寄せ直す
+  strip.scrollLeft = 300
+  grown = true
   fire()
   assert.ok(observed.includes(current), '項目の大きさも見張る')
   assert.ok(current.box().right <= strip.box().right, `今の項目の右端 ${current.box().right} が見える範囲 ${strip.box().right} に入る`)
