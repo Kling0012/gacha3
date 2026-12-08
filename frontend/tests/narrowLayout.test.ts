@@ -44,3 +44,37 @@ test('特商法の開示と返金の文は改まった表現にそろえる', ()
   assert.match(read('views/Legal.vue'), /請求があった場合は、遅滞なく開示します/)
   assert.match(readFileSync(new URL('../../backend/app/routers/legal.py', import.meta.url), 'utf8'), /日割りでの返金は行いません。法令で返金が求められる場合を除きます。/)
 })
+
+test('項目の中身が後から広がっても、今の項目を横に寄せ直す（参加者詳細の件数が後から届く時）', async () => {
+  // DOM の無い node で、ResizeObserver と要素を最小の形で用意する。今の項目は 4 つ目で、件数が届いて右端が 20px 外に出た
+  let fire = () => {}
+  const observed: unknown[] = []
+  class RO { constructor(cb: () => void) { fire = cb } observe(t: unknown) { observed.push(t) } disconnect() { observed.length = 0 } }
+  class El {
+    children: El[] = []
+    scrollLeft = 0
+    clientWidth = 300
+    scrollWidth = 620
+    box = () => ({ left: 0, right: 300 })
+    addEventListener() {}
+    removeEventListener() {}
+    querySelector() { return this.children[3] ?? null }
+    scrollIntoView() {}
+    getBoundingClientRect() { return this.box() }
+  }
+  Object.assign(globalThis, { ResizeObserver: RO, HTMLElement: El, matchMedia: () => ({ matches: false }) })
+  const { useHorizontalScroll } = await import('../src/composables/horizontalScroll.ts')
+  const warn = console.warn
+  console.warn = () => {}
+  const { setEl } = useHorizontalScroll()
+  console.warn = warn
+  const strip = new El()
+  strip.children = [new El(), new El(), new El(), new El()]
+  const current = strip.children[3]
+  current.box = () => ({ left: 520 - strip.scrollLeft, right: 620 - strip.scrollLeft })
+  setEl(strip as unknown as HTMLElement)
+  strip.scrollLeft = 300
+  fire()
+  assert.ok(observed.includes(current), '項目の大きさも見張る')
+  assert.ok(current.box().right <= strip.box().right, `今の項目の右端 ${current.box().right} が見える範囲 ${strip.box().right} に入る`)
+})
