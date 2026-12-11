@@ -15,16 +15,21 @@ const loadErr = ref<unknown>(null)
 const setId = ref<number | ''>('')
 const pageNo = ref(1)
 const SIZE = 50
+let pageSeq = 0
+let histSeq = 0
 
 watch(() => props.id, async () => {
+  const my = ++pageSeq
   page.value = null; loadErr.value = null
-  try { page.value = await api.publicPage(props.id); document.title = `${page.value.name} | ガチャボックス` } catch (e) { loadErr.value = e }
+  try { const p = await api.publicPage(props.id); if (my !== pageSeq) return; page.value = p; document.title = `${p.name} | ガチャボックス` } catch (e) { if (my === pageSeq) loadErr.value = e }
 }, { immediate: true })
-watch([() => props.id, setId, pageNo], async () => {
+watch([() => props.id, setId, pageNo], async ([pid, set, page], old) => {
+  const my = ++histSeq
+  // ガチャを変えたら 1 ページ目から読む（その回は古いページの要求を出さない。別の watcher にすると要求が 2 本出る）
+  if (old && set !== old[1] && page !== 1) { pageNo.value = 1; return }
   hist.value = null
-  try { hist.value = await api.publicHistory(props.id, { gacha_set_id: setId.value || undefined, page: pageNo.value, page_size: SIZE }) } catch { hist.value = { items: [], total: 0, page: 1, page_size: SIZE, pages: 0 } }
+  try { const v = await api.publicHistory(pid, { gacha_set_id: set || undefined, page, page_size: SIZE }); if (my === histSeq) hist.value = v } catch { if (my === histSeq) hist.value = { items: [], total: 0, page: 1, page_size: SIZE, pages: 0 } }
 }, { immediate: true })
-watch(setId, () => { pageNo.value = 1 })
 const range = computed(() => hist.value && hist.value.total ? `${num(hist.value.total)} 件中 ${num((pageNo.value - 1) * SIZE + 1)}–${num(Math.min(pageNo.value * SIZE, hist.value.total))}` : '')
 </script>
 
