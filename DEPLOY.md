@@ -158,10 +158,29 @@ sudo chown caddy:caddy /var/log/caddy
 
 ```caddyfile
 irgatya.klinglab.site {
-    reverse_proxy localhost:7083 {
-        header_up X-Real-IP {remote_host}
-        header_up X-Forwarded-For {remote_host}
-        header_up X-Forwarded-Proto {scheme}
+    # /api と /c はバックエンドが完全な CSP を付けるため、ここでは上書きしない。
+    # HTML と静的ファイルにだけ枠対策を付ける。
+    @backend path /api /api/* /c /c/*
+    handle @backend {
+        reverse_proxy localhost:7083 {
+            header_up X-Real-IP {remote_host}
+            header_up X-Forwarded-For {remote_host}
+            header_up X-Forwarded-Proto {scheme}
+        }
+    }
+
+    handle {
+        header {
+            X-Frame-Options DENY
+            Content-Security-Policy "frame-ancestors 'none'"
+            X-Content-Type-Options nosniff
+            Referrer-Policy strict-origin-when-cross-origin
+        }
+        reverse_proxy localhost:7083 {
+            header_up X-Real-IP {remote_host}
+            header_up X-Forwarded-For {remote_host}
+            header_up X-Forwarded-Proto {scheme}
+        }
     }
 
     request_body {
