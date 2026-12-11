@@ -2,7 +2,7 @@
 import { paid, type CardDesign } from '../api/paid.ts'
 import { DEFAULT_CARD, type CardOpts } from '../domain/card.ts'
 import { schedulePut } from '../domain/scheduleCard.ts'
-import { features } from './features.ts'
+import { features, featuresLoaded } from './features.ts'
 import { user } from './session.ts'
 
 const KEY = 'gacha3-card'
@@ -19,6 +19,7 @@ export function saveLocal(d: Partial<CardDesign>) {
 }
 
 export async function loadPrefs(): Promise<CardDesign> {
+  await featuresLoaded
   if (user.value && features.value.billing) {
     try { return await paid.cardDesign() } catch { /* 端末の値 */ }
   }
@@ -37,6 +38,7 @@ export function loadImage(url: string): Promise<HTMLImageElement | null> {
 
 /** 描く時の設定（デザインのメインの色・自分の画像を含む） */
 export async function cardOptions(d?: CardDesign): Promise<Partial<CardOpts> & { tags: string[] }> {
+  await featuresLoaded
   const p = d ?? await loadPrefs()
   let accent: string | null = null
   if (p.use_theme && user.value && features.value.billing) {

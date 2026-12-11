@@ -11,7 +11,7 @@ import { ApiError, api } from '../../api/index.ts'
 import { paid, type BillingSub, type MyPlan } from '../../api/paid.ts'
 import { PLANS, bytesLabel, grantedFromQuery } from '../../domain/plan.ts'
 import { planViewToday } from '../../domain/siteUsage.ts'
-import { features } from '../../store/features.ts'
+import { features, featuresLoaded } from '../../store/features.ts'
 import { toast } from '../../toast.ts'
 
 const route = useRoute()
@@ -47,6 +47,7 @@ const until = computed(() => plan.value?.ends_at ? new Date(plan.value.ends_at).
 async function load() {
   loadErr.value = ''
   try {
+    await featuresLoaded
     const [p] = await Promise.all([paid.plan(), loadTickets()])
     plan.value = p
     if (features.value.checkout) sub.value = await paid.subscription()
