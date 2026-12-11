@@ -68,7 +68,7 @@ async def _request(method: str, path: str, data: Optional[dict] = None) -> tuple
                             headers={
                                 "Content-Type": "application/x-www-form-urlencoded",
                                 "Stripe-Version": settings.STRIPE_API_VERSION,
-                                **({"Idempotency-Key": uuid.uuid4().hex} if method == "POST" else {}),
+                                **({"Idempotency-Key": _request_idempotency_key.get() or uuid.uuid4().hex} if method == "POST" else {}),
                             },
                             auth=(settings.STRIPE_SECRET_KEY, ""))
         try:
