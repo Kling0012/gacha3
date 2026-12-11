@@ -3,10 +3,12 @@
 画像: Pillow で開けた物だけ（SVG 不可）、メタデータを落として WebP に。容量に数えず DESIGN_IMAGES_MAX（20）枚まで。
 デザインの値（tokens）は決まった鍵だけ。色は #rrggbb、フォントと用意した背景は一覧の中から。
 """
+import asyncio
 import io
 import os
 import re
 import uuid
+from threading import Lock
 from typing import Optional
 
 from fastapi import HTTPException, status
@@ -20,10 +22,13 @@ from app.models.user import User
 
 MAX_INPUT = 10 * 1024 * 1024
 MAX_SIDE = 2400
+MAX_PIXELS = 40_000_000  # 展開でメモリを使い切らない上限
+FORMATS = ("PNG", "JPEG", "WEBP", "GIF")
 COLOR_KEYS = ("accent", "background", "card", "text")
 FONTS = ("system", "rounded", "serif", "mincho")
 PRESETS = ("none", "dots", "stripe", "gradient")
 HEX = re.compile(r"^#[0-9a-fA-F]{6}$")
+_decoding = Lock()  # 展開は 1 枚で数百 MB になり得るので 1 本ずつ
 
 
 def clean_tokens(raw: Optional[dict]) -> Optional[dict]:
@@ -66,32 +71,44 @@ async def count_images(db: AsyncSession, user_id: int) -> int:
 
 
 async def save_image(db: AsyncSession, user: User, data: bytes, filename: str = "") -> DesignImage:
-    from PIL import Image, UnidentifiedImageError
     if len(data) > MAX_INPUT:
         raise HTTPException(status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, detail="画像は 10MB までです")
     if filename.lower().endswith(".svg") or data.lstrip()[:5].lower() in (b"<svg ", b"<?xml"):
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="SVG は使用できません")
     if await count_images(db, user.id) >= settings.DESIGN_IMAGES_MAX:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=f"画像は {settings.DESIGN_IMAGES_MAX} 枚までです。不要な画像を削除してください")
-    try:
-        im = Image.open(io.BytesIO(data))
-        im.load()
-    except (UnidentifiedImageError, OSError, Image.DecompressionBombError):
-        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="画像を読み込めませんでした")
-    im = im.convert("RGBA") if im.mode in ("RGBA", "LA", "P") else im.convert("RGB")
-    im.thumbnail((MAX_SIDE, MAX_SIDE))
-    clean = Image.new(im.mode, im.size)  # メタデータ（EXIF など）を持たない新しい画像に写す
-    clean.paste(im)
-    buf = io.BytesIO()
-    clean.save(buf, "WEBP", quality=86)
+    content, width, height = await asyncio.to_thread(_to_webp, data)
     path = os.path.join(image_dir(user.id), f"{uuid.uuid4().hex}.webp")
     with open(path, "wb") as f:
-        f.write(buf.getvalue())
-    row = DesignImage(user_id=user.id, path=path, bytes=buf.tell(), width=clean.width, height=clean.height)
+        f.write(content)
+    row = DesignImage(user_id=user.id, path=path, bytes=len(content), width=width, height=height)
     db.add(row)
     await db.commit()
     await db.refresh(row)
     return row
+
+
+def _to_webp(data: bytes) -> tuple[bytes, int, int]:
+    """画素数を確かめてから展開し、メタデータを落とした WebP にする（イベントループを止めないようスレッドから呼ぶ）。"""
+    from PIL import Image, UnidentifiedImageError
+    with _decoding:
+        try:
+            with Image.open(io.BytesIO(data), formats=FORMATS) as src:
+                if src.width * src.height > MAX_PIXELS:
+                    raise HTTPException(status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, detail="画像の縦横が大きすぎます")
+                im = src.convert("RGBA") if src.mode in ("RGBA", "LA", "P") else src.convert("RGB")
+            im.thumbnail((MAX_SIDE, MAX_SIDE))
+            clean = Image.new(im.mode, im.size)  # メタデータ（EXIF など）を持たない新しい画像に写す
+            clean.paste(im)
+            buf = io.BytesIO()
+            clean.save(buf, "WEBP", quality=86)
+            return buf.getvalue(), clean.width, clean.height
+        except HTTPException:
+            raise
+        except Image.DecompressionBombError:
+            raise HTTPException(status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, detail="画像の縦横が大きすぎます")
+        except (UnidentifiedImageError, OSError, SyntaxError, ValueError):
+            raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="画像を読み込めませんでした")
 
 
 def image_url(image_id: Optional[int]) -> Optional[str]:
