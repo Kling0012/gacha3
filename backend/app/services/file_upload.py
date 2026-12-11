@@ -20,6 +20,10 @@ logger = logging.getLogger(__name__)
 # Chunk size for streaming uploads to disk (1MB).
 UPLOAD_CHUNK_SIZE = 1024 * 1024
 
+# File の列の長さ（original_name / mime_type）に合わせた入力の上限。
+MAX_FILE_NAME_LENGTH = 255
+MAX_CONTENT_TYPE_LENGTH = 100
+
 
 def in_library_of(project_id: int):
     """そのイベントの配信者の景品ライブラリにある File（景品ファイルは配信者の持ち物、2026-11-22）。"""
@@ -58,6 +62,18 @@ def validate_file_name_and_type(filename: Optional[str], content_type: Optional[
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="ファイル名がありません"
+        )
+
+    # 保存先の列（original_name String(255), mime_type String(100)）に収まる長さだけ受け付ける
+    if len(filename) > MAX_FILE_NAME_LENGTH:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"ファイル名が長すぎます（最大 {MAX_FILE_NAME_LENGTH} 文字）"
+        )
+    if content_type and len(content_type) > MAX_CONTENT_TYPE_LENGTH:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Content-Type が長すぎます（最大 {MAX_CONTENT_TYPE_LENGTH} 文字）"
         )
 
     # Check extension
@@ -202,18 +218,23 @@ async def upload_file(
         raise
 
     # Create database record
-    file_record = await create_file_record(
-        db=db,
-        project_id=project_id,
-        filename=filename,
-        original_name=file.filename,
-        file_path=str(file_path),
-        file_size=file_size,
-        mime_type=file.content_type,
-        user_id=user_id,
-        stock_quantity=stock_quantity,
-        owner_id=owner_id,
-    )
+    try:
+        file_record = await create_file_record(
+            db=db,
+            project_id=project_id,
+            filename=filename,
+            original_name=file.filename,
+            file_path=str(file_path),
+            file_size=file_size,
+            mime_type=file.content_type,
+            user_id=user_id,
+            stock_quantity=stock_quantity,
+            owner_id=owner_id,
+        )
+    except Exception:
+        # DB に載らなかったファイルは残さない（容量の集計にも入らずディスクを食うため）
+        file_path.unlink(missing_ok=True)
+        raise
 
     return file_record
 
