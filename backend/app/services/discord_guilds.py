@@ -41,7 +41,7 @@ async def slot_state(db: AsyncSession, u: User) -> dict:
     on = [g for g in gs if g.enabled is not False]
     if len(on) <= slots:
         return {"slots": slots, "active": [g.guild_id for g in on], "reselect": False}
-    return {"slots": slots, "active": [g.guild_id for g in gs[:slots]], "reselect": True}
+    return {"slots": slots, "active": [g.guild_id for g in on[:slots]], "reselect": True}
 
 
 async def active_ids(db: AsyncSession, u: User) -> set[str]:
