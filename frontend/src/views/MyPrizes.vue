@@ -43,8 +43,8 @@ watch(user, async (u) => {
 // 索引のデザイン（有料化、BILLING_ENABLED の設置だけ）: 登録した受け取りページのどれかに合わせる。選ばなければ標準
 const indexLink = ref<number | null>(null)
 const indexTheme = ref<PageTheme>(null)
-watch(user, async (u) => {
-  if (!u || !features.value.billing) return
+watch([user, () => features.value.billing], async ([u, billing]) => {
+  if (!u || !billing) return
   try { const r = await paid.indexDesign(); indexLink.value = r.link_id; indexTheme.value = r.theme } catch { /* 標準のまま */ }
 }, { immediate: true })
 async function pickIndex(v: string) {

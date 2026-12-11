@@ -13,32 +13,38 @@ const props = defineProps<{ code: string }>()
 const state = ref<'loading' | 'live' | 'ended' | 'error'>('loading')
 const draws = ref<WatchDraw[]>([])
 let es: EventSource | null = null
+// 画面を離れた・code が変わったら進める。待っている間に進んでいたら繋がない（古い check も state を変えない）
+let gen = 0
 
 function close() { es?.close(); es = null }
 
-async function check() {
+async function check(my: number) {
   try {
     if ((await api.publicWatch(props.code)).on) return true
   } catch (e) {
-    if (!(e instanceof ApiError && e.status === 404)) { state.value = 'error'; return false }
+    if (!(e instanceof ApiError && e.status === 404)) { if (my === gen) state.value = 'error'; return false }
   }
+  if (my !== gen) return false
   close(); state.value = 'ended'
   return false
 }
 
 watch(() => props.code, async () => {
+  const my = ++gen
+  const code = props.code
   close(); draws.value = []; state.value = 'loading'
-  if (!(await check())) return
+  if (!(await check(my))) return
+  if (my !== gen) return
   state.value = 'live'
-  es = new EventSource(`/api/public/watch/${encodeURIComponent(props.code)}/events`)
+  es = new EventSource(`/api/public/watch/${encodeURIComponent(code)}/events`)
   es.onmessage = (m) => {
     const ev = JSON.parse(m.data) as WatchDraw & { type: string }
     if (ev.type === 'end') { close(); state.value = 'ended' } else draws.value = addDraw(draws.value, ev)
   }
   // 閉じられた（繋ぎ直しが 404 など）時だけ確かめる。途切れただけならブラウザが繋ぎ直す
-  es.onerror = () => { if (es?.readyState === EventSource.CLOSED) void check() }
+  es.onerror = () => { if (es?.readyState === EventSource.CLOSED) void check(my) }
 }, { immediate: true })
-onBeforeUnmount(close)
+onBeforeUnmount(() => { gen++; close() })
 const top = (d: WatchDraw) => watchRows(d).find((x) => !x.lose)
 </script>
 

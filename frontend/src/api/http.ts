@@ -252,10 +252,7 @@ export const http: Api = {
     try { const r = await get<Json>('/api/auth/me'); return user(r.user as Json) } catch (e) { if (e instanceof ApiError && e.status === 401) return null; throw e }
   },
   forgotPassword: (body) => post('/api/auth/forgot-password', body),
-  async resetPassword(body) {
-    await post('/api/auth/reset-password', body)
-    return http.login({ email: body.email, password: body.new_password })
-  },
+  async resetPassword(body) { const r = await post<Json>('/api/auth/reset-password', body); return user(r.user as Json) },
   inviteValidate: (token) => get(`/api/auth/invite/validate${qs({ token })}`),
   async inviteRegister(body) { const r = await post<Json>('/api/auth/invite/register', body); return user(r.user as Json) },
 
