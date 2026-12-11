@@ -9,7 +9,7 @@ import { paid, type Identity, type Security } from '../../api/paid.ts'
 import { useRoute } from 'vue-router'
 import { oauthMessage } from '../../domain/oauth.ts'
 import { addPasskey, cancelled } from '../../domain/passkey.ts'
-import { features } from '../../store/features.ts'
+import { features, featuresLoaded } from '../../store/features.ts'
 import { toast } from '../../toast.ts'
 
 const s = ref<Security | null>(null)
@@ -29,6 +29,7 @@ onMounted(async () => {
   const m = oauthMessage(route.query.oauth)
   if (m) toast(m)
   try {
+    await featuresLoaded
     if (features.value.passkey) s.value = await paid.security()
     else s.value = { has_password: true, password_disabled: false, passkeys: [] }
     linked.value = (await paid.identities()).items
