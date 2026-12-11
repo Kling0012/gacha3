@@ -137,8 +137,14 @@ async def create_upload_session(
             detail=f"ファイルサイズが大きすぎます（最大 {settings.MAX_FILE_SIZE // 1024 // 1024}MB）",
         )
 
-    # この時点で容量上限を超えるなら拒否する（complete でも再確認する）
-    await check_storage_quota(db, user_id, size)
+    # この時点で容量上限・同時セッション数上限を超えるなら拒否する
+    # （途中の分割も数え、どちらも同じ行ロックの中で確かめる。complete でも再確認する）
+    await check_storage_quota(
+        db,
+        user_id,
+        size,
+        max_sessions=settings.UPLOAD_MAX_SESSIONS_PER_USER,
+    )
 
     chunk_size = settings.UPLOAD_CHUNK_BYTES
     total_chunks = (size + chunk_size - 1) // chunk_size
@@ -334,7 +340,19 @@ async def complete_upload(db: AsyncSession, meta: Dict) -> File:
             status_code=status.HTTP_403_FORBIDDEN,
             detail="この操作にはイベント管理者権限が必要です",
         )
-    await check_storage_quota(db, meta["user_id"], meta["size"])
+    # このセッション自身の size は「途中の分」として数えない（二重計上を避ける）
+    try:
+        await check_storage_quota(
+            db,
+            meta["user_id"],
+            meta["size"],
+            exclude_upload_ids=(meta["upload_id"],),
+        )
+    except HTTPException as exc:
+        if exc.status_code == status.HTTP_413_REQUEST_ENTITY_TOO_LARGE:
+            # 容量で断ったセッションは途中のデータごと捨てる（#437）
+            discard_session(meta["upload_id"])
+        raise
 
     # 同じボリューム内へ rename し、既存と同じ項目で File レコードを作る
     dest_dir = get_upload_path(meta["project_id"]) if meta["project_id"] is not None else get_owner_upload_path(meta["user_id"])

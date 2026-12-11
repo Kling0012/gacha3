@@ -79,6 +79,8 @@ class Settings(BaseSettings):
     # Sessions older than UPLOAD_SESSION_TTL_SECONDS are discarded.
     UPLOAD_CHUNK_BYTES: int = 16 * 1024 * 1024
     UPLOAD_SESSION_TTL_SECONDS: int = 24 * 3600
+    # 1 人が同時に開ける分割アップロードのセッション数（#437）。超えたら 429
+    UPLOAD_MAX_SESSIONS_PER_USER: int = 20
     # 無料プランの合計の容量（2026-11-28 利用者「無料 1GB・300 で 3GB・500 で 5GB」）。新しい登録にもこの値を書く。
     # プランごとの合計は PLAN_QUOTA_BYTES_300・_500。照合は services/entitlements.py の quota_for だけが持つ
     DEFAULT_STORAGE_QUOTA_BYTES: int = 1 * 1024 * 1024 * 1024  # 1GB

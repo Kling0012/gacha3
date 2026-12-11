@@ -1,10 +1,14 @@
 """
 File service for file upload and management.
 """
+import json
 import logging
 import uuid
-import aiofiles
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
+
+import aiofiles
+from starlette.concurrency import run_in_threadpool
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func, case, or_, update
@@ -85,16 +89,80 @@ def validate_file_name_and_type(filename: Optional[str], content_type: Optional[
             )
 
 
-async def check_storage_quota(db: AsyncSession, user_id: int, file_size: int) -> None:
+def _parse_session_created_at(meta: dict) -> Optional[datetime]:
+    try:
+        created_at = datetime.fromisoformat(meta["created_at"])
+    except (KeyError, TypeError, ValueError):
+        return None
+    if created_at.tzinfo is None:
+        created_at = created_at.replace(tzinfo=timezone.utc)
+    return created_at
+
+
+def live_upload_sessions(user_id: int, exclude_upload_ids: tuple = ()) -> List[dict]:
+    """その人が今開いている（期限切れでない）分割アップロードのセッション。
+
+    途中の data.part も容量に数えるため、置き場の meta.json を読む（#437）。
+    読めないセッションは数えない（容量の確かめを妨げない）。
+    """
+    root = Path(settings.UPLOAD_DIR) / ".sessions"
+    if not root.is_dir():
+        return []
+    sessions: List[dict] = []
+    ttl = timedelta(seconds=settings.UPLOAD_SESSION_TTL_SECONDS)
+    now = datetime.now(timezone.utc)
+    for entry in root.iterdir():
+        if not entry.is_dir() or entry.name in exclude_upload_ids:
+            continue
+        try:
+            meta = json.loads((entry / "meta.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if not isinstance(meta, dict) or meta.get("user_id") != user_id:
+            continue
+        created_at = _parse_session_created_at(meta)
+        if created_at is None or now - created_at > ttl:
+            continue
+        size = meta.get("size")
+        if not isinstance(size, int) or size < 0:
+            continue
+        sessions.append({"upload_id": entry.name, "size": size})
+    return sessions
+
+
+async def check_storage_quota(
+    db: AsyncSession,
+    user_id: int,
+    file_size: int,
+    exclude_upload_ids: tuple = (),
+    max_sessions: Optional[int] = None,
+) -> None:
     """
     Raise 413 if adding file_size bytes would exceed the user's storage quota.
     Text entries (file_size=0) are not counted against the quota.
+    途中の分割アップロードの size も数える（#437）。同じ人の行を FOR UPDATE で
+    固め、確かめてから足すまでを直列にする（advisory lock でもよいが行ロックで足りる）。
+    同時に開けるセッション数の上限も、同じ行ロックの中で確かめる（並列作成で
+    上限を超えないようにする）。
     """
-    user_result = await db.execute(select(User).where(User.id == user_id))
+    user_result = await db.execute(
+        select(User).where(User.id == user_id).with_for_update()
+    )
     user = user_result.scalar_one_or_none()
     # プランの合計の容量（entitlements.quota_for。BILLING_ENABLED が false なら無料の合計）
     from app.services.entitlements import effective_quota
     quota = await effective_quota(db, user) if user else None
+    # .sessions の読み取りは同期 I/O なので、イベントループを止めないよう別スレッドで行う
+    sessions = (
+        await run_in_threadpool(live_upload_sessions, user_id, exclude_upload_ids)
+        if user
+        else []
+    )
+    if max_sessions is not None and len(sessions) >= max_sessions:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail=f"同時に開ける分割アップロードは {max_sessions} 件までです",
+        )
     if user and quota is not None:
         # テキストエントリー(file_size=0)はクォータ対象外なので実際のファイルのみ集計
         current_usage = await db.scalar(
@@ -103,8 +171,9 @@ async def check_storage_quota(db: AsyncSession, user_id: int, file_size: int) ->
                 File.file_type == 'file'
             )
         ) or 0
-        if current_usage + file_size > quota:
-            remaining = max(0, quota - current_usage)
+        in_progress = sum(s["size"] for s in sessions)
+        if current_usage + in_progress + file_size > quota:
+            remaining = max(0, quota - current_usage - in_progress)
             raise HTTPException(
                 status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
                 detail=(
