@@ -1,21 +1,26 @@
 """Service for registering viewer receive links."""
 
+import asyncio
 from urllib.parse import urlsplit
 
+from fastapi import HTTPException, Request, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.middleware.rate_limit import record_short_link_failure, short_link_blocked
 from app.models.project import Project
 from app.models.receive_link import ViewerReceiveLink
 from app.models.target import Target
 from app.models.user import User
 from app.schemas.receive_link import ReceiveLinkResponse
+from app.utils.short_code import PATTERN
 
 
 async def claim_receive_link(
     db: AsyncSession,
     user_id: int,
     link: str,
+    request: Request,
 ) -> tuple[ReceiveLinkResponse, bool]:
     """Register a receive link idempotently for the given user."""
     path = urlsplit(link.strip()).path.rstrip("/")
@@ -23,8 +28,21 @@ async def claim_receive_link(
     if not token:
         return None, False
     if path.endswith(f"/s/{token}"):  # 短いリンク（/s/{code}）も貼れる
-        token = await db.scalar(select(Target.dl_token).where(Target.short_code == token))
+        # /s/ の口と同じ守り: 形の合う code だけを引き、外れた失敗は数えて止める
+        token = (
+            await db.scalar(select(Target.dl_token).where(Target.short_code == token))
+            if PATTERN.match(token)
+            else None
+        )
         if not token:
+            if await short_link_blocked(request):
+                await asyncio.sleep(1)  # 総当たりを遅らせる
+                raise HTTPException(
+                    status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                    detail="リクエスト回数が多すぎます。しばらく待ってから再度お試しください。",
+                    headers={"Retry-After": "900"},
+                )
+            await record_short_link_failure(request)
             return None, False
 
     target_info = await db.execute(

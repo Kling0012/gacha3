@@ -1,6 +1,6 @@
 """Router for receive links owned by the logged-in user."""
 
-from fastapi import APIRouter, Depends, HTTPException, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import get_db
@@ -17,6 +17,7 @@ router = APIRouter()
 async def create_receive_link(
     payload: ReceiveLinkCreate,
     response: Response,
+    request: Request,
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> ReceiveLinkResponse:
@@ -25,6 +26,7 @@ async def create_receive_link(
         db,
         current_user.id,
         payload.link,
+        request,
     )
     if receive_link is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="この受け取りリンクは追加できません。リンクを確かめてください")
