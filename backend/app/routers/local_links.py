@@ -28,6 +28,11 @@ from app.utils.short_code import share_path
 router = APIRouter()
 
 
+def _utc(at: Optional[datetime]) -> datetime:
+    """時差の有無を揃えて UTC にする（無しは UTC とみなす）。並べ替えと保存の両方で使う。"""
+    return (at if at.tzinfo else at.replace(tzinfo=timezone.utc)).astimezone(timezone.utc)
+
+
 class LocalTag(BaseModel):
     name: str = Field(..., min_length=1, max_length=100)
     color: Optional[str] = Field(None, max_length=7)
@@ -159,12 +164,12 @@ async def publish_local_draws(data: LocalLinkRequest, request: Request, current_
         GachaDraw.gacha_set_id == gacha_set.id, GachaDraw.target_id == target.id, GachaDraw.local_id.isnot(None)))).all())
     roll_no = await roll_store.max_roll_number(db, gacha_set.id, target.id)
     added, won_files = 0, set()
-    for d in sorted(data.draws, key=lambda x: x.at or datetime.min):
+    for d in sorted(data.draws, key=lambda x: _utc(x.at) if x.at is not None else datetime.min.replace(tzinfo=timezone.utc)):
         if d.local_id in seen:
             continue
         seen.add(d.local_id)
         draw = GachaDraw(gacha_set_id=gacha_set.id, target_id=target.id, kind=d.kind, local_id=d.local_id,
-                         created_at=d.at if d.at is not None else datetime.now(timezone.utc))
+                         created_at=_utc(d.at) if d.at is not None else datetime.now(timezone.utc))
         db.add(draw)
         await db.flush()
         rolls = []
