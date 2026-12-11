@@ -1207,13 +1207,15 @@ async def _resolve_roll_quantity(db: AsyncSession, gacha_set_id: int, roll_data:
             return {"count": roll_data.count or 0, "pt_spent": 0, "pt_on_first_roll": False,
                     "pt_leftover": None, "draw_kind": "comp" if roll_data.comp else "count"}
         # 連数で回す: 記録する pt は 1 回の値段×連数（まとめ買いがあれば一番安い組み合わせ）、値段が無ければ 0
+        # 無料の引き（is_free_draw）は pt を消費しない（#447）
         gs = await db.get(GachaSet, gacha_set_id)
-        spent = cost_for_rolls(roll_data.count, gs.pt_per_roll if gs else None, effective_bundles(gs) if gs else [])
+        spent = 0 if roll_data.is_free_draw else cost_for_rolls(roll_data.count, gs.pt_per_roll if gs else None, effective_bundles(gs) if gs else [])
         return {"count": roll_data.count, "pt_spent": spent, "pt_on_first_roll": spent > 0,
                 "pt_leftover": None, "draw_kind": "count"}
     gacha_set = await db.get(GachaSet, gacha_set_id)
     if gacha_set is None or not gacha_set.pt_per_roll:
-        return {"count": roll_data.pt, "pt_spent": roll_data.pt, "pt_on_first_roll": False,
+        spent = 0 if roll_data.is_free_draw else roll_data.pt
+        return {"count": roll_data.pt, "pt_spent": spent, "pt_on_first_roll": False,
                 "pt_leftover": None, "draw_kind": "pt", "legacy": True}
     bundles = [{"bundle_count": b["rolls"], "bundle_price": b["pt"]} for b in effective_bundles(gacha_set)]
     try:
@@ -1223,7 +1225,9 @@ async def _resolve_roll_quantity(db: AsyncSession, gacha_set_id: int, roll_data:
             status_code=422,
             detail=f"pt が 1 回分に足りません（1 連 {gacha_set.pt_per_roll} pt）",
         )
-    return {"count": rolls, "pt_spent": spent, "pt_on_first_roll": True,
+    if roll_data.is_free_draw:
+        spent = 0
+    return {"count": rolls, "pt_spent": spent, "pt_on_first_roll": spent > 0,
             "pt_leftover": leftover, "draw_kind": "pt"}
 
 
