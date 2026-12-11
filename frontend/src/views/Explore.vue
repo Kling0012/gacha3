@@ -10,8 +10,11 @@ const items = ref<PublicProject[] | null>(null)
 const loadErr = ref<unknown>(null)
 const q = ref('')
 let timer = 0
+let seq = 0
 async function load() {
-  try { items.value = await api.publicProjects(q.value.trim() || undefined) } catch (e) { loadErr.value = e }
+  loadErr.value = null
+  const my = ++seq
+  try { const v = await api.publicProjects(q.value.trim() || undefined); if (my === seq) items.value = v } catch (e) { if (my === seq) loadErr.value = e }
 }
 onMounted(load)
 function onInput() { clearTimeout(timer); timer = window.setTimeout(load, 300) }
