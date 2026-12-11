@@ -12,7 +12,7 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.gacha import GachaDraw
-from app.models.listener import ListenerPtEntry
+from app.models.listener import Listener, ListenerPtEntry
 
 
 def counted():
@@ -37,9 +37,15 @@ async def balance(db: AsyncSession, lid: int, *, exclude_entry: Optional[int] = 
     return (await balances(db, [lid], exclude_entry=exclude_entry))[lid]
 
 
+async def lock_listener(db: AsyncSession, lid: int) -> None:
+    """残高を読む前に listeners の行を固める（同時に引いても同じ残高を二重に使わない）。"""
+    await db.execute(select(Listener.id).where(Listener.id == lid).with_for_update())
+
+
 async def consume(db: AsyncSession, lid: int, owner_id: int, want: int, *, at: datetime, memo: Optional[str],
                   draw_id: Optional[int] = None) -> Tuple[Optional[ListenerPtEntry], int]:
     """want pt（正の数）を残高から消費する。残高までしか記録しない。戻り値は（記録、足りない分）。"""
+    await lock_listener(db, lid)
     used = min(want, max(await balance(db, lid), 0))
     if used <= 0:
         return None, want

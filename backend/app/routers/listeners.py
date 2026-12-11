@@ -282,6 +282,7 @@ async def _apply(db: AsyncSession, e: ListenerPtEntry, data: PtEntryBody) -> int
     short = 0
     pt = data.pt
     if pt < 0:
+        await pt_balance.lock_listener(db, e.listener_id)
         cap = max(await pt_balance.balance(db, e.listener_id, exclude_entry=e.id), 0)
         short, pt = max(-pt - cap, 0), -min(-pt, cap)
     e.occurred_at = _at(data.occurred_at)
