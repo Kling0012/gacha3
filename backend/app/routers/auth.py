@@ -111,14 +111,13 @@ def clear_auth_cookie(response: Response) -> None:
     )
 
 
-async def get_current_user(
+async def _get_authenticated_user(
     request: Request,
-    db: AsyncSession = Depends(get_db)
+    db: AsyncSession,
+    *,
+    allow_upload_scope: bool,
 ) -> User:
-    """
-    Dependency to get the current authenticated user from JWT token.
-    Supports both cookie and bearer token authentication.
-    """
+    """Resolve the current user from a cookie or bearer token."""
     # Try cookie first
     token = request.cookies.get(COOKIE_NAME)
 
@@ -137,6 +136,13 @@ async def get_current_user(
     payload = decode_access_token(token)
 
     if payload is None:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="無効なトークンです",
+        )
+
+    # アップロード用トークンはアップロードの道だけで使う（#438）
+    if payload.get("scope") == "upload" and not allow_upload_scope:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="無効なトークンです",
@@ -168,6 +174,25 @@ async def get_current_user(
         )
 
     return user
+
+
+async def get_current_user(
+    request: Request,
+    db: AsyncSession = Depends(get_db)
+) -> User:
+    """
+    Dependency to get the current authenticated user from JWT token.
+    Supports both cookie and bearer token authentication.
+    """
+    return await _get_authenticated_user(request, db, allow_upload_scope=False)
+
+
+async def get_current_upload_user(
+    request: Request,
+    db: AsyncSession = Depends(get_db)
+) -> User:
+    """Dependency for upload endpoints; accepts upload-scoped tokens too."""
+    return await _get_authenticated_user(request, db, allow_upload_scope=True)
 
 
 async def get_current_user_optional(
