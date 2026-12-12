@@ -5,7 +5,7 @@ import { computed, onMounted, ref, watch } from 'vue'
 import Icon from '../../components/Icon.vue'
 import { api, ApiError, type Project } from '../../api/index.ts'
 import { paid, type DesignImage, type ThemeState } from '../../api/paid.ts'
-import { DEFAULT_TOKENS, FONTS, PRESETS, themeStyle, type ThemeTokens } from '../../domain/theme.ts'
+import { DEFAULT_TOKENS, FONTS, PRESETS, themeStyle, withoutBgImage, type ThemeTokens } from '../../domain/theme.ts'
 import { toast } from '../../toast.ts'
 import CardSettings from '../../components/account/CardSettings.vue'
 import SettingsTabs from '../../components/SettingsTabs.vue'
@@ -59,6 +59,8 @@ async function removeImage(id: number) {
   // 消せなかった時は一覧と背景の指定をそのままにしてエラーを出す（#516）
   try { await paid.deleteDesignImage(id) } catch (e) { toast(e instanceof ApiError ? e.message : '削除できませんでした'); return }
   images.value = images.value.filter((i) => i.id !== id)
+  // サーバーは保存してある配色からも外す（#499）。読み込んである配色からも外し、タブを移っても戻さない（#615）
+  if (state.value) state.value = withoutBgImage(state.value, id)
   if (t.value.bg_image_id === id) t.value.bg_image_id = null
   toast('画像を削除しました')
 }
