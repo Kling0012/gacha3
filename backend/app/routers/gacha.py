@@ -1440,7 +1440,8 @@ async def list_gacha_pity_grants(
         .options(selectinload(GachaPityGrant.prize))
         .where(
             GachaPityGrant.gacha_set_id == gacha_set_id,
-            GachaPityGrant.status == "pending" if status_filter == "pending" else GachaPityGrant.status.isnot(None),
+            # 取り消した引きの権利（voided、#445）は出さない
+            GachaPityGrant.status == "pending" if status_filter == "pending" else GachaPityGrant.status != "voided",
         )
         .order_by(GachaPityGrant.id)
     )
