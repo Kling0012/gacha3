@@ -1271,7 +1271,7 @@ def apply_pity_rules(
 ):
     """pity_rules を今回の引きに当てる。(rule, (置き換える results の位置 or None=追加, 景品)) を順に返す。
 
-    - per_draw: 今回の有料の引きが draw_count 以上なら、tag_ids の景品を minimum_count 個以上にする（足りない分は後ろから置き換え）
+    - per_draw: 今回実際に引けた有料の回数（include_haipos なら引けた配ポスの回数も足す）が draw_count 以上なら、tag_ids の景品を minimum_count 個以上にする（足りない分は後ろから置き換え）
     - every_n: 累計が every_n の倍数をまたぐたびに quantity 個を追加
     - total_count: 累計が total_count（n）を初めてまたいだ時に quantity 個を追加
     - reward=choice（per_draw 以外）は景品を決めず ("choice", None) を返す（呼び出し側で pending の grant に）
@@ -1960,14 +1960,14 @@ async def roll_gacha(
         for rule, roll_item in apply_pity_rules(
             gacha_set=gacha_set,
             results=results,
-            paid_count=count,
+            paid_count=drawn_paid_rolls,  # 「◯連で確定」は実際に引けた回数で見る（端末の draw.ts と同じ、#602）
             cum_before=paid_before,
             cum_after=paid_before + paid_drawn,
             pt_before=cum_pt_before,
             pt_after=cum_pt_before + (pt_spent or 0),
             won_prize_ids=set(won_prize_ids) if gacha_set.is_exhaustible else set(),
             has_stock=_has_available_stock,
-            free_count=free_roll_count,
+            free_count=drawn_haipos_rolls,
         ):
             idx, prize = roll_item
             if idx == "choice":
