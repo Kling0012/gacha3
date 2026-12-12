@@ -109,7 +109,7 @@ async def list_listeners(
         )
         listener_query = listener_query.outerjoin(
             balance_stats, balance_stats.c.listener_id == Listener.id
-        ).order_by(balance_stats.c.balance.desc(), Listener.id.asc())
+        ).order_by(func.coalesce(balance_stats.c.balance, 0).desc(), Listener.id.asc())  # 記録の無い人は 0 pt（#520）
     elif sort == "name":
         listener_query = listener_query.order_by(Listener.name_key, Listener.id)
     else:
