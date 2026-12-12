@@ -136,6 +136,14 @@ async def _move_links(db: AsyncSession, draw: GachaDraw, to: Target) -> None:
                 DistributionBonusUse.gacha_set_id == draw.gacha_set_id, DistributionBonusUse.target_id == to.id).limit(1)):
             _bad("移す先のメンバーはこのガチャの配ポスの特典をもう使っているので、配ポスを使ったこの引きは移せません",
                  status.HTTP_409_CONFLICT)
+    # 在庫切れの持ち越しは (ガチャ, メンバー, 景品) で 1 行だけ。移す先に同じ景品の行があれば移せない（#559）
+    deferred_prize_ids = (await db.scalars(select(DeferredPityGrant.gacha_prize_id).where(
+        DeferredPityGrant.draw_id == draw.id))).all()
+    if deferred_prize_ids and await db.scalar(select(DeferredPityGrant.id).where(
+            DeferredPityGrant.gacha_set_id == draw.gacha_set_id, DeferredPityGrant.target_id == to.id,
+            DeferredPityGrant.gacha_prize_id.in_(deferred_prize_ids)).limit(1)):
+        _bad("移す先のメンバーにも在庫切れで持ち越している同じ天井の景品があるので、持ち越しの付いたこの引きは移せません",
+             status.HTTP_409_CONFLICT)
     paid_by_balance = await db.scalar(select(ListenerPtEntry.id).where(ListenerPtEntry.draw_id == draw.id).limit(1))
     if paid_by_balance and to.listener_id is None:
         _bad("移す先のメンバーに pt の残高が無いので、残高を使ったこの引きは移せません")
