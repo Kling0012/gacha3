@@ -412,6 +412,10 @@ async def bulk_gacha_sets(
         for i, set_id in enumerate(processed):
             sets_by_id[set_id].project_id = data.to_project_id
             sets_by_id[set_id].sort_order = (-1 if top is None else top) + 1 + i
+        # レアリティもガチャの持ち物（#442）。付け替えないと移した先で見えず、元のイベントを消すと一緒に消える
+        await db.execute(update(PrizeTag).where(
+            PrizeTag.project_id == project_id, PrizeTag.gacha_set_id.in_(processed)
+        ).values(project_id=data.to_project_id))
         # メンバーごとのファイル（#383）は移す前のイベントのメンバーの物なので外す（メンバーは移らない）
         from sqlalchemy import delete as _delete
         from app.models.gacha import PrizeFileOverride
