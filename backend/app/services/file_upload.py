@@ -59,6 +59,11 @@ def validate_file_name_and_type(filename: Optional[str], content_type: Optional[
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="ファイル名がありません"
         )
+    if len(filename) > 255:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="ファイル名は255文字以内で指定してください"
+        )
 
     # Check extension
     ext = Path(filename).suffix.lstrip('.').lower()
@@ -70,6 +75,11 @@ def validate_file_name_and_type(filename: Optional[str], content_type: Optional[
 
     # Check Content-Type against dangerous types
     if content_type:
+        if len(content_type) > 100:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Content-Typeが長すぎます"
+            )
         _DANGEROUS_MIME_TYPES = {
             "application/x-msdownload", "application/x-msdos-program",
             "application/x-executable", "application/x-sh",
@@ -127,8 +137,13 @@ async def create_file_record(
     stock_quantity: Optional[int] = None,
     owner_id: Optional[int] = None,
     item_kind: Optional[str] = None,
+    cleanup_on_failure: bool = True,
 ) -> File:
-    """Create and commit a File record for an uploaded file."""
+    """Create and commit a File record for an uploaded file.
+
+    cleanup_on_failure=False のときは、コミット失敗でもファイルを消さない
+    （呼び出し側がセッションへ戻すなど、別の後片付けをする）。
+    """
     file_record = File(
         owner_id=owner_id,
         project_id=project_id,
@@ -144,7 +159,13 @@ async def create_file_record(
     )
 
     db.add(file_record)
-    await db.commit()
+    try:
+        await db.commit()
+    except Exception:
+        # DB 保存に失敗したファイルはディスクに残さない
+        if cleanup_on_failure:
+            Path(file_path).unlink(missing_ok=True)
+        raise
     await db.refresh(file_record)
 
     return file_record

@@ -354,6 +354,8 @@ async def complete_upload(db: AsyncSession, meta: Dict) -> File:
             stock_quantity=meta["stock_quantity"],
             item_kind=meta.get("item_kind"),  # 配備の前に始まったセッションには無い
             owner_id=meta["user_id"] if meta["project_id"] is None else None,
+            # 失敗時はここで消さず、下でセッションへ戻して再送できるようにする
+            cleanup_on_failure=False,
         )
     except Exception:
         # DB書き込みに失敗したらファイルをセッションへ戻す（戻せなければ削除）

@@ -54,7 +54,7 @@ class FileListResponse(BaseModel):
 
 class TextEntryCreate(BaseModel):
     """Schema for creating a text entry (external link etc.)."""
-    label: str  # 表示名（景品名など）
+    label: str = Field(..., max_length=255)  # 表示名（景品名など）
     content: str  # テキスト内容（DLリンクなど）
     stock_quantity: Optional[int] = Field(None, ge=0)
 
@@ -99,9 +99,9 @@ class UploadEndpointResponse(BaseModel):
 
 class ChunkedUploadCreate(BaseModel):
     """チャンクアップロードセッション作成リクエスト。"""
-    filename: str
+    filename: str = Field(..., max_length=255)
     size: int
-    content_type: Optional[str] = None
+    content_type: Optional[str] = Field(None, max_length=100)
     stock_quantity: Optional[int] = Field(None, ge=0)
     item_kind: Optional[ItemKind] = None
 
