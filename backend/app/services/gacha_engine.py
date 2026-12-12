@@ -244,10 +244,15 @@ async def copy_gacha_set(
             detail="コピー元のガチャセットが見つかりません"
         )
 
+    # 名前の列（VARCHAR(255)）に収まるよう、元の名前を切ってから「 のコピー」を付ける（#539）
+    copy_suffix = " のコピー"
+    name_max = GachaSet.__table__.c.name.type.length
+    default_name = f"{source_set.name[:name_max - len(copy_suffix)]}{copy_suffix}"
+
     # Create new set
     new_set = GachaSet(
         project_id=source_set.project_id,
-        name=new_name or f"{source_set.name} のコピー",
+        name=new_name or default_name,
         # 画面の文言に括弧を付けない（#341）。mock.ts と同じ形
         description=source_set.description,
         draw_mode=draw_mode or source_set.draw_mode,
