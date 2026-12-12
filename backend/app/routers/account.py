@@ -4,7 +4,7 @@ BILLING_ENABLED が false の設置では 404（今と同じ）。確かめて�
 """
 from typing import Annotated, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, status
 from fastapi.concurrency import run_in_threadpool
 from pydantic import AnyUrl, BaseModel, ConfigDict, Field, UrlConstraints, field_validator
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -33,14 +33,14 @@ class VerifyCode(BaseModel):
 
 
 @router.post("/auth/verify-email/send")
-async def verify_email_send(request: Request, user: User = Depends(get_current_user),
+async def verify_email_send(request: Request, background: BackgroundTasks, user: User = Depends(get_current_user),
                             db: AsyncSession = Depends(get_db)):
     require_billing()
     await check_rate_limit(request, 3, "verify_email_send")  # 再設定と同じ 1 分 3 回
     if user.email_verified_at is not None:
         return {"verified": True, "sent": False}
     code = await email_verify.issue(db, user.id, user.email)
-    send_verify_email(user.email, code, settings.EMAIL_VERIFY_EXPIRE_MINUTES)
+    background.add_task(send_verify_email, user.email, code, settings.EMAIL_VERIFY_EXPIRE_MINUTES)
     return {"verified": False, "sent": True}
 
 
