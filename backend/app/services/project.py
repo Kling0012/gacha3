@@ -28,6 +28,7 @@ from app.models.target import Target
 from app.models.file import File
 from app.models.distribution import Distribution, DistributionBonusUse
 from app.models.prize_tag import PrizeTag
+from app.models.receive_link import ViewerReceiveLink
 from app.config import settings
 from app.schemas.project import LocalImportPayload
 from app.schemas.project import LocalProjectImportPayload
@@ -343,6 +344,8 @@ async def import_local_project(
         )
         db.add(listener)
         await db.flush()
+        # 視聴者が「自分の景品」に足した行も、リンクと一緒に新しいリスナーへ移す（#580）
+        await db.execute(update(ViewerReceiveLink).where(ViewerReceiveLink.target_id == old.id).values(target_id=listener.id))
         listener_id_map[listener_data.local_id] = listener.id
 
     gacha_id_map = {}

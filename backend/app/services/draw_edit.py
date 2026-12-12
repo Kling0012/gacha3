@@ -132,8 +132,10 @@ async def _move_links(db: AsyncSession, draw: GachaDraw, to: Target) -> None:
     """引きごと移す時、その引きに付いた配ポスの使用・残高の消費・天井の権利も移す先へ付け替える（#510）。
     付け替えられない時は何も変えずに断る。"""
     if await db.scalar(select(DistributionBonusUse.id).where(DistributionBonusUse.draw_id == draw.id).limit(1)):
+        # 取り込みの開始値で使った人も（引く時と同じ確かめ、#576）
         if await db.scalar(select(DistributionBonusUse.id).where(
-                DistributionBonusUse.gacha_set_id == draw.gacha_set_id, DistributionBonusUse.target_id == to.id).limit(1)):
+                DistributionBonusUse.gacha_set_id == draw.gacha_set_id, DistributionBonusUse.target_id == to.id).limit(1)) \
+                or (await roll_store.tally(db, draw.gacha_set_id, to.id)).haipos_used:
             _bad("移す先のメンバーはこのガチャの配ポスの特典をもう使っているので、配ポスを使ったこの引きは移せません",
                  status.HTTP_409_CONFLICT)
     # 在庫切れの持ち越しは (ガチャ, メンバー, 景品) で 1 行だけ。移す先に同じ景品の行があれば移せない（#559）
@@ -387,8 +389,8 @@ async def convert(db: AsyncSession, pid: int, ref: str, user_id: int, from_prize
         _bad("取り消した記録は直せません。先に戻してください", status.HTTP_409_CONFLICT)
     if from_prize_id == to_prize_id:
         _bad("同じ景品です")
-    await _prize_in_set(db, gs, from_prize_id)
-    await _prize_in_set(db, gs, to_prize_id)
+    src = await _prize_in_set(db, gs, from_prize_id)
+    dst = await _prize_in_set(db, gs, to_prize_id)
     draw = await to_compact(db, draw, roll)
     rolls = [_as_dict(r) for r in roll_store.expand(draw)]
     have = sum(1 for r in rolls if r["gacha_prize_id"] == from_prize_id)
@@ -400,8 +402,10 @@ async def convert(db: AsyncSession, pid: int, ref: str, user_id: int, from_prize
     if gs.is_exhaustible and any(r["gacha_prize_id"] == to_prize_id for r in rolls):
         # _exhaust_check はこの回の行を外して数えるので、この回の中にもうある分はここで見る（#534）
         _bad("引切型なので、この景品はこの回にもう出ています", status.HTTP_409_CONFLICT)
-    await _stock(db, Counter({to_prize_id: count}), -1)
-    await _stock(db, Counter({from_prize_id: count}), +1)
+    # 同じファイルの景品どうしなら在庫は差し引き 0 なので動かさない（在庫 0 でも断らない、#571）
+    if not (src.file_id and src.file_id == dst.file_id and not src.is_lose and not dst.is_lose):
+        await _stock(db, Counter({to_prize_id: count}), -1)
+        await _stock(db, Counter({from_prize_id: count}), +1)
     left = count
     for r in reversed(rolls):
         if left and r["gacha_prize_id"] == from_prize_id:

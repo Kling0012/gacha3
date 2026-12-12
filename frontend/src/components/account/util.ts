@@ -1,5 +1,5 @@
 // アカウントの画面で共通の小物（API の形 → 表示）。Vue に依存しない（tests から読む）。
-import type { FileItem, GachaSet, PrizeTag } from '../../api/types.ts'
+import type { FileItem, GachaSet, PrizeTag, ServerPityRule } from '../../api/types.ts'
 
 // ApiError（status を持つ Error）だけ文を見せる。types.ts の class は node の型剥がしで読めないので形で見る。
 export const errText = (e: unknown, fallback: string) => (e instanceof Error && 'status' in e ? e.message : fallback)
@@ -18,6 +18,17 @@ export function optInt(v: string): number | null {
 
 /** 上のレアリティから（sort_order が大きいほど上）。 */
 export const byRank = (tags: PrizeTag[]) => [...tags].sort((a, b) => b.sort_order - a.sort_order)
+/**
+ * レアリティを足す・動かす・消した後に送り直す天井（#586）。サーバーは「〜以上」を、保存した時のレアリティの一覧（tag_ids）で持つ。
+ * 直せる間（can_edit）は今の並びで送り直す（http の ruleToServer が tag_ids を作り直す）。送らない時は null。
+ * 抽選した後はサーバーが天井の変更を断るので送らない。元のレアリティが消えた「〜以上」は対象が空になるので送らない
+ */
+export function pityToResync(s: Pick<GachaSet, 'can_edit' | 'pity_rules'>, tags: PrizeTag[]): ServerPityRule[] | null {
+  if (!s.can_edit) return null
+  const bases = s.pity_rules.flatMap((r) => (r.reward.kind === 'tag_at_least' ? [r.reward.tag_id] : []))
+  if (!bases.length || bases.some((id) => !tags.some((t) => t.id === id))) return null
+  return s.pity_rules
+}
 
 export function fileIcon(f: Pick<FileItem, 'file_type' | 'mime_type'>): string {
   if (f.file_type === 'text') return 'text'
