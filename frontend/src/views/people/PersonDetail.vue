@@ -26,6 +26,7 @@ const error = ref('')
 const others = ref<Person[]>([])
 const mq = ref('')
 const merging = ref(false)
+const rotating = ref(false)
 type Tab = 'events' | 'draws' | 'pt' | 'prize'
 const tab = ref<Tab>('events')
 const ptCount = ref<number | null>(null)
@@ -90,12 +91,18 @@ async function merge(o: Person) {
   try { await api.mergePeople(p.value.id, o.id); merging.value = false; others.value = []; drawsChanged(); toast(`${o.name} さんをまとめました`) } catch (e) { toast(errText(e, 'まとめられませんでした')) }
 }
 async function archive() {
-  if (!p.value || !confirm(`「${p.value.name}」をアーカイブします。名前で探しても出なくなります。各イベントの受け取りリンクはそのままです`)) return
+  if (!p.value || !confirm(`「${p.value.name}」をアーカイブします。名前で探しても出なくなり、人ごとの受け取りリンクも使えなくなります。各イベントのリンクはそのままです`)) return
   try { await api.archivePerson(p.value.id); toast('アーカイブしました'); router.replace('/listeners') } catch (e) { error.value = errText(e, 'アーカイブできませんでした') }
 }
 async function restore() {
   if (!p.value) return
-  try { await api.restorePerson(p.value.id); await load(); toast('戻しました') } catch (e) { error.value = errText(e, '戻せませんでした') }
+  try { await api.restorePerson(p.value.id); await load(); toast('戻しました。受け取りリンクも使えるようになりました') } catch (e) { error.value = errText(e, '戻せませんでした') }
+}
+async function rotateLink() {
+  if (!p.value || rotating.value) return
+  if (!confirm(`「${p.value.name}」さんの受け取りリンクを作り直します。前のリンクと短いリンクは使えなくなります`)) return
+  rotating.value = true
+  try { await api.rotatePersonToken(p.value.id); await load(); toast('受け取りリンクを作り直しました。前のリンクは使えなくなります') } catch (e) { toast(errText(e, '作り直せませんでした')) } finally { rotating.value = false }
 }
 </script>
 
@@ -159,7 +166,7 @@ async function restore() {
 
         <section v-if="tab === 'prize'" class="card" aria-label="当たった景品" :aria-busy="prizes == null">
           <div class="card-h"><p class="small muted num grow">{{ prizes ? `${num(prizes.length)} 種類 · ${num(prizeTotal)} 件` : '' }}</p>
-            <a class="btn" :href="link ?? undefined" target="_blank" rel="noopener" @click="openPreview(p?.dl_url)"><Icon name="eye" size="sm" />受け取りページを表示</a></div>
+            <a v-if="link" class="btn" :href="link" target="_blank" rel="noopener" @click="openPreview(p.dl_url)"><Icon name="eye" size="sm" />受け取りページを表示</a></div>
           <ul v-if="prizes == null" class="pe-rows" aria-hidden="true"><li v-for="i in 3" :key="i"><span class="pe-sk pe-w60" /></li></ul>
           <p v-else-if="prizeErr" class="card-b err" role="alert"><Icon name="alert" size="sm" />{{ prizeErr }}</p>
           <div v-else-if="!prizes.length" class="pe-empty"><Icon name="gift" /><p class="small muted">まだ当たった景品はありません。</p></div>
@@ -176,14 +183,21 @@ async function restore() {
       </div>
 
       <section class="card" aria-labelledby="lk-h">
-        <div class="card-h"><h2 id="lk-h">受け取りリンク</h2><span class="pe-tag ok">使える</span></div>
+        <div class="card-h"><h2 id="lk-h">受け取りリンク</h2><span class="pe-tag" :class="link ? 'ok' : 'bad'">{{ link ? '使える' : '使えない' }}</span></div>
         <div class="card-b pe-stack-md">
-          <p class="small pe-url">{{ link }}</p>
-          <div class="pe-act">
-            <button class="btn primary" type="button" @click="copy(link, '受け取りリンク')"><Icon name="link" size="sm" />リンクをコピー</button>
-            <a class="btn" :href="link ?? undefined" target="_blank" rel="noopener" @click="openPreview(p?.dl_url)"><Icon name="eye" size="sm" />参加者向けの表示を確認</a>
-          </div>
-          <p class="hint">リンクは 1 人に 1 つで、すべてのイベントの景品がまとめて並びます。期限はありません。イベントごとのリンクは「イベントごと」の行からコピーできます。</p>
+          <template v-if="link">
+            <p class="small pe-url">{{ link }}</p>
+            <div class="pe-act">
+              <button class="btn primary" type="button" @click="copy(link, '受け取りリンク')"><Icon name="link" size="sm" />リンクをコピー</button>
+              <a class="btn" :href="link" target="_blank" rel="noopener" @click="openPreview(p.dl_url)"><Icon name="eye" size="sm" />参加者向けの表示を確認</a>
+            </div>
+            <p class="hint">リンクは 1 人に 1 つで、すべてのイベントの景品がまとめて並びます。期限はありません。イベントごとのリンクは「イベントごと」の行からコピーできます。</p>
+            <div class="pe-act">
+              <button class="btn" type="button" :disabled="rotating" @click="rotateLink"><Icon name="refresh" size="sm" />{{ rotating ? '作り直しています…' : 'リンクを作り直す' }}</button>
+              <p class="grow small muted">間違った人に送ったときなどに前のリンクを使えなくします。短いリンクも新しくなります。</p>
+            </div>
+          </template>
+          <p v-else class="small muted">アーカイブした参加者の受け取りリンクは使えません。元に戻すと再び使えるようになります。</p>
         </div>
       </section>
 
@@ -223,7 +237,7 @@ async function restore() {
       <section v-if="!p.is_archived" class="card" aria-labelledby="mx-h">
         <div class="card-h"><h2 id="mx-h">参加者をアーカイブ</h2></div>
         <div class="card-b pe-act">
-          <p class="grow small muted">アーカイブすると、すべてのイベントで名前で探しても出なくなります。受け取りリンクと記録はそのまま残ります。</p>
+          <p class="grow small muted">アーカイブすると、すべてのイベントで名前で探しても出なくなり、人ごとの受け取りリンクも使えなくなります。各イベントのリンクと記録はそのまま残ります。</p>
           <button class="btn danger" type="button" @click="archive"><Icon name="archive" size="sm" />{{ p.name }} さんをアーカイブ</button>
         </div>
       </section>
