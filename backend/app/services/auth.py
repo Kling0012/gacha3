@@ -165,6 +165,10 @@ async def authenticate_user(
 
 
 def generate_auth_token(user: User) -> str:
-    """Generate JWT access token for a user."""
-    token_data = {"sub": user.id}
+    """Generate JWT access token for a user.
+
+    パスワードの版（token_version）を入れる。再設定・変更・無効化の後に
+    古いトークンを使えないようにするため、使う時に照合する（#426）。
+    """
+    token_data = {"sub": user.id, "ver": user.token_version or 0}
     return create_access_token(token_data)

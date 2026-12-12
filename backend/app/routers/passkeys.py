@@ -162,6 +162,8 @@ async def disable_password(user: User = Depends(get_current_user), db: AsyncSess
     if not await _creds(db, user.id):
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="パスキーを追加してから無効にしてください")
     user.password_disabled = True
+    # 前のパスワードで入ったログインを切る（#426）
+    user.token_version = (user.token_version or 0) + 1
     await db.commit()
     return await security_state(db, user)
 
@@ -218,5 +220,5 @@ async def login_verify(request: Request, response: Response, data: LoginVerify, 
     await db.refresh(user)
     access = generate_auth_token(user)
     set_auth_cookie(response, access)
-    set_refresh_cookie(response, create_refresh_token(user.id))
+    set_refresh_cookie(response, create_refresh_token(user.id, user.token_version or 0))
     return AuthResponse(access_token=access, token_type="bearer", user=UserResponse.model_validate(user))

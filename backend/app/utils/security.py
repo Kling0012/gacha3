@@ -73,12 +73,14 @@ def create_access_token(data: dict, expires_delta: Optional[timedelta] = None) -
     return encoded_jwt
 
 
-def create_refresh_token(user_id: int) -> str:
+def create_refresh_token(user_id: int, token_version: int = 0) -> str:
     """
     Create a long-lived refresh token.
 
     Args:
         user_id: The user's ID
+        token_version: The user's current token version. Compared on use so that
+            password changes invalidate tokens issued before the change.
 
     Returns:
         Encoded JWT refresh token string
@@ -88,6 +90,7 @@ def create_refresh_token(user_id: int) -> str:
         "sub": str(user_id),
         "exp": expire,
         "type": "refresh",
+        "ver": token_version,
         # Add a random jti (JWT ID) to allow token revocation in the future
         "jti": secrets.token_hex(16),
     }
@@ -122,6 +125,25 @@ def decode_access_token(token: str) -> Optional[dict]:
         return payload
     except InvalidTokenError:
         return None
+
+
+# 版（ver）を持たない旧トークンを通す期限。この変更より前に配ったトークンには
+# 版が無いため、配布済みのセッションを急に切らないよう移行期間を設ける。
+# この時刻を過ぎたら、版を持たないトークンはアクセスにも更新にも使えない（#426）。
+LEGACY_TOKEN_GRACE_ENDS_AT = datetime(2026, 12, 19, 0, 0, tzinfo=timezone.utc)
+
+
+def token_version_matches(payload: dict, user) -> bool:
+    """トークンの版が利用者の今の版と合うか。
+
+    版を持つトークンは、パスワードの再設定・変更・無効化で版が上がった後に
+    合わなくなり、使えなくなる（#426）。版を持たない旧トークンは、上の
+    移行期限までだけ通す（期限後はデプロイ済みのセッションも失効する）。
+    """
+    version = payload.get("ver")
+    if version is None:
+        return datetime.now(timezone.utc) < LEGACY_TOKEN_GRACE_ENDS_AT
+    return version == (user.token_version or 0)
 
 
 def decode_refresh_token(token: str) -> Optional[dict]:

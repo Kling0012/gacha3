@@ -30,7 +30,10 @@ from app.services.auth import (
     get_user_by_id,
     get_user_by_email
 )
-from app.utils.security import decode_access_token, decode_refresh_token, create_refresh_token, hash_password
+from app.utils.security import (
+    decode_access_token, decode_refresh_token, create_refresh_token, hash_password,
+    token_version_matches,
+)
 from app.services.email import send_password_reset_email, send_invitation_email
 from app.middleware.rate_limit import check_rate_limit
 
@@ -156,6 +159,13 @@ async def get_current_user(
             detail="ユーザーが見つかりません",
         )
 
+    # パスワードの再設定・変更・無効化より前に配ったトークンは使えない（#426）
+    if not token_version_matches(payload, user):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="無効なトークンです",
+        )
+
     if not user.is_active:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
@@ -278,7 +288,7 @@ async def register(
     await db.refresh(user)
 
     access_token = generate_auth_token(user)
-    refresh_token = create_refresh_token(user.id)
+    refresh_token = create_refresh_token(user.id, user.token_version or 0)
     set_auth_cookie(response, access_token)
     set_refresh_cookie(response, refresh_token)
 
@@ -315,7 +325,7 @@ async def login(
         )
 
     access_token = generate_auth_token(user)
-    refresh_token = create_refresh_token(user.id)
+    refresh_token = create_refresh_token(user.id, user.token_version or 0)
     set_auth_cookie(response, access_token)
     set_refresh_cookie(response, refresh_token)
 
@@ -357,6 +367,13 @@ async def refresh_token(
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="ユーザーが見つかりません",
+        )
+
+    # パスワードの再設定・変更・無効化より前に配った更新用トークンは使えない（#426）
+    if not token_version_matches(payload, user):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="無効または期限切れのリフレッシュトークンです",
         )
 
     new_access_token = generate_auth_token(user)
@@ -861,7 +878,7 @@ async def register_with_invitation(
 
     # Generate auth token and set cookie
     access_token = generate_auth_token(user)
-    refresh_token = create_refresh_token(user.id)
+    refresh_token = create_refresh_token(user.id, user.token_version or 0)
     set_auth_cookie(response, access_token)
     set_refresh_cookie(response, refresh_token)
 
@@ -1021,6 +1038,8 @@ async def reset_password(
     user.password_disabled = False
     user.failed_login_attempts = 0
     user.locked_until = None
+    # 前のパスワードで入ったログインを切る（#426）
+    user.token_version = (user.token_version or 0) + 1
 
     # Mark token as used
     reset_token.used_at = datetime.now(timezone.utc)
@@ -1030,7 +1049,7 @@ async def reset_password(
 
     # Generate auth token and set cookie (auto-login)
     access_token = generate_auth_token(user)
-    refresh_token = create_refresh_token(user.id)
+    refresh_token = create_refresh_token(user.id, user.token_version or 0)
     set_auth_cookie(response, access_token)
     set_refresh_cookie(response, refresh_token)
 

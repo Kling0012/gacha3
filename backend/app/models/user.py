@@ -38,6 +38,8 @@ class User(Base):
     last_mode = Column(String(10), nullable=True)  # streamer | viewer（最後に使った方）。NULL = 配信者
     index_design_link_id = Column(Integer, nullable=True)  # /me の索引をどの受け取りページのデザインに合わせるか
     password_disabled = Column(Boolean, nullable=False, default=False, server_default="0")
+    # パスワードの再設定・変更・無効化の時に上げる。古いトークンを失効させる（#426）
+    token_version = Column(Integer, nullable=False, default=0, server_default="0")
     terms_agreed_at = Column(DateTime(timezone=True), nullable=True)  # 利用規約・プライバシーポリシーに同意した時刻（登録の時、外部ログインの作成も #306 から）。NULL = 記録なし（前からいる人・#306 より前の外部ログイン）
     # 画面の上の案内（初回ガイド）の進み具合（#350）。NULL = 記録なし＝案内の申し出を出さない（前からいる人）
     ui_tour = Column(JSON, nullable=True)

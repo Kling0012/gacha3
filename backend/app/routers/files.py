@@ -81,7 +81,7 @@ async def get_upload_endpoint(
     """
     if not settings.UPLOAD_BASE_URL:
         return UploadEndpointResponse(base_url=None, token=None)
-    token = create_access_token(data={"sub": current_user.id})
+    token = create_access_token(data={"sub": current_user.id, "ver": current_user.token_version or 0})
     return UploadEndpointResponse(
         base_url=settings.UPLOAD_BASE_URL.rstrip("/"),
         token=token,
