@@ -8,7 +8,7 @@ from sqlalchemy import select, update
 from sqlalchemy.orm import selectinload
 from typing import Optional, List
 from datetime import datetime, timezone, timedelta
-from pydantic import BaseModel, EmailStr, ConfigDict
+from pydantic import BaseModel, EmailStr, ConfigDict, Field
 import hmac
 import secrets
 
@@ -213,7 +213,7 @@ class RegisterRequest(BaseModel):
     """招待なしの一般登録リクエスト。"""
     email: EmailStr
     password: str
-    username: Optional[str] = None
+    username: Optional[str] = Field(None, max_length=100)  # users.username は 100 文字（#493）
     agree_terms: bool = False  # 利用規約・プライバシーポリシーへの同意。true でないと登録しない
 
 
@@ -430,7 +430,7 @@ class InviteRegisterRequest(BaseModel):
     token: str
     password: str
     email: Optional[EmailStr] = None  # 招待にメールがない場合に必要
-    username: Optional[str] = None
+    username: Optional[str] = Field(None, max_length=100)  # users.username は 100 文字（#493）
     agree_terms: bool = False  # 利用規約・プライバシーポリシーへの同意。true でないと登録しない
 
 
