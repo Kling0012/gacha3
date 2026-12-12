@@ -825,19 +825,13 @@ async def create_choice_pity_grant(
     db: AsyncSession,
     gacha_set: GachaSet,
     target_id: int,
-) -> Optional[GachaPityGrant]:
+) -> GachaPityGrant:
     await _acquire_gacha_set_lock(db, gacha_set.id)
     # gacha_prize_id は選ぶまでの仮の値（choose で置き換える）。every_n などで何件も出来る
-    prize = next(
-        (
-            prize for prize in gacha_set.prizes
-            if not prize.is_lose
-            and (prize.file is None or prize.file.stock_quantity is None or prize.file.stock_quantity > 0)
-        ),
-        None,
-    )
+    # 在庫は選ぶ時に確かめるので、ここでは見ない（当たりが全部売り切れでも権利は残す、#572）
+    prize = next((prize for prize in gacha_set.prizes if not prize.is_lose), None)
     if prize is None:
-        return None
+        raise ValueError("当たりの景品が無いガチャでは交換の権利を作れません")
 
     grant = GachaPityGrant(
         gacha_set_id=gacha_set.id,
@@ -2006,14 +2000,14 @@ async def roll_gacha(
         if current_points + request_points >= gacha_set.point_ceiling_count:
             point_ceiling_triggered = True
 
+    if not any(not p.is_lose for p in gacha_set.prizes):
+        choice_count = 0  # 当たりが 1 つも無いガチャでは選べる物が無いので、交換の権利は出来ない（#572）
     pity_pending = 0
     if is_test:
         pity_pending = choice_count
     elif any(r.get("reward") == "choice" for r in (gacha_set.pity_rules or [])):
         for _ in range(choice_count):
-            grant = await create_choice_pity_grant(db, gacha_set, target_id)
-            if grant is not None:
-                linked_rows.append(grant)
+            linked_rows.append(await create_choice_pity_grant(db, gacha_set, target_id))
         # 応答は「このリスナーの交換待ちの合計」（前の分も含む）
         pity_pending = await count_pending_choice_pity_grants(db, gacha_set_id, target_id)
 
