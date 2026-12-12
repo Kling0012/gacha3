@@ -6,6 +6,11 @@ from typing import Any, Dict, Literal, Optional, List
 from pydantic import BaseModel, Field, field_validator, model_validator
 
 
+# 1 回のリクエストで引ける連数の上限。抽選の一覧を一度に作りきるため、
+# 上限が無いと巨大な count でメモリとイベントループを奪われる。
+MAX_TEST_ROLL_COUNT = 100_000
+
+
 # ============== Gacha Prize Schemas ==============
 
 class GachaPrizeBase(BaseModel):
@@ -164,7 +169,7 @@ class GachaSetCreate(GachaSetBase):
     bundles: Optional[List[Bundle]] = Field(None, max_length=5)
     show_rates: Optional[bool] = None
     completion_pt: Optional[int] = Field(None, ge=1)
-    free_roll_count: Optional[int] = Field(None, ge=1)
+    free_roll_count: Optional[int] = Field(None, ge=1, le=MAX_TEST_ROLL_COUNT)
     discord_new_only: bool = False
 
     @field_validator("pity_rules")
@@ -198,7 +203,7 @@ class GachaSetUpdate(BaseModel):
     bundles: Optional[List[Bundle]] = Field(None, max_length=5)
     show_rates: Optional[bool] = None
     completion_pt: Optional[int] = Field(None, ge=1)
-    free_roll_count: Optional[int] = Field(None, ge=1)
+    free_roll_count: Optional[int] = Field(None, ge=1, le=MAX_TEST_ROLL_COUNT)
     pickup_rate: Optional[Literal[150, 200, 300, 500]] = None  # ピックアップの倍率（百分率、#381）
     discord_new_only: Optional[bool] = None
 
@@ -322,7 +327,7 @@ class GachaTestRollRequest(BaseModel):
     """試しに引く（D16）。target_id が無ければ name のまだいない人として引く（何も作らない）。"""
     target_id: Optional[int] = None
     name: Optional[str] = Field(None, max_length=40)
-    count: Optional[int] = Field(None, ge=1)
+    count: Optional[int] = Field(None, ge=1, le=MAX_TEST_ROLL_COUNT)
     pt: Optional[int] = Field(None, ge=1, le=10_000_000)
     is_free_draw: bool = False
     haipos: bool = False

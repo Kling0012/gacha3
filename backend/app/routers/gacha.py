@@ -17,6 +17,7 @@ from app.models.user import User
 from app.routers.auth import get_current_user
 from app.schemas.gacha import (
     GachaTestRollRequest,
+    MAX_TEST_ROLL_COUNT,
     GachaSetCreate,
     GachaSetUpdate,
     GachaSetResponse,
@@ -1378,6 +1379,16 @@ async def test_roll_gacha(
         await _get_roll_target(db, project_id, gacha_set_id, roll_data.target_id)
 
     q = await _resolve_roll_quantity(db, gacha_set_id, roll_data)
+    # ビラ配布の無料分も実際に引く連数に足されるので、上限の判定に含める
+    free_roll_count = 0
+    if roll_data.haipos and not roll_data.comp:
+        gacha_set = await db.get(GachaSet, gacha_set_id)
+        free_roll_count = (gacha_set.free_roll_count or 0) if gacha_set else 0
+    if q["count"] + free_roll_count > MAX_TEST_ROLL_COUNT:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=f"試し引きの回数は {MAX_TEST_ROLL_COUNT} 回までです",
+        )
     result = await roll_gacha(
         db=db,
         gacha_set_id=gacha_set_id,

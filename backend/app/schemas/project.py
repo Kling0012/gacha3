@@ -7,6 +7,8 @@ from typing import Any, Dict, Optional, List, Literal
 
 from pydantic import BaseModel, Field, model_validator
 
+from app.schemas.gacha import MAX_TEST_ROLL_COUNT
+
 
 # ============== Project Schemas ==============
 
@@ -167,7 +169,7 @@ class LocalProjectImportGacha(BaseModel):
     bundle_price: Optional[int] = Field(None, ge=1)
     bundles: Optional[List[Dict[str, int]]] = None  # [{pt, rolls}] 最大 5 個
     completion_pt: Optional[int] = Field(None, ge=1)
-    free_roll_count: Optional[int] = Field(None, ge=1)
+    free_roll_count: Optional[int] = Field(None, ge=1, le=MAX_TEST_ROLL_COUNT)
     pity_rules: Optional[List[Dict[str, Any]]] = None
     activate: bool = False  # true なら取り込んだ直後から回せる（active）
     prizes: List[LocalProjectImportPrize] = Field(default_factory=list)  # 景品 0 個のガチャも下書きとして取り込む
