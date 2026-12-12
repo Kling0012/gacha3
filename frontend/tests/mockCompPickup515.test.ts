@@ -25,3 +25,16 @@ test('コンプの対象外の景品はデモのコンプでも渡さない', as
   const r = await api.testRoll(10, s.id, { target_id: t.id, comp: true })
   assert.deepEqual(r.items.map((x) => x.prize_id), [b.id])
 })
+
+test('デモの抽選にピックアップの倍率が入る', async () => {
+  const { s, a, b, t } = await setup()
+  const rnd = Math.random
+  Math.random = () => 0.7 // 倍率無しは A 1:B 1 で B、5 倍なら A 5:B 1 の重み（同じ等級の中の比）で A
+  try {
+    const before = await api.testRoll(10, s.id, { target_id: t.id, count: 1 })
+    assert.equal(before.items[0].prize_id, b.id)
+    await api.updatePrize(10, s.id, a.id, { is_pickup: true })
+    const after = await api.testRoll(10, s.id, { target_id: t.id, count: 1 })
+    assert.equal(after.items[0].prize_id, a.id)
+  } finally { Math.random = rnd }
+})
