@@ -361,11 +361,23 @@ async def import_project(db: AsyncSession, user_id: int, doc: dict, include_part
             row.haipos_used = row.haipos_used or bool(t.get("haipos_used"))
             row.prizes = dict(Counter(row.prizes) + Counter({str(prize_map[str(k)]): n for k, n in (t.get("prizes") or {}).items()}))
         db.add_all(starts.values())
+        # 配布の記録は参加×イベントで 1 行。同じ参加にまとまる人は 1 行にまとめる（#605）。
+        # ファイルは足し合わせ（重なりは 1 つ）、受け取り済みはどちらかが受け取り済みなら受け取り済み（日時はファイルの順で先の行）
+        dists: dict = {}
         for d in records.get("distributions", []):
-            db.add(Distribution(project_id=project.id, target_id=part_map[str(d["participant_id"])],
-                                gacha_set_id=set_map.get(str(d["gacha_id"])) if d.get("gacha_id") is not None else None,
-                                download_token=secrets.token_urlsafe(32), file_ids=list(d.get("file_ids") or []),
-                                is_downloaded=bool(d.get("is_downloaded")), downloaded_at=_dt(d.get("downloaded_at"))))
+            tid = part_map[str(d["participant_id"])]
+            row = dists.get(tid)
+            if row is None:
+                dists[tid] = Distribution(project_id=project.id, target_id=tid,
+                                          gacha_set_id=set_map.get(str(d["gacha_id"])) if d.get("gacha_id") is not None else None,
+                                          download_token=secrets.token_urlsafe(32), file_ids=list(d.get("file_ids") or []),
+                                          is_downloaded=bool(d.get("is_downloaded")), downloaded_at=_dt(d.get("downloaded_at")))
+                continue
+            row.file_ids = row.file_ids + [f for f in dict.fromkeys(d.get("file_ids") or []) if f not in row.file_ids]
+            if d.get("is_downloaded") and not row.is_downloaded:
+                row.is_downloaded = True
+                row.downloaded_at = _dt(d.get("downloaded_at"))
+        db.add_all(dists.values())
 
     await db.commit()
     return {"project_id": project.id, "gachas": len(set_map), "prizes": len(prize_map), "tags": len(tags),
