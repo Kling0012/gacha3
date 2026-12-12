@@ -14,13 +14,20 @@ from app.models.user import User
 from app.models.distribution import Distribution
 from app.models.file import File
 from app.utils.zip_generator import generate_zip_stream, get_zip_filename
+from app.utils.dl_token import is_lookupable_dl_token
 
 
 async def get_target_by_dl_token(
     db: AsyncSession,
     dl_token: str
 ) -> Optional[Target]:
-    """Get a target by download token. 期限の切れたゲストのリンクは 410（#389）。"""
+    """Get a target by download token. 期限の切れたゲストのリンクは 410（#389）。
+
+    トークンの形が違えば DB に問い合わせず None（#519）。
+    """
+    if not is_lookupable_dl_token(dl_token):
+        # NUL などを PostgreSQL（asyncpg）に渡すと 500 になるので、ここで止める
+        return None
     from app.services.guest_links import refuse_expired
     result = await db.execute(
         select(Target)
