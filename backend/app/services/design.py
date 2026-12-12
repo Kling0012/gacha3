@@ -113,4 +113,10 @@ async def theme_for(db: AsyncSession, owner: User, project: Optional[Project]) -
     if th is None or not th.tokens:
         return None
     t = dict(th.tokens)
-    return {"tokens": {k: v for k, v in t.items() if k != "bg_image_id"}, "bg_url": image_url(t.get("bg_image_id"))}
+    bg = t.get("bg_image_id")
+    if bg:
+        # 消した画像・ほかの人の画像は背景にしない（#499）
+        img = await db.get(DesignImage, bg)
+        if img is None or img.user_id != owner.id:
+            bg = None
+    return {"tokens": {k: v for k, v in t.items() if k != "bg_image_id"}, "bg_url": image_url(bg)}
