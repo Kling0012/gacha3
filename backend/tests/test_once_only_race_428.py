@@ -135,3 +135,68 @@ async def test_invite_register_still_works_and_marks_used(client, db_session, in
         "WHERE i.token = :t"), {"t": invite_token})).one()
     assert row.used_at is not None
     assert row.email == "newuser@example.com"
+
+
+# ---- 招待コードの特典（#428）----
+
+async def test_referral_tickets_granted_only_once_when_verified_twice(db_session):
+    """確認が同時に2回走り、片方が古い pending を見ていても、チケットは2枚だけ。"""
+    from datetime import datetime, timezone
+    from app.models.billing import InviteTicket, Referral
+    from app.models.user import User
+    from app.services import referrals
+    from app.utils.security import hash_password
+    from sqlalchemy import func, select
+
+    inviter = User(email="inviter428@example.com", password_hash=hash_password("password123"), is_active=True)
+    invitee = User(email="invitee428@example.com", password_hash=hash_password("password123"), is_active=True,
+                   email_verified_at=datetime.now(timezone.utc))
+    db_session.add_all([inviter, invitee])
+    await db_session.commit()
+    ref = Referral(inviter_id=inviter.id, invitee_id=invitee.id, status="pending")
+    db_session.add(ref)
+    await db_session.commit()
+    rid = ref.id
+    assert ref.status == "pending"  # 古い値を手元に持ったまま
+
+    # 別の確認が先に特典を付け終えた状態を作る
+    await db_session.execute(text(
+        "UPDATE referrals SET status = 'granted', granted_at = CURRENT_TIMESTAMP WHERE id = :r"), {"r": rid})
+    await db_session.execute(text(
+        "INSERT INTO invite_tickets (user_id, referral_id, granted_at) VALUES (:a, :r, CURRENT_TIMESTAMP), "
+        "(:b, :r, CURRENT_TIMESTAMP)"), {"a": invitee.id, "b": inviter.id, "r": rid})
+    await db_session.commit()
+
+    granted = await referrals.grant_on_verify(db_session, invitee)
+
+    assert granted == []
+    total = (await db_session.execute(
+        text("SELECT COUNT(*) FROM invite_tickets WHERE referral_id = :r"), {"r": rid})).scalar()
+    assert total == 2
+
+
+async def test_referral_tickets_still_granted_once(db_session):
+    from datetime import datetime, timezone
+    from app.models.billing import Referral
+    from app.models.user import User
+    from app.services import referrals
+    from app.utils.security import hash_password
+
+    inviter = User(email="inviter428b@example.com", password_hash=hash_password("password123"), is_active=True)
+    invitee = User(email="invitee428b@example.com", password_hash=hash_password("password123"), is_active=True,
+                   email_verified_at=datetime.now(timezone.utc))
+    db_session.add_all([inviter, invitee])
+    await db_session.commit()
+    ref = Referral(inviter_id=inviter.id, invitee_id=invitee.id, status="pending")
+    db_session.add(ref)
+    await db_session.commit()
+
+    first = await referrals.grant_on_verify(db_session, invitee)
+    second = await referrals.grant_on_verify(db_session, invitee)
+
+    assert len(first) == 1
+    assert second == []
+    row = (await db_session.execute(text(
+        "SELECT status, (SELECT COUNT(*) FROM invite_tickets WHERE referral_id = :r) AS n FROM referrals WHERE id = :r"),
+        {"r": ref.id})).one()
+    assert row.status == "granted" and row.n == 2
