@@ -14,6 +14,7 @@ from app.models.gacha import GachaRoll, GachaPrize, GachaSet, prize_display_key
 from app.services import roll_store
 from app.models.distribution import Distribution
 from app.models.file import File
+from app.utils.dl_token import is_lookupable_dl_token
 
 
 async def get_target_by_id(
@@ -35,7 +36,13 @@ async def get_target_by_token(
     db: AsyncSession,
     dl_token: str
 ) -> Optional[Target]:
-    """Get a target by download token."""
+    """Get a target by download token.
+
+    トークンの形が違えば DB に問い合わせず None（#519）。
+    """
+    if not is_lookupable_dl_token(dl_token):
+        # NUL などを PostgreSQL（asyncpg）に渡すと 500 になるので、ここで止める
+        return None
     result = await db.execute(
         select(Target).where(Target.dl_token == dl_token)
     )
