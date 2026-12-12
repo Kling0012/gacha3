@@ -43,7 +43,7 @@ router = APIRouter()
 async def upload_project_file(
     project_id: int,
     file: UploadFile = FastAPIFile(...),
-    stock_quantity: int | None = Form(None),
+    stock_quantity: int | None = Form(None, ge=0),
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db)
 ):
