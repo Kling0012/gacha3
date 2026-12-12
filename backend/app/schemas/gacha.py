@@ -294,6 +294,12 @@ class GachaPrizeBulkRequest(BaseModel):
     delete: bool = False
 
 
+class GachaSetCopyRequest(BaseModel):
+    """ガチャのコピーの入力。名前が無ければ「元の名前 のコピー」にする。名前は列と同じ 255 文字まで（#539）。"""
+    name: Optional[str] = Field(None, max_length=255)
+    draw_mode: Optional[str] = None
+
+
 class GachaSetCopyResponse(BaseModel):
     """Schema for gacha set copy response."""
     id: int
@@ -338,6 +344,9 @@ class GachaRollRequest(BaseModel):
         if self.comp:
             if self.count is not None or self.pt is not None:
                 raise ValueError("comp 指定時は count と pt を指定できません")
+            if self.haipos:
+                # コンプでは配ポスの無料分を引かないので、一緒に送ると配ポスだけ使った扱いになる（#574）
+                raise ValueError("コンプと配ポス特典は一緒に引けません。どちらか一方だけにしてください。")
             return self
         if self.haipos and self.count is None and self.pt is None:
             return self  # 配ポスの無料分だけ回す
