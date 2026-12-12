@@ -677,16 +677,17 @@ class TestSiteAdmin:
 
     @pytest.mark.asyncio
     async def test_invite_with_super_admin_role(
-        self, client: AsyncClient, db_session, test_user
+        self, client: AsyncClient, db_session, super_admin_user
     ):
         """Test creating a super_admin invitation."""
         from app.routers.auth import get_current_user
         from fastapi import Depends
 
         # Create super_admin invitation directly via DB
+        # 作る人は今もサイト管理者でないと使えない（#494）
         invite = InvitationToken(
             site_role="super_admin",
-            created_by=test_user.id,
+            created_by=super_admin_user.id,
             expires_at=datetime.now(timezone.utc) + timedelta(days=1),
             invite_email="newadmin@example.com"
         )
