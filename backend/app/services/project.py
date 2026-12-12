@@ -435,7 +435,7 @@ async def import_local_project(
     roll_counters: dict = {}
     won_by_target: dict = {}
     used_stock: dict = {}
-    bonus_used: set = set()
+    bonus_used: dict = {}
     # 古い順に番号を振る（端末は新しい順に持っている、#123-5）
     ordered = sorted(enumerate(payload.draws), key=lambda x: (x[1].at is None, x[1].at.timestamp() if x[1].at else 0, -x[0]))
     for _, draw_data in ordered:
@@ -449,7 +449,7 @@ async def import_local_project(
         draw_rolls = []
         paid_n, haipos_n = draw_data.paid_rolls, draw_data.haipos_rolls or 0
         if haipos_n > 0:
-            bonus_used.add((set_id, target_id))  # 配ポスを実際に使った記録（1 人 1 回、#228）
+            bonus_used.setdefault((set_id, target_id), draw.id)  # 配ポスを実際に使った記録（1 人 1 回、#228）。使った引き（#445）
         for pos, result in enumerate(draw_data.results):
             # 並びの位置で有料・配ポス・天井のおまけを分ける（交換の位置も数える）。paid_rolls が無い古い形は今まで通り
             paid = paid_n is not None and pos < paid_n
@@ -457,7 +457,8 @@ async def import_local_project(
             if result.prize_local_id is None:
                 # 好きな物と交換の権利（#123-3）。配信者が回す画面の「交換待ち」で選ぶ
                 if result.is_pity and draw_data.gacha_local_id in choice_placeholder:
-                    db.add(GachaPityGrant(gacha_set_id=set_id, target_id=target_id, gacha_prize_id=choice_placeholder[draw_data.gacha_local_id]))
+                    db.add(GachaPityGrant(gacha_set_id=set_id, target_id=target_id, gacha_prize_id=choice_placeholder[draw_data.gacha_local_id],
+                                          draw_id=draw.id))
                 continue
             key = (set_id, target_id)
             roll_counters[key] = roll_counters.get(key, 0) + 1
@@ -478,8 +479,8 @@ async def import_local_project(
         # 1 回の引きは 1 行（2026-11-22）
         await roll_store.write_draw(db, gacha_set_id=set_id, target_id=target_id, rolls=draw_rolls, draw=draw)
 
-    for set_id, target_id in sorted(bonus_used):
-        db.add(DistributionBonusUse(gacha_set_id=set_id, target_id=target_id))
+    for (set_id, target_id), used_draw_id in sorted(bonus_used.items()):
+        db.add(DistributionBonusUse(gacha_set_id=set_id, target_id=target_id, draw_id=used_draw_id))
 
     # 記録から消えた分の累計（#228）は開始値の 1 行に。同じ参加にまとまるリスナーは足し合わせる。ダミーの引きは作らない
     starts: dict = {}

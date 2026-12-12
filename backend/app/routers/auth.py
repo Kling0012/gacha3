@@ -4,11 +4,12 @@ Authentication router for user registration, login, and profile.
 from fastapi import APIRouter, Depends, HTTPException, status, Response, Request
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.orm import selectinload
 from typing import Optional, List
 from datetime import datetime, timezone, timedelta
-from pydantic import BaseModel, EmailStr, ConfigDict
+from pydantic import BaseModel, EmailStr, ConfigDict, Field
+import hmac
 import secrets
 
 from app.config import settings
@@ -212,7 +213,7 @@ class RegisterRequest(BaseModel):
     """招待なしの一般登録リクエスト。"""
     email: EmailStr
     password: str
-    username: Optional[str] = None
+    username: Optional[str] = Field(None, max_length=100)  # users.username は 100 文字（#493）
     agree_terms: bool = False  # 利用規約・プライバシーポリシーへの同意。true でないと登録しない
 
 
@@ -402,6 +403,9 @@ async def set_ui_tour(data: UiTour, current_user: User = Depends(get_current_use
 
 # ==================== Invitation Registration ====================
 
+# サイト管理者の招待を作った人が、もうサイト管理者でない・止められた・消された時（#494）
+INVITE_CREATOR_GONE = "この招待は使えなくなりました。招待した人にもう一度招待を頼んでください"
+
 def _mask_email(email: str) -> str:
     """Return a masked version like t***@example.com"""
     try:
@@ -429,7 +433,7 @@ class InviteRegisterRequest(BaseModel):
     token: str
     password: str
     email: Optional[EmailStr] = None  # 招待にメールがない場合に必要
-    username: Optional[str] = None
+    username: Optional[str] = Field(None, max_length=100)  # users.username は 100 文字（#493）
     agree_terms: bool = False  # 利用規約・プライバシーポリシーへの同意。true でないと登録しない
 
 
@@ -756,6 +760,15 @@ async def validate_invitation(
             message="この招待トークンは有効期限が切れています"
         )
 
+    if not await _creator_can_grant(db, invitation):
+        return InviteValidateResponse(
+            valid=False,
+            site_role="",
+            expires_at=invitation.expires_at,
+            has_email=False,
+            message=INVITE_CREATOR_GONE
+        )
+
     return InviteValidateResponse(
         valid=True,
         site_role=invitation.site_role,
@@ -764,6 +777,14 @@ async def validate_invitation(
         has_email=invitation.invite_email is not None,
         message=None
     )
+
+
+async def _creator_can_grant(db: AsyncSession, invitation: InvitationToken) -> bool:
+    """サイト管理者の招待は、作った人が今も有効なサイト管理者の時だけ使える（#494）。普通の招待は確かめない。"""
+    if invitation.site_role != "super_admin":
+        return True
+    creator = await db.get(User, invitation.created_by)
+    return creator is not None and bool(creator.is_active) and creator.site_role == "super_admin"
 
 
 @router.post("/invite/register", response_model=AuthResponse, status_code=status.HTTP_201_CREATED)
@@ -809,6 +830,9 @@ async def register_with_invitation(
             detail="この招待トークンは有効期限が切れています"
         )
 
+    if not await _creator_can_grant(db, invitation):
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=INVITE_CREATOR_GONE)
+
     # メールアドレスの決定: 招待にメールがあればそれを使用、なければ登録フォームから取得
     if invitation.invite_email:
         user_email = invitation.invite_email
@@ -840,20 +864,36 @@ async def register_with_invitation(
             detail="パスワードは100文字以下で入力してください"
         )
 
-    # Create user with the role specified in the invitation
+    # 使用済みの印は、まだ使われていないときだけ DB の上で付ける。
+    # 同じ招待で同時に登録しても、印を付けられた1件だけが先へ進む（#428）。
+    now = datetime.now(timezone.utc)
+    claimed = await db.execute(
+        update(InvitationToken)
+        .where(InvitationToken.id == invitation.id, InvitationToken.used_at.is_(None))
+        .values(used_at=now)
+        .execution_options(synchronize_session=False)
+    )
+    if claimed.rowcount != 1:
+        await db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="この招待トークンは既に使用されています"
+        )
+
+    # Create user with the role specified in the invitation（招待の印と同じ取引で確定する）
     user = await create_user(
         db=db,
         email=user_email,
         password=data.password,
-        username=data.username
+        username=data.username,
+        commit=False,
     )
 
     # Set the site role from invitation
     user.site_role = invitation.site_role
-    user.terms_agreed_at = datetime.now(timezone.utc)
+    user.terms_agreed_at = now
 
-    # Mark invitation as used
-    invitation.used_at = datetime.now(timezone.utc)
+    invitation.used_at = now
     invitation.used_by = user.id
 
     await db.commit()
@@ -988,11 +1028,17 @@ async def reset_password(
             detail="認証コードの試行回数が上限に達しました。もう一度リセットを申し込んでください"
         )
 
-    if reset_token.token != data.code:
-        # 不正コード: 失敗をカウントし、上限到達なら失効させる
-        reset_token.failed_attempts += 1
-        if reset_token.failed_attempts >= MAX_RESET_CODE_ATTEMPTS:
-            reset_token.used_at = datetime.now(timezone.utc)
+    if not hmac.compare_digest(reset_token.token.encode(), (data.code or "").encode()):
+        # 不正コード: 失敗を DB の上で 1 つ足し、返った数で決める（同時に送っても数え漏れない、#428）
+        tries = (await db.execute(
+            update(PasswordResetToken).where(PasswordResetToken.id == reset_token.id)
+            .values(failed_attempts=PasswordResetToken.failed_attempts + 1)
+            .returning(PasswordResetToken.failed_attempts)
+            .execution_options(synchronize_session=False)
+        )).scalar_one()
+        if tries >= MAX_RESET_CODE_ATTEMPTS:
+            await db.execute(update(PasswordResetToken).where(PasswordResetToken.id == reset_token.id)
+                             .values(used_at=datetime.now(timezone.utc)).execution_options(synchronize_session=False))
             await db.commit()
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
@@ -1022,8 +1068,20 @@ async def reset_password(
     user.failed_login_attempts = 0
     user.locked_until = None
 
-    # Mark token as used
-    reset_token.used_at = datetime.now(timezone.utc)
+    # Mark token as used: まだ使っておらず、回数の上限に届いていない時だけ（同時に送った分を通さない、#428）
+    claimed = await db.execute(
+        update(PasswordResetToken).where(
+            PasswordResetToken.id == reset_token.id,
+            PasswordResetToken.used_at.is_(None),
+            PasswordResetToken.failed_attempts < MAX_RESET_CODE_ATTEMPTS,
+        ).values(used_at=datetime.now(timezone.utc)).execution_options(synchronize_session=False)
+    )
+    if claimed.rowcount != 1:
+        await db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="認証コードの試行回数が上限に達しました。もう一度リセットを申し込んでください"
+        )
 
     await db.commit()
     await db.refresh(user)

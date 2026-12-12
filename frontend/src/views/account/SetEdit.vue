@@ -12,7 +12,7 @@ import LoadError from '../../components/account/LoadError.vue'
 import MenuImage from '../../components/account/MenuImage.vue'
 import PrizeOverrides from '../../components/account/PrizeOverrides.vue'
 import { allFiles } from '../../domain/files.ts'
-import { canAddPrizes, usedFileIds } from '../../domain/prizeImport.ts'
+import { canAddPrizes, prizeUndo, usedFileIds } from '../../domain/prizeImport.ts'
 import { api, type FileItem, type GachaPrize, type GachaSet, type GachaSetPatch, type PrizeTag, type ServerPityRule } from '../../api/index.ts'
 import { bundleProblem } from '../../domain/pt.ts'
 import { fromServerSet } from '../../domain/rateSim.ts'
@@ -114,7 +114,8 @@ function rename(p: GachaPrize, v: string) {
   if (v.trim() && v.trim() !== p.name) void updatePrize(p, { name: v.trim() })
 }
 async function removePrize(p: GachaPrize) {
-  const body = { name: p.name, weight: p.weight, is_lose: p.is_lose, lose_message: p.lose_message, file_id: p.file_id, tag_id: p.tag_id }
+  // 元に戻す時に同じ景品になるよう、仮置き（ファイル未設定）・説明・ピックアップ・コンプの設定も控える（#496）
+  const body = prizeUndo(p)
   try {
     // メンバーごとのファイルは景品と一緒に消えるので、元に戻せるように先に控える（#383）
     const own = p.is_lose ? [] : await api.listPrizeOverrides(props.pid, props.sid, p.id)
@@ -127,7 +128,8 @@ async function removePrize(p: GachaPrize) {
     else await reload()
     // 元に戻すときは、名指ししていた天井も新しい景品の id で元の位置に戻す
     const undo = async () => {
-      const np = await api.addPrize(props.pid, props.sid, body)
+      const np = await api.addPrize(props.pid, props.sid, body.create)
+      if (body.patch) await api.updatePrize(props.pid, props.sid, np.id, body.patch)
       if (rules.length !== before.length) {
         const now = [...g.value!.pity_rules]
         before.forEach((r, i) => { if (named(r)) now.splice(Math.min(i, now.length), 0, { ...r, reward: { ...r.reward, prize_id: np.id } } as typeof r) })
@@ -731,7 +733,7 @@ async function del() {
             <p class="small muted">{{ evName ? `「${evName}」のガチャです。` : 'このイベントのガチャです。' }}</p>
             <div class="ge-acts">
               <button class="btn" type="button" @click="copy"><Icon name="copy" size="sm" />複製</button>
-              <button v-if="g.status !== 'distributed'" class="btn" type="button" @click="finish">このガチャを終了</button>
+              <button v-if="g.status === 'active'" class="btn" type="button" @click="finish">このガチャを終了</button>
               <button class="btn quiet danger" type="button" @click="del"><Icon name="trash" size="sm" />このガチャを削除</button>
             </div>
           </div>

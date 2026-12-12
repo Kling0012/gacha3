@@ -189,9 +189,12 @@ const tl = (id: number) => `t${id}`, pl = (id: number) => `p${id}`, ll = (id: nu
 function toLocal(s: DBSet): { ws: Workspace; g: Gacha } {
   const tags: Tag[] = db.tags.filter((t) => t.project_id === s.project_id).map((t) => ({ local_id: tl(t.id), name: t.name, color: t.color ?? '#64748b', probability: t.probability ?? 0, sort_order: t.sort_order }))
   tags.push({ local_id: LOSE_TAG_ID, name: 'ハズレ', color: '#9ca3af', probability: 0, sort_order: 0 })
-  const prizes: Prize[] = db.prizes.filter((p) => p.gacha_set_id === s.id).map((p) => ({
-    local_id: pl(p.id), name: p.name, tag_local_id: p.is_lose ? LOSE_TAG_ID : p.tag_id ? tl(p.tag_id) : null, weight: p.weight, is_lose: p.is_lose, lose_message: p.lose_message,
-    stock_quantity: p.file_id ? db.files.find((f) => f.id === p.file_id)?.stock_quantity ?? null : null,
+  const ps = db.prizes.filter((p) => p.gacha_set_id === s.id)
+  // ピックアップは重みの倍率として抽選に入れる。出る確率の表示と同じ重み（サーバーと同じ、#515）
+  const eff = pickupWeights(ps.map((p) => ({ id: String(p.id), tag: p.tag_id == null ? null : String(p.tag_id), weight: p.weight, pickup: !!p.is_pickup && !p.is_lose, lose: p.is_lose })), s.pickup_rate ?? 200)
+  const prizes: Prize[] = ps.map((p) => ({
+    local_id: pl(p.id), name: p.name, tag_local_id: p.is_lose ? LOSE_TAG_ID : p.tag_id ? tl(p.tag_id) : null, weight: eff.get(String(p.id)) ?? p.weight, is_lose: p.is_lose, lose_message: p.lose_message,
+    stock_quantity: p.file_id ? db.files.find((f) => f.id === p.file_id)?.stock_quantity ?? null : null, comp_eligible: p.comp_eligible ?? true,
   }))
   const pity_rules: PityRule[] = s.pity_rules.map((r) => ({ type: r.type, n: r.n, quantity: r.quantity, include_haipos: !!r.include_haipos,
     reward: r.reward.kind === 'tag_at_least' ? { kind: 'tag_at_least', tag_local_id: tl(r.reward.tag_id) } : r.reward.kind === 'prize' ? { kind: 'prize', prize_local_id: pl(r.reward.prize_id) } : { kind: 'choice' } }))
@@ -723,12 +726,12 @@ export const api: Api = {
     const c = cloneSet(s, pid, body.name?.trim() || `${s.name} のコピー`, body.draw_mode ?? s.draw_mode)
     save(); return setOut(c)
   },
-  async finishSet(pid, sid) { await wait(); const s = setOf(pid, sid); s.status = 'distributed'; save() },
+  async finishSet(pid, sid) { await wait(); const s = setOf(pid, sid); if (s.status === 'draft') throw new ApiError(400, '下書きのガチャは終えられません。使わない時は削除してください'); s.status = 'distributed'; save() },
   async reopenSet(pid, sid) { await wait(); const s = setOf(pid, sid); s.status = 'active'; save() },
   async toWeight(pid, sid) { await wait(); const s = setOf(pid, sid); s.probability_mode = 'weight'; save(); return api.getSet(pid, sid) },
   async finishProject(pid) {
     await wait(); owned(pid)
-    const ss = db.sets.filter((s) => s.project_id === pid && s.status !== 'distributed')
+    const ss = db.sets.filter((s) => s.project_id === pid && s.status === 'active') // 下書きは終えない（#495）
     for (const s of ss) s.status = 'distributed'
     save(); return { finished: ss.length, gacha_set_ids: ss.map((s) => s.id) }
   },
@@ -744,7 +747,7 @@ export const api: Api = {
     if (body.file_id && !f) throw new ApiError(404, 'ファイルが見つかりません')
     const name = body.name?.trim() || f?.original_name.replace(/\.[^.]+$/, '') || (body.is_lose ? 'ハズレ' : '')
     if (!name) throw new ApiError(422, '景品の名前かファイルを入れてください')
-    const p: GachaPrize = { id: nid(), gacha_set_id: sid, name, description: null, weight: Math.max(1, Math.round(body.weight)), is_lose: !!body.is_lose, lose_message: body.lose_message ?? null,
+    const p: GachaPrize = { id: nid(), gacha_set_id: sid, name, description: body.description ?? null, weight: Math.max(1, Math.round(body.weight)), is_lose: !!body.is_lose, lose_message: body.lose_message ?? null,
       file_id: body.is_lose ? null : body.file_id ?? null, tag_id: body.tag_id ?? null, created_at: now(), calculated_probability: null }
     db.prizes.push(p); save(); return p
   },

@@ -64,7 +64,7 @@ from app.services.gacha_engine import (
 )
 from app.services.probability_service import calculate_prize_probabilities, fixed_shares, pickup_weights, validate_gacha_set_probability
 from app.services.pt import convert_pt_to_rolls, cost_for_rolls
-from app.services.gacha_engine import effective_bundles
+from app.services.gacha_engine import _drawable_prizes, _load_tags_for_set, effective_bundles
 from app.services.project import is_project_owner, refuse_solo, touch_project_used
 from app.models.gacha import DeferredPityGrant, GachaDraw, GachaPityGrant, GachaPrize, GachaSet, GachaSetStatus, in_display_order
 from app.models.target import Target
@@ -723,6 +723,12 @@ async def archive_gacha_set(
         )
 
     await _set_in_project(db, project_id, gacha_set_id)
+    # 下書きを終えると公開のページに出て、元に戻すと有効になるので、下書きは終えられない（#495）
+    if await db.scalar(select(GachaSet.status).where(GachaSet.id == gacha_set_id)) == GachaSetStatus.DRAFT.value:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="下書きのガチャは終えられません。使わない時は削除してください"
+        )
     gacha_set = await update_gacha_set_status(
         db=db,
         gacha_set_id=gacha_set_id,
@@ -780,8 +786,9 @@ async def finish_project_sets(
     """企画を終える（D9）: まだ終えていないガチャを全部終える。回せなくなるだけで、受け取りリンクと記録はそのまま。"""
     if not await is_project_owner(db, current_user.id, project_id):
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="この操作にはイベントオーナー権限が必要です")
+    # 終えるのは有効なガチャだけ。下書きは下書きのまま残す（公開のページに出さず、元に戻しても有効にしない, #495）
     sets = list((await db.execute(select(GachaSet).where(
-        GachaSet.project_id == project_id, GachaSet.status != GachaSetStatus.DISTRIBUTED.value))).scalars().all())
+        GachaSet.project_id == project_id, GachaSet.status == GachaSetStatus.ACTIVE.value))).scalars().all())
     now = datetime.now(timezone.utc)
     for gs in sets:
         gs.status = GachaSetStatus.DISTRIBUTED.value
@@ -1444,7 +1451,8 @@ async def list_gacha_pity_grants(
         .options(selectinload(GachaPityGrant.prize))
         .where(
             GachaPityGrant.gacha_set_id == gacha_set_id,
-            GachaPityGrant.status == "pending" if status_filter == "pending" else GachaPityGrant.status.isnot(None),
+            # 取り消した引きの権利（voided、#445）は出さない
+            GachaPityGrant.status == "pending" if status_filter == "pending" else GachaPityGrant.status != "voided",
         )
         .order_by(GachaPityGrant.id)
     )
@@ -1588,5 +1596,7 @@ async def gacha_progress(
             await get_target_won_prize_ids(db, gacha_set_id, target_id))
         fids = [p.file_id for p in gs.prizes if p.file_id]
         stock = dict((await db.execute(select(File.id, File.stock_quantity).where(File.id.in_(fids)))).all()) if fids else {}
-        remaining = sum(1 for p in gs.prizes if p.id not in used and (p.file_id is None or stock.get(p.file_id) is None or stock[p.file_id] > 0))
+        left = [p for p in gs.prizes if p.id not in used and (p.file_id is None or stock.get(p.file_id) is None or stock[p.file_id] > 0)]
+        # 重み 0・確率 0% はふだんの抽選に出ないので残りに数えない（引く時の確かめと同じ、#443）
+        remaining = len(_drawable_prizes(gs, await _load_tags_for_set(db, gs), left))
     return {"target_id": target_id, "rolls": int(rolls), "pt_spent": int(pt), "owned_prize_ids": owned, "remaining": remaining}

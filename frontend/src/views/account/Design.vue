@@ -56,9 +56,11 @@ async function upload(ev: Event) {
 }
 async function removeImage(id: number) {
   if (!confirm('この画像を削除しますか')) return
-  await paid.deleteDesignImage(id)
+  // 消せなかった時は一覧と背景の指定をそのままにしてエラーを出す（#516）
+  try { await paid.deleteDesignImage(id) } catch (e) { toast(e instanceof ApiError ? e.message : '削除できませんでした'); return }
   images.value = images.value.filter((i) => i.id !== id)
   if (t.value.bg_image_id === id) t.value.bg_image_id = null
+  toast('画像を削除しました')
 }
 </script>
 
