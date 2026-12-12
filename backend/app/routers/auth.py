@@ -403,6 +403,9 @@ async def set_ui_tour(data: UiTour, current_user: User = Depends(get_current_use
 
 # ==================== Invitation Registration ====================
 
+# サイト管理者の招待を作った人が、もうサイト管理者でない・止められた・消された時（#494）
+INVITE_CREATOR_GONE = "この招待は使えなくなりました。招待した人にもう一度招待を頼んでください"
+
 def _mask_email(email: str) -> str:
     """Return a masked version like t***@example.com"""
     try:
@@ -757,6 +760,15 @@ async def validate_invitation(
             message="この招待トークンは有効期限が切れています"
         )
 
+    if not await _creator_can_grant(db, invitation):
+        return InviteValidateResponse(
+            valid=False,
+            site_role="",
+            expires_at=invitation.expires_at,
+            has_email=False,
+            message=INVITE_CREATOR_GONE
+        )
+
     return InviteValidateResponse(
         valid=True,
         site_role=invitation.site_role,
@@ -765,6 +777,14 @@ async def validate_invitation(
         has_email=invitation.invite_email is not None,
         message=None
     )
+
+
+async def _creator_can_grant(db: AsyncSession, invitation: InvitationToken) -> bool:
+    """サイト管理者の招待は、作った人が今も有効なサイト管理者の時だけ使える（#494）。普通の招待は確かめない。"""
+    if invitation.site_role != "super_admin":
+        return True
+    creator = await db.get(User, invitation.created_by)
+    return creator is not None and bool(creator.is_active) and creator.site_role == "super_admin"
 
 
 @router.post("/invite/register", response_model=AuthResponse, status_code=status.HTTP_201_CREATED)
@@ -809,6 +829,9 @@ async def register_with_invitation(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="この招待トークンは有効期限が切れています"
         )
+
+    if not await _creator_can_grant(db, invitation):
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=INVITE_CREATOR_GONE)
 
     # メールアドレスの決定: 招待にメールがあればそれを使用、なければ登録フォームから取得
     if invitation.invite_email:
