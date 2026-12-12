@@ -11,6 +11,13 @@ export const OAUTH_MESSAGE: Record<string, string> = {
 }
 export const oauthMessage = (q: unknown) => (typeof q === 'string' ? OAUTH_MESSAGE[q] ?? '' : '')
 
+// メールアドレスの登録（/signup/email）に来た理由の文言。提供元でメールの確認が済んでいない人も来る（#425）
+export function pendingEmailNote(why: unknown) {
+  return why === 'unverified'
+    ? 'ログインに使ったサービスでメールアドレスの確認が済んでいません。確認コードを送るメールアドレスを入力してください。'
+    : 'X からメールアドレスを受け取れませんでした。確認コードを送るメールアドレスを入力してください。'
+}
+
 export const TERMS_REQUIRED = '利用規約とプライバシーポリシーに同意してください'
 
 // 外部ログインの開始の URL（#306）。作成のページで同意した時だけ agree_terms を付ける（同意の無い作成は backend が止める）

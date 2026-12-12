@@ -15,6 +15,7 @@ class UserBase(BaseModel):
 
 class UserCreate(UserBase):
     """Schema for user registration."""
+    username: Optional[str] = Field(None, max_length=100)  # users.username は 100 文字（#493）
     password: str = Field(..., min_length=6, max_length=100)
 
 

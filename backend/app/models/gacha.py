@@ -325,7 +325,10 @@ class DeferredPityGrant(Base):
     gacha_set_id = Column(Integer, ForeignKey("gacha_sets.id"), nullable=False, index=True)
     target_id = Column(Integer, ForeignKey("targets.id"), nullable=False, index=True)
     gacha_prize_id = Column(Integer, ForeignKey("gacha_prizes.id"), nullable=False, index=True)
+    # pending → granted。権利を作った引きを取り消すと voided、戻すと pending（#445）
     status = Column(String(20), default="pending", nullable=False, server_default="pending")
+    # この権利を作った引き（gacha_draws.id）。前からの行は NULL。引きを消す経路が多いので外部キーにはしない
+    draw_id = Column(Integer, nullable=True, index=True)
     attempts = Column(Integer, default=0, nullable=False, server_default="0")
     granted_at = Column(DateTime(timezone=True), nullable=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
@@ -352,7 +355,10 @@ class GachaPityGrant(Base):
     gacha_set_id = Column(Integer, ForeignKey("gacha_sets.id"), nullable=False, index=True)
     target_id = Column(Integer, ForeignKey("targets.id"), nullable=False, index=True)
     gacha_prize_id = Column(Integer, ForeignKey("gacha_prizes.id"), nullable=False, index=True)
+    # pending → granted。権利を作った引きを取り消すと voided、戻すと pending（#445）
     status = Column(String(20), default="pending", nullable=False, server_default="pending")
+    # この権利を作った引き（gacha_draws.id）。前からの行は NULL。引きを消す経路が多いので外部キーにはしない
+    draw_id = Column(Integer, nullable=True, index=True)
     granted_at = Column(DateTime(timezone=True), nullable=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=True)
 

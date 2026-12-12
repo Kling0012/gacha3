@@ -358,7 +358,8 @@ async def test_test_roll_rejects_inactive_set_like_roll(
     gacha_set = await _create_active_set(
         db_session, test_project.id, test_file.id
     )
-    gacha_set.status = GachaSetStatus.DRAFT.value
+    # 下書きはテストでは引ける（#449）ので、終えたガチャで「引けない」ことを確かめる
+    gacha_set.status = GachaSetStatus.DISTRIBUTED.value
     await db_session.commit()
     payload = {"target_id": test_target.id, "count": 1}
     headers = {"Authorization": f"Bearer {test_user_token}"}
