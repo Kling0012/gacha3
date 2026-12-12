@@ -301,8 +301,11 @@ async def tag_for_set(db: AsyncSession, project_id: int, gacha_set_id: int, tag_
     if tag_id is None:
         return None
     tag = await db.get(PrizeTag, tag_id)
-    if tag is None or tag.gacha_set_id == gacha_set_id or tag.project_id != project_id:
+    if tag is not None and tag.gacha_set_id == gacha_set_id:
         return tag_id
+    # 無いレアリティ・ほかのイベント（ほかのアカウントを含む）のレアリティは付けない（#441）
+    if tag is None or tag.project_id != project_id:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="レアリティが見つかりません")
     return (await clone_tags_into_set(db, project_id, gacha_set_id, [tag]))[tag.id]
 
 
@@ -314,6 +317,8 @@ async def rules_for_set(db: AsyncSession, project_id: int, gacha_set_id: int, ru
     ids |= {r["ui"]["tag_id"] for r in rules if isinstance(r, dict) and isinstance(r.get("ui"), dict) and r["ui"].get("tag_id") is not None}
     m = {}
     for tid in ids:
+        if await db.get(PrizeTag, tid) is None:
+            continue  # 消したレアリティを指す古い決まりは今まで通りそのまま残す（引く時に使われない）
         new = await tag_for_set(db, project_id, gacha_set_id, tid)
         if new != tid:
             m[tid] = new
