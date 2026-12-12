@@ -543,11 +543,23 @@ export const api: Api = {
     const p = await api.createProject({ name: ws.name || '端末のガチャ' })
     db = load()
     db.tags = db.tags.filter((t) => t.project_id !== p.id)
-    const tagIds: Record<string, number> = {}
-    for (const t of tagsForServer(ws)) { const id = nid(); tagIds[t.local_id] = id; db.tags.push({ id, project_id: p.id, name: t.name, color: t.color, probability: t.probability, sort_order: t.sort_order, created_at: now() }) }
+    // レアリティはガチャごと（サーバーの clone_tags_into_set）: 取り込むガチャそれぞれに写す。同じ名前は 1 つにまとめる。
+    // ガチャが 1 つも無ければ、次に作るガチャの雛形としてイベントに残す
+    const seeds = tagsForServer(ws)
+    const tagsInto = (sid: number | null) => {
+      const ids: Record<string, number> = {}, byName = new Map<string, number>()
+      for (const t of seeds) {
+        let id = byName.get(t.name)
+        if (id == null) { id = nid(); byName.set(t.name, id); db.tags.push({ id, project_id: p.id, gacha_set_id: sid, name: t.name, color: t.color, probability: t.probability, sort_order: t.sort_order, created_at: now() }) }
+        ids[t.local_id] = id
+      }
+      return ids
+    }
+    if (!ws.gachas.length) tagsInto(null)
     const gacha_set_ids: Record<string, number> = {}, target_ids: Record<string, number> = {}
     for (const g of ws.gachas) {
       const sid = nid(); gacha_set_ids[g.local_id] = sid
+      const tagIds = tagsInto(sid)
       const prizeIds: Record<string, number> = {}
       g.prizes.forEach((x) => (prizeIds[x.local_id] = nid()))
       db.sets.push({ id: sid, project_id: p.id, name: g.name, description: null, draw_mode: g.draw_mode, probability_mode: g.probability_mode, status: 'draft', source_set_id: null,
