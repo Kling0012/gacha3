@@ -252,9 +252,13 @@ function doRoll(pid: number, sid: number, body: RollBody, write: boolean): RollR
     }
     throw e
   }
-  // 端末は引ける分だけ引くが、サーバーは残りより多く頼んだら 400 で断る。ここはサーバーの真似なので断る
-  if (left != null && req.mode !== 'comp' && o.undrawn.paid + o.undrawn.haipos > 0 && !o.results.some((r) => r.is_pity)) {
-    throw new ApiError(400, `${scope}の残り抽選可能回数は ${left} 回です`)
+  // 端末は引ける分だけ引くが、サーバーは残りより多く頼んだら 400 で断る。ここはサーバーの真似なので断る。
+  // 例外は「残り全部確定」がこの回で届く時だけ（有料の頼んだ数を残りまでにして数える。サーバーの roll_gacha の pity_triggered と同じ、#587）
+  if (left != null && req.mode !== 'comp') {
+    const asked = { paid: o.paid_rolls + o.undrawn.paid, haipos: o.haipos_rolls + o.undrawn.haipos }
+    const paidBefore = listenerState(ws, g.local_id, ll(t.id)).paid
+    const pityTriggered = !!g.pity_count && paidBefore < g.pity_count && g.pity_count <= paidBefore + Math.min(asked.paid, left)
+    if (!pityTriggered && asked.paid + asked.haipos > left) throw new ApiError(400, `${scope}の残り抽選可能回数は ${left} 回です`)
   }
   const before = db.draws.filter((d) => d.gacha_set_id === s.id && d.target_id === t.id).reduce((a, d) => a + d.results.length, 0)
   const results = o.results.map((r, i) => {
