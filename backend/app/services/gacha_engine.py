@@ -1314,6 +1314,16 @@ def apply_pity_rules(
                 yield rule, (None, p)
 
 
+def _drawable_prizes(gacha_set: GachaSet, tags_dict: dict, prizes: List[GachaPrize]) -> List[GachaPrize]:
+    """ふだんの抽選で出せる景品（重みのガチャは重み > 0、確率のガチャは確率 > 0、#443）。"""
+    if not prizes:
+        return []
+    if getattr(gacha_set.probability_mode, "value", gacha_set.probability_mode) == "weight":
+        return [p for p in prizes if (p.weight or 0) > 0]
+    probs = calculate_prize_probabilities(gacha_set, list(gacha_set.prizes), tags_dict, [p.id for p in prizes])
+    return [p for p in prizes if probs.get(p.id, 0) > 0]
+
+
 async def roll_gacha(
     db: AsyncSession,
     gacha_set_id: int,
@@ -1620,12 +1630,12 @@ async def roll_gacha(
         remaining_rolls = None
         exhausted = False
         if gacha_set.is_exhaustible:
-            remaining_available = [
+            remaining_available = _drawable_prizes(gacha_set, tags_dict, [
                 p for p in gacha_set.prizes
                 if p.id not in seen_prize_ids
                 and p.id not in already_won_prize_ids
                 and _has_available_stock(p)
-            ]
+            ])
             remaining_rolls = len(remaining_available)
             exhausted = remaining_rolls == 0
 
@@ -1667,30 +1677,32 @@ async def roll_gacha(
         p for p in gacha_set.prizes
         if p.id not in won_prize_ids and _has_available_stock(p)
     ]
+    # ふだんの抽選で出せる景品。重み 0・確率 0% は天井で名指ししたときだけ出る（#443）
+    drawable_prizes = _drawable_prizes(gacha_set, tags_dict, available_prizes)
 
     # Check pity (天井)
     # 残り全部確定は累計が初めて n を越えた 1 回だけ（#124-1、端末の draw.ts と同じ）。ここは引ける有料の数で見る。
-    # 引切は引ける景品の数まで（重み 0 はふだんの抽選に出ない）。届かないのに 400 を飛ばすと、pt を取って少なく渡す
+    # 引切は出せる景品の数まで。届かないのに 400 を飛ばすと、pt を取って少なく渡す
     pity_triggered = False
     if gacha_set.pity_enabled and gacha_set.pity_count:
         paid_planned = 0 if is_free_draw else count
         if gacha_set.is_exhaustible:
-            weighted = getattr(gacha_set.probability_mode, "value", gacha_set.probability_mode) == "weight"
-            paid_planned = min(paid_planned, sum(1 for p in available_prizes if not weighted or (p.weight or 0) > 0))
+            paid_planned = min(paid_planned, len(drawable_prizes))
         if paid_before < gacha_set.pity_count <= paid_before + paid_planned:
             pity_triggered = True
 
     point_ceiling_triggered = False
 
-    if gacha_set.is_exhaustible and not pity_triggered and total_count > len(available_prizes):
+    # 引切の残りの回数は出せる景品の数（重み 0・確率 0% を数えると、回数が減っても pt を満額取る、#443）
+    if gacha_set.is_exhaustible and not pity_triggered and total_count > len(drawable_prizes):
         scope_label = "セット" if gacha_set.is_exhaustible_set else "対象者"
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail=f"引切型（{scope_label}ベース）の残り抽選可能回数は {len(available_prizes)} 回です"
+            detail=f"引切型（{scope_label}ベース）の残り抽選可能回数は {len(drawable_prizes)} 回です"
         )
 
     # For exhaustible mode: check if exhausted
-    if gacha_set.is_exhaustible and not available_prizes and not pity_triggered:
+    if gacha_set.is_exhaustible and not drawable_prizes and not pity_triggered:
         return {
             "target_id": target_id,
             "target_name": target.name,
@@ -1754,6 +1766,11 @@ async def roll_gacha(
         probabilities = calculate_prize_probabilities(
             gacha_set, all_prizes, tags_dict, [p.id for p in current_available]
         )
+        if not weight_mode:
+            # 確率 0% もふだんの抽選には出ない。全部 0 の時に最後の景品に落とさない（#443）
+            current_available = [p for p in current_available if probabilities.get(p.id, 0) > 0]
+            if not current_available:
+                break
         n = total_count - i
         if exhaustible:
             n = 1
@@ -2040,10 +2057,10 @@ async def roll_gacha(
     remaining_rolls = None
     exhausted = False
     if gacha_set.is_exhaustible:
-        remaining_available = [
+        remaining_available = _drawable_prizes(gacha_set, tags_dict, [
             p for p in gacha_set.prizes
             if p.id not in won_prize_ids and _has_available_stock(p)
-        ]
+        ])
         remaining_rolls = len(remaining_available)
         exhausted = remaining_rolls == 0
 

@@ -64,7 +64,7 @@ from app.services.gacha_engine import (
 )
 from app.services.probability_service import calculate_prize_probabilities, fixed_shares, pickup_weights, validate_gacha_set_probability
 from app.services.pt import convert_pt_to_rolls, cost_for_rolls
-from app.services.gacha_engine import effective_bundles
+from app.services.gacha_engine import _drawable_prizes, _load_tags_for_set, effective_bundles
 from app.services.project import is_project_owner, refuse_solo, touch_project_used
 from app.models.gacha import DeferredPityGrant, GachaDraw, GachaPityGrant, GachaPrize, GachaSet, GachaSetStatus, in_display_order
 from app.models.target import Target
@@ -1585,5 +1585,7 @@ async def gacha_progress(
             await get_target_won_prize_ids(db, gacha_set_id, target_id))
         fids = [p.file_id for p in gs.prizes if p.file_id]
         stock = dict((await db.execute(select(File.id, File.stock_quantity).where(File.id.in_(fids)))).all()) if fids else {}
-        remaining = sum(1 for p in gs.prizes if p.id not in used and (p.file_id is None or stock.get(p.file_id) is None or stock[p.file_id] > 0))
+        left = [p for p in gs.prizes if p.id not in used and (p.file_id is None or stock.get(p.file_id) is None or stock[p.file_id] > 0)]
+        # 重み 0・確率 0% はふだんの抽選に出ないので残りに数えない（引く時の確かめと同じ、#443）
+        remaining = len(_drawable_prizes(gs, await _load_tags_for_set(db, gs), left))
     return {"target_id": target_id, "rolls": int(rolls), "pt_spent": int(pt), "owned_prize_ids": owned, "remaining": remaining}
