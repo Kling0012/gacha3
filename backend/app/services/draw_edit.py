@@ -19,6 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.distribution import Distribution, DistributionBonusUse
 from app.models.file import File
+from app.models.listener import ListenerPtEntry
 from app.models.gacha import (DeferredPityGrant, GachaDraw, GachaDrawItem, GachaDrawLog, GachaPityGrant, GachaPrize,
                                GachaRoll, GachaSet)
 from app.models.target import Target
@@ -122,6 +123,24 @@ def _drop_from_back(rolls: List[dict], prize_id: int, n: int) -> List[dict]:
             _bad("pt を使った記録の景品をすべて外すことはできません。記録ごと取り消すか、引きごと移してください")
         out[0] = {**out[0], "pt_spent": int(out[0].get("pt_spent") or 0) + moved_pt}
     return out
+
+
+async def _move_links(db: AsyncSession, draw: GachaDraw, to: Target) -> None:
+    """引きごと移す時、その引きに付いた配ポスの使用・残高の消費・天井の権利も移す先へ付け替える（#510）。
+    付け替えられない時は何も変えずに断る。"""
+    if await db.scalar(select(DistributionBonusUse.id).where(DistributionBonusUse.draw_id == draw.id).limit(1)):
+        if await db.scalar(select(DistributionBonusUse.id).where(
+                DistributionBonusUse.gacha_set_id == draw.gacha_set_id, DistributionBonusUse.target_id == to.id).limit(1)):
+            _bad("移す先のメンバーはこのガチャの配ポスの特典をもう使っているので、配ポスを使ったこの引きは移せません",
+                 status.HTTP_409_CONFLICT)
+    paid_by_balance = await db.scalar(select(ListenerPtEntry.id).where(ListenerPtEntry.draw_id == draw.id).limit(1))
+    if paid_by_balance and to.listener_id is None:
+        _bad("移す先のメンバーに pt の残高が無いので、残高を使ったこの引きは移せません")
+    await db.execute(update(DistributionBonusUse).where(DistributionBonusUse.draw_id == draw.id).values(target_id=to.id))
+    if paid_by_balance:
+        await db.execute(update(ListenerPtEntry).where(ListenerPtEntry.draw_id == draw.id).values(listener_id=to.listener_id))
+    for grant in (GachaPityGrant, DeferredPityGrant):
+        await db.execute(update(grant).where(grant.draw_id == draw.id).values(target_id=to.id))
 
 
 async def _stock(db: AsyncSession, prize_ids: Counter, sign: int) -> None:
@@ -308,6 +327,7 @@ async def transfer(db: AsyncSession, pid: int, ref: str, user_id: int, to_target
     if prize_id is None:
         for p in set(r["gacha_prize_id"] for r in rolls):
             await _exhaust_check(db, gs, to.id, p, draw)
+        await _move_links(db, draw, to)
         nxt = await roll_store.max_roll_number(db, gs.id, to.id)
         for k, r in enumerate(rolls):
             r["roll_number"] = nxt + 1 + k

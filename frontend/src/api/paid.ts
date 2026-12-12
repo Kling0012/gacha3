@@ -14,6 +14,7 @@ async function call<T>(method: string, path: string, body?: unknown): Promise<T>
     try { d = ((await r.json()) as { detail?: unknown }).detail } catch { /* 本文なし */ }
     throw new ApiError(r.status, typeof d === 'string' ? d : '処理できませんでした')
   }
+  if (r.status === 204) return undefined as T // 本文なし（削除など）
   return (await r.json()) as T
 }
 
@@ -54,7 +55,7 @@ export const paid = {
   saveTheme: (tokens: import('../domain/theme.ts').ThemeTokens | null, project_id?: number) => call<ThemeState>('PUT', '/api/theme', { tokens, project_id: project_id ?? null }),
   designImages: () => call<{ items: DesignImage[]; max: number }>('GET', '/api/design-images'),
   uploadDesignImage: (f: File) => { const d = new FormData(); d.append('file', f); return call<DesignImage>('POST', '/api/design-images', d) },
-  deleteDesignImage: (id: number) => authFetch(`/api/design-images/${id}`, { method: 'DELETE', credentials: 'same-origin' }),
+  deleteDesignImage: (id: number) => call<void>('DELETE', `/api/design-images/${id}`),
   indexDesign: () => call<{ link_id: number | null; theme: import('../domain/theme.ts').PageTheme }>('GET', '/api/me/index-design'),
   setIndexDesign: (link_id: number | null) => call<{ link_id: number | null; theme: import('../domain/theme.ts').PageTheme }>('PUT', '/api/me/index-design', { link_id }),
   subscription: () => call<BillingSub>('GET', '/api/billing/subscription'),

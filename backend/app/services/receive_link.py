@@ -60,6 +60,10 @@ async def claim_receive_link(
         db.add(receive_link)
         await db.commit()
         await db.refresh(receive_link)
+    elif receive_link.dl_token != token:
+        # リンクが新しくなった後に新しいリンクで登録し直した時は、今のリンクに付け替える（#517）
+        receive_link.dl_token = token
+        await db.commit()
 
     response = ReceiveLinkResponse(
         id=receive_link.id,
