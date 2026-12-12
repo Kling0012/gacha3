@@ -666,6 +666,9 @@ async def delete_gacha_set(
     await db.execute(sa_delete(GachaDrawLog).where(GachaDrawLog.draw_id.in_(select(GachaDraw.id).where(GachaDraw.gacha_set_id == gacha_set_id))))
     await db.execute(sa_delete(GachaRoll).where(GachaRoll.gacha_set_id == gacha_set_id))
     await db.execute(sa_delete(GachaDrawItem).where(GachaDrawItem.gacha_set_id == gacha_set_id))
+    # 取り消した引きの pt の消費は、引きを消すと数え直されるので先に消す（#561）
+    from app.services.pt_balance import delete_voided_draw_entries
+    await delete_voided_draw_entries(db, [gacha_set_id])
 
     draws = await db.execute(
         select(GachaDraw).where(GachaDraw.gacha_set_id == gacha_set_id)
@@ -1977,8 +1980,7 @@ async def roll_gacha(
                     ))
                 actual_rolls += 1
             is_new = bool(prize.file_id) and prize.file_id not in already_owned_file_ids and prize.file_id not in new_file_ids_this_session
-            if prize.file_id:
-                new_file_ids_this_session.add(prize.file_id)
+            _mark_pity_held(prize)  # ファイルの無い物も持っているに入れ、同じ回の残り全部確定で重ねない（#558）
             item = {
                 "roll_number": roll_number, "prize_id": prize.id, "prize_name": prize.name,
                 "is_lose": prize.is_lose, "is_pity": True, "is_new": is_new,
@@ -1995,8 +1997,6 @@ async def roll_gacha(
                 lose_count += 1
             elif prize.file_id:
                 won_files.append(prize.file_id)
-            if gacha_set.is_exhaustible:
-                won_prize_ids.add(prize.id)
             _consume_stock(prize)
 
     if gacha_set.pity_enabled and gacha_set.pity_count:
