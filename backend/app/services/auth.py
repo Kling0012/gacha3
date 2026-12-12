@@ -181,5 +181,5 @@ async def authenticate_user(
 
 def generate_auth_token(user: User) -> str:
     """Generate JWT access token for a user."""
-    token_data = {"sub": user.id}
+    token_data = {"sub": user.id, "ver": getattr(user, "token_version", 0) or 0}
     return create_access_token(token_data)

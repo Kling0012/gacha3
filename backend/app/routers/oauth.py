@@ -55,7 +55,7 @@ def _go(path: str) -> RedirectResponse:
 
 def _login(resp: Response, user: User) -> None:
     set_auth_cookie(resp, generate_auth_token(user))
-    set_refresh_cookie(resp, create_refresh_token(user.id))
+    set_refresh_cookie(resp, create_refresh_token(user.id, getattr(user, "token_version", 0)))
 
 
 TERMS_REQUIRED = "利用規約とプライバシーポリシーに同意してください"
