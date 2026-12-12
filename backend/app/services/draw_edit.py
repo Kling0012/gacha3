@@ -14,14 +14,15 @@ from datetime import datetime, timezone
 from typing import Dict, List, Optional, Tuple
 
 from fastapi import HTTPException, status
-from sqlalchemy import delete, select, update
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.distribution import Distribution
 from app.models.file import File
 from app.models.gacha import GachaDraw, GachaDrawItem, GachaDrawLog, GachaPrize, GachaRoll, GachaSet
+from app.models.listener import ListenerPtEntry
 from app.models.target import Target
-from app.services import roll_store
+from app.services import pt_balance, roll_store
 
 ACTIONS = {"void", "restore", "adjust", "transfer", "convert", "resend"}
 
@@ -193,6 +194,16 @@ async def restore(db: AsyncSession, pid: int, ref: str, user_id: int) -> GachaDr
     draw, roll, gs = await resolve(db, pid, ref)
     if draw is None or draw.voided_at is None:
         _bad("取り消していない記録です", status.HTTP_409_CONFLICT)
+    # 消費は記録（ListenerPtEntry）の listener に付く。引きの移し替えで target が変わっていても、
+    # 消費した人の残高で判定する（#444 の審査指摘）。
+    spent_by_listener = (await db.execute(
+        select(ListenerPtEntry.listener_id, func.coalesce(func.sum(-ListenerPtEntry.pt), 0))
+        .where(ListenerPtEntry.draw_id == draw.id, ListenerPtEntry.pt < 0)
+        .group_by(ListenerPtEntry.listener_id))).all()
+    for listener_id, spent in spent_by_listener:
+        await pt_balance.lock_listener(db, int(listener_id))
+        if int(spent) > await pt_balance.balance(db, int(listener_id)):
+            _bad("戻すと pt の残高がマイナスになります", status.HTTP_409_CONFLICT)
     rolls = roll_store.expand(draw)
     if gs.is_exhaustible:
         for p in set(r.gacha_prize_id for r in rolls):
