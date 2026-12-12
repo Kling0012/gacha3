@@ -3,6 +3,7 @@
 // 見本: demo@example.com / password1234（イベント・ガチャ・リスナー・履歴入り）、受け取り /#/dl/demo、招待 /#/invite?token=demo、再設定の認証コード 123456。
 import { TEMPLATE_MAX } from '../domain/discordMessage.ts'
 import { groupDraws, mergeDraws } from '../domain/historyDraws.ts'
+import { importRecords } from '../domain/tally.ts'
 import type { Draw, Gacha, PityRule, Prize, Tag, Workspace } from '../domain/types.ts'
 import { exhaustibleLeft, listenerState, roll as rollLocal, RollError, toDraw, type RollRequest } from '../domain/draw.ts'
 import { nameKey, sameName } from '../domain/names.ts'
@@ -18,6 +19,8 @@ import { addDays, mondayOf, validateSchedule, weekdayOf } from '../domain/schedu
 
 interface DBDraw { id: number; gacha_set_id: number; target_id: number; kind: Draw['kind']; pt_spent: number; paid_rolls: number; haipos_rolls: number; created_at: string; results: { prize_id: number | null; is_pity: boolean; pity_rule_index: number | null }[] }
 interface DBTarget { id: number; project_id: number; name: string; dl_token: string; is_archived: boolean; archived_at: string | null; archived_name: string | null; created_at: string; updated_at: string | null; receive_last_opened_at: string | null; common: { file_id: number; added_at: string }[] }
+/** 取り込みの開始値（サーバーの GachaTargetTally、#228）。記録から消えた分。prizes は景品 id → 出た数 */
+interface DBTally { paid_rolls: number; pt_spent: number; haipos_used: boolean; prizes: Record<string, number> }
 interface DBOverride { id: number; prize_id: number; target_id: number; file_id: number }
 // sort_order が無い古い保存は 0 として id 順に並ぶ
 type DBSet = Omit<GachaSet, 'prizes' | 'roll_count' | 'duplicate_count' | 'has_rolls' | 'can_edit' | 'sort_order' | 'last_rolled_at'> & { sort_order?: number }
@@ -35,6 +38,8 @@ interface DB {
   watch?: Record<number, { on: boolean; code: string }>
   /** メンバーごとのファイル（#383） */
   overrides?: DBOverride[]
+  /** 取り込みの開始値: ガチャ id → メンバー id → 累計（#562） */
+  tallies?: Record<string, Record<string, DBTally>>
   // デモの Discord（偽のサーバー。本物の Discord には何も送らない）。ch はリスナー（デモでは target）→ チャンネル
   discord?: { pg?: Record<number, string | null>; guild: { id: string; name: string } | null; category_ids: string[]; chans: DiscordChannel[]; ch: Record<number, string>; send_link?: boolean; sent?: Record<number, string>; visible?: string[] | null; feed?: Record<number, string>; msg?: Record<number, string> }
   schedules?: DBSchedule[]
@@ -128,15 +133,15 @@ function setOut(s: DBSet): GachaSet {
   const duplicate_count = [...wonBy.values()].reduce((a, w) => a + dupOf(w), 0)
   const last = draws.reduce<string | null>((a, d) => (a && a > d.created_at ? a : d.created_at), null)
   const eff = pickupWeights(prizes.map((p) => ({ id: String(p.id), tag: p.tag_id == null ? null : String(p.tag_id), weight: p.weight, pickup: !!p.is_pickup && !p.is_lose, lose: p.is_lose })), s.pickup_rate ?? 200)
-  return { ...structuredClone(s), pickup_rate: s.pickup_rate ?? 200, discord_new_only: !!s.discord_new_only, sort_order: s.sort_order ?? 0, last_rolled_at: last, prizes: prizes.map((p) => ({ ...p, calculated_probability: total ? Math.round(((eff.get(String(p.id)) ?? 0) / total) * 10000) / 100 : 0 })), roll_count: rolls, duplicate_count, has_rolls: rolls > 0, can_edit: rolls === 0 /* サーバーは not has_rolls（#543） */ }
+  return { ...structuredClone(s), pickup_rate: s.pickup_rate ?? 200, discord_new_only: !!s.discord_new_only, sort_order: s.sort_order ?? 0, last_rolled_at: last, prizes: prizes.map((p) => ({ ...p, calculated_probability: total ? Math.round(((eff.get(String(p.id)) ?? 0) / total) * 10000) / 100 : 0 })), roll_count: rolls, duplicate_count, has_rolls: hasRolls(s.id), can_edit: !hasRolls(s.id) /* サーバーは not has_rolls（#543） */ }
 }
 /** 景品の重み。サーバー（schemas/gacha.py）と同じく 0 以上の整数だけを受け付ける。0 = ふだんは出ない（#544） */
 function weightOf(v: number): number {
   if (!Number.isInteger(v) || v < 0) throw new ApiError(422, '重みは 0 以上の整数にしてください')
   return v
 }
-/** 一度でも引いたガチャ（setOut の has_rolls と同じ）。サーバーは景品の足し引き・確率に効く欄の変更を断る（#543） */
-const hasRolls = (sid: number) => db.draws.some((d) => d.gacha_set_id === sid && d.results.length > 0)
+/** 一度でも引いたガチャ（setOut の has_rolls と同じ）。サーバーは景品の足し引き・確率に効く欄の変更を断る（#543）。取り込みの開始値だけのガチャも（#228・#562） */
+const hasRolls = (sid: number) => db.draws.some((d) => d.gacha_set_id === sid && d.results.length > 0) || !!db.tallies?.[sid]
 /** 引いた後も直せる景品の欄（サーバーの routers/gacha.py update_prize と同じ） */
 const EDITABLE_AFTER_ROLLS = new Set(['name', 'description', 'lose_message', 'comp_eligible', 'file_id'])
 /** 引いた後も変えられるガチャの欄（サーバーの routers/gacha.py LOOKS と gacha_engine.py PRICE_OK、前の名前で） */
@@ -214,7 +219,10 @@ function toLocal(s: DBSet): { ws: Workspace; g: Gacha } {
   const draws: Draw[] = db.draws.filter((d) => d.gacha_set_id === s.id).map((d) => ({ local_id: `d${d.id}`, gacha_local_id: g.local_id, listener_local_id: ll(d.target_id), kind: d.kind, pt_spent: d.pt_spent, paid_rolls: d.paid_rolls, haipos_rolls: d.haipos_rolls, at: d.created_at,
     results: d.results.map((r) => ({ prize_local_id: r.prize_id ? pl(r.prize_id) : null, is_pity: r.is_pity, pity_rule_index: r.pity_rule_index ?? undefined })) }))
   const listeners = db.targets.filter((t) => t.project_id === s.project_id).map((t) => ({ local_id: ll(t.id), name: t.name }))
-  return { ws: { format: 'gacha3-local', version: 1, exported_at: now(), name: '', tags, gachas: [g], listeners, draws }, g }
+  // 取り込みの開始値も、端末の累計と同じ形で数えに入れる（天井・配ポス・引切・在庫、#562）
+  const tallies = Object.fromEntries(Object.entries(db.tallies?.[s.id] ?? {}).map(([tid, t]) => [ll(Number(tid)), {
+    rolls: t.paid_rolls, paid: t.paid_rolls, pt: t.pt_spent, haipos: t.haipos_used ? 1 : 0, prizes: Object.fromEntries(Object.entries(t.prizes).map(([id, n]) => [pl(Number(id)), n])) }]))
+  return { ws: { format: 'gacha3-local', version: 1, exported_at: now(), name: '', tags, gachas: [g], listeners, draws, tallies: { [g.local_id]: tallies } }, g }
 }
 
 function doRoll(pid: number, sid: number, body: RollBody, write: boolean): RollResponse {
@@ -534,28 +542,73 @@ export const api: Api = {
     db.tags = db.tags.filter((t) => t.project_id !== pid)
     db.prizes = db.prizes.filter((p) => !sids.has(p.gacha_set_id)); db.sets = db.sets.filter((s) => !sids.has(s.id))
     db.draws = db.draws.filter((d) => !sids.has(d.gacha_set_id)); db.targets = db.targets.filter((t) => t.project_id !== pid)
+    if (db.tallies) for (const sid of sids) delete db.tallies[sid]
     save()
   },
   async exportProject() { await wait(); throw new ApiError(501, 'デモでは書き出せません') },
   async importProject() { await wait(); throw new ApiError(501, 'デモでは取り込めません') },
   async importLocal(ws) {
     await wait(300)
+    const u = me()
     const p = await api.createProject({ name: ws.name || '端末のガチャ' })
     db = load()
     db.tags = db.tags.filter((t) => t.project_id !== p.id)
-    const tagIds: Record<string, number> = {}
-    for (const t of tagsForServer(ws)) { const id = nid(); tagIds[t.local_id] = id; db.tags.push({ id, project_id: p.id, name: t.name, color: t.color, probability: t.probability, sort_order: t.sort_order, created_at: now() }) }
+    // レアリティはガチャごと（サーバーの clone_tags_into_set）: 取り込むガチャそれぞれに写す。同じ名前は 1 つにまとめる。
+    // ガチャが 1 つも無ければ、次に作るガチャの雛形としてイベントに残す
+    const seeds = tagsForServer(ws)
+    const tagsInto = (sid: number | null) => {
+      const ids: Record<string, number> = {}, byName = new Map<string, number>()
+      for (const t of seeds) {
+        let id = byName.get(t.name)
+        if (id == null) { id = nid(); byName.set(t.name, id); db.tags.push({ id, project_id: p.id, gacha_set_id: sid, name: t.name, color: t.color, probability: t.probability, sort_order: t.sort_order, created_at: now() }) }
+        ids[t.local_id] = id
+      }
+      return ids
+    }
+    if (!ws.gachas.length) tagsInto(null)
     const gacha_set_ids: Record<string, number> = {}, target_ids: Record<string, number> = {}
+    const prizeIdsOf: Record<string, Record<string, number>> = {}
     for (const g of ws.gachas) {
       const sid = nid(); gacha_set_ids[g.local_id] = sid
-      const prizeIds: Record<string, number> = {}
+      const tagIds = tagsInto(sid)
+      const prizeIds: Record<string, number> = (prizeIdsOf[g.local_id] = {})
       g.prizes.forEach((x) => (prizeIds[x.local_id] = nid()))
-      db.sets.push({ id: sid, project_id: p.id, name: g.name, description: null, draw_mode: g.draw_mode, probability_mode: g.probability_mode, status: 'draft', source_set_id: null,
+      // 景品のあるガチャは有効で、景品 0 個のガチャは回せないので下書きで（サーバーの activate、#123-6）
+      db.sets.push({ id: sid, project_id: p.id, name: g.name, description: null, draw_mode: g.draw_mode, probability_mode: g.probability_mode, status: g.prizes.length ? 'active' : 'draft', source_set_id: null,
         pity_enabled: g.pity_count != null, pity_count: g.pity_count, created_at: now(), pt_per_roll: g.pt.pt_per_roll, bundles: g.pt.bundles, comp_pt: g.pt.comp_pt, haipos_free_rolls: g.pt.haipos_free_rolls, show_rates: false, pickup_rate: 200, discord_new_only: false,
         pity_rules: g.pity_rules.map((r) => ({ type: r.type, n: r.n, quantity: r.quantity, reward: r.reward.kind === 'tag_at_least' ? { kind: 'tag_at_least', tag_id: tagIds[r.reward.tag_local_id] } : r.reward.kind === 'prize' ? { kind: 'prize', prize_id: prizeIds[r.reward.prize_local_id] } : { kind: 'choice' } })) })
-      for (const x of g.prizes) db.prizes.push({ id: prizeIds[x.local_id], gacha_set_id: sid, name: x.name, description: null, weight: x.weight > 0 ? Math.max(1, Math.round(x.weight * 100)) : 0 /* localImportBody と同じ（#544） */, is_lose: x.is_lose, lose_message: x.lose_message, file_id: null, tag_id: x.tag_local_id ? tagIds[x.tag_local_id] ?? null : null, created_at: now(), calculated_probability: null })
+      for (const x of g.prizes) {
+        // 名前だけの景品は受け取りページに出ないので、名前のテキスト景品を作って紐付ける（サーバーの with_text_prizes）。
+        // デモのファイルの在庫は上限のまま持ち、配った数は記録と累計から数える（抽選と同じ）
+        let file_id: number | null = null
+        if (!x.is_lose) {
+          file_id = nid()
+          db.files.push({ id: file_id, project_id: p.id, owner_id: u.id, filename: `t${file_id}`, original_name: x.name, file_size: 0, mime_type: null, uploaded_by: u.id, file_type: 'text', text_content: x.name, stock_quantity: x.stock_quantity, created_at: now() })
+        }
+        db.prizes.push({ id: prizeIds[x.local_id], gacha_set_id: sid, name: x.name, description: null, weight: x.weight > 0 ? Math.max(1, Math.round(x.weight * 100)) : 0 /* localImportBody と同じ（#544） */, is_lose: x.is_lose, lose_message: x.lose_message, file_id, tag_id: x.tag_local_id ? tagIds[x.tag_local_id] ?? null : null, created_at: now(), calculated_probability: null })
+      }
     }
     for (const l of ws.listeners) { const id = nid(); target_ids[l.local_id] = id; db.targets.push({ id, project_id: p.id, name: l.name, dl_token: token(), is_archived: false, archived_at: null, archived_name: null, created_at: now(), updated_at: null, receive_last_opened_at: null, common: [] }) }
+    // 引いた記録と累計（サーバーと同じ: localImportBody と同じく、消した景品の結果は記録から外して累計へ。importRecords）
+    const { draws, tallies } = importRecords(ws)
+    // 古い順に入れる（端末は新しい順に持っている、#123-5）
+    const ordered = draws.map((d, i) => ({ d, i })).sort((a, b) => Date.parse(a.d.at) - Date.parse(b.d.at) || b.i - a.i)
+    for (const { d } of ordered) {
+      const ids = prizeIdsOf[d.gacha_local_id]
+      db.draws.push({ id: nid(), gacha_set_id: gacha_set_ids[d.gacha_local_id], target_id: target_ids[d.listener_local_id], kind: d.kind, pt_spent: d.pt_spent, paid_rolls: d.paid_rolls, haipos_rolls: d.haipos_rolls,
+        created_at: d.at || now(), results: d.results.map((r) => ({ prize_id: r.prize_local_id ? ids[r.prize_local_id] : null, is_pity: r.is_pity, pity_rule_index: null })) })
+    }
+    // 記録から消えた分の累計は開始値の 1 行に（サーバーの pt はコンプの pt を含む）
+    for (const [gid, byListener] of Object.entries(tallies)) {
+      const sid = gacha_set_ids[gid], ids = prizeIdsOf[gid]
+      for (const [lid, t] of Object.entries(byListener)) {
+        const row = ((db.tallies ??= {})[sid] ??= {})[target_ids[lid]] ??= { paid_rolls: 0, pt_spent: 0, haipos_used: false, prizes: {} }
+        row.paid_rolls += t.paid
+        row.pt_spent += t.pt + (t.comp_pt ?? 0)
+        row.haipos_used ||= t.haipos > 0
+        for (const [plid, n] of Object.entries(t.prizes)) if (typeof n === 'number' && n > 0) row.prizes[ids[plid]] = (row.prizes[ids[plid]] ?? 0) + n
+      }
+    }
     save()
     return { project_id: p.id, gacha_set_ids, target_ids }
   },
@@ -752,6 +805,7 @@ export const api: Api = {
     await wait(); setOf(pid, sid)
     db.overrides = db.overrides?.filter((x) => !db.prizes.some((p) => p.id === x.prize_id && p.gacha_set_id === sid))
     db.sets = db.sets.filter((s) => s.id !== sid); db.prizes = db.prizes.filter((p) => p.gacha_set_id !== sid); db.tags = db.tags.filter((t) => t.gacha_set_id !== sid); db.draws = db.draws.filter((d) => d.gacha_set_id !== sid)
+    if (db.tallies) delete db.tallies[sid]
     save()
   },
   async addPrize(pid, sid, body) {
