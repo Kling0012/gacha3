@@ -14,6 +14,17 @@ export const PRESETS: { id: NonNullable<ThemeTokens['preset']>; label: string }[
 ]
 export const DEFAULT_TOKENS: ThemeTokens = { accent: '#e11d48', background: '#fafafa', card: '#ffffff', text: '#18181b', font: 'system', preset: 'none' }
 
+/** 消した背景の画像を、読み込んである配色（全体の既定と各イベント）から外す。サーバーが消した時に外すのと同じく鍵ごと（#499、#615） */
+export function withoutBgImage<S extends { default: ThemeTokens | null; projects: Record<string, ThemeTokens> }>(s: S, id: number): S {
+  const drop = (x: ThemeTokens): ThemeTokens => {
+    if (x.bg_image_id !== id) return x
+    const out = { ...x }
+    delete out.bg_image_id
+    return out
+  }
+  return { ...s, default: s.default && drop(s.default), projects: Object.fromEntries(Object.entries(s.projects).map(([k, v]) => [k, drop(v)])) }
+}
+
 const HEX = /^#[0-9a-f]{6}$/i
 /** 文字の色: 背景の明るさで黒か白（WCAG の相対輝度） */
 export function onColor(hex: string): string {

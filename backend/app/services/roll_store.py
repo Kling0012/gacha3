@@ -198,11 +198,13 @@ async def tallied_sets(db: AsyncSession, gacha_set_ids: Sequence[int]) -> set:
 
 async def sets_with_rolls(db: AsyncSession, gacha_set_ids: Sequence[int]) -> set:
     """一度でも引いたガチャ（確率に効く欄を止める判定）。取り消した引きの行も数える（4b: 記録が景品を指したまま残るため）。
-    取り込みの開始値だけのガチャも（#228）。表示の連数（set_roll_counts）とは別。"""
+    取り込みの開始値だけのガチャも（#228）。個数直しで中身が 0 個になった引きの行も（メンバーを指したまま残るため、#582）。
+    表示の連数（set_roll_counts）とは別。"""
     if not gacha_set_ids:
         return set()
     drawn = or_(select(GachaRoll.id).where(GachaRoll.gacha_set_id == GachaSet.id).exists(),
-                select(GachaDrawItem.id).where(GachaDrawItem.gacha_set_id == GachaSet.id).exists())
+                select(GachaDrawItem.id).where(GachaDrawItem.gacha_set_id == GachaSet.id).exists(),
+                select(GachaDraw.id).where(GachaDraw.gacha_set_id == GachaSet.id).exists())
     out = set((await db.scalars(select(GachaSet.id).where(GachaSet.id.in_(list(gacha_set_ids)), drawn))).all())
     return out | await tallied_sets(db, gacha_set_ids)
 

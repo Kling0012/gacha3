@@ -19,7 +19,7 @@ import { fromServerSet } from '../../domain/rateSim.ts'
 import { RARITY_PRESETS } from '../../domain/tags.ts'
 import type { Bundle, PityType } from '../../domain/types.ts'
 import { toast } from '../../toast.ts'
-import { byRank, errText, modeLabel, num, optInt, rescale, statusLabel } from '../../components/account/util.ts'
+import { byRank, errText, modeLabel, num, optInt, pityToResync, rescale, statusLabel } from '../../components/account/util.ts'
 
 const props = defineProps<{ pid: number; sid: number }>()
 const router = useRouter()
@@ -277,16 +277,19 @@ const newRarity = ref('')
 const customName = ref('')
 const customColor = ref('#64748b')
 const tagErr = ref('')
-async function tagCall<T>(f: () => Promise<T>) {
+// resync: レアリティの並びが変わる時（足す・動かす・消す）は、「〜以上」の天井を今の並びで送り直す（#586）
+async function tagCall<T>(f: () => Promise<T>, resync = false) {
   tagErr.value = ''
-  try { await f(); tags.value = await api.listTags(props.pid, props.sid); await reload() } catch (e) { tagErr.value = errText(e, 'レアリティを変えられませんでした') }
+  try { await f(); tags.value = await api.listTags(props.pid, props.sid); await reload() } catch (e) { tagErr.value = errText(e, 'レアリティを変えられませんでした'); return }
+  const rules = resync && g.value ? pityToResync(g.value, tags.value) : null
+  if (rules) await patch({ pity_rules: rules })
 }
 const topOrder = () => Math.max(-1, ...tags.value.map((t) => t.sort_order)) + 1
 function addRarity() {
   const preset = RARITY_PRESETS.find((r) => r.name === newRarity.value)
   const name = preset ? preset.name : customName.value.trim()
   if (!name) { tagErr.value = '名前を入れてください'; return }
-  void tagCall(async () => { await api.createTag(props.pid, { name, color: preset?.color ?? customColor.value, sort_order: topOrder(), gacha_set_id: props.sid }); newRarity.value = ''; customName.value = '' })
+  void tagCall(async () => { await api.createTag(props.pid, { name, color: preset?.color ?? customColor.value, sort_order: topOrder(), gacha_set_id: props.sid }); newRarity.value = ''; customName.value = '' }, true)
 }
 function moveTag(i: number, d: -1 | 1) {
   const a = sortedTags.value[i], b = sortedTags.value[i + d]
@@ -294,11 +297,11 @@ function moveTag(i: number, d: -1 | 1) {
   const [up, down] = d === -1 ? [a, b] : [b, a]
   const hi = Math.max(a.sort_order, b.sort_order), lo = Math.min(a.sort_order, b.sort_order)
   // 同じ sort_order の時も入れ替わるよう、上へ行く方を 1 大きく
-  void tagCall(() => Promise.all([api.updateTag(props.pid, up.id, { sort_order: hi === lo ? hi + 1 : hi }), api.updateTag(props.pid, down.id, { sort_order: lo })]))
+  void tagCall(() => Promise.all([api.updateTag(props.pid, up.id, { sort_order: hi === lo ? hi + 1 : hi }), api.updateTag(props.pid, down.id, { sort_order: lo })]), true)
 }
 function delTag(t: PrizeTag) {
   if (!confirm(`レアリティ「${t.name}」を削除します。この等級の景品は等級なしになります`)) return
-  void tagCall(() => api.deleteTag(props.pid, t.id))
+  void tagCall(() => api.deleteTag(props.pid, t.id), true)
 }
 
 // ---- まとめ買い
