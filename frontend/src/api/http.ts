@@ -6,6 +6,7 @@ import { retryAfterOf } from '../domain/rollRetry.ts'
 import { authFetch } from './authFetch.ts'
 import { tagsForServer } from '../domain/tags.ts'
 import { savedTallies } from '../domain/tally.ts'
+import { uniquePrizeIds } from '../domain/templates.ts'
 import {
   ApiError, type Api, type AuthUser, type DLPage, type DLTagColor, type FileItem, type GachaPrize, type GachaSet, type GachaSetPatch, type ImportSource,
   type MyLink, type PityGrant, type PrizeOverride, type PrizeTag, type Project, type PublicProject, type RollBody, type RollResponse, type ServerPityRule, type Target, type Person, type PersonDetail, type PtEntry, type Dashboard,
@@ -202,7 +203,8 @@ async function textFileFor(pid: number, name: string): Promise<number> {
 const fbase = (pid: number | null) => (pid == null ? '/api/files' : `/api/projects/${pid}/files`)
 
 /** POST /api/projects/import/local の本文（device_key を除く）。端末の形をサーバーの形へ */
-export function localImportBody(ws: Workspace) {
+export function localImportBody(local: Workspace) {
+  const ws = uniquePrizeIds(local) // 景品の local_id はガチャをまたいで重ならないように（#542）
   const tags = tagsForServer(ws)
   const tagIds = new Set(tags.map((t) => t.local_id))
   const tallies = savedTallies(ws) // 記録から消えた分の累計（#228）。無ければ欄ごと送らない
