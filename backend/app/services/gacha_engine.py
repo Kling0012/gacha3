@@ -25,6 +25,7 @@ from app.models.prize_tag import PrizeTag
 from app.services.prize_tag import remap_rule_tags
 from app.models.project import Project
 from app.services import roll_store
+from app.services.pt import cost_for_rolls
 from app.services.probability_service import (
     calculate_prize_probabilities,
     weighted_random_select,
@@ -1858,6 +1859,16 @@ async def roll_gacha(
                 won_files.append(file_id)
             _consume_stock(selected_prize)
             i += 1
+
+    # 引切・在庫切れで頼んだ有料の回数を引けなかった時は、引けた回数で pt と余りを計算し直す（端末の draw.ts と同じ、#489）
+    if pt_on_first_roll and pt_spent and paid_drawn < (0 if is_free_draw else count):
+        drawn_pt = cost_for_rolls(paid_drawn, gacha_set.pt_per_roll, effective_bundles(gacha_set))
+        if pt_leftover is not None:
+            pt_leftover += pt_spent - drawn_pt
+        pt_spent = drawn_pt
+        first_paid = next((o for o in roll_objs if o is not None and not o["is_free_draw"]), None)
+        if first_paid is not None:
+            first_paid["pt_spent"] = pt_spent
 
     choice_count = 0  # 好きな物と交換の天井で、今回できた件数
     # 天井の決まり（pity_rules: per_draw・every_n・total_count・total_pt）
