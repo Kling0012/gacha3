@@ -110,3 +110,12 @@ export function trimDraws(w: Workspace): number {
   for (const d of dropped) addInto(slot(slot(all, String(d.gacha_local_id), () => ({})), String(d.listener_local_id), () => ({ rolls: 0, paid: 0, pt: 0, haipos: 0, prizes: {} })), d)
   return dropped.length
 }
+
+/**
+ * 結果に NEW を付けるための「この回より前に持っていた景品」（#513）。
+ * 消えた分の累計と、この回（drawId）を除いた at までの記録から数える。試し引きは drawId が null。
+ */
+export function ownedBefore(ws: Workspace, gachaId: string, listenerId: string, drawId: string | null, at: string): Set<string> {
+  const draws = ws.draws.filter((d) => d.local_id !== drawId && d.at <= at)
+  return new Set(Object.keys(tallyOf({ ...ws, draws }, gachaId, listenerId).prizes))
+}
