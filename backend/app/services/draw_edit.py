@@ -389,6 +389,9 @@ async def convert(db: AsyncSession, pid: int, ref: str, user_id: int, from_prize
     await _exhaust_check(db, gs, draw.target_id, to_prize_id, draw)
     if gs.is_exhaustible and count > 1:
         _bad("引切型では同じ景品は 1 個までです")
+    if gs.is_exhaustible and any(r["gacha_prize_id"] == to_prize_id for r in rolls):
+        # _exhaust_check はこの回の行を外して数えるので、この回の中にもうある分はここで見る（#534）
+        _bad("引切型なので、この景品はこの回にもう出ています", status.HTTP_409_CONFLICT)
     await _stock(db, Counter({to_prize_id: count}), -1)
     await _stock(db, Counter({from_prize_id: count}), +1)
     left = count

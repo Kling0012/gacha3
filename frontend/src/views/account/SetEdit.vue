@@ -615,9 +615,10 @@ async function del() {
             <details class="fold">
               <summary>配ポス特典<span class="val num">{{ g.haipos_free_rolls ? `${g.haipos_free_rolls}回無料` : 'なし' }}</span></summary>
               <div class="body">
-                <label class="field">1 人 1 回の無料回数
+                <label v-if="g.can_edit" class="field">1 人 1 回の無料回数
                   <span class="unit"><input class="pt" inputmode="numeric" :value="g.haipos_free_rolls ?? ''" placeholder="なし" @change="patch({ haipos_free_rolls: optInt(val($event)) })" /><span>回</span></span>
                 </label>
+                <div v-else class="field">1 人 1 回の無料回数<span class="ge-ro">{{ g.haipos_free_rolls ? `${g.haipos_free_rolls}回無料` : 'なし' }}<span class="gtag">抽選済み</span></span></div>
               </div>
             </details>
 
