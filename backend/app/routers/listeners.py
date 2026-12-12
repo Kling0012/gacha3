@@ -109,7 +109,7 @@ async def list_listeners(
         )
         listener_query = listener_query.outerjoin(
             balance_stats, balance_stats.c.listener_id == Listener.id
-        ).order_by(balance_stats.c.balance.desc(), Listener.id.asc())
+        ).order_by(func.coalesce(balance_stats.c.balance, 0).desc(), Listener.id.asc())  # 記録の無い人は 0 pt（#520）
     elif sort == "name":
         listener_query = listener_query.order_by(Listener.name_key, Listener.id)
     else:
@@ -460,7 +460,8 @@ async def list_all_pt_entries(
     totals = (await db.execute(select(
         func.coalesce(func.sum(case((ListenerPtEntry.pt > 0, ListenerPtEntry.pt), else_=0)), 0),
         func.coalesce(func.sum(case((ListenerPtEntry.pt < 0, ListenerPtEntry.pt), else_=0)), 0),
-    ).select_from(ListenerPtEntry).where(*filters))).one()
+    ).select_from(ListenerPtEntry).outerjoin(GachaDraw, GachaDraw.id == ListenerPtEntry.draw_id)
+        .where(*filters, pt_balance.counted()))).one()  # 合計は残高と同じく、取り消した引きの消費を数えない（#606）
     return {
         "items": [_entry(entry, bool(voided)) for entry, voided in rows],
         "total": int(totals[0] or 0) + int(totals[1] or 0),

@@ -18,6 +18,8 @@ export interface Prize {
   is_lose: boolean
   lose_message: string | null
   stock_quantity: number | null
+  /** 同じ値の景品は 1 つの在庫を分け合う（デモで同じファイルを使う景品、#609）。無ければ景品ごとの在庫（端末のガチャ） */
+  stock_key?: string | null
   /** コンプで渡す。無ければ渡す（#382、#515） */
   comp_eligible?: boolean
 }

@@ -34,6 +34,7 @@ const loading = ref(true)
 const added = ref(false)
 const q = ref('')
 const hist = ref<DLHistorySet[] | null>(null)
+const histErr = ref('') // 記録を読み込めなかった時の文。記録は null のままにして、開き直すか「もう一度読み込む」で読み直す（#545）
 const histTab = ref<'all' | 'win' | 'lose' | 'pity'>('all')
 // 再生の部品は押した行にだけ出す（#386）。別の行を押すと前の部品は閉じる
 const playing = ref<string | null>(null)
@@ -55,6 +56,7 @@ watch(() => props.token, async (t) => {
   error.value = ''
   errStatus.value = null
   info.value = page.value = hist.value = null
+  histErr.value = ''
   playing.value = null
   try {
     // info を先に反映する（プランが分かった時点で読み込み中の広告の枠を決める、#309）
@@ -124,13 +126,15 @@ async function addMine() {
   }
 }
 
-async function openHist(e: Event) {
-  if (!(e.target as HTMLDetailsElement).open || hist.value) return
+async function loadHist() {
+  histErr.value = ''
   try {
     hist.value = (await api.dlHistory(props.token)).sets
-  } catch {
-    hist.value = []
-  }
+  } catch (e) { histErr.value = e instanceof ApiError ? e.message : '記録を読み込めませんでした' }
+}
+function openHist(e: Event) {
+  if (!(e.target as HTMLDetailsElement).open || hist.value) return
+  void loadHist()
 }
 // 続きのあるガチャ（1 ガチャ 200 行を超える人、#167）だけ、タブの行・もっと見るをサーバーから取る
 const slots = ref<Record<string, HistSlot>>({})
@@ -277,7 +281,11 @@ const hint = useAdsHint(() => `/dl/${props.token}`, () => !!info.value && !archi
         <details v-if="total" class="card rcv-fold hist" @toggle="openHist">
           <summary><Icon name="chevron" class="chev" /><span class="od-fill">抽選した記録</span><span class="small muted num">{{ histTotal != null ? `${histTotal.toLocaleString('ja-JP')} 回` : '' }}</span></summary>
           <div class="fold-b">
-            <div v-if="!hist" class="sk sk-row" aria-busy="true"><span class="sr-only">読み込み中</span></div>
+            <template v-if="histErr">
+              <p class="err" role="alert"><Icon name="alert" size="sm" />{{ histErr }}</p>
+              <button class="btn quiet" type="button" @click="loadHist()">もう一度読み込む</button>
+            </template>
+            <div v-else-if="!hist" class="sk sk-row" aria-busy="true"><span class="sr-only">読み込み中</span></div>
             <p v-else-if="!hist.length" class="muted small">まだ抽選していません。</p>
             <template v-else>
               <fieldset class="seg">

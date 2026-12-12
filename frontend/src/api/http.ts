@@ -5,7 +5,8 @@ import { chunkPlan, retryable, type Session } from '../domain/chunks.ts'
 import { retryAfterOf } from '../domain/rollRetry.ts'
 import { authFetch } from './authFetch.ts'
 import { tagsForServer } from '../domain/tags.ts'
-import { savedTallies } from '../domain/tally.ts'
+import { importRecords } from '../domain/tally.ts'
+import { uniquePrizeIds } from '../domain/templates.ts'
 import {
   ApiError, type Api, type AuthUser, type DLPage, type DLTagColor, type FileItem, type GachaPrize, type GachaSet, type GachaSetPatch, type ImportSource,
   type MyLink, type PityGrant, type PrizeOverride, type PrizeTag, type Project, type PublicProject, type RollBody, type RollResponse, type ServerPityRule, type Target, type Person, type PersonDetail, type PtEntry, type Dashboard,
@@ -202,10 +203,12 @@ async function textFileFor(pid: number, name: string): Promise<number> {
 const fbase = (pid: number | null) => (pid == null ? '/api/files' : `/api/projects/${pid}/files`)
 
 /** POST /api/projects/import/local の本文（device_key を除く）。端末の形をサーバーの形へ */
-export function localImportBody(ws: Workspace) {
+export function localImportBody(local: Workspace) {
+  const ws = uniquePrizeIds(local) // 景品の local_id はガチャをまたいで重ならないように（#542）
   const tags = tagsForServer(ws)
   const tagIds = new Set(tags.map((t) => t.local_id))
-  const tallies = savedTallies(ws) // 記録から消えた分の累計（#228）。無ければ欄ごと送らない
+  // 記録から消えた分の累計（#228）。無ければ欄ごと送らない。消した景品の結果は記録から外して累計へ（#541）
+  const { draws, tallies } = importRecords(ws)
   return {
     format: 'gacha3-local', version: 1, project: { name: ws.name || '端末のガチャ' }, with_text_prizes: true,
     tags: tags.map((t) => ({ local_id: t.local_id, name: t.name, color: t.color, probability: t.probability ?? null, sort_order: t.sort_order })),
@@ -231,7 +234,7 @@ export function localImportBody(ws: Workspace) {
       prizes: g.prizes.map((p) => ({ local_id: p.local_id, name: p.name, tag_local_id: p.tag_local_id && tagIds.has(p.tag_local_id) && !p.is_lose ? p.tag_local_id : null,
         weight: p.weight > 0 ? Math.max(1, Math.round(p.weight * 100)) : 0, is_lose: p.is_lose, lose_message: p.lose_message, stock_quantity: p.stock_quantity })),
     })), // 景品 0 個のガチャも下書きで取り込む（#123-6）
-    draws: ws.draws.filter((d) => ws.gachas.some((g) => g.local_id === d.gacha_local_id)).map((d) => ({
+    draws: draws.map((d) => ({
       local_id: d.local_id, gacha_local_id: d.gacha_local_id, listener_local_id: d.listener_local_id, kind: d.kind, pt_spent: d.pt_spent, at: d.at,
       paid_rolls: d.paid_rolls, haipos_rolls: d.haipos_rolls,
       results: d.results.map((r) => ({ prize_local_id: r.prize_local_id, is_pity: r.is_pity })),

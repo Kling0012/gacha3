@@ -27,6 +27,7 @@ from app.schemas.gacha import (
     GachaSetOrderRequest,
     GachaPrizeBulkRequest,
     GachaPrizeOrderRequest,
+    GachaSetCopyRequest,
     GachaSetCopyResponse,
     GachaPrizeCreate,
     GachaPrizeResponse,
@@ -633,7 +634,7 @@ async def update_gacha_set_detail(
 async def copy_gacha_set_endpoint(
     project_id: int,
     gacha_set_id: int,
-    copy_data: dict,  # {name: str, draw_mode: str}
+    copy_data: GachaSetCopyRequest,
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db)
 ):
@@ -647,8 +648,8 @@ async def copy_gacha_set_endpoint(
         )
     await refuse_solo(db, project_id)
 
-    new_name = (copy_data.get("name") or "").strip() or None
-    draw_mode = copy_data.get("draw_mode")
+    new_name = (copy_data.name or "").strip() or None
+    draw_mode = copy_data.draw_mode
     if draw_mode is not None and draw_mode not in ("exhaustible_set", "exhaustible_target", "exhaustible", "repeatable"):
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="引き方が正しくありません")
 
@@ -1399,6 +1400,7 @@ async def test_roll_gacha(
         pt_spent=q["pt_spent"],
         create_draw=False,
         comp=roll_data.comp,
+        pt_on_first_roll=q["pt_on_first_roll"],  # 引けた分の pt に直すのは本番と同じ（#489・#577）
         pt_leftover=q["pt_leftover"],
         test_name=roll_data.name,
     )
