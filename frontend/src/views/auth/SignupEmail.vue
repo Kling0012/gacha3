@@ -1,9 +1,10 @@
 <script setup lang="ts">
 // X でメールアドレスが返らなかった人（2026-11-24 q-x-noemail=A）: メールアドレスを入れて確認コードで確かめるまでアカウントは作らない。
+// 提供元でメールの確認が済んでいない人（why=unverified、#425）も同じ流れ。
 // 作成のページで同意せずに来た人（agreed=1 なし）は、作成の直前に規約の同意を求める（#306）。
 import { ref } from 'vue'
 import TermsBox from '../../components/TermsBox.vue'
-import { TERMS_REQUIRED } from '../../domain/oauth.ts'
+import { pendingEmailNote, TERMS_REQUIRED } from '../../domain/oauth.ts'
 import { useRoute, useRouter } from 'vue-router'
 import Icon from '../../components/Icon.vue'
 import PubShell from '../../components/PubShell.vue'
@@ -21,6 +22,7 @@ const err = ref('')
 const busy = ref(false)
 const needTerms = route.query.agreed !== '1'
 const agreed = ref(false)
+const note = pendingEmailNote(route.query.why)
 
 async function send() {
   err.value = ''; busy.value = true
@@ -42,7 +44,7 @@ async function verify() {
     <form v-if="!sent" class="card auth-card" novalidate @submit.prevent="send">
       <div class="card-b">
         <h1>メールアドレスの登録</h1>
-        <p class="small muted">X からメールアドレスを受け取れませんでした。確認コードを送るメールアドレスを入力してください。</p>
+        <p class="small muted">{{ note }}</p>
         <div class="field">
           <label for="se-email">メールアドレス<span class="req">必須</span></label>
           <input id="se-email" v-model="email" name="email" type="email" inputmode="email" autocomplete="email" spellcheck="false" required />

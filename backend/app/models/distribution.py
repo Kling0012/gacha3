@@ -50,6 +50,9 @@ class DistributionBonusUse(Base):
     id = Column(Integer, primary_key=True, index=True)
     gacha_set_id = Column(Integer, ForeignKey("gacha_sets.id", ondelete="CASCADE"), nullable=False, index=True)
     target_id = Column(Integer, ForeignKey("targets.id", ondelete="CASCADE"), nullable=False, index=True)
+    # この特典を使った引き（gacha_draws.id）。引きを取り消すとこの行を消す（#445）。前からの行は NULL。
+    # 引きを消す経路が多いので外部キーにはしない
+    draw_id = Column(Integer, nullable=True, index=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
 
     def __repr__(self):

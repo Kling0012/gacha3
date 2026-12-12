@@ -48,7 +48,7 @@ export function nextPitiesServer(s: Pick<GachaSet, 'pity_enabled' | 'pity_count'
 }
 
 /**
- * レアリティの確率を pct % にする。サーバーの weight は 1 以上の整数なので、全体を 10000（0.01% 刻み）で振り直す。
+ * レアリティの確率を pct % にする。サーバーの weight は整数なので、全体を 10000（0.01% 刻み）で振り直す（重み 0 の景品は 0 のまま）。
  * 他のレアリティは今の比のまま残り (100 - pct)% を分ける。返すのは景品ごとの新しい weight（mine = このレアリティか）。
  */
 export function rescale(prizes: { weight: number; mine: boolean }[], pct: number): number[] {
@@ -56,6 +56,8 @@ export function rescale(prizes: { weight: number; mine: boolean }[], pct: number
   const mine = prizes.filter((x) => x.mine), other = prizes.filter((x) => !x.mine)
   const ms = mine.reduce((a, x) => a + x.weight, 0), os = other.reduce((a, x) => a + x.weight, 0)
   return prizes.map((x) => {
+    // 重み 0（ふだんは出ない、天井で名指しした時だけ）は、同じ側に重みのある景品があれば 0 のまま（#512）
+    if (x.weight <= 0 && (x.mine ? ms : os) > 0) return 0
     const share = x.mine ? (ms > 0 ? x.weight / ms : 1 / mine.length) * p : os > 0 ? (x.weight / os) * (100 - p) : (100 - p) / other.length
     return Math.max(1, Math.round(share * 100))
   })
