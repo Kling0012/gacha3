@@ -51,3 +51,12 @@ test('ガチャが 1 つも無ければ、レアリティはイベントの物�
   const tags = await api.listTags(r.project_id)
   assert.deepEqual(tags.map((t) => [t.name, t.gacha_set_id ?? null]), [['SSR', null], ['SR', null], ['R', null], ['N', null]])
 })
+
+test('景品のあるガチャは有効で、景品 0 個のガチャは下書きで取り込む（サーバーの activate）', async () => {
+  const ws = emptyWorkspace()
+  const a = fromTemplate('digital'), blank = fromTemplate('blank')
+  ws.gachas.push(a, blank)
+  const r = await api.importLocal(ws)
+  assert.equal((await api.getSet(r.project_id, r.gacha_set_ids[a.local_id])).status, 'active')
+  assert.equal((await api.getSet(r.project_id, r.gacha_set_ids[blank.local_id])).status, 'draft')
+})
