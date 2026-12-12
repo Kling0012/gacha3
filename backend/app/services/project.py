@@ -28,6 +28,7 @@ from app.models.target import Target
 from app.models.file import File
 from app.models.distribution import Distribution, DistributionBonusUse
 from app.models.prize_tag import PrizeTag
+from app.models.receive_link import ViewerReceiveLink
 from app.config import settings
 from app.schemas.project import LocalImportPayload
 from app.schemas.project import LocalProjectImportPayload
@@ -343,6 +344,8 @@ async def import_local_project(
         )
         db.add(listener)
         await db.flush()
+        # 視聴者が「自分の景品」に足した行も、リンクと一緒に新しいリスナーへ移す（#580）
+        await db.execute(update(ViewerReceiveLink).where(ViewerReceiveLink.target_id == old.id).values(target_id=listener.id))
         listener_id_map[listener_data.local_id] = listener.id
 
     gacha_id_map = {}
@@ -435,7 +438,7 @@ async def import_local_project(
     roll_counters: dict = {}
     won_by_target: dict = {}
     used_stock: dict = {}
-    bonus_used: set = set()
+    bonus_used: dict = {}
     # 古い順に番号を振る（端末は新しい順に持っている、#123-5）
     ordered = sorted(enumerate(payload.draws), key=lambda x: (x[1].at is None, x[1].at.timestamp() if x[1].at else 0, -x[0]))
     for _, draw_data in ordered:
@@ -449,7 +452,7 @@ async def import_local_project(
         draw_rolls = []
         paid_n, haipos_n = draw_data.paid_rolls, draw_data.haipos_rolls or 0
         if haipos_n > 0:
-            bonus_used.add((set_id, target_id))  # 配ポスを実際に使った記録（1 人 1 回、#228）
+            bonus_used.setdefault((set_id, target_id), draw.id)  # 配ポスを実際に使った記録（1 人 1 回、#228）。使った引き（#445）
         for pos, result in enumerate(draw_data.results):
             # 並びの位置で有料・配ポス・天井のおまけを分ける（交換の位置も数える）。paid_rolls が無い古い形は今まで通り
             paid = paid_n is not None and pos < paid_n
@@ -457,7 +460,8 @@ async def import_local_project(
             if result.prize_local_id is None:
                 # 好きな物と交換の権利（#123-3）。配信者が回す画面の「交換待ち」で選ぶ
                 if result.is_pity and draw_data.gacha_local_id in choice_placeholder:
-                    db.add(GachaPityGrant(gacha_set_id=set_id, target_id=target_id, gacha_prize_id=choice_placeholder[draw_data.gacha_local_id]))
+                    db.add(GachaPityGrant(gacha_set_id=set_id, target_id=target_id, gacha_prize_id=choice_placeholder[draw_data.gacha_local_id],
+                                          draw_id=draw.id))
                 continue
             key = (set_id, target_id)
             roll_counters[key] = roll_counters.get(key, 0) + 1
@@ -478,8 +482,8 @@ async def import_local_project(
         # 1 回の引きは 1 行（2026-11-22）
         await roll_store.write_draw(db, gacha_set_id=set_id, target_id=target_id, rolls=draw_rolls, draw=draw)
 
-    for set_id, target_id in sorted(bonus_used):
-        db.add(DistributionBonusUse(gacha_set_id=set_id, target_id=target_id))
+    for (set_id, target_id), used_draw_id in sorted(bonus_used.items()):
+        db.add(DistributionBonusUse(gacha_set_id=set_id, target_id=target_id, draw_id=used_draw_id))
 
     # 記録から消えた分の累計（#228）は開始値の 1 行に。同じ参加にまとまるリスナーは足し合わせる。ダミーの引きは作らない
     starts: dict = {}
@@ -735,6 +739,26 @@ async def delete_project(
     """
     project = await verify_project_access(db, user_id, project_id)
 
+    await delete_project_children(db, project_id)
+
+    # 9. 景品ファイルは配信者の持ち物（景品ライブラリ）なので消さない。上げたイベントの記録だけ空にする。
+    #    リスナー（人、listeners）も全体の名簿なので消さない（消えるのはこの企画への参加 targets だけ）
+    files = await db.execute(
+        select(File).where(File.project_id == project_id)
+    )
+    for file in files.scalars().all():
+        file.project_id = None
+
+    # 10. Delete the Project
+    await db.delete(project)
+    await db.commit()
+
+
+async def delete_project_children(db: AsyncSession, project_id: int) -> None:
+    """
+    イベントの下の行（ガチャ・天井の付与・引き・配布・景品・参加・レアリティ）を、外部キーの順に消す。
+    イベント本体とファイルは呼ぶ側で扱う。commit はしない（イベントの削除とサイト管理の利用者の削除で共通、#538）。
+    """
     # 1. Get all gacha_set IDs for this project
     gacha_set_ids_result = await db.execute(
         select(GachaSet.id).where(GachaSet.project_id == project_id)
@@ -775,6 +799,10 @@ async def delete_project(
             )
             for roll in rolls.scalars().all():
                 await db.delete(roll)
+
+        # 取り消した引きの pt の消費は、引きを消すと数え直されるので先に消す（#561）
+        from app.services.pt_balance import delete_voided_draw_entries
+        await delete_voided_draw_entries(db, gacha_set_ids)
 
         draws = await db.execute(
             select(GachaDraw).where(GachaDraw.gacha_set_id.in_(gacha_set_ids))
@@ -826,15 +854,4 @@ async def delete_project(
     )
     for tag in prize_tags.scalars().all():
         await db.delete(tag)
-
-    # 9. 景品ファイルは配信者の持ち物（景品ライブラリ）なので消さない。上げたイベントの記録だけ空にする。
-    #    リスナー（人、listeners）も全体の名簿なので消さない（消えるのはこの企画への参加 targets だけ）
-    files = await db.execute(
-        select(File).where(File.project_id == project_id)
-    )
-    for file in files.scalars().all():
-        file.project_id = None
-
-    # 10. Delete the Project
-    await db.delete(project)
-    await db.commit()
+    await db.flush()

@@ -1,5 +1,5 @@
 // アカウントの画面で共通の小物（API の形 → 表示）。Vue に依存しない（tests から読む）。
-import type { FileItem, GachaSet, PrizeTag } from '../../api/types.ts'
+import type { FileItem, GachaSet, PrizeTag, ServerPityRule } from '../../api/types.ts'
 
 // ApiError（status を持つ Error）だけ文を見せる。types.ts の class は node の型剥がしで読めないので形で見る。
 export const errText = (e: unknown, fallback: string) => (e instanceof Error && 'status' in e ? e.message : fallback)
@@ -18,6 +18,17 @@ export function optInt(v: string): number | null {
 
 /** 上のレアリティから（sort_order が大きいほど上）。 */
 export const byRank = (tags: PrizeTag[]) => [...tags].sort((a, b) => b.sort_order - a.sort_order)
+/**
+ * レアリティを足す・動かす・消した後に送り直す天井（#586）。サーバーは「〜以上」を、保存した時のレアリティの一覧（tag_ids）で持つ。
+ * 直せる間（can_edit）は今の並びで送り直す（http の ruleToServer が tag_ids を作り直す）。送らない時は null。
+ * 抽選した後はサーバーが天井の変更を断るので送らない。元のレアリティが消えた「〜以上」は対象が空になるので送らない
+ */
+export function pityToResync(s: Pick<GachaSet, 'can_edit' | 'pity_rules'>, tags: PrizeTag[]): ServerPityRule[] | null {
+  if (!s.can_edit) return null
+  const bases = s.pity_rules.flatMap((r) => (r.reward.kind === 'tag_at_least' ? [r.reward.tag_id] : []))
+  if (!bases.length || bases.some((id) => !tags.some((t) => t.id === id))) return null
+  return s.pity_rules
+}
 
 export function fileIcon(f: Pick<FileItem, 'file_type' | 'mime_type'>): string {
   if (f.file_type === 'text') return 'text'
@@ -48,7 +59,7 @@ export function nextPitiesServer(s: Pick<GachaSet, 'pity_enabled' | 'pity_count'
 }
 
 /**
- * レアリティの確率を pct % にする。サーバーの weight は 1 以上の整数なので、全体を 10000（0.01% 刻み）で振り直す。
+ * レアリティの確率を pct % にする。サーバーの weight は整数なので、全体を 10000（0.01% 刻み）で振り直す（重み 0 の景品は 0 のまま）。
  * 他のレアリティは今の比のまま残り (100 - pct)% を分ける。返すのは景品ごとの新しい weight（mine = このレアリティか）。
  */
 export function rescale(prizes: { weight: number; mine: boolean }[], pct: number): number[] {
@@ -56,6 +67,8 @@ export function rescale(prizes: { weight: number; mine: boolean }[], pct: number
   const mine = prizes.filter((x) => x.mine), other = prizes.filter((x) => !x.mine)
   const ms = mine.reduce((a, x) => a + x.weight, 0), os = other.reduce((a, x) => a + x.weight, 0)
   return prizes.map((x) => {
+    // 重み 0（ふだんは出ない、天井で名指しした時だけ）は、同じ側に重みのある景品があれば 0 のまま（#512）
+    if (x.weight <= 0 && (x.mine ? ms : os) > 0) return 0
     const share = x.mine ? (ms > 0 ? x.weight / ms : 1 / mine.length) * p : os > 0 ? (x.weight / os) * (100 - p) : (100 - p) / other.length
     return Math.max(1, Math.round(share * 100))
   })

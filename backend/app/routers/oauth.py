@@ -164,11 +164,13 @@ async def callback(p: str, request: Request, code: Optional[str] = None, state: 
         resp = _go(await _existing_next(db, u, st.get("i"), st["n"]))
         _login(resp, u)
         return resp
-    if not prof.email:
+    if not prof.email or not prof.email_verified:
         # X でメールが返らない人（q-x-noemail=A）: アカウントはまだ作らない
+        # 提供元でメールの確認が済んでいない人も同じ。そのメールのアカウントを作らず、確認コードで確かめる（#425）
         agreed = bool(st.get("a"))
         pend = await onetime.put("oauth-pending", {"p": p, "s": prof.subject, "name": prof.name, "i": st.get("i"), "n": st["n"], "a": agreed}, ttl=1800)
-        return _go(f"/signup/email?pending={quote(pend)}" + ("&agreed=1" if agreed else ""))
+        why = "&why=unverified" if prof.email else ""
+        return _go(f"/signup/email?pending={quote(pend)}" + ("&agreed=1" if agreed else "") + why)
     if await get_user_by_email(db, prof.email):
         return _go("/login?oauth=exists")
     if not st.get("a"):

@@ -45,11 +45,14 @@ function set(x: DrawDetail) {
 }
 async function loadTargets() { if (targets.value == null) { try { targets.value = await api.listTargets(props.pid) } catch { targets.value = [] } } }
 
-async function run(action: 'void' | 'restore' | 'adjust' | 'transfer' | 'convert', body?: Record<string, unknown>, done?: string) {
+// at: 直す回。取り消しの後の「戻す」は、押した時に開いている回ではなく取り消した回を戻す（#497）
+async function run(action: 'void' | 'restore' | 'adjust' | 'transfer' | 'convert', body?: Record<string, unknown>, done?: string, at: string = ref_.value) {
   err.value = ''; busy.value = true
   try {
-    set(await api.editDraw(props.pid, ref_.value, action, body)); emit('changed')
-    if (done) toast(done, action === 'void' ? { label: '戻す', run: () => void run('restore', undefined, '戻しました') } : undefined)
+    const x = await api.editDraw(props.pid, at, action, body)
+    if (ref_.value === at || ref_.value === x.ref) set(x)
+    emit('changed')
+    if (done) toast(done, action === 'void' ? { label: '戻す', run: () => void run('restore', undefined, '戻しました', at) } : undefined)
   } catch (e) { err.value = errText(e, '直せませんでした') } finally { busy.value = false }
 }
 function setCount(prizeId: number, v: string, was: number) {

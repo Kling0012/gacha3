@@ -16,6 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.config import settings
 from app.database import get_db, init_db
 from app.middleware.rate_limit import RateLimitMiddleware  # Login rate limiting
+from app.middleware.nul_char import RejectNulMiddleware
 
 # Configure logging
 logging.basicConfig(level=logging.INFO if not settings.DEBUG else logging.DEBUG)
@@ -136,6 +137,9 @@ app.add_middleware(JsonGZipMiddleware)
 
 # Rate limiting middleware for auth endpoints
 app.add_middleware(RateLimitMiddleware)
+
+# URL の NUL 文字は DB に問い合わせる前に断る（#519）
+app.add_middleware(RejectNulMiddleware)
 
 # CORS middleware
 app.add_middleware(
