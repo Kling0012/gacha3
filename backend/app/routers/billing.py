@@ -96,8 +96,6 @@ async def webhook(request: Request, db: AsyncSession = Depends(get_db)):
             sid = obj.get("subscription")
             if sid:
                 uid = obj.get("client_reference_id")
-                if uid and await db.get(User, int(uid)) is None:
-                    raise LookupError("webhook user not found")
                 fetched = await billing.call("GET", f"/subscriptions/{sid}")
                 await billing.sync(db, {**obj, **fetched}, int(uid) if uid else None)
         await db.commit()

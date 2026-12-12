@@ -206,6 +206,20 @@ async def delete_user(
             detail="ユーザーが見つかりません"
         )
 
+    # 消す前に Stripe の契約を止める（#432）。止められなければ削除しない。
+    from app.services import billing
+    if billing.configured():
+        subscription = await billing.sub_row(db, user_id)
+        if (subscription is not None and subscription.subscription_id
+                and subscription.status in billing.LIVE):
+            try:
+                await billing.call("DELETE", f"/subscriptions/{subscription.subscription_id}")
+            except billing.StripeError as e:
+                raise HTTPException(
+                    status_code=status.HTTP_502_BAD_GATEWAY,
+                    detail=f"契約を止められないため削除できません: {e}"
+                )
+
     # ユーザーが所有するイベントIDを取得
     proj_result = await db.execute(
         select(Project.id).where(Project.created_by == user_id)
