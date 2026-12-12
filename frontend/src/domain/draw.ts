@@ -53,8 +53,14 @@ function canServe(g: Gacha, p: Prize, mine: Rec, everyone: Rec, pending: Rec): b
   const id = p.local_id
   const now = countOf(pending, id)
   if (g.draw_mode !== 'repeatable' && countOf(mine, id) + now >= 1) return false
-  if (p.stock_quantity != null && countOf(everyone, id) + now >= p.stock_quantity) return false
+  if (p.stock_quantity != null && countOf(everyone, id) + pendingStock(g, p, pending) >= p.stock_quantity) return false
   return true
+}
+
+/** 今回の引きで p の在庫から出た数。stock_key が同じ景品は 1 つの在庫なので合わせて数える（サーバーのファイルごとの残り、#609） */
+function pendingStock(g: Gacha, p: Prize, pending: Rec): number {
+  if (p.stock_key == null) return countOf(pending, p.local_id)
+  return g.prizes.reduce((a, q) => a + (q.stock_key === p.stock_key ? countOf(pending, q.local_id) : 0), 0)
 }
 
 /** 数える相手: 1 人ごとは「その人の出た数」と「全員の出た数」の 2 つ、ほかはどちらも全員 */
@@ -164,7 +170,7 @@ export function roll(ws: Workspace, g: Gacha, listenerId: string, req: RollReque
     for (const p of g.prizes) {
       if (p.is_lose || p.comp_eligible === false) continue // コンプの対象だけ（サーバーと同じ、#515）
       if (g.draw_mode !== 'repeatable' && countOf(mine, p.local_id) + countOf(pending, p.local_id) >= 1) continue // 引切型は、まだ出ていない物だけ
-      if (p.stock_quantity != null && countOf(everyone, p.local_id) + countOf(pending, p.local_id) >= p.stock_quantity) { out.push(p.name); continue }
+      if (p.stock_quantity != null && countOf(everyone, p.local_id) + pendingStock(g, p, pending) >= p.stock_quantity) { out.push(p.name); continue }
       take(p)
       results.push({ prize_local_id: p.local_id, is_pity: false })
     }

@@ -1389,6 +1389,7 @@ async def test_roll_gacha(
         pt_spent=q["pt_spent"],
         create_draw=False,
         comp=roll_data.comp,
+        pt_on_first_roll=q["pt_on_first_roll"],  # 引けた分の pt に直すのは本番と同じ（#489・#577）
         pt_leftover=q["pt_leftover"],
         test_name=roll_data.name,
     )
