@@ -576,7 +576,8 @@ export const api: Api = {
       // 景品のあるガチャは有効で、景品 0 個のガチャは回せないので下書きで（サーバーの activate、#123-6）
       db.sets.push({ id: sid, project_id: p.id, name: g.name, description: null, draw_mode: g.draw_mode, probability_mode: g.probability_mode, status: g.prizes.length ? 'active' : 'draft', source_set_id: null,
         pity_enabled: g.pity_count != null, pity_count: g.pity_count, created_at: now(), pt_per_roll: g.pt.pt_per_roll, bundles: g.pt.bundles, comp_pt: g.pt.comp_pt, haipos_free_rolls: g.pt.haipos_free_rolls, show_rates: false, pickup_rate: 200, discord_new_only: false,
-        pity_rules: g.pity_rules.map((r) => ({ type: r.type, n: r.n, quantity: r.quantity, reward: r.reward.kind === 'tag_at_least' ? { kind: 'tag_at_least', tag_id: tagIds[r.reward.tag_local_id] } : r.reward.kind === 'prize' ? { kind: 'prize', prize_id: prizeIds[r.reward.prize_local_id] } : { kind: 'choice' } })) })
+        // 確定枠の「配ポスの無料分も連数に入れる」も残す（localImportBody と同じ、#585）
+        pity_rules: g.pity_rules.map((r) => ({ type: r.type, n: r.n, quantity: r.quantity, ...(r.type === 'per_draw' && r.include_haipos ? { include_haipos: true } : {}), reward: r.reward.kind === 'tag_at_least' ? { kind: 'tag_at_least', tag_id: tagIds[r.reward.tag_local_id] } : r.reward.kind === 'prize' ? { kind: 'prize', prize_id: prizeIds[r.reward.prize_local_id] } : { kind: 'choice' } })) })
       for (const x of g.prizes) {
         // 名前だけの景品は受け取りページに出ないので、名前のテキスト景品を作って紐付ける（サーバーの with_text_prizes）。
         // デモのファイルの在庫は上限のまま持ち、配った数は記録と累計から数える（抽選と同じ）
