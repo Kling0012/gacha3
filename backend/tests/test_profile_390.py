@@ -91,14 +91,15 @@ async def test_show_next_alone_does_not_add_profile(client, test_user_token, tes
 async def test_show_next_with_schedule_adds_next_stream(client, db_session, test_user, test_user_token, test_target):
     """ON で公開の回があれば、ほかの欄が空でも次の配信だけの profile を出す"""
     from app.models.schedule import StreamSchedule
-    from datetime import date, time
+    from datetime import date, time, timedelta
+    when = date.today() + timedelta(days=1)  # 固定日にすると次日を過ぎた時に「終わった回」扱いになる
     db_session.add(StreamSchedule(user_id=test_user.id, title="夜の配信", kind="once",
-                                  date=date(2026, 12, 8), start_time=time(21, 0), end_time=time(23, 0)))
+                                  date=when, start_time=time(21, 0), end_time=time(23, 0)))
     await db_session.commit()
     assert (await _put(client, test_user_token, show_next=True)).status_code == 200
     p = (await _info(client, test_target))["profile"]
     assert p["next_stream"]["title"] == "夜の配信"
-    assert p["next_stream"]["starts_at"].startswith("2026-12-08T21:00")
+    assert p["next_stream"]["starts_at"].startswith(f"{when.isoformat()}T21:00")
     assert p["handle"] is None and p["bio"] is None and p["icon_url"] is None and p["links"] == []
 
 
