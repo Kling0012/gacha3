@@ -28,3 +28,16 @@ async def test_reset_code_not_accepted_after_others_reached_limit(client, test_u
     pw = await db_session.scalar(text("SELECT password_hash FROM users WHERE id = :i"), {"i": uid})
     assert not verify_password("new-password-123", pw)
 
+
+
+async def test_login_lockout_counts_failures_made_by_others(client, test_user, db_session, no_rate_limit, monkeypatch):  # noqa: F811
+    """ログインの締め出し: ほかの送信が上限の 1 つ手前まで間違えた後の 1 回で締め出す。"""
+    from app.config import settings
+    uid = test_user.id
+    assert (test_user.failed_login_attempts or 0) == 0  # このセッションに残る古い値
+    await db_session.execute(text("UPDATE users SET failed_login_attempts = :n WHERE id = :i"),
+                             {"n": settings.MAX_LOGIN_ATTEMPTS - 1, "i": uid})
+    r = await client.post("/api/auth/login", json={"email": "test@example.com", "password": "wrongpassword"})
+    assert r.status_code == 429, r.text
+    row = (await db_session.execute(text("SELECT failed_login_attempts, locked_until FROM users WHERE id = :i"), {"i": uid})).one()
+    assert row[0] == settings.MAX_LOGIN_ATTEMPTS and row[1] is not None
