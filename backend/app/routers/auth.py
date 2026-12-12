@@ -4,11 +4,12 @@ Authentication router for user registration, login, and profile.
 from fastapi import APIRouter, Depends, HTTPException, status, Response, Request
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.orm import selectinload
 from typing import Optional, List
 from datetime import datetime, timezone, timedelta
 from pydantic import BaseModel, EmailStr, ConfigDict
+import hmac
 import secrets
 
 from app.config import settings
@@ -840,20 +841,36 @@ async def register_with_invitation(
             detail="パスワードは100文字以下で入力してください"
         )
 
-    # Create user with the role specified in the invitation
+    # 使用済みの印は、まだ使われていないときだけ DB の上で付ける。
+    # 同じ招待で同時に登録しても、印を付けられた1件だけが先へ進む（#428）。
+    now = datetime.now(timezone.utc)
+    claimed = await db.execute(
+        update(InvitationToken)
+        .where(InvitationToken.id == invitation.id, InvitationToken.used_at.is_(None))
+        .values(used_at=now)
+        .execution_options(synchronize_session=False)
+    )
+    if claimed.rowcount != 1:
+        await db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="この招待トークンは既に使用されています"
+        )
+
+    # Create user with the role specified in the invitation（招待の印と同じ取引で確定する）
     user = await create_user(
         db=db,
         email=user_email,
         password=data.password,
-        username=data.username
+        username=data.username,
+        commit=False,
     )
 
     # Set the site role from invitation
     user.site_role = invitation.site_role
-    user.terms_agreed_at = datetime.now(timezone.utc)
+    user.terms_agreed_at = now
 
-    # Mark invitation as used
-    invitation.used_at = datetime.now(timezone.utc)
+    invitation.used_at = now
     invitation.used_by = user.id
 
     await db.commit()
@@ -988,11 +1005,17 @@ async def reset_password(
             detail="認証コードの試行回数が上限に達しました。もう一度リセットを申し込んでください"
         )
 
-    if reset_token.token != data.code:
-        # 不正コード: 失敗をカウントし、上限到達なら失効させる
-        reset_token.failed_attempts += 1
-        if reset_token.failed_attempts >= MAX_RESET_CODE_ATTEMPTS:
-            reset_token.used_at = datetime.now(timezone.utc)
+    if not hmac.compare_digest(reset_token.token.encode(), (data.code or "").encode()):
+        # 不正コード: 失敗を DB の上で 1 つ足し、返った数で決める（同時に送っても数え漏れない、#428）
+        tries = (await db.execute(
+            update(PasswordResetToken).where(PasswordResetToken.id == reset_token.id)
+            .values(failed_attempts=PasswordResetToken.failed_attempts + 1)
+            .returning(PasswordResetToken.failed_attempts)
+            .execution_options(synchronize_session=False)
+        )).scalar_one()
+        if tries >= MAX_RESET_CODE_ATTEMPTS:
+            await db.execute(update(PasswordResetToken).where(PasswordResetToken.id == reset_token.id)
+                             .values(used_at=datetime.now(timezone.utc)).execution_options(synchronize_session=False))
             await db.commit()
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
@@ -1022,8 +1045,20 @@ async def reset_password(
     user.failed_login_attempts = 0
     user.locked_until = None
 
-    # Mark token as used
-    reset_token.used_at = datetime.now(timezone.utc)
+    # Mark token as used: まだ使っておらず、回数の上限に届いていない時だけ（同時に送った分を通さない、#428）
+    claimed = await db.execute(
+        update(PasswordResetToken).where(
+            PasswordResetToken.id == reset_token.id,
+            PasswordResetToken.used_at.is_(None),
+            PasswordResetToken.failed_attempts < MAX_RESET_CODE_ATTEMPTS,
+        ).values(used_at=datetime.now(timezone.utc)).execution_options(synchronize_session=False)
+    )
+    if claimed.rowcount != 1:
+        await db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="認証コードの試行回数が上限に達しました。もう一度リセットを申し込んでください"
+        )
 
     await db.commit()
     await db.refresh(user)
