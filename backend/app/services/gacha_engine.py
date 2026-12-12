@@ -1423,6 +1423,7 @@ async def roll_gacha(
 
     # この引きが作る配ポスの使用・天井の権利。引きの記録ができたら draw_id を付ける（取り消しで外す、#445）
     linked_rows: list = []
+    bonus_use = None
     # 配ポスの無料分は 1 人 1 回（#120）。本番の引きと同じトランザクションで記録する（試しは記録しない）
     if haipos and not is_test and target.id is not None:
         used = await db.scalar(select(DistributionBonusUse.id).where(
@@ -1891,6 +1892,15 @@ async def roll_gacha(
             _consume_stock(selected_prize)
             i += 1
 
+    # 頼んだより少なく引けた時は、引けた数を返す。有料分が前、配ポスは後ろに並ぶ（端末の draw.ts と同じ、#537）
+    drawn_paid_rolls = min(count, i)
+    drawn_haipos_rolls = i - drawn_paid_rolls
+    if bonus_use is not None and drawn_haipos_rolls == 0:
+        # 配ポスの無料分を 1 回も引けなかった時は、配ポスを使った扱いにしない
+        linked_rows.remove(bonus_use)
+        await db.delete(bonus_use)
+        await db.flush()
+
     # 引切・在庫切れで頼んだ有料の回数を引けなかった時は、引けた回数で pt と余りを計算し直す（端末の draw.ts と同じ、#489）
     if pt_on_first_roll and pt_spent and paid_drawn < (0 if is_free_draw else count):
         drawn_pt = cost_for_rolls(paid_drawn, gacha_set.pt_per_roll, effective_bundles(gacha_set))
@@ -2137,8 +2147,8 @@ async def roll_gacha(
         "pity_choice_new": choice_count,
         "pt_spent": pt_spent,
         "pt_leftover": pt_leftover,
-        "paid_rolls": count if not comp else 0,
-        "haipos_rolls": free_roll_count,
+        "paid_rolls": drawn_paid_rolls if not comp else 0,
+        "haipos_rolls": drawn_haipos_rolls,
         "draw_id": draw_id,
         "stock_out_prize_names": _get_stock_out_prize_names(),
         "all_prizes_out_of_stock": _are_all_winning_prizes_out_of_stock(),
