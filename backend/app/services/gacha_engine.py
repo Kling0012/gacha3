@@ -765,6 +765,15 @@ async def get_set_drawn_prize_ids(
     return {row[0] for row in result.fetchall()} | set((await roll_store.tally(db, gacha_set_id, None, everyone=True)).prizes)
 
 
+async def _exhaust_drawn_prize_ids(db: AsyncSession, gacha_set: GachaSet, target_id: int) -> set[int]:
+    """引切でもう出た景品（全体は全員の分、メンバーごとはその人の分）。くり返しは空（#535）。"""
+    if gacha_set.is_exhaustible_set:
+        return await get_set_drawn_prize_ids(db, gacha_set.id)
+    if gacha_set.is_exhaustible_target:
+        return await get_target_won_prize_ids(db, gacha_set.id, target_id)
+    return set()
+
+
 async def _acquire_gacha_set_lock(db: AsyncSession, gacha_set_id: int) -> None:
     if db.bind is not None and db.bind.dialect.name == "postgresql":
         await db.execute(
@@ -880,6 +889,9 @@ async def choose_pity_grant(
             or prize.file.owner_id != await db.scalar(select(Project.created_by).where(Project.id == project_id))))
     ):
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="選択できない景品です")
+    # 引切はふだんの抽選と同じく、もう出た景品は渡さない（全体はほかの人の分も、メンバーごとはその人の分、#535）
+    if prize_id in await _exhaust_drawn_prize_ids(db, await db.get(GachaSet, gacha_set_id), grant.target_id):
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="引切型なので、この景品はもう出ています")
 
     # 仮置き（ファイル未設定）の景品も選べる。在庫はファイルごとなので、ファイルがある時だけ数える
     if prize.file_id is not None:
@@ -995,6 +1007,8 @@ async def process_deferred_pity_grants(
             raise ValueError(f"Deferred pity files not found: {sorted(missing_file_ids)}")
 
     owned_prize_ids, owned_file_ids = await _get_target_owned_pity_identifiers(db, gacha_set_id, target_id)
+    # 引切でもう出た景品（全体はほかの人が引いた分も）。渡さず、在庫切れと同じく持ち越しのまま（#535）
+    drawn_prize_ids = await _exhaust_drawn_prize_ids(db, await db.get(GachaSet, gacha_set_id), target_id)
     current_count = await roll_store.count_rolls(
         db, lambda L: L.c.gacha_set_id == gacha_set_id, lambda L: L.c.target_id == target_id)
     next_roll_number = int(current_count) + 1
@@ -1021,7 +1035,7 @@ async def process_deferred_pity_grants(
             grant.status = "granted"
             grant.granted_at = now
             continue
-        if out_of_stock:
+        if out_of_stock or prize.id in drawn_prize_ids:
             continue
 
         grant_rolls.append(dict(gacha_prize_id=prize.id, roll_number=next_roll_number, is_pity=True,
