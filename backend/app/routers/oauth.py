@@ -19,7 +19,7 @@ from datetime import datetime, timezone
 from typing import Optional
 from urllib.parse import quote
 
-from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, Response, status
 from fastapi.responses import RedirectResponse
 from pydantic import BaseModel, EmailStr, Field
 from sqlalchemy import func, select
@@ -200,7 +200,8 @@ def _code_hash(code: str) -> str:
 
 
 @router.post("/oauth/pending/email")
-async def pending_email(request: Request, data: PendingEmail, db: AsyncSession = Depends(get_db)):
+async def pending_email(request: Request, data: PendingEmail, background_tasks: BackgroundTasks,
+                       db: AsyncSession = Depends(get_db)):
     await check_rate_limit(request, 3, "verify_email_send")
     pend = await onetime.take("oauth-pending", data.pending)
     if not pend:
@@ -210,7 +211,8 @@ async def pending_email(request: Request, data: PendingEmail, db: AsyncSession =
     code = f"{secrets.randbelow(1_000_000):06d}"
     key = await onetime.put("oauth-pending", {**pend, "email": str(data.email), "h": _code_hash(code), "tries": 0}, ttl=1800)
     from app.services.email import send_verify_email
-    send_verify_email(str(data.email), code, 30)
+    # SMTP 送信は応答の後で行い、応答とイベントループを SMTP に待たせない
+    background_tasks.add_task(send_verify_email, str(data.email), code, 30)
     return {"pending": key}
 
 

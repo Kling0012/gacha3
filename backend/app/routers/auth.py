@@ -1,7 +1,7 @@
 """
 Authentication router for user registration, login, and profile.
 """
-from fastapi import APIRouter, Depends, HTTPException, status, Response, Request
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, status, Response, Request
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, update
@@ -35,6 +35,9 @@ from app.utils.security import decode_access_token, decode_refresh_token, create
 from app.services.email import send_password_reset_email, send_invitation_email
 from app.middleware.rate_limit import check_rate_limit
 
+import logging
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter()
 security = HTTPBearer()
@@ -611,6 +614,7 @@ async def delete_user_invitation(
 @router.post("/admin/invitations", response_model=InvitationResponse, status_code=status.HTTP_201_CREATED)
 async def create_admin_invitation(
     data: AdminInvitationCreate,
+    background_tasks: BackgroundTasks,
     current_user: User = Depends(get_current_super_admin),
     db: AsyncSession = Depends(get_db)
 ):
@@ -647,11 +651,13 @@ async def create_admin_invitation(
     # URL-only 招待（invite_email なし）はメール送信をスキップ
     expires_str = expires_at.strftime("%Y年%m月%d日 %H:%M")
     if data.invite_email:
-        send_invitation_email(
+        # SMTP 送信は応答の後で行い、応答とイベントループを SMTP に待たせない
+        background_tasks.add_task(
+            send_invitation_email,
             to=str(data.invite_email),
             invite_url=invite_url,
             site_role=data.site_role,
-            expires_at=expires_str
+            expires_at=expires_str,
         )
 
     return InvitationResponse(
@@ -917,6 +923,17 @@ async def register_with_invitation(
 PASSWORD_RESET_EXPIRE_MINUTES = 15  # 認証コードの有効期限（分）
 
 
+def _send_password_reset_email(to: str, reset_code: str, expires_minutes: int) -> None:
+    """SMTP 送信をバックグラウンドで行う（同期 smtplib をイベントループに載せない）。"""
+    email_sent = send_password_reset_email(
+        to=to,
+        reset_code=reset_code,
+        expires_minutes=expires_minutes,
+    )
+    if not email_sent:
+        logger.error(f"Failed to send password reset email to {to}")
+
+
 class ForgotPasswordRequest(BaseModel):
     email: EmailStr
 
@@ -930,6 +947,7 @@ class ResetPasswordRequest(BaseModel):
 @router.post("/forgot-password")
 async def forgot_password(
     data: ForgotPasswordRequest,
+    background_tasks: BackgroundTasks,
     db: AsyncSession = Depends(get_db)
 ):
     """
@@ -960,16 +978,13 @@ async def forgot_password(
         db.add(reset_token)
         await db.commit()
 
-        # Send email
-        import logging
-        logger = logging.getLogger(__name__)
-        email_sent = send_password_reset_email(
+        # Send email in the background so the response never waits for SMTP
+        background_tasks.add_task(
+            _send_password_reset_email,
             to=user.email,
             reset_code=reset_token.token,
-            expires_minutes=PASSWORD_RESET_EXPIRE_MINUTES
+            expires_minutes=PASSWORD_RESET_EXPIRE_MINUTES,
         )
-        if not email_sent:
-            logger.error(f"Failed to send password reset email to {user.email}")
 
     # Always return success to prevent email enumeration
     return {
