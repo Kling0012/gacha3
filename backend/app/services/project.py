@@ -797,6 +797,10 @@ async def delete_project_children(db: AsyncSession, project_id: int) -> None:
             for roll in rolls.scalars().all():
                 await db.delete(roll)
 
+        # 取り消した引きの pt の消費は、引きを消すと数え直されるので先に消す（#561）
+        from app.services.pt_balance import delete_voided_draw_entries
+        await delete_voided_draw_entries(db, gacha_set_ids)
+
         draws = await db.execute(
             select(GachaDraw).where(GachaDraw.gacha_set_id.in_(gacha_set_ids))
         )

@@ -666,6 +666,9 @@ async def delete_gacha_set(
     await db.execute(sa_delete(GachaDrawLog).where(GachaDrawLog.draw_id.in_(select(GachaDraw.id).where(GachaDraw.gacha_set_id == gacha_set_id))))
     await db.execute(sa_delete(GachaRoll).where(GachaRoll.gacha_set_id == gacha_set_id))
     await db.execute(sa_delete(GachaDrawItem).where(GachaDrawItem.gacha_set_id == gacha_set_id))
+    # 取り消した引きの pt の消費は、引きを消すと数え直されるので先に消す（#561）
+    from app.services.pt_balance import delete_voided_draw_entries
+    await delete_voided_draw_entries(db, [gacha_set_id])
 
     draws = await db.execute(
         select(GachaDraw).where(GachaDraw.gacha_set_id == gacha_set_id)
