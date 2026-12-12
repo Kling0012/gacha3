@@ -913,19 +913,27 @@ async def defer_pity_prizes(
     await _acquire_gacha_set_lock(db, gacha_set_id)
     owned_prize_ids, owned_file_ids = await _get_target_owned_pity_identifiers(db, gacha_set_id, target_id)
     result = await db.execute(
-        select(DeferredPityGrant.gacha_prize_id).where(
+        select(DeferredPityGrant).where(
             DeferredPityGrant.gacha_set_id == gacha_set_id,
             DeferredPityGrant.target_id == target_id,
         )
     )
-    existing_prize_ids = {row[0] for row in result.fetchall()}
+    existing = {row.gacha_prize_id: row for row in result.scalars().all()}
     grants: List[DeferredPityGrant] = []
     seen_prize_ids = set()
 
     for prize in prizes:
-        if prize.id in seen_prize_ids or prize.id in existing_prize_ids:
+        if prize.id in seen_prize_ids:
             continue
         if prize.id in owned_prize_ids or prize.file_id in owned_file_ids:
+            continue
+        old = existing.get(prize.id)
+        if old is not None:
+            if old.status == "voided":
+                # 取り消した引きの分（#445）。同じ景品は 1 行だけなので、その行を今回の分として使い直す
+                seen_prize_ids.add(prize.id)
+                old.status = "pending"
+                grants.append(old)
             continue
         seen_prize_ids.add(prize.id)
         grant = DeferredPityGrant(
@@ -1398,6 +1406,8 @@ async def roll_gacha(
             detail="アーカイブされた対象者にはガチャを実行できません"
         )
 
+    # この引きが作る配ポスの使用・天井の権利。引きの記録ができたら draw_id を付ける（取り消しで外す、#445）
+    linked_rows: list = []
     # 配ポスの無料分は 1 人 1 回（#120）。本番の引きと同じトランザクションで記録する（試しは記録しない）
     if haipos and not is_test and target.id is not None:
         used = await db.scalar(select(DistributionBonusUse.id).where(
@@ -1406,7 +1416,9 @@ async def roll_gacha(
         ))
         if used or (await roll_store.tally(db, gacha_set_id, target.id)).haipos_used:  # 取り込みの開始値で使った人も（#228）
             raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="この人は配ポス特典をもう使っています")
-        db.add(DistributionBonusUse(gacha_set_id=gacha_set_id, target_id=target.id))
+        bonus_use = DistributionBonusUse(gacha_set_id=gacha_set_id, target_id=target.id)
+        linked_rows.append(bonus_use)
+        db.add(bonus_use)
         try:
             await db.flush()
         except IntegrityError:
@@ -1597,6 +1609,8 @@ async def roll_gacha(
                 # 古い形でも kind は入れていなかった（NULL＝累計に数えない）。新しい形は "comp"（数えないのは同じ）
                 d = await roll_store.write_draw(db, gacha_set_id=gacha_set_id, target_id=target_id, kind="comp", rolls=comp_rolls)
                 comp_draw_id = d.id
+                for row in linked_rows:
+                    row.draw_id = d.id
             for file_id, remaining_stock in remaining_stock_by_file_id.items():
                 file = locked_stock_files[file_id]
                 if file.stock_quantity is not None:
@@ -1904,7 +1918,9 @@ async def roll_gacha(
         pity_pending = choice_count
     elif any(r.get("reward") == "choice" for r in (gacha_set.pity_rules or [])):
         for _ in range(choice_count):
-            await create_choice_pity_grant(db, gacha_set, target_id)
+            grant = await create_choice_pity_grant(db, gacha_set, target_id)
+            if grant is not None:
+                linked_rows.append(grant)
         # 応答は「このリスナーの交換待ちの合計」（前の分も含む）
         pity_pending = await count_pending_choice_pity_grants(db, gacha_set_id, target_id)
 
@@ -1925,12 +1941,12 @@ async def roll_gacha(
             if not _has_available_stock(prize)
         ]
         if deferred_prizes:
-            await defer_pity_prizes(
+            linked_rows.extend(await defer_pity_prizes(
                 db=db,
                 gacha_set_id=gacha_set_id,
                 target_id=target_id,
                 prizes=deferred_prizes,
-            )
+            ))
         unwon_prizes = [
             prize for prize in unwon_prizes
             if _has_available_stock(prize)
@@ -2012,6 +2028,8 @@ async def roll_gacha(
             # 古い形で create_draw=False（"legacy" の pt の口）は引きの行が無く、累計に数えていた。kind を入れた引きも数えるので同じ
             d = await roll_store.write_draw(db, gacha_set_id=gacha_set_id, target_id=target_id, kind=draw_kind, rolls=roll_objs)
             draw_id = d.id if create_draw else None
+            for row in linked_rows:
+                row.draw_id = d.id
         for file_id, remaining_stock in remaining_stock_by_file_id.items():
             file = locked_stock_files[file_id]
             if file.stock_quantity is not None:

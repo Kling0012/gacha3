@@ -17,9 +17,10 @@ from fastapi import HTTPException, status
 from sqlalchemy import delete, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models.distribution import Distribution
+from app.models.distribution import Distribution, DistributionBonusUse
 from app.models.file import File
-from app.models.gacha import GachaDraw, GachaDrawItem, GachaDrawLog, GachaPrize, GachaRoll, GachaSet
+from app.models.gacha import (DeferredPityGrant, GachaDraw, GachaDrawItem, GachaDrawLog, GachaPityGrant, GachaPrize,
+                               GachaRoll, GachaSet)
 from app.models.target import Target
 from app.services import roll_store
 
@@ -172,6 +173,33 @@ async def _prize_in_set(db: AsyncSession, gs: GachaSet, prize_id: int) -> GachaP
     return p
 
 
+async def _unlink_grants(db: AsyncSession, draw: GachaDraw) -> dict:
+    """取り消す引きが作った配ポスの使用を消し、まだ使っていない天井の権利を voided にする（#445）。"""
+    haipos = (await db.execute(delete(DistributionBonusUse).where(DistributionBonusUse.draw_id == draw.id))).rowcount or 0
+    choice = (await db.execute(update(GachaPityGrant).where(
+        GachaPityGrant.draw_id == draw.id, GachaPityGrant.status == "pending").values(status="voided"))).rowcount or 0
+    deferred = (await db.execute(update(DeferredPityGrant).where(
+        DeferredPityGrant.draw_id == draw.id, DeferredPityGrant.status == "pending").values(status="voided"))).rowcount or 0
+    return {"haipos": haipos > 0, "choice_grants": choice, "deferred_grants": deferred}
+
+
+async def _relink_grants(db: AsyncSession, draw: GachaDraw, haipos: bool) -> None:
+    """戻す引きの配ポスの使用と天井の権利を元に戻す（#445）。"""
+    if haipos:
+        db.add(DistributionBonusUse(gacha_set_id=draw.gacha_set_id, target_id=draw.target_id, draw_id=draw.id))
+    await db.execute(update(GachaPityGrant).where(
+        GachaPityGrant.draw_id == draw.id, GachaPityGrant.status == "voided").values(status="pending"))
+    await db.execute(update(DeferredPityGrant).where(
+        DeferredPityGrant.draw_id == draw.id, DeferredPityGrant.status == "voided").values(status="pending"))
+
+
+async def _voided_haipos(db: AsyncSession, draw: GachaDraw) -> bool:
+    """最後の取り消しで配ポスの使用を消したか（取り消しの記録の detail.haipos）。"""
+    detail = await db.scalar(select(GachaDrawLog.detail).where(
+        GachaDrawLog.draw_id == draw.id, GachaDrawLog.action == "void").order_by(GachaDrawLog.id.desc()).limit(1))
+    return bool((detail or {}).get("haipos"))
+
+
 # ---- 操作 ----
 
 async def void(db: AsyncSession, pid: int, ref: str, user_id: int) -> GachaDraw:
@@ -183,7 +211,8 @@ async def void(db: AsyncSession, pid: int, ref: str, user_id: int) -> GachaDraw:
     await _stock(db, _counts(rolls), +1)
     draw.voided_at = datetime.now(timezone.utc)
     draw.voided_by = user_id
-    await _log(db, pid, user_id, "void", draw, {"rolls": len(rolls), "pt": draw.pt_total or 0})
+    unlinked = await _unlink_grants(db, draw)
+    await _log(db, pid, user_id, "void", draw, {"rolls": len(rolls), "pt": draw.pt_total or 0, **unlinked})
     await db.flush()
     await _resync_distribution(db, pid, draw.target_id)
     return draw
@@ -197,9 +226,15 @@ async def restore(db: AsyncSession, pid: int, ref: str, user_id: int) -> GachaDr
     if gs.is_exhaustible:
         for p in set(r.gacha_prize_id for r in rolls):
             await _exhaust_check(db, gs, draw.target_id, p, draw)
+    haipos = await _voided_haipos(db, draw)
+    if haipos and await db.scalar(select(DistributionBonusUse.id).where(
+            DistributionBonusUse.gacha_set_id == draw.gacha_set_id, DistributionBonusUse.target_id == draw.target_id)):
+        # 取り消した後に配ポスの特典を使い直している（1 人 1 回、#120）
+        _bad("取り消した後にこの人が配ポスの特典を使い直しているので戻せません", status.HTTP_409_CONFLICT)
     await _stock(db, _counts(rolls), -1)
     draw.voided_at = None
     draw.voided_by = None
+    await _relink_grants(db, draw, haipos)
     await _log(db, pid, user_id, "restore", draw, {"rolls": len(rolls)})
     await db.flush()
     await _resync_distribution(db, pid, draw.target_id)
