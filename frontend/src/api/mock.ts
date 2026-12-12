@@ -723,12 +723,12 @@ export const api: Api = {
     const c = cloneSet(s, pid, body.name?.trim() || `${s.name} のコピー`, body.draw_mode ?? s.draw_mode)
     save(); return setOut(c)
   },
-  async finishSet(pid, sid) { await wait(); const s = setOf(pid, sid); s.status = 'distributed'; save() },
+  async finishSet(pid, sid) { await wait(); const s = setOf(pid, sid); if (s.status === 'draft') throw new ApiError(400, '下書きのガチャは終えられません。使わない時は削除してください'); s.status = 'distributed'; save() },
   async reopenSet(pid, sid) { await wait(); const s = setOf(pid, sid); s.status = 'active'; save() },
   async toWeight(pid, sid) { await wait(); const s = setOf(pid, sid); s.probability_mode = 'weight'; save(); return api.getSet(pid, sid) },
   async finishProject(pid) {
     await wait(); owned(pid)
-    const ss = db.sets.filter((s) => s.project_id === pid && s.status !== 'distributed')
+    const ss = db.sets.filter((s) => s.project_id === pid && s.status === 'active') // 下書きは終えない（#495）
     for (const s of ss) s.status = 'distributed'
     save(); return { finished: ss.length, gacha_set_ids: ss.map((s) => s.id) }
   },
@@ -744,7 +744,7 @@ export const api: Api = {
     if (body.file_id && !f) throw new ApiError(404, 'ファイルが見つかりません')
     const name = body.name?.trim() || f?.original_name.replace(/\.[^.]+$/, '') || (body.is_lose ? 'ハズレ' : '')
     if (!name) throw new ApiError(422, '景品の名前かファイルを入れてください')
-    const p: GachaPrize = { id: nid(), gacha_set_id: sid, name, description: null, weight: Math.max(1, Math.round(body.weight)), is_lose: !!body.is_lose, lose_message: body.lose_message ?? null,
+    const p: GachaPrize = { id: nid(), gacha_set_id: sid, name, description: body.description ?? null, weight: Math.max(1, Math.round(body.weight)), is_lose: !!body.is_lose, lose_message: body.lose_message ?? null,
       file_id: body.is_lose ? null : body.file_id ?? null, tag_id: body.tag_id ?? null, created_at: now(), calculated_probability: null }
     db.prizes.push(p); save(); return p
   },

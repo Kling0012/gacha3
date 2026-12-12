@@ -9,7 +9,8 @@ import secrets
 from datetime import datetime, timedelta, timezone
 from typing import Optional
 
-from sqlalchemy import select
+from sqlalchemy import select, update
+from sqlalchemy.orm.attributes import set_committed_value
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
@@ -57,15 +58,32 @@ async def check(db: AsyncSession, user_id: int, code: str) -> EmailVerification:
         await db.commit()
         raise VerifyError("確認コードの有効期限が切れています。もう一度送信してください")
     if not hmac.compare_digest(v.code_hash, _hash((code or "").strip())):
-        v.attempts += 1
-        if v.attempts >= settings.EMAIL_VERIFY_MAX_ATTEMPTS:
-            v.used_at = now
+        # DB の上で 1 つ足し、返った数で決める（同時に間違えても数え漏れない、#428）
+        tries = (await db.execute(
+            update(EmailVerification).where(EmailVerification.id == v.id)
+            .values(attempts=EmailVerification.attempts + 1)
+            .returning(EmailVerification.attempts)
+            .execution_options(synchronize_session=False)
+        )).scalar_one()
+        if tries >= settings.EMAIL_VERIFY_MAX_ATTEMPTS:
+            await db.execute(update(EmailVerification).where(EmailVerification.id == v.id)
+                             .values(used_at=now).execution_options(synchronize_session=False))
             await db.commit()
             raise VerifyError("試行回数が上限に達しました。もう一度送信してください")
         await db.commit()
         raise VerifyError("確認コードが正しくありません")
-    v.used_at = now
+    # 使用済みの印は、まだ使っておらず回数の上限に届いていない時だけ（同じコードを同時に送っても 1 回だけ通す、#428）
+    claimed = await db.execute(
+        update(EmailVerification).where(
+            EmailVerification.id == v.id,
+            EmailVerification.used_at.is_(None),
+            EmailVerification.attempts < settings.EMAIL_VERIFY_MAX_ATTEMPTS,
+        ).values(used_at=now).execution_options(synchronize_session=False))
+    if claimed.rowcount != 1:
+        await db.rollback()
+        raise VerifyError("確認コードが無効です。もう一度送信してください")
     await db.commit()
+    set_committed_value(v, "used_at", now)
     return v
 
 
@@ -73,6 +91,13 @@ async def mark_verified(db: AsyncSession, user: User) -> bool:
     """確認済みにする。今回はじめて確認済みになったら True（特典の付与はこの時だけ）。"""
     if user.email_verified_at is not None:
         return False
-    user.email_verified_at = datetime.now(timezone.utc)
+    # まだ確認済みでない時だけ（同時に 2 回通っても「はじめて」は 1 回だけ、#428）
+    now = datetime.now(timezone.utc)
+    done = await db.execute(update(User).where(User.id == user.id, User.email_verified_at.is_(None))
+                            .values(email_verified_at=now).execution_options(synchronize_session=False))
     await db.commit()
+    if done.rowcount != 1:
+        await db.refresh(user)
+        return False
+    set_committed_value(user, "email_verified_at", now)
     return True

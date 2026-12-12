@@ -2,7 +2,8 @@
 Authentication service for user registration and login.
 """
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
+from sqlalchemy.orm.attributes import set_committed_value
 from typing import Optional
 from fastapi import HTTPException, status
 from datetime import datetime, timezone, timedelta
@@ -33,10 +34,14 @@ async def create_user(
     db: AsyncSession,
     email: str,
     password: str,
-    username: Optional[str] = None
+    username: Optional[str] = None,
+    commit: bool = True,
 ) -> User:
     """
     Create a new user.
+
+    commit=False のときは flush だけして id を付け、確定は呼び出し側の commit に任せる
+    （招待の使用済みの印と同じ取引で確定するため, #428）。
 
     Args:
         db: Database session
@@ -67,6 +72,9 @@ async def create_user(
     )
 
     db.add(user)
+    if not commit:
+        await db.flush()
+        return user
     await db.commit()
     await db.refresh(user)
 
@@ -97,9 +105,16 @@ async def record_failed_login(db: AsyncSession, user: User) -> None:
     """
     Record a failed login attempt and lock account if threshold exceeded.
     """
-    user.failed_login_attempts = (user.failed_login_attempts or 0) + 1
+    # DB の上で 1 つ足し、返った数で決める（同時に間違えても数え漏れない、#428）
+    tries = (await db.execute(
+        update(User).where(User.id == user.id)
+        .values(failed_login_attempts=func.coalesce(User.failed_login_attempts, 0) + 1)
+        .returning(User.failed_login_attempts)
+        .execution_options(synchronize_session=False)
+    )).scalar_one()
+    set_committed_value(user, "failed_login_attempts", tries)
 
-    if user.failed_login_attempts >= settings.MAX_LOGIN_ATTEMPTS:
+    if tries >= settings.MAX_LOGIN_ATTEMPTS:
         user.locked_until = datetime.now(timezone.utc) + timedelta(
             minutes=settings.LOCKOUT_DURATION_MINUTES
         )
