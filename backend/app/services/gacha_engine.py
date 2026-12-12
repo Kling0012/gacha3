@@ -25,6 +25,7 @@ from app.models.prize_tag import PrizeTag
 from app.services.prize_tag import remap_rule_tags
 from app.models.project import Project
 from app.services import roll_store
+from app.services.pt import cost_for_rolls
 from app.services.probability_service import (
     calculate_prize_probabilities,
     weighted_random_select,
@@ -913,19 +914,27 @@ async def defer_pity_prizes(
     await _acquire_gacha_set_lock(db, gacha_set_id)
     owned_prize_ids, owned_file_ids = await _get_target_owned_pity_identifiers(db, gacha_set_id, target_id)
     result = await db.execute(
-        select(DeferredPityGrant.gacha_prize_id).where(
+        select(DeferredPityGrant).where(
             DeferredPityGrant.gacha_set_id == gacha_set_id,
             DeferredPityGrant.target_id == target_id,
         )
     )
-    existing_prize_ids = {row[0] for row in result.fetchall()}
+    existing = {row.gacha_prize_id: row for row in result.scalars().all()}
     grants: List[DeferredPityGrant] = []
     seen_prize_ids = set()
 
     for prize in prizes:
-        if prize.id in seen_prize_ids or prize.id in existing_prize_ids:
+        if prize.id in seen_prize_ids:
             continue
         if prize.id in owned_prize_ids or prize.file_id in owned_file_ids:
+            continue
+        old = existing.get(prize.id)
+        if old is not None:
+            if old.status == "voided":
+                # 取り消した引きの分（#445）。同じ景品は 1 行だけなので、その行を今回の分として使い直す
+                seen_prize_ids.add(prize.id)
+                old.status = "pending"
+                grants.append(old)
             continue
         seen_prize_ids.add(prize.id)
         grant = DeferredPityGrant(
@@ -1306,6 +1315,16 @@ def apply_pity_rules(
                 yield rule, (None, p)
 
 
+def _drawable_prizes(gacha_set: GachaSet, tags_dict: dict, prizes: List[GachaPrize]) -> List[GachaPrize]:
+    """ふだんの抽選で出せる景品（重みのガチャは重み > 0、確率のガチャは確率 > 0、#443）。"""
+    if not prizes:
+        return []
+    if getattr(gacha_set.probability_mode, "value", gacha_set.probability_mode) == "weight":
+        return [p for p in prizes if (p.weight or 0) > 0]
+    probs = calculate_prize_probabilities(gacha_set, list(gacha_set.prizes), tags_dict, [p.id for p in prizes])
+    return [p for p in prizes if probs.get(p.id, 0) > 0]
+
+
 async def roll_gacha(
     db: AsyncSession,
     gacha_set_id: int,
@@ -1347,7 +1366,11 @@ async def roll_gacha(
             detail="ガチャセットが見つかりません"
         )
 
-    if gacha_set.status != GachaSetStatus.ACTIVE.value:
+    # テストで引くのは何も書かないので、下書きのままでも引ける（公開にしない, #449）
+    runnable = gacha_set.status == GachaSetStatus.ACTIVE.value or (
+        is_test and gacha_set.status == GachaSetStatus.DRAFT.value
+    )
+    if not runnable:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="有効化されたガチャセットのみ実行できます"
@@ -1398,6 +1421,8 @@ async def roll_gacha(
             detail="アーカイブされた対象者にはガチャを実行できません"
         )
 
+    # この引きが作る配ポスの使用・天井の権利。引きの記録ができたら draw_id を付ける（取り消しで外す、#445）
+    linked_rows: list = []
     # 配ポスの無料分は 1 人 1 回（#120）。本番の引きと同じトランザクションで記録する（試しは記録しない）
     if haipos and not is_test and target.id is not None:
         used = await db.scalar(select(DistributionBonusUse.id).where(
@@ -1406,7 +1431,9 @@ async def roll_gacha(
         ))
         if used or (await roll_store.tally(db, gacha_set_id, target.id)).haipos_used:  # 取り込みの開始値で使った人も（#228）
             raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="この人は配ポス特典をもう使っています")
-        db.add(DistributionBonusUse(gacha_set_id=gacha_set_id, target_id=target.id))
+        bonus_use = DistributionBonusUse(gacha_set_id=gacha_set_id, target_id=target.id)
+        linked_rows.append(bonus_use)
+        db.add(bonus_use)
         try:
             await db.flush()
         except IntegrityError:
@@ -1597,6 +1624,8 @@ async def roll_gacha(
                 # 古い形でも kind は入れていなかった（NULL＝累計に数えない）。新しい形は "comp"（数えないのは同じ）
                 d = await roll_store.write_draw(db, gacha_set_id=gacha_set_id, target_id=target_id, kind="comp", rolls=comp_rolls)
                 comp_draw_id = d.id
+                for row in linked_rows:
+                    row.draw_id = d.id
             for file_id, remaining_stock in remaining_stock_by_file_id.items():
                 file = locked_stock_files[file_id]
                 if file.stock_quantity is not None:
@@ -1606,12 +1635,12 @@ async def roll_gacha(
         remaining_rolls = None
         exhausted = False
         if gacha_set.is_exhaustible:
-            remaining_available = [
+            remaining_available = _drawable_prizes(gacha_set, tags_dict, [
                 p for p in gacha_set.prizes
                 if p.id not in seen_prize_ids
                 and p.id not in already_won_prize_ids
                 and _has_available_stock(p)
-            ]
+            ])
             remaining_rolls = len(remaining_available)
             exhausted = remaining_rolls == 0
 
@@ -1653,30 +1682,32 @@ async def roll_gacha(
         p for p in gacha_set.prizes
         if p.id not in won_prize_ids and _has_available_stock(p)
     ]
+    # ふだんの抽選で出せる景品。重み 0・確率 0% は天井で名指ししたときだけ出る（#443）
+    drawable_prizes = _drawable_prizes(gacha_set, tags_dict, available_prizes)
 
     # Check pity (天井)
     # 残り全部確定は累計が初めて n を越えた 1 回だけ（#124-1、端末の draw.ts と同じ）。ここは引ける有料の数で見る。
-    # 引切は引ける景品の数まで（重み 0 はふだんの抽選に出ない）。届かないのに 400 を飛ばすと、pt を取って少なく渡す
+    # 引切は出せる景品の数まで。届かないのに 400 を飛ばすと、pt を取って少なく渡す
     pity_triggered = False
     if gacha_set.pity_enabled and gacha_set.pity_count:
         paid_planned = 0 if is_free_draw else count
         if gacha_set.is_exhaustible:
-            weighted = getattr(gacha_set.probability_mode, "value", gacha_set.probability_mode) == "weight"
-            paid_planned = min(paid_planned, sum(1 for p in available_prizes if not weighted or (p.weight or 0) > 0))
+            paid_planned = min(paid_planned, len(drawable_prizes))
         if paid_before < gacha_set.pity_count <= paid_before + paid_planned:
             pity_triggered = True
 
     point_ceiling_triggered = False
 
-    if gacha_set.is_exhaustible and not pity_triggered and total_count > len(available_prizes):
+    # 引切の残りの回数は出せる景品の数（重み 0・確率 0% を数えると、回数が減っても pt を満額取る、#443）
+    if gacha_set.is_exhaustible and not pity_triggered and total_count > len(drawable_prizes):
         scope_label = "セット" if gacha_set.is_exhaustible_set else "対象者"
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail=f"引切型（{scope_label}ベース）の残り抽選可能回数は {len(available_prizes)} 回です"
+            detail=f"引切型（{scope_label}ベース）の残り抽選可能回数は {len(drawable_prizes)} 回です"
         )
 
     # For exhaustible mode: check if exhausted
-    if gacha_set.is_exhaustible and not available_prizes and not pity_triggered:
+    if gacha_set.is_exhaustible and not drawable_prizes and not pity_triggered:
         return {
             "target_id": target_id,
             "target_name": target.name,
@@ -1740,6 +1771,11 @@ async def roll_gacha(
         probabilities = calculate_prize_probabilities(
             gacha_set, all_prizes, tags_dict, [p.id for p in current_available]
         )
+        if not weight_mode:
+            # 確率 0% もふだんの抽選には出ない。全部 0 の時に最後の景品に落とさない（#443）
+            current_available = [p for p in current_available if probabilities.get(p.id, 0) > 0]
+            if not current_available:
+                break
         n = total_count - i
         if exhaustible:
             n = 1
@@ -1824,6 +1860,16 @@ async def roll_gacha(
             _consume_stock(selected_prize)
             i += 1
 
+    # 引切・在庫切れで頼んだ有料の回数を引けなかった時は、引けた回数で pt と余りを計算し直す（端末の draw.ts と同じ、#489）
+    if pt_on_first_roll and pt_spent and paid_drawn < (0 if is_free_draw else count):
+        drawn_pt = cost_for_rolls(paid_drawn, gacha_set.pt_per_roll, effective_bundles(gacha_set))
+        if pt_leftover is not None:
+            pt_leftover += pt_spent - drawn_pt
+        pt_spent = drawn_pt
+        first_paid = next((o for o in roll_objs if o is not None and not o["is_free_draw"]), None)
+        if first_paid is not None:
+            first_paid["pt_spent"] = pt_spent
+
     choice_count = 0  # 好きな物と交換の天井で、今回できた件数
     # 天井の決まり（pity_rules: per_draw・every_n・total_count・total_pt）
     if gacha_set.pity_enabled and gacha_set.pity_rules and actual_rolls > 0:
@@ -1904,7 +1950,9 @@ async def roll_gacha(
         pity_pending = choice_count
     elif any(r.get("reward") == "choice" for r in (gacha_set.pity_rules or [])):
         for _ in range(choice_count):
-            await create_choice_pity_grant(db, gacha_set, target_id)
+            grant = await create_choice_pity_grant(db, gacha_set, target_id)
+            if grant is not None:
+                linked_rows.append(grant)
         # 応答は「このリスナーの交換待ちの合計」（前の分も含む）
         pity_pending = await count_pending_choice_pity_grants(db, gacha_set_id, target_id)
 
@@ -1925,12 +1973,12 @@ async def roll_gacha(
             if not _has_available_stock(prize)
         ]
         if deferred_prizes:
-            await defer_pity_prizes(
+            linked_rows.extend(await defer_pity_prizes(
                 db=db,
                 gacha_set_id=gacha_set_id,
                 target_id=target_id,
                 prizes=deferred_prizes,
-            )
+            ))
         unwon_prizes = [
             prize for prize in unwon_prizes
             if _has_available_stock(prize)
@@ -2012,6 +2060,8 @@ async def roll_gacha(
             # 古い形で create_draw=False（"legacy" の pt の口）は引きの行が無く、累計に数えていた。kind を入れた引きも数えるので同じ
             d = await roll_store.write_draw(db, gacha_set_id=gacha_set_id, target_id=target_id, kind=draw_kind, rolls=roll_objs)
             draw_id = d.id if create_draw else None
+            for row in linked_rows:
+                row.draw_id = d.id
         for file_id, remaining_stock in remaining_stock_by_file_id.items():
             file = locked_stock_files[file_id]
             if file.stock_quantity is not None:
@@ -2022,10 +2072,10 @@ async def roll_gacha(
     remaining_rolls = None
     exhausted = False
     if gacha_set.is_exhaustible:
-        remaining_available = [
+        remaining_available = _drawable_prizes(gacha_set, tags_dict, [
             p for p in gacha_set.prizes
             if p.id not in won_prize_ids and _has_available_stock(p)
-        ]
+        ])
         remaining_rolls = len(remaining_available)
         exhausted = remaining_rolls == 0
 

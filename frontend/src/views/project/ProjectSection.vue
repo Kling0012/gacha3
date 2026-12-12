@@ -173,7 +173,7 @@ async function del() {
             <p class="small">終了したイベントは、イベント一覧の「開催中」と、すべてのイベントの履歴から外れます。ガチャ・抽選の記録・受け取りリンクはそのまま残り、いつでも戻せます。</p>
             <button v-if="project.status === 'archived'" class="btn ev-start" type="button" :disabled="busy" @click="setArchived(false)"><Icon name="archive" size="sm" />開催中に戻す</button>
             <button v-else class="btn ev-start" type="button" :disabled="busy" @click="setArchived(true)"><Icon name="archive" size="sm" />終了したイベントにする</button>
-            <p class="small">ガチャだけを止めたい場合は、まだ終わっていないガチャをすべて終了できます。抽選できなくなりますが、受け取りリンクと記録は残ります。</p>
+            <p class="small">ガチャだけを止めたい場合は、有効なガチャをすべて終了できます。下書きのガチャはそのまま残ります。抽選できなくなりますが、受け取りリンクと記録は残ります。</p>
             <button class="btn ev-start" type="button" :disabled="busy" @click="finishAll">ガチャをすべて終了</button>
           </div>
         </section>
