@@ -744,7 +744,7 @@ export const api: Api = {
     if (body.file_id && !f) throw new ApiError(404, 'ファイルが見つかりません')
     const name = body.name?.trim() || f?.original_name.replace(/\.[^.]+$/, '') || (body.is_lose ? 'ハズレ' : '')
     if (!name) throw new ApiError(422, '景品の名前かファイルを入れてください')
-    const p: GachaPrize = { id: nid(), gacha_set_id: sid, name, description: null, weight: Math.max(1, Math.round(body.weight)), is_lose: !!body.is_lose, lose_message: body.lose_message ?? null,
+    const p: GachaPrize = { id: nid(), gacha_set_id: sid, name, description: body.description ?? null, weight: Math.max(1, Math.round(body.weight)), is_lose: !!body.is_lose, lose_message: body.lose_message ?? null,
       file_id: body.is_lose ? null : body.file_id ?? null, tag_id: body.tag_id ?? null, created_at: now(), calculated_probability: null }
     db.prizes.push(p); save(); return p
   },
