@@ -108,21 +108,24 @@ async def _rewrite(db: AsyncSession, draw: GachaDraw, rolls: List[dict]) -> None
         draw.first_roll, draw.roll_count, draw.pt_total = draw.first_roll or 1, 0, 0
 
 
-def _drop_from_back(rolls: List[dict], prize_id: int, n: int) -> List[dict]:
-    """prize_id の行を後ろから n 個外す。外した行の pt は残った最初の行へ移す（pt は回の 1 行目にある、#490）。"""
-    out, moved_pt = [], 0
+def _drop_from_back(rolls: List[dict], prize_id: int, n: int) -> Tuple[List[dict], List[dict]]:
+    """prize_id の行を後ろから n 個外し、(残った行, 外した行) を返す。
+    外した行の pt は残った最初の行へ移す（pt は回の 1 行目にある、#490）。"""
+    out, dropped, moved_pt = [], [], 0
     for r in reversed(rolls):
         if n and r["gacha_prize_id"] == prize_id:
             n -= 1
             moved_pt += int(r.get("pt_spent") or 0)
+            dropped.append(r)
             continue
         out.append(r)
     out.reverse()
+    dropped.reverse()
     if moved_pt:
         if not out:
             _bad("pt を使った記録の景品をすべて外すことはできません。記録ごと取り消すか、引きごと移してください")
         out[0] = {**out[0], "pt_spent": int(out[0].get("pt_spent") or 0) + moved_pt}
-    return out
+    return out, dropped
 
 
 async def _move_links(db: AsyncSession, draw: GachaDraw, to: Target) -> None:
@@ -291,7 +294,7 @@ async def adjust(db: AsyncSession, pid: int, ref: str, user_id: int, prize_id: i
     if count == have:
         return draw
     if count < have:
-        rolls = _drop_from_back(rolls, prize_id, have - count)
+        rolls, _ = _drop_from_back(rolls, prize_id, have - count)
         await _stock(db, Counter({prize_id: have - count}), +1)
     else:
         await _exhaust_check(db, gs, draw.target_id, prize_id, draw)
@@ -341,11 +344,15 @@ async def transfer(db: AsyncSession, pid: int, ref: str, user_id: int, to_target
         if n < 1 or n > have:
             _bad(f"移せる個数は 1〜{have} です")
         await _exhaust_check(db, gs, to.id, prize_id, draw)
-        await _rewrite(db, draw, _drop_from_back(rolls, prize_id, n))
+        kept, dropped = _drop_from_back(rolls, prize_id, n)
+        await _rewrite(db, draw, kept)
         nxt = await roll_store.max_roll_number(db, gs.id, to.id)
+        # 天井のおまけ・配ポス・コンプの印はそのまま持って行く（有料の 1 回として数え直さない、#511）
         moved = await roll_store.write_draw(db, gacha_set_id=gs.id, target_id=to.id, kind="transfer", created_at=draw.created_at,
-                                            rolls=[dict(gacha_prize_id=prize_id, roll_number=nxt + 1 + k, is_pity=False, is_free_draw=False,
-                                                        is_comp=False, pt_spent=0) for k in range(n)])
+                                            rolls=[dict(gacha_prize_id=prize_id, roll_number=nxt + 1 + k, is_pity=r["is_pity"],
+                                                        is_free_draw=r["is_free_draw"], is_comp=r["is_comp"],
+                                                        is_swap=r.get("is_swap", False), pt_spent=0)
+                                                   for k, r in enumerate(dropped)])
         detail = {"from_target_id": src, "to_target_id": to.id, "prize_id": prize_id, "count": n, "new_draw_id": moved.id}
     await _log(db, pid, user_id, "transfer", draw, detail, target_id=src)
     await db.flush()
