@@ -181,6 +181,9 @@ async def sync(db: AsyncSession, sub: dict, user_id: Optional[int] = None) -> Op
         row = await sub_row(db, uid) or Subscription(user_id=uid, provider="stripe")
         row.customer_id = sub.get("customer")
         db.add(row)
+    if (row.subscription_id and row.subscription_id != sub.get("id")
+            and row.status in LIVE and sub.get("status") not in LIVE):
+        return row  # 古い・重複した別契約の終了通知では、今の契約と権利を変えない
     end = _period_end(sub)
     price_tier = tier_of_price(_price(sub))
     old_end = row.current_period_end.replace(tzinfo=timezone.utc) if row.current_period_end and row.current_period_end.tzinfo is None else row.current_period_end
