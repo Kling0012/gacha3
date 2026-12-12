@@ -139,6 +139,8 @@ function weightOf(v: number): number {
 const hasRolls = (sid: number) => db.draws.some((d) => d.gacha_set_id === sid && d.results.length > 0)
 /** 引いた後も直せる景品の欄（サーバーの routers/gacha.py update_prize と同じ） */
 const EDITABLE_AFTER_ROLLS = new Set(['name', 'description', 'lose_message', 'comp_eligible', 'file_id'])
+/** 引いた後も変えられるガチャの欄（サーバーの routers/gacha.py LOOKS と gacha_engine.py PRICE_OK、前の名前で） */
+const PRICE_OK_AFTER_ROLLS = new Set(['name', 'description', 'show_rates', 'discord_new_only', 'pt_per_roll', 'bundles', 'comp_pt'])
 const nextOrder = (pid: number) => Math.max(-1, ...db.sets.filter((x) => x.project_id === pid).map((x) => x.sort_order ?? 0)) + 1
 // コピー: レアリティと景品を写し、そのイベントの並びの最後に入れる
 function cloneSet(s: DBSet, pid: number, name: string, draw_mode: GachaSet['draw_mode']) {
@@ -718,6 +720,8 @@ export const api: Api = {
     await wait(80)
     const s = setOf(pid, sid)
     if (body.name != null && !body.name.trim()) throw new ApiError(422, '名前を入れてください')
+    // サーバーと同じ: 引いた後は、送った欄が全部値段か見せ方の時だけ通す（gacha_engine の PRICE_OK、#563）
+    if (hasRolls(sid) && Object.entries(body).some(([k, v]) => v !== undefined && !PRICE_OK_AFTER_ROLLS.has(k))) throw new ApiError(400, '既にガチャ実行履歴があるため編集できません。複製して新しいセットを作成してください。')
     if (body.bundles) for (const b of body.bundles) {
       const per = body.pt_per_roll !== undefined ? body.pt_per_roll : s.pt_per_roll
       if (per == null) throw new ApiError(422, '1 回の pt が無いのにまとめ買いがあります')
