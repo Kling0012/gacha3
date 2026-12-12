@@ -146,7 +146,10 @@ async def archive_target(
     # Store original name, rename target to free up the name for reuse
     original_name = target.name
     timestamp = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
-    mangled_name = f"{original_name}_archived_{timestamp}"
+    suffix = f"_archived_{timestamp}"
+    # 名前の列（VARCHAR(255)）に収まるよう、元の名前を切ってから付け足す。元の名前は archived_name に切らずに残す（#539）
+    name_max = Target.__table__.c.name.type.length
+    mangled_name = f"{original_name[:name_max - len(suffix)]}{suffix}"
 
     target.is_archived = True
     target.archived_at = datetime.now(timezone.utc)
