@@ -736,6 +736,26 @@ async def delete_project(
     """
     project = await verify_project_access(db, user_id, project_id)
 
+    await delete_project_children(db, project_id)
+
+    # 9. 景品ファイルは配信者の持ち物（景品ライブラリ）なので消さない。上げたイベントの記録だけ空にする。
+    #    リスナー（人、listeners）も全体の名簿なので消さない（消えるのはこの企画への参加 targets だけ）
+    files = await db.execute(
+        select(File).where(File.project_id == project_id)
+    )
+    for file in files.scalars().all():
+        file.project_id = None
+
+    # 10. Delete the Project
+    await db.delete(project)
+    await db.commit()
+
+
+async def delete_project_children(db: AsyncSession, project_id: int) -> None:
+    """
+    イベントの下の行（ガチャ・天井の付与・引き・配布・景品・参加・レアリティ）を、外部キーの順に消す。
+    イベント本体とファイルは呼ぶ側で扱う。commit はしない（イベントの削除とサイト管理の利用者の削除で共通、#538）。
+    """
     # 1. Get all gacha_set IDs for this project
     gacha_set_ids_result = await db.execute(
         select(GachaSet.id).where(GachaSet.project_id == project_id)
@@ -827,15 +847,4 @@ async def delete_project(
     )
     for tag in prize_tags.scalars().all():
         await db.delete(tag)
-
-    # 9. 景品ファイルは配信者の持ち物（景品ライブラリ）なので消さない。上げたイベントの記録だけ空にする。
-    #    リスナー（人、listeners）も全体の名簿なので消さない（消えるのはこの企画への参加 targets だけ）
-    files = await db.execute(
-        select(File).where(File.project_id == project_id)
-    )
-    for file in files.scalars().all():
-        file.project_id = None
-
-    # 10. Delete the Project
-    await db.delete(project)
-    await db.commit()
+    await db.flush()

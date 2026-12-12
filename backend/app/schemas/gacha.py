@@ -294,6 +294,12 @@ class GachaPrizeBulkRequest(BaseModel):
     delete: bool = False
 
 
+class GachaSetCopyRequest(BaseModel):
+    """ガチャのコピーの入力。名前が無ければ「元の名前 のコピー」にする。名前は列と同じ 255 文字まで（#539）。"""
+    name: Optional[str] = Field(None, max_length=255)
+    draw_mode: Optional[str] = None
+
+
 class GachaSetCopyResponse(BaseModel):
     """Schema for gacha set copy response."""
     id: int
