@@ -59,6 +59,8 @@ def _login(resp: Response, user: User) -> None:
 
 
 TERMS_REQUIRED = "利用規約とプライバシーポリシーに同意してください"
+OAUTH_STATE_COOKIE = "oauth_state"
+OAUTH_STATE_MAX_AGE = 600
 
 
 def _no_password() -> str:
@@ -106,22 +108,41 @@ async def start(p: str, request: Request, mode: str = "login", invite: Optional[
     if mode == "link" and user is None:
         return _go("/login?oauth=need_login")
     verifier, challenge = oauth.pkce()
+    nonce = secrets.token_urlsafe(32)
     state = await onetime.put("oauth", {"p": p, "v": verifier, "m": "link" if mode == "link" else "login",
                                         "u": user.id if (mode == "link" and user) else None,
                                         "i": (invite or "")[:20] or None, "n": _safe_next(next),
-                                        "a": bool(agree_terms) and mode != "link"}, ttl=600)
-    return RedirectResponse(oauth.authorize_url(p, state, challenge), status_code=status.HTTP_302_FOUND)
+                                        "a": bool(agree_terms) and mode != "link", "c": nonce}, ttl=OAUTH_STATE_MAX_AGE)
+    resp = RedirectResponse(oauth.authorize_url(p, state, challenge), status_code=status.HTTP_302_FOUND)
+    resp.set_cookie(
+        key=OAUTH_STATE_COOKIE,
+        value=nonce,
+        max_age=OAUTH_STATE_MAX_AGE,
+        httponly=True,
+        secure=settings.ENVIRONMENT == "production",
+        samesite="lax",
+        path="/",
+    )
+    return resp
 
 
 @router.get("/oauth/{p}/callback")
 async def callback(p: str, request: Request, code: Optional[str] = None, state: Optional[str] = None,
-                   error: Optional[str] = None, db: AsyncSession = Depends(get_db)):
+                   error: Optional[str] = None, db: AsyncSession = Depends(get_db),
+                   user: Optional[User] = Depends(get_current_user_optional)):
     _need(p)
     await check_rate_limit(request, settings.LOGIN_RATE_LIMIT_PER_MINUTE, "oauth_callback")
     st = await onetime.take("oauth", state or "")
     if not st or st.get("p") != p:
         return _go("/login?oauth=expired")
+    expected = st.get("c")
+    received = request.cookies.get(OAUTH_STATE_COOKIE)
+    if (not expected or not received
+            or not hmac.compare_digest(str(expected).encode(), str(received).encode())):
+        return _go("/login?oauth=expired")
     back = "/security" if st["m"] == "link" else "/login"
+    if st["m"] == "link" and (user is None or user.id != st.get("u")):
+        return _go("/security?oauth=expired")
     if error or not code:
         return _go(f"{back}?oauth=cancelled")
     prof = await oauth.fetch_profile(p, code, st["v"])
