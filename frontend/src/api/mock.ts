@@ -130,6 +130,11 @@ function setOut(s: DBSet): GachaSet {
   const eff = pickupWeights(prizes.map((p) => ({ id: String(p.id), tag: p.tag_id == null ? null : String(p.tag_id), weight: p.weight, pickup: !!p.is_pickup && !p.is_lose, lose: p.is_lose })), s.pickup_rate ?? 200)
   return { ...structuredClone(s), pickup_rate: s.pickup_rate ?? 200, discord_new_only: !!s.discord_new_only, sort_order: s.sort_order ?? 0, last_rolled_at: last, prizes: prizes.map((p) => ({ ...p, calculated_probability: total ? Math.round(((eff.get(String(p.id)) ?? 0) / total) * 10000) / 100 : 0 })), roll_count: rolls, duplicate_count, has_rolls: rolls > 0, can_edit: true }
 }
+/** 景品の重み。サーバー（schemas/gacha.py）と同じく 0 以上の整数だけを受け付ける。0 = ふだんは出ない（#544） */
+function weightOf(v: number): number {
+  if (!Number.isInteger(v) || v < 0) throw new ApiError(422, '重みは 0 以上の整数にしてください')
+  return v
+}
 const nextOrder = (pid: number) => Math.max(-1, ...db.sets.filter((x) => x.project_id === pid).map((x) => x.sort_order ?? 0)) + 1
 // コピー: レアリティと景品を写し、そのイベントの並びの最後に入れる
 function cloneSet(s: DBSet, pid: number, name: string, draw_mode: GachaSet['draw_mode']) {
@@ -542,7 +547,7 @@ export const api: Api = {
       db.sets.push({ id: sid, project_id: p.id, name: g.name, description: null, draw_mode: g.draw_mode, probability_mode: g.probability_mode, status: 'draft', source_set_id: null,
         pity_enabled: g.pity_count != null, pity_count: g.pity_count, created_at: now(), pt_per_roll: g.pt.pt_per_roll, bundles: g.pt.bundles, comp_pt: g.pt.comp_pt, haipos_free_rolls: g.pt.haipos_free_rolls, show_rates: false, pickup_rate: 200, discord_new_only: false,
         pity_rules: g.pity_rules.map((r) => ({ type: r.type, n: r.n, quantity: r.quantity, reward: r.reward.kind === 'tag_at_least' ? { kind: 'tag_at_least', tag_id: tagIds[r.reward.tag_local_id] } : r.reward.kind === 'prize' ? { kind: 'prize', prize_id: prizeIds[r.reward.prize_local_id] } : { kind: 'choice' } })) })
-      for (const x of g.prizes) db.prizes.push({ id: prizeIds[x.local_id], gacha_set_id: sid, name: x.name, description: null, weight: Math.max(1, Math.round(x.weight * 100)), is_lose: x.is_lose, lose_message: x.lose_message, file_id: null, tag_id: x.tag_local_id ? tagIds[x.tag_local_id] ?? null : null, created_at: now(), calculated_probability: null })
+      for (const x of g.prizes) db.prizes.push({ id: prizeIds[x.local_id], gacha_set_id: sid, name: x.name, description: null, weight: x.weight > 0 ? Math.max(1, Math.round(x.weight * 100)) : 0 /* localImportBody と同じ（#544） */, is_lose: x.is_lose, lose_message: x.lose_message, file_id: null, tag_id: x.tag_local_id ? tagIds[x.tag_local_id] ?? null : null, created_at: now(), calculated_probability: null })
     }
     for (const l of ws.listeners) { const id = nid(); target_ids[l.local_id] = id; db.targets.push({ id, project_id: p.id, name: l.name, dl_token: token(), is_archived: false, archived_at: null, archived_name: null, created_at: now(), updated_at: null, receive_last_opened_at: null, common: [] }) }
     save()
@@ -747,7 +752,7 @@ export const api: Api = {
     if (body.file_id && !f) throw new ApiError(404, 'ファイルが見つかりません')
     const name = body.name?.trim() || f?.original_name.replace(/\.[^.]+$/, '') || (body.is_lose ? 'ハズレ' : '')
     if (!name) throw new ApiError(422, '景品の名前かファイルを入れてください')
-    const p: GachaPrize = { id: nid(), gacha_set_id: sid, name, description: body.description ?? null, weight: Math.max(1, Math.round(body.weight)), is_lose: !!body.is_lose, lose_message: body.lose_message ?? null,
+    const p: GachaPrize = { id: nid(), gacha_set_id: sid, name, description: body.description ?? null, weight: weightOf(body.weight), is_lose: !!body.is_lose, lose_message: body.lose_message ?? null,
       file_id: body.is_lose ? null : body.file_id ?? null, tag_id: body.tag_id ?? null, created_at: now(), calculated_probability: null }
     db.prizes.push(p); save(); return p
   },
@@ -755,7 +760,7 @@ export const api: Api = {
     await wait(60); setOf(pid, sid)
     const p = db.prizes.find((x) => x.id === prid && x.gacha_set_id === sid)
     if (!p) throw new ApiError(404, '景品が見つかりません')
-    if (body.weight != null) body.weight = Math.max(1, Math.round(body.weight))
+    if (body.weight != null) weightOf(body.weight)
     if (body.is_pickup && (body.is_lose ?? p.is_lose)) throw new ApiError(400, 'ハズレはピックアップにできません')
     Object.assign(p, body)
     if (p.is_lose) { p.file_id = null; p.is_pickup = false }
