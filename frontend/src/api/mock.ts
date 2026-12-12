@@ -159,7 +159,15 @@ function cloneSet(s: DBSet, pid: number, name: string, draw_mode: GachaSet['draw
   db.sets.push(c)
   const tm = new Map<number, number>()
   for (const t of db.tags.filter((x) => x.gacha_set_id === s.id)) { const id = nid(); tm.set(t.id, id); db.tags.push({ ...t, id, project_id: pid, gacha_set_id: c.id, created_at: now() }) }
-  for (const p of db.prizes.filter((x) => x.gacha_set_id === s.id)) db.prizes.push({ ...p, id: nid(), gacha_set_id: c.id, tag_id: p.tag_id != null ? tm.get(p.tag_id) ?? p.tag_id : null, created_at: now() })
+  const pm = new Map<number, number>()
+  for (const p of db.prizes.filter((x) => x.gacha_set_id === s.id)) { const id = nid(); pm.set(p.id, id); db.prizes.push({ ...p, id, gacha_set_id: c.id, tag_id: p.tag_id != null ? tm.get(p.tag_id) ?? p.tag_id : null, created_at: now() }) }
+  // 天井の「〜以上」「この景品」は写したレアリティ・景品を指す（サーバーの remap_rule_tags・remap_rule_prizes、#581）。写した先の無い参照はそのまま
+  for (const r of c.pity_rules) {
+    if (r.reward.kind === 'tag_at_least') r.reward.tag_id = tm.get(r.reward.tag_id) ?? r.reward.tag_id
+    else if (r.reward.kind === 'prize') r.reward.prize_id = pm.get(r.reward.prize_id) ?? r.reward.prize_id
+  }
+  // メンバーごとのファイル（#383）: 同じイベントの複製はメンバーが同じなので、写した景品に付け替えて写す（別のイベントへは写さない、サーバーと同じ）
+  if (pid === s.project_id) for (const o of (db.overrides ?? []).filter((x) => pm.has(x.prize_id))) db.overrides!.push({ ...o, id: nid(), prize_id: pm.get(o.prize_id)! })
   return c
 }
 // ---- デモの Discord
@@ -222,6 +230,8 @@ function toLocal(s: DBSet): { ws: Workspace; g: Gacha } {
   const prizes: Prize[] = ps.map((p) => ({
     local_id: pl(p.id), name: p.name, tag_local_id: p.is_lose ? LOSE_TAG_ID : p.tag_id ? tl(p.tag_id) : null, weight: eff.get(String(p.id)) ?? p.weight, is_lose: p.is_lose, lose_message: p.lose_message,
     stock_quantity: stockOf(p), comp_eligible: p.comp_eligible ?? true,
+    // 同じファイルの当たりは 1 回の引きの中でも 1 つの在庫として数える（サーバーの remaining_stock_by_file_id、#609）
+    stock_key: p.file_id != null && !p.is_lose ? `f${p.file_id}` : null,
   }))
   const pity_rules: PityRule[] = s.pity_rules.map((r) => ({ type: r.type, n: r.n, quantity: r.quantity, include_haipos: !!r.include_haipos,
     reward: r.reward.kind === 'tag_at_least' ? { kind: 'tag_at_least', tag_local_id: tl(r.reward.tag_id) } : r.reward.kind === 'prize' ? { kind: 'prize', prize_local_id: pl(r.reward.prize_id) } : { kind: 'choice' } }))
