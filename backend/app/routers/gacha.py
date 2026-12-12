@@ -719,6 +719,12 @@ async def archive_gacha_set(
         )
 
     await _set_in_project(db, project_id, gacha_set_id)
+    # 下書きを終えると公開のページに出て、元に戻すと有効になるので、下書きは終えられない（#495）
+    if await db.scalar(select(GachaSet.status).where(GachaSet.id == gacha_set_id)) == GachaSetStatus.DRAFT.value:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="下書きのガチャは終えられません。使わない時は削除してください"
+        )
     gacha_set = await update_gacha_set_status(
         db=db,
         gacha_set_id=gacha_set_id,
@@ -776,8 +782,9 @@ async def finish_project_sets(
     """企画を終える（D9）: まだ終えていないガチャを全部終える。回せなくなるだけで、受け取りリンクと記録はそのまま。"""
     if not await is_project_owner(db, current_user.id, project_id):
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="この操作にはイベントオーナー権限が必要です")
+    # 終えるのは有効なガチャだけ。下書きは下書きのまま残す（公開のページに出さず、元に戻しても有効にしない, #495）
     sets = list((await db.execute(select(GachaSet).where(
-        GachaSet.project_id == project_id, GachaSet.status != GachaSetStatus.DISTRIBUTED.value))).scalars().all())
+        GachaSet.project_id == project_id, GachaSet.status == GachaSetStatus.ACTIVE.value))).scalars().all())
     now = datetime.now(timezone.utc)
     for gs in sets:
         gs.status = GachaSetStatus.DISTRIBUTED.value

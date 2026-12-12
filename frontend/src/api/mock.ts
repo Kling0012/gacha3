@@ -723,12 +723,12 @@ export const api: Api = {
     const c = cloneSet(s, pid, body.name?.trim() || `${s.name} のコピー`, body.draw_mode ?? s.draw_mode)
     save(); return setOut(c)
   },
-  async finishSet(pid, sid) { await wait(); const s = setOf(pid, sid); s.status = 'distributed'; save() },
+  async finishSet(pid, sid) { await wait(); const s = setOf(pid, sid); if (s.status === 'draft') throw new ApiError(400, '下書きのガチャは終えられません。使わない時は削除してください'); s.status = 'distributed'; save() },
   async reopenSet(pid, sid) { await wait(); const s = setOf(pid, sid); s.status = 'active'; save() },
   async toWeight(pid, sid) { await wait(); const s = setOf(pid, sid); s.probability_mode = 'weight'; save(); return api.getSet(pid, sid) },
   async finishProject(pid) {
     await wait(); owned(pid)
-    const ss = db.sets.filter((s) => s.project_id === pid && s.status !== 'distributed')
+    const ss = db.sets.filter((s) => s.project_id === pid && s.status === 'active') // 下書きは終えない（#495）
     for (const s of ss) s.status = 'distributed'
     save(); return { finished: ss.length, gacha_set_ids: ss.map((s) => s.id) }
   },

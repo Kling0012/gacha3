@@ -733,7 +733,7 @@ async function del() {
             <p class="small muted">{{ evName ? `「${evName}」のガチャです。` : 'このイベントのガチャです。' }}</p>
             <div class="ge-acts">
               <button class="btn" type="button" @click="copy"><Icon name="copy" size="sm" />複製</button>
-              <button v-if="g.status !== 'distributed'" class="btn" type="button" @click="finish">このガチャを終了</button>
+              <button v-if="g.status === 'active'" class="btn" type="button" @click="finish">このガチャを終了</button>
               <button class="btn quiet danger" type="button" @click="del"><Icon name="trash" size="sm" />このガチャを削除</button>
             </div>
           </div>
