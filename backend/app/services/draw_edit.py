@@ -132,8 +132,10 @@ async def _move_links(db: AsyncSession, draw: GachaDraw, to: Target) -> None:
     """引きごと移す時、その引きに付いた配ポスの使用・残高の消費・天井の権利も移す先へ付け替える（#510）。
     付け替えられない時は何も変えずに断る。"""
     if await db.scalar(select(DistributionBonusUse.id).where(DistributionBonusUse.draw_id == draw.id).limit(1)):
+        # 取り込みの開始値で使った人も（引く時と同じ確かめ、#576）
         if await db.scalar(select(DistributionBonusUse.id).where(
-                DistributionBonusUse.gacha_set_id == draw.gacha_set_id, DistributionBonusUse.target_id == to.id).limit(1)):
+                DistributionBonusUse.gacha_set_id == draw.gacha_set_id, DistributionBonusUse.target_id == to.id).limit(1)) \
+                or (await roll_store.tally(db, draw.gacha_set_id, to.id)).haipos_used:
             _bad("移す先のメンバーはこのガチャの配ポスの特典をもう使っているので、配ポスを使ったこの引きは移せません",
                  status.HTTP_409_CONFLICT)
     # 在庫切れの持ち越しは (ガチャ, メンバー, 景品) で 1 行だけ。移す先に同じ景品の行があれば移せない（#559）
