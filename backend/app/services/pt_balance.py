@@ -8,7 +8,7 @@ import unicodedata
 from datetime import datetime
 from typing import Dict, Iterable, Optional, Tuple
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import delete, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.gacha import GachaDraw
@@ -18,6 +18,16 @@ from app.models.listener import ListenerPtEntry
 def counted():
     """残高に数える記録（GachaDraw を外部結合した上で）。"""
     return or_(ListenerPtEntry.draw_id.is_(None), GachaDraw.voided_at.is_(None))
+
+
+async def delete_voided_draw_entries(db: AsyncSession, gacha_set_ids: Iterable[int]) -> None:
+    """ガチャの引きを消す前に、取り消した引き（voided_at あり）に付いた消費の記録を消す（#561）。
+    残すと引きが消えた後に数え直され、取り消しで戻した残高がまた減る。取り消していない引きの消費は残す。"""
+    ids = list(gacha_set_ids)
+    if not ids:
+        return
+    voided = select(GachaDraw.id).where(GachaDraw.gacha_set_id.in_(ids), GachaDraw.voided_at.isnot(None))
+    await db.execute(delete(ListenerPtEntry).where(ListenerPtEntry.draw_id.in_(voided)))
 
 
 async def balances(db: AsyncSession, lids: Iterable[int], *, exclude_entry: Optional[int] = None) -> Dict[int, int]:
