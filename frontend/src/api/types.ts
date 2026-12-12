@@ -103,7 +103,7 @@ export interface ImportSource {
   last_rolled_at: Iso | null; roll_count: number; tag_names: string[]; new_tag_names: string[]
 }
 export type GachaSetPatch = Partial<Pick<GachaSet, 'name' | 'description' | 'draw_mode' | 'probability_mode' | 'pity_enabled' | 'pity_count' | 'pt_per_roll' | 'bundles' | 'comp_pt' | 'haipos_free_rolls' | 'pity_rules' | 'show_rates' | 'pickup_rate' | 'discord_new_only'>>
-export type PrizeCreate = { name?: string; weight: number; is_lose?: boolean; lose_message?: string | null; file_id?: number | null; tag_id?: number | null
+export type PrizeCreate = { name?: string; weight: number; is_lose?: boolean; lose_message?: string | null; file_id?: number | null; tag_id?: number | null; description?: string | null
   /** ファイル無しの仮置きのまま作る（名前だけのテキストを作らない）。受け取りページでは名前と「準備中」 */ placeholder?: boolean }
 export type PrizePatch = Partial<PrizeCreate> & { is_pickup?: boolean; comp_eligible?: boolean }
 
