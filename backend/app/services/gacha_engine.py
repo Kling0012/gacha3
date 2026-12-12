@@ -1480,18 +1480,31 @@ async def roll_gacha(
         target_won_files: set[int],
         require_stock: bool = True,
     ) -> List[GachaPrize]:
+        """残り全部確定で渡す景品。持っている物はファイルか景品の id で見分け、ファイルの無い当たりも渡す。
+        引切はガチャの中で重ならないよう、もう出た景品（won_prize_ids、引切全体は他の人の分も）を外す（#491、draw.ts と同じ）。"""
         pity_prizes: List[GachaPrize] = []
         seen_file_ids = set(target_won_files)
+        held_prize_ids = already_owned_prize_ids | new_prize_ids_this_session | won_prize_ids
         for prize in gacha_set.prizes:
-            if prize.is_lose or not prize.file_id:
+            if prize.is_lose or prize.id in held_prize_ids:
                 continue
-            if prize.file_id in seen_file_ids:
+            if prize.file_id and prize.file_id in seen_file_ids:
                 continue
             if require_stock and not _has_available_stock(prize):
                 continue
             pity_prizes.append(prize)
-            seen_file_ids.add(prize.file_id)
+            if prize.file_id:
+                seen_file_ids.add(prize.file_id)
         return pity_prizes
+
+    def _mark_pity_held(prize: GachaPrize) -> None:
+        """天井で渡した景品を「持っている」に入れる（ファイルの無い物は景品の id、引切は出た景品にも）。"""
+        if prize.file_id:
+            new_file_ids_this_session.add(prize.file_id)
+        else:
+            new_prize_ids_this_session.add(prize.id)
+        if gacha_set.is_exhaustible:
+            won_prize_ids.add(prize.id)
 
     def _get_stock_out_prize_names() -> List[str]:
         stock_out_prize_names: List[str] = []
@@ -1992,7 +2005,7 @@ async def roll_gacha(
             ))
 
             is_new = prize.file_id not in already_owned_file_ids and prize.file_id not in new_file_ids_this_session
-            new_file_ids_this_session.add(prize.file_id)
+            _mark_pity_held(prize)
 
             result = {
                 "roll_number": pity_roll_number,
@@ -2012,7 +2025,8 @@ async def roll_gacha(
                 }
             }
             results.append(result)
-            won_files.append(prize.file_id)
+            if prize.file_id:
+                won_files.append(prize.file_id)
             _consume_stock(prize)
             pity_roll_number += 1
             actual_rolls += 1
@@ -2024,7 +2038,7 @@ async def roll_gacha(
         pity_roll_number = current_count + actual_rolls + 1
         for prize in unwon_prizes:
             is_new = prize.file_id not in already_owned_file_ids and prize.file_id not in new_file_ids_this_session
-            new_file_ids_this_session.add(prize.file_id)
+            _mark_pity_held(prize)
             result = {
                 "roll_number": pity_roll_number,
                 "prize_id": prize.id,
@@ -2043,7 +2057,8 @@ async def roll_gacha(
                 }
             }
             results.append(result)
-            won_files.append(prize.file_id)
+            if prize.file_id:
+                won_files.append(prize.file_id)
             _consume_stock(prize)
             pity_roll_number += 1
             actual_rolls += 1
