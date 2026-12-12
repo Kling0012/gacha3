@@ -1,6 +1,7 @@
 """#428: 一度だけのはずの操作が、同時に送ると何度も通る。
 読んだ値で書き戻さず、DB の上の条件付きの UPDATE で決める。
 同時の送信は、先に読んだ古い値（同じセッションに残っている行）を持ったまま、ほかの送信が DB を進めた形で作る。"""
+import pytest
 from sqlalchemy import text
 
 from tests.test_password_reset_attempts import _attempt, _issue_code, no_rate_limit  # noqa: F401  (fixture)
@@ -41,3 +42,48 @@ async def test_login_lockout_counts_failures_made_by_others(client, test_user, d
     assert r.status_code == 429, r.text
     row = (await db_session.execute(text("SELECT failed_login_attempts, locked_until FROM users WHERE id = :i"), {"i": uid})).one()
     assert row[0] == settings.MAX_LOGIN_ATTEMPTS and row[1] is not None
+
+
+async def test_email_code_counts_failures_made_by_others(db_session):
+    """メールの確認コード: ほかの送信の失敗も数え、上限で失効させる。"""
+    from app.config import settings
+    from app.models.billing import EmailVerification
+    from app.services import email_verify
+    from tests.test_paid_verify_invite_20261124 import _user
+    u = await _user(db_session, "race-mail@example.com")
+    code = await email_verify.issue(db_session, u.id)
+    vid = await db_session.scalar(text("SELECT id FROM email_verifications WHERE user_id = :u"), {"u": u.id})
+    v = await db_session.get(EmailVerification, vid)
+    await db_session.refresh(v)
+    assert v.attempts == 0  # このセッションに 0 回のまま残る
+    await db_session.execute(text("UPDATE email_verifications SET attempts = :n WHERE id = :i"),
+                             {"n": settings.EMAIL_VERIFY_MAX_ATTEMPTS - 1, "i": vid})
+    wrong = "000000" if code != "000000" else "111111"
+    with pytest.raises(email_verify.VerifyError, match="上限"):
+        await email_verify.check(db_session, u.id, wrong)
+    row = (await db_session.execute(text("SELECT attempts, used_at FROM email_verifications WHERE id = :i"), {"i": vid})).one()
+    assert row[0] == settings.EMAIL_VERIFY_MAX_ATTEMPTS and row[1] is not None
+
+
+async def test_email_code_not_accepted_after_others_reached_limit(db_session):
+    """読んだ時は 0 回でも、ほかの送信で上限に届いていたら正しいコードでも通さない。"""
+    from app.config import settings
+    from app.services import email_verify
+    from tests.test_paid_verify_invite_20261124 import _user
+    u = await _user(db_session, "race-mail2@example.com")
+    code = await email_verify.issue(db_session, u.id)
+    await db_session.execute(text("UPDATE email_verifications SET attempts = :n WHERE user_id = :u"),
+                             {"n": settings.EMAIL_VERIFY_MAX_ATTEMPTS, "u": u.id})
+    with pytest.raises(email_verify.VerifyError):
+        await email_verify.check(db_session, u.id, code)
+
+
+async def test_mark_verified_first_only_once(db_session):
+    """確認済みにするのは 1 回だけ「はじめて」（ほかの送信が先に確認済みにした後は False）。"""
+    from app.services import email_verify
+    from tests.test_paid_verify_invite_20261124 import _user
+    u = await _user(db_session, "race-mail3@example.com")
+    assert u.email_verified_at is None  # このセッションに残る古い値
+    await db_session.execute(text("UPDATE users SET email_verified_at = CURRENT_TIMESTAMP WHERE id = :i"), {"i": u.id})
+    assert await email_verify.mark_verified(db_session, u) is False
+    assert u.email_verified_at is not None
