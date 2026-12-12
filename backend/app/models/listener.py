@@ -40,6 +40,12 @@ class Listener(Base):
     def generate_dl_token() -> str:
         return secrets.token_urlsafe(48)
 
+    def rotate_dl_token(self) -> str:
+        """人ごとの受け取りリンク（/dl/all/{dl_token}）と短い別名を作り直す。"""
+        self.dl_token = self.generate_dl_token()
+        self.short_code = new_short_code()
+        return self.dl_token
+
 
 class ListenerPtEntry(Base):
     """メンバーごとに配信者が登録する pt（2026-11-22 利用者「日付 時間 PT 数 メモ」）。引いた記録とは別に持つ。"""

@@ -377,6 +377,7 @@ export const http: Api = {
   async mergePeople(keep, other) { await post(`/api/listeners/${keep}/merge`, { other_id: other }) },
   async archivePerson(id) { await post(`/api/listeners/${id}/archive`) },
   async restorePerson(id) { await post(`/api/listeners/${id}/restore`) },
+  async rotatePersonToken(id) { const r = await post<{ id: number; dl_url: string; share_url?: string | null }>(`/api/listeners/${id}/rotate-token`); return { id: r.id, dl_url: abs(r.dl_url), share_url: abs(r.share_url) } },
   async listPtEntries(lid) { return (await get<{ items: PtEntry[] }>(`/api/listeners/${lid}/pt-entries`)).items },
   addPtEntry: (lid, body) => post(`/api/listeners/${lid}/pt-entries`, body),
   editPtEntry: (lid, eid, body) => req('PUT', `/api/listeners/${lid}/pt-entries/${eid}`, body),
