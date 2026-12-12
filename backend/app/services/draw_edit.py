@@ -107,6 +107,23 @@ async def _rewrite(db: AsyncSession, draw: GachaDraw, rolls: List[dict]) -> None
         draw.first_roll, draw.roll_count, draw.pt_total = draw.first_roll or 1, 0, 0
 
 
+def _drop_from_back(rolls: List[dict], prize_id: int, n: int) -> List[dict]:
+    """prize_id の行を後ろから n 個外す。外した行の pt は残った最初の行へ移す（pt は回の 1 行目にある、#490）。"""
+    out, moved_pt = [], 0
+    for r in reversed(rolls):
+        if n and r["gacha_prize_id"] == prize_id:
+            n -= 1
+            moved_pt += int(r.get("pt_spent") or 0)
+            continue
+        out.append(r)
+    out.reverse()
+    if moved_pt:
+        if not out:
+            _bad("pt を使った記録の景品をすべて外すことはできません。記録ごと取り消すか、引きごと移してください")
+        out[0] = {**out[0], "pt_spent": int(out[0].get("pt_spent") or 0) + moved_pt}
+    return out
+
+
 async def _stock(db: AsyncSession, prize_ids: Counter, sign: int) -> None:
     """在庫を動かす。sign=+1 は戻す、-1 は使う（足りなければ止める）。無制限（NULL）は動かさない。"""
     if not prize_ids:
@@ -255,14 +272,7 @@ async def adjust(db: AsyncSession, pid: int, ref: str, user_id: int, prize_id: i
     if count == have:
         return draw
     if count < have:
-        drop = have - count
-        out = []
-        for r in reversed(rolls):
-            if drop and r["gacha_prize_id"] == prize_id:
-                drop -= 1
-                continue
-            out.append(r)
-        rolls = list(reversed(out))
+        rolls = _drop_from_back(rolls, prize_id, have - count)
         await _stock(db, Counter({prize_id: have - count}), +1)
     else:
         await _exhaust_check(db, gs, draw.target_id, prize_id, draw)
@@ -311,13 +321,7 @@ async def transfer(db: AsyncSession, pid: int, ref: str, user_id: int, to_target
         if n < 1 or n > have:
             _bad(f"移せる個数は 1〜{have} です")
         await _exhaust_check(db, gs, to.id, prize_id, draw)
-        take, out = n, []
-        for r in reversed(rolls):
-            if take and r["gacha_prize_id"] == prize_id:
-                take -= 1
-                continue
-            out.append(r)
-        await _rewrite(db, draw, list(reversed(out)))
+        await _rewrite(db, draw, _drop_from_back(rolls, prize_id, n))
         nxt = await roll_store.max_roll_number(db, gs.id, to.id)
         moved = await roll_store.write_draw(db, gacha_set_id=gs.id, target_id=to.id, kind="transfer", created_at=draw.created_at,
                                             rolls=[dict(gacha_prize_id=prize_id, roll_number=nxt + 1 + k, is_pity=False, is_free_draw=False,
