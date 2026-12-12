@@ -128,13 +128,17 @@ function setOut(s: DBSet): GachaSet {
   const duplicate_count = [...wonBy.values()].reduce((a, w) => a + dupOf(w), 0)
   const last = draws.reduce<string | null>((a, d) => (a && a > d.created_at ? a : d.created_at), null)
   const eff = pickupWeights(prizes.map((p) => ({ id: String(p.id), tag: p.tag_id == null ? null : String(p.tag_id), weight: p.weight, pickup: !!p.is_pickup && !p.is_lose, lose: p.is_lose })), s.pickup_rate ?? 200)
-  return { ...structuredClone(s), pickup_rate: s.pickup_rate ?? 200, discord_new_only: !!s.discord_new_only, sort_order: s.sort_order ?? 0, last_rolled_at: last, prizes: prizes.map((p) => ({ ...p, calculated_probability: total ? Math.round(((eff.get(String(p.id)) ?? 0) / total) * 10000) / 100 : 0 })), roll_count: rolls, duplicate_count, has_rolls: rolls > 0, can_edit: true }
+  return { ...structuredClone(s), pickup_rate: s.pickup_rate ?? 200, discord_new_only: !!s.discord_new_only, sort_order: s.sort_order ?? 0, last_rolled_at: last, prizes: prizes.map((p) => ({ ...p, calculated_probability: total ? Math.round(((eff.get(String(p.id)) ?? 0) / total) * 10000) / 100 : 0 })), roll_count: rolls, duplicate_count, has_rolls: rolls > 0, can_edit: rolls === 0 /* サーバーは not has_rolls（#543） */ }
 }
 /** 景品の重み。サーバー（schemas/gacha.py）と同じく 0 以上の整数だけを受け付ける。0 = ふだんは出ない（#544） */
 function weightOf(v: number): number {
   if (!Number.isInteger(v) || v < 0) throw new ApiError(422, '重みは 0 以上の整数にしてください')
   return v
 }
+/** 一度でも引いたガチャ（setOut の has_rolls と同じ）。サーバーは景品の足し引き・確率に効く欄の変更を断る（#543） */
+const hasRolls = (sid: number) => db.draws.some((d) => d.gacha_set_id === sid && d.results.length > 0)
+/** 引いた後も直せる景品の欄（サーバーの routers/gacha.py update_prize と同じ） */
+const EDITABLE_AFTER_ROLLS = new Set(['name', 'description', 'lose_message', 'comp_eligible', 'file_id'])
 const nextOrder = (pid: number) => Math.max(-1, ...db.sets.filter((x) => x.project_id === pid).map((x) => x.sort_order ?? 0)) + 1
 // コピー: レアリティと景品を写し、そのイベントの並びの最後に入れる
 function cloneSet(s: DBSet, pid: number, name: string, draw_mode: GachaSet['draw_mode']) {
@@ -747,7 +751,9 @@ export const api: Api = {
     save()
   },
   async addPrize(pid, sid, body) {
-    await wait(80); setOf(pid, sid)
+    await wait(80)
+    const s = setOf(pid, sid)
+    if (s.status === 'distributed' || hasRolls(sid)) throw new ApiError(400, '終了したか、もう回したガチャには景品を追加できません。複製して新しいガチャを作ってください')
     const f = body.file_id ? db.files.find((x) => x.id === body.file_id && x.project_id === pid) : undefined
     if (body.file_id && !f) throw new ApiError(404, 'ファイルが見つかりません')
     const name = body.name?.trim() || f?.original_name.replace(/\.[^.]+$/, '') || (body.is_lose ? 'ハズレ' : '')
@@ -761,13 +767,21 @@ export const api: Api = {
     const p = db.prizes.find((x) => x.id === prid && x.gacha_set_id === sid)
     if (!p) throw new ApiError(404, '景品が見つかりません')
     if (body.weight != null) weightOf(body.weight)
+    if (hasRolls(sid)) {
+      // サーバーと同じ: 送った欄（null は file_id・tag_id だけ数える）に確率に効く物があるか、ファイルを外すなら断る
+      const sent = Object.entries(body).filter(([k, v]) => v !== undefined && (v !== null || k === 'file_id' || k === 'tag_id')).map(([k]) => k)
+      const fileOff = sent.includes('file_id') && body.file_id !== p.file_id && (p.is_lose || body.file_id == null)
+      if (sent.some((k) => !EDITABLE_AFTER_ROLLS.has(k)) || fileOff) throw new ApiError(400, '既にガチャ実行履歴があるため景品を編集できません')
+    }
     if (body.is_pickup && (body.is_lose ?? p.is_lose)) throw new ApiError(400, 'ハズレはピックアップにできません')
     Object.assign(p, body)
     if (p.is_lose) { p.file_id = null; p.is_pickup = false }
     save(); return p
   },
   async removePrize(pid, sid, prid) {
-    await wait(60); prizeOf(pid, sid, prid)
+    await wait(60); setOf(pid, sid)
+    if (hasRolls(sid)) throw new ApiError(400, '既にガチャ実行履歴があるため景品を削除できません')
+    prizeOf(pid, sid, prid)
     db.overrides = db.overrides?.filter((x) => x.prize_id !== prid)
     db.prizes = db.prizes.filter((p) => p.id !== prid); save()
   },
