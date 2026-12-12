@@ -228,6 +228,23 @@ async def _clone_set_tags(db: AsyncSession, src: GachaSet, dest: GachaSet) -> Di
     return await clone_tags_into_set(db, dest.project_id, dest.id, [*own, *extra])
 
 
+def remap_rule_prizes(rules, prize_map: Dict):
+    """天井の決まりの中の景品の参照（prize_ids と画面用の ui.prize_id）を写した先の景品の id に直す（#581）。
+    どの種類の決まり（every_n・total_count・total_pt・per_draw）も同じ形で持つ。写した先の無い参照はそのまま残す。"""
+    if not rules:
+        return rules
+    out = copy.deepcopy(rules)
+    for r in out:
+        if not isinstance(r, dict):
+            continue
+        if r.get("prize_ids"):
+            r["prize_ids"] = list(dict.fromkeys(prize_map.get(x, x) for x in r["prize_ids"]))
+        ui = r.get("ui")
+        if isinstance(ui, dict) and ui.get("prize_id") is not None:
+            ui["prize_id"] = prize_map.get(ui["prize_id"], ui["prize_id"])
+    return out
+
+
 async def copy_gacha_set(
     db: AsyncSession,
     source_set_id: int,
@@ -302,6 +319,7 @@ async def copy_gacha_set(
         )
         db.add(new_prize)
     await db.flush()
+    new_set.pity_rules = remap_rule_prizes(new_set.pity_rules, {old: p.id for old, p in prize_map.items()})
 
     # メンバーごとのファイル（#383）: 同じイベントの複製はメンバーが同じなので、新しい景品に付け替えて写す
     if prize_map:
@@ -410,12 +428,15 @@ async def copy_loaded_set_across(
     # レアリティはガチャごと: 元のガチャのレアリティを写したガチャの物として作る（2026-11-27）
     tag_map = await _clone_set_tags(db, src, new_set)
     new_set.pity_rules = remap_rule_tags(new_set.pity_rules, tag_map)
+    copied = {}
     for p in prizes:
-        db.add(GachaPrize(gacha_set_id=new_set.id, file_id=file_map.get(p.file_id), tag_id=tag_map.get(p.tag_id),
-                          name=p.name, description=p.description, weight=weights.get(p.id, p.weight), is_lose=p.is_lose,
-                          lose_message=p.lose_message, point_value=p.point_value, is_placeholder=bool(p.is_placeholder),
-                          is_pickup=bool(p.is_pickup), comp_eligible=bool(p.comp_eligible), sort_order=p.sort_order))
+        copied[p.id] = GachaPrize(gacha_set_id=new_set.id, file_id=file_map.get(p.file_id), tag_id=tag_map.get(p.tag_id),
+                                  name=p.name, description=p.description, weight=weights.get(p.id, p.weight), is_lose=p.is_lose,
+                                  lose_message=p.lose_message, point_value=p.point_value, is_placeholder=bool(p.is_placeholder),
+                                  is_pickup=bool(p.is_pickup), comp_eligible=bool(p.comp_eligible), sort_order=p.sort_order)
+        db.add(copied[p.id])
     await db.flush()
+    new_set.pity_rules = remap_rule_prizes(new_set.pity_rules, {old: np.id for old, np in copied.items()})
     return new_set
 
 
@@ -666,6 +687,9 @@ async def delete_gacha_set(
     await db.execute(sa_delete(GachaDrawLog).where(GachaDrawLog.draw_id.in_(select(GachaDraw.id).where(GachaDraw.gacha_set_id == gacha_set_id))))
     await db.execute(sa_delete(GachaRoll).where(GachaRoll.gacha_set_id == gacha_set_id))
     await db.execute(sa_delete(GachaDrawItem).where(GachaDrawItem.gacha_set_id == gacha_set_id))
+    # 取り消した引きの pt の消費は、引きを消すと数え直されるので先に消す（#561）
+    from app.services.pt_balance import delete_voided_draw_entries
+    await delete_voided_draw_entries(db, [gacha_set_id])
 
     draws = await db.execute(
         select(GachaDraw).where(GachaDraw.gacha_set_id == gacha_set_id)
@@ -822,19 +846,13 @@ async def create_choice_pity_grant(
     db: AsyncSession,
     gacha_set: GachaSet,
     target_id: int,
-) -> Optional[GachaPityGrant]:
+) -> GachaPityGrant:
     await _acquire_gacha_set_lock(db, gacha_set.id)
     # gacha_prize_id は選ぶまでの仮の値（choose で置き換える）。every_n などで何件も出来る
-    prize = next(
-        (
-            prize for prize in gacha_set.prizes
-            if not prize.is_lose
-            and (prize.file is None or prize.file.stock_quantity is None or prize.file.stock_quantity > 0)
-        ),
-        None,
-    )
+    # 在庫は選ぶ時に確かめるので、ここでは見ない（当たりが全部売り切れでも権利は残す、#572）
+    prize = next((prize for prize in gacha_set.prizes if not prize.is_lose), None)
     if prize is None:
-        return None
+        raise ValueError("当たりの景品が無いガチャでは交換の権利を作れません")
 
     grant = GachaPityGrant(
         gacha_set_id=gacha_set.id,
@@ -1977,8 +1995,7 @@ async def roll_gacha(
                     ))
                 actual_rolls += 1
             is_new = bool(prize.file_id) and prize.file_id not in already_owned_file_ids and prize.file_id not in new_file_ids_this_session
-            if prize.file_id:
-                new_file_ids_this_session.add(prize.file_id)
+            _mark_pity_held(prize)  # ファイルの無い物も持っているに入れ、同じ回の残り全部確定で重ねない（#558）
             item = {
                 "roll_number": roll_number, "prize_id": prize.id, "prize_name": prize.name,
                 "is_lose": prize.is_lose, "is_pity": True, "is_new": is_new,
@@ -1995,8 +2012,6 @@ async def roll_gacha(
                 lose_count += 1
             elif prize.file_id:
                 won_files.append(prize.file_id)
-            if gacha_set.is_exhaustible:
-                won_prize_ids.add(prize.id)
             _consume_stock(prize)
 
     if gacha_set.pity_enabled and gacha_set.pity_count:
@@ -2006,14 +2021,14 @@ async def roll_gacha(
         if current_points + request_points >= gacha_set.point_ceiling_count:
             point_ceiling_triggered = True
 
+    if not any(not p.is_lose for p in gacha_set.prizes):
+        choice_count = 0  # 当たりが 1 つも無いガチャでは選べる物が無いので、交換の権利は出来ない（#572）
     pity_pending = 0
     if is_test:
         pity_pending = choice_count
     elif any(r.get("reward") == "choice" for r in (gacha_set.pity_rules or [])):
         for _ in range(choice_count):
-            grant = await create_choice_pity_grant(db, gacha_set, target_id)
-            if grant is not None:
-                linked_rows.append(grant)
+            linked_rows.append(await create_choice_pity_grant(db, gacha_set, target_id))
         # 応答は「このリスナーの交換待ちの合計」（前の分も含む）
         pity_pending = await count_pending_choice_pity_grants(db, gacha_set_id, target_id)
 

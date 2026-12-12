@@ -28,6 +28,7 @@ from app.models.target import Target
 from app.models.file import File
 from app.models.distribution import Distribution, DistributionBonusUse
 from app.models.prize_tag import PrizeTag
+from app.models.receive_link import ViewerReceiveLink
 from app.config import settings
 from app.schemas.project import LocalImportPayload
 from app.schemas.project import LocalProjectImportPayload
@@ -343,6 +344,8 @@ async def import_local_project(
         )
         db.add(listener)
         await db.flush()
+        # 視聴者が「自分の景品」に足した行も、リンクと一緒に新しいリスナーへ移す（#580）
+        await db.execute(update(ViewerReceiveLink).where(ViewerReceiveLink.target_id == old.id).values(target_id=listener.id))
         listener_id_map[listener_data.local_id] = listener.id
 
     gacha_id_map = {}
@@ -796,6 +799,10 @@ async def delete_project_children(db: AsyncSession, project_id: int) -> None:
             )
             for roll in rolls.scalars().all():
                 await db.delete(roll)
+
+        # 取り消した引きの pt の消費は、引きを消すと数え直されるので先に消す（#561）
+        from app.services.pt_balance import delete_voided_draw_entries
+        await delete_voided_draw_entries(db, gacha_set_ids)
 
         draws = await db.execute(
             select(GachaDraw).where(GachaDraw.gacha_set_id.in_(gacha_set_ids))
