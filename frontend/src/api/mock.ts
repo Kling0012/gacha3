@@ -206,11 +206,16 @@ function toLocal(s: DBSet): { ws: Workspace; g: Gacha } {
   const tags: Tag[] = db.tags.filter((t) => t.project_id === s.project_id).map((t) => ({ local_id: tl(t.id), name: t.name, color: t.color ?? '#64748b', probability: t.probability ?? 0, sort_order: t.sort_order }))
   tags.push({ local_id: LOSE_TAG_ID, name: 'ハズレ', color: '#9ca3af', probability: 0, sort_order: 0 })
   const ps = db.prizes.filter((p) => p.gacha_set_id === s.id)
+  // 在庫はファイルごとの残り（サーバーと同じ、#584）。端末の抽選は景品ごとに「このガチャで出た数」で数えるので、上限は残り＋このガチャで出た数（取り込みの累計も）
+  const given = new Map<number, number>()
+  for (const d of db.draws) if (d.gacha_set_id === s.id) for (const r of d.results) if (r.prize_id != null) given.set(r.prize_id, (given.get(r.prize_id) ?? 0) + 1)
+  for (const t of Object.values(db.tallies?.[s.id] ?? {})) for (const [id, n] of Object.entries(t.prizes)) given.set(Number(id), (given.get(Number(id)) ?? 0) + n)
+  const stockOf = (p: GachaPrize) => { const left = p.file_id ? db.files.find((f) => f.id === p.file_id)?.stock_quantity ?? null : null; return left == null ? null : left + (given.get(p.id) ?? 0) }
   // ピックアップは重みの倍率として抽選に入れる。出る確率の表示と同じ重み（サーバーと同じ、#515）
   const eff = pickupWeights(ps.map((p) => ({ id: String(p.id), tag: p.tag_id == null ? null : String(p.tag_id), weight: p.weight, pickup: !!p.is_pickup && !p.is_lose, lose: p.is_lose })), s.pickup_rate ?? 200)
   const prizes: Prize[] = ps.map((p) => ({
     local_id: pl(p.id), name: p.name, tag_local_id: p.is_lose ? LOSE_TAG_ID : p.tag_id ? tl(p.tag_id) : null, weight: eff.get(String(p.id)) ?? p.weight, is_lose: p.is_lose, lose_message: p.lose_message,
-    stock_quantity: p.file_id ? db.files.find((f) => f.id === p.file_id)?.stock_quantity ?? null : null, comp_eligible: p.comp_eligible ?? true,
+    stock_quantity: stockOf(p), comp_eligible: p.comp_eligible ?? true,
   }))
   const pity_rules: PityRule[] = s.pity_rules.map((r) => ({ type: r.type, n: r.n, quantity: r.quantity, include_haipos: !!r.include_haipos,
     reward: r.reward.kind === 'tag_at_least' ? { kind: 'tag_at_least', tag_local_id: tl(r.reward.tag_id) } : r.reward.kind === 'prize' ? { kind: 'prize', prize_local_id: pl(r.reward.prize_id) } : { kind: 'choice' } }))
@@ -252,9 +257,13 @@ function doRoll(pid: number, sid: number, body: RollBody, write: boolean): RollR
     }
     throw e
   }
-  // 端末は引ける分だけ引くが、サーバーは残りより多く頼んだら 400 で断る。ここはサーバーの真似なので断る
-  if (left != null && req.mode !== 'comp' && o.undrawn.paid + o.undrawn.haipos > 0 && !o.results.some((r) => r.is_pity)) {
-    throw new ApiError(400, `${scope}の残り抽選可能回数は ${left} 回です`)
+  // 端末は引ける分だけ引くが、サーバーは残りより多く頼んだら 400 で断る。ここはサーバーの真似なので断る。
+  // 例外は「残り全部確定」がこの回で届く時だけ（有料の頼んだ数を残りまでにして数える。サーバーの roll_gacha の pity_triggered と同じ、#587）
+  if (left != null && req.mode !== 'comp') {
+    const asked = { paid: o.paid_rolls + o.undrawn.paid, haipos: o.haipos_rolls + o.undrawn.haipos }
+    const paidBefore = listenerState(ws, g.local_id, ll(t.id)).paid
+    const pityTriggered = !!g.pity_count && paidBefore < g.pity_count && g.pity_count <= paidBefore + Math.min(asked.paid, left)
+    if (!pityTriggered && asked.paid + asked.haipos > left) throw new ApiError(400, `${scope}の残り抽選可能回数は ${left} 回です`)
   }
   const before = db.draws.filter((d) => d.gacha_set_id === s.id && d.target_id === t.id).reduce((a, d) => a + d.results.length, 0)
   const results = o.results.map((r, i) => {
@@ -269,6 +278,11 @@ function doRoll(pid: number, sid: number, body: RollBody, write: boolean): RollR
     draw_id = nid()
     db.draws.push({ id: draw_id, gacha_set_id: s.id, target_id: t.id, kind: d.kind, pt_spent: d.pt_spent, paid_rolls: d.paid_rolls, haipos_rolls: d.haipos_rolls, created_at: d.at,
       results: results.map((r) => ({ prize_id: r.prize_id, is_pity: r.is_pity, pity_rule_index: r.pity_rule_index })) })
+    // 渡した分だけファイルの在庫を減らす（サーバーの _consume_stock と同じ。無制限は減らさない、#584）
+    for (const r of results) {
+      const f = r.is_lose || r.file_id == null ? undefined : db.files.find((x) => x.id === r.file_id)
+      if (f && f.stock_quantity != null) f.stock_quantity = Math.max(0, f.stock_quantity - 1)
+    }
     if (s.status === 'draft') s.status = 'active'
     save()
   }
@@ -392,7 +406,7 @@ function seed(): DB {
   const F: [string, string, number, number][] = [['ボイス「ただいま」.mp3', 'audio/mpeg', 812_000, 23], ['ロック画面.png', 'image/png', 2_410_000, 22], ['アイコン.png', 'image/png', 340_000, 22],
     ['壁紙 A.jpg', 'image/jpeg', 1_820_000, 21], ['壁紙 B.jpg', 'image/jpeg', 1_790_000, 21], ['スタンプ.png', 'image/png', 120_000, 20], ['おやすみボイス.mp3', 'audio/mpeg', 1_050_000, 21], ['お礼の動画.mp4', 'video/mp4', 24_500_000, 0]]
   F.forEach(([n, m, sz], i) => d.files.push({ id: 30 + i, project_id: 10, filename: `f${30 + i}`, original_name: n, file_size: sz, mime_type: m, uploaded_by: 1, file_type: 'file', text_content: null, stock_quantity: null, created_at: at(29) }))
-  d.files.push({ id: 40, project_id: 10, filename: 't40', original_name: 'サイン入りチェキ（郵送）', file_size: 0, mime_type: null, uploaded_by: 1, file_type: 'text', text_content: '住所はDMで送ってください', stock_quantity: 3, created_at: at(29) })
+  d.files.push({ id: 40, project_id: 10, filename: 't40', original_name: 'サイン入りチェキ（郵送）', file_size: 0, mime_type: null, uploaded_by: 1, file_type: 'text', text_content: '住所はDMで送ってください', stock_quantity: 2 /* 3 個のうち 1 個は配った（draw 84）。在庫は残りで持つ（#584） */, created_at: at(29) })
   d.files.push({ id: 41, project_id: 10, filename: 't41', original_name: '高画質版（Google Drive）', file_size: 0, mime_type: null, uploaded_by: 1, file_type: 'text', text_content: 'https://drive.google.com/drive/folders/demo', stock_quantity: null, created_at: at(29) })
   const base = { description: null, probability_mode: 'weight' as const, source_set_id: null, pity_enabled: false, pity_count: null, comp_pt: null, haipos_free_rolls: null, pity_rules: [] as ServerPityRule[], show_rates: false, pickup_rate: 200, discord_new_only: false }
   d.sets.push({ ...base, id: 50, project_id: 10, name: 'デジタルガチャ', draw_mode: 'repeatable', status: 'active', created_at: at(28), pt_per_roll: 300, bundles: [{ pt: 3000, rolls: 11 }], comp_pt: 30000, haipos_free_rolls: 1,
@@ -576,10 +590,11 @@ export const api: Api = {
       // 景品のあるガチャは有効で、景品 0 個のガチャは回せないので下書きで（サーバーの activate、#123-6）
       db.sets.push({ id: sid, project_id: p.id, name: g.name, description: null, draw_mode: g.draw_mode, probability_mode: g.probability_mode, status: g.prizes.length ? 'active' : 'draft', source_set_id: null,
         pity_enabled: g.pity_count != null, pity_count: g.pity_count, created_at: now(), pt_per_roll: g.pt.pt_per_roll, bundles: g.pt.bundles, comp_pt: g.pt.comp_pt, haipos_free_rolls: g.pt.haipos_free_rolls, show_rates: false, pickup_rate: 200, discord_new_only: false,
-        pity_rules: g.pity_rules.map((r) => ({ type: r.type, n: r.n, quantity: r.quantity, reward: r.reward.kind === 'tag_at_least' ? { kind: 'tag_at_least', tag_id: tagIds[r.reward.tag_local_id] } : r.reward.kind === 'prize' ? { kind: 'prize', prize_id: prizeIds[r.reward.prize_local_id] } : { kind: 'choice' } })) })
+        // 確定枠の「配ポスの無料分も連数に入れる」も残す（localImportBody と同じ、#585）
+        pity_rules: g.pity_rules.map((r) => ({ type: r.type, n: r.n, quantity: r.quantity, ...(r.type === 'per_draw' && r.include_haipos ? { include_haipos: true } : {}), reward: r.reward.kind === 'tag_at_least' ? { kind: 'tag_at_least', tag_id: tagIds[r.reward.tag_local_id] } : r.reward.kind === 'prize' ? { kind: 'prize', prize_id: prizeIds[r.reward.prize_local_id] } : { kind: 'choice' } })) })
       for (const x of g.prizes) {
         // 名前だけの景品は受け取りページに出ないので、名前のテキスト景品を作って紐付ける（サーバーの with_text_prizes）。
-        // デモのファイルの在庫は上限のまま持ち、配った数は記録と累計から数える（抽選と同じ）
+        // 在庫はここでは上限で入れ、記録と累計を入れた後に配った数を引く（サーバーと同じ、#584）
         let file_id: number | null = null
         if (!x.is_lose) {
           file_id = nid()
@@ -609,6 +624,16 @@ export const api: Api = {
         for (const [plid, n] of Object.entries(t.prizes)) if (typeof n === 'number' && n > 0) row.prizes[ids[plid]] = (row.prizes[ids[plid]] ?? 0) + n
       }
     }
+    // 在庫: 端末は上限を持ち、サーバーは残りを持つ。記録と累計で配った分を引く（サーバーの import_local_payload と同じ、#584）
+    const importedSids = new Set(Object.values(gacha_set_ids))
+    const used = new Map<number, number>()
+    const use = (prizeId: number | null, n: number) => {
+      const fid = prizeId == null ? null : db.prizes.find((x) => x.id === prizeId)?.file_id ?? null
+      if (fid != null) used.set(fid, (used.get(fid) ?? 0) + n)
+    }
+    for (const d of db.draws) if (importedSids.has(d.gacha_set_id)) for (const r of d.results) use(r.prize_id, 1)
+    for (const sid of importedSids) for (const t of Object.values(db.tallies?.[sid] ?? {})) for (const [id, n] of Object.entries(t.prizes)) use(Number(id), n)
+    for (const [fid, n] of used) { const f = db.files.find((x) => x.id === fid); if (f && f.stock_quantity != null) f.stock_quantity = Math.max(0, f.stock_quantity - n) }
     save()
     return { project_id: p.id, gacha_set_ids, target_ids }
   },
