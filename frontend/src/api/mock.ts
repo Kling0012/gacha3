@@ -230,6 +230,8 @@ function toLocal(s: DBSet): { ws: Workspace; g: Gacha } {
   const prizes: Prize[] = ps.map((p) => ({
     local_id: pl(p.id), name: p.name, tag_local_id: p.is_lose ? LOSE_TAG_ID : p.tag_id ? tl(p.tag_id) : null, weight: eff.get(String(p.id)) ?? p.weight, is_lose: p.is_lose, lose_message: p.lose_message,
     stock_quantity: stockOf(p), comp_eligible: p.comp_eligible ?? true,
+    // 同じファイルの当たりは 1 回の引きの中でも 1 つの在庫として数える（サーバーの remaining_stock_by_file_id、#609）
+    stock_key: p.file_id != null && !p.is_lose ? `f${p.file_id}` : null,
   }))
   const pity_rules: PityRule[] = s.pity_rules.map((r) => ({ type: r.type, n: r.n, quantity: r.quantity, include_haipos: !!r.include_haipos,
     reward: r.reward.kind === 'tag_at_least' ? { kind: 'tag_at_least', tag_local_id: tl(r.reward.tag_id) } : r.reward.kind === 'prize' ? { kind: 'prize', prize_local_id: pl(r.reward.prize_id) } : { kind: 'choice' } }))
