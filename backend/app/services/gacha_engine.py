@@ -1466,8 +1466,9 @@ async def roll_gacha(
         remaining_stock = remaining_stock_by_file_id.get(prize.file_id)
         return remaining_stock is None or remaining_stock > 0
 
-    def _return_swapped_out(prize_id: int) -> None:
-        """確定枠で置き換えられて渡さなかった景品の在庫を戻し、引切なら出た景品からも外す（#509）。"""
+    def _return_swapped_out(prize_id: int, idx: int) -> None:
+        """確定枠で置き換えられて渡さなかった景品の在庫を戻し、引切なら出た景品からも外す（#509）。
+        この回のほかの結果に同じ物（ファイル、無ければ景品）が無ければ「今回持った物」からも外す（#536、draw.ts と同じ）。"""
         prize = next((p for p in gacha_set.prizes if p.id == prize_id), None)
         if prize is None:
             return
@@ -1475,6 +1476,13 @@ async def roll_gacha(
             remaining_stock_by_file_id[prize.file_id] += 1
         if gacha_set.is_exhaustible:
             won_prize_ids.discard(prize_id)
+        if prize.is_lose:
+            return
+        if prize.file_id:
+            if not any(j != idx and not r["is_lose"] and r["file_id"] == prize.file_id for j, r in enumerate(results)):
+                new_file_ids_this_session.discard(prize.file_id)
+        elif not any(j != idx and r["prize_id"] == prize_id for j, r in enumerate(results)):
+            new_prize_ids_this_session.discard(prize_id)
 
     def _consume_stock(prize: GachaPrize) -> None:
         if prize.is_lose or prize.file_id is None:
@@ -1924,7 +1932,7 @@ async def roll_gacha(
                     lose_count -= 1
                 elif old.get("file_id") in won_files:
                     won_files.remove(old["file_id"])
-                _return_swapped_out(old["prize_id"])
+                _return_swapped_out(old["prize_id"], idx)
                 if roll_objs and roll_objs[idx] is not None:
                     roll_objs[idx]["gacha_prize_id"] = prize.id
                     roll_objs[idx]["is_pity"] = True
