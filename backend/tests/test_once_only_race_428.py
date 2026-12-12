@@ -87,3 +87,51 @@ async def test_mark_verified_first_only_once(db_session):
     await db_session.execute(text("UPDATE users SET email_verified_at = CURRENT_TIMESTAMP WHERE id = :i"), {"i": u.id})
     assert await email_verify.mark_verified(db_session, u) is False
     assert u.email_verified_at is not None
+
+
+# ---- 招待トークンでの登録（#428）----
+
+async def test_invite_register_refused_when_another_used_it_first(client, db_session, invite_token, monkeypatch):
+    """登録の途中で別の登録が同じ招待を使い終えたら、2人目のアカウントは作らない。"""
+    from app.models.invitation import InvitationToken
+    from app.models.user import User
+    from app.routers import auth as auth_router
+    from sqlalchemy import select
+
+    real = auth_router.get_user_by_email
+    calls = {"n": 0}
+
+    async def racing_lookup(db, email):
+        calls["n"] += 1
+        if calls["n"] == 1:
+            # 同時に走った別の登録が先に招待を使い終えた状態を作る
+            await db.execute(text(
+                "UPDATE invitation_tokens SET used_at = CURRENT_TIMESTAMP WHERE token = :t"
+            ), {"t": invite_token})
+        return await real(db, email)
+
+    monkeypatch.setattr(auth_router, "get_user_by_email", racing_lookup)
+
+    res = await client.post("/api/auth/invite/register", json={
+        "agree_terms": True, "token": invite_token, "password": "password123", "username": "racer",
+    })
+
+    assert res.status_code == 400
+    assert "既に使用" in res.json()["detail"]
+    count = (await db_session.execute(
+        text("SELECT COUNT(*) FROM users WHERE email = 'newuser@example.com'")
+    )).scalar()
+    assert count == 0
+    assert calls["n"] == 1
+
+
+async def test_invite_register_still_works_and_marks_used(client, db_session, invite_token):
+    res = await client.post("/api/auth/invite/register", json={
+        "agree_terms": True, "token": invite_token, "password": "password123", "username": "fine",
+    })
+    assert res.status_code == 201
+    row = (await db_session.execute(text(
+        "SELECT i.used_at, i.used_by, u.email FROM invitation_tokens i JOIN users u ON u.id = i.used_by "
+        "WHERE i.token = :t"), {"t": invite_token})).one()
+    assert row.used_at is not None
+    assert row.email == "newuser@example.com"

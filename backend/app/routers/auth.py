@@ -841,20 +841,36 @@ async def register_with_invitation(
             detail="パスワードは100文字以下で入力してください"
         )
 
-    # Create user with the role specified in the invitation
+    # 使用済みの印は、まだ使われていないときだけ DB の上で付ける。
+    # 同じ招待で同時に登録しても、印を付けられた1件だけが先へ進む（#428）。
+    now = datetime.now(timezone.utc)
+    claimed = await db.execute(
+        update(InvitationToken)
+        .where(InvitationToken.id == invitation.id, InvitationToken.used_at.is_(None))
+        .values(used_at=now)
+        .execution_options(synchronize_session=False)
+    )
+    if claimed.rowcount != 1:
+        await db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="この招待トークンは既に使用されています"
+        )
+
+    # Create user with the role specified in the invitation（招待の印と同じ取引で確定する）
     user = await create_user(
         db=db,
         email=user_email,
         password=data.password,
-        username=data.username
+        username=data.username,
+        commit=False,
     )
 
     # Set the site role from invitation
     user.site_role = invitation.site_role
-    user.terms_agreed_at = datetime.now(timezone.utc)
+    user.terms_agreed_at = now
 
-    # Mark invitation as used
-    invitation.used_at = datetime.now(timezone.utc)
+    invitation.used_at = now
     invitation.used_by = user.id
 
     await db.commit()

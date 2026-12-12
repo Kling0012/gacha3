@@ -34,10 +34,14 @@ async def create_user(
     db: AsyncSession,
     email: str,
     password: str,
-    username: Optional[str] = None
+    username: Optional[str] = None,
+    commit: bool = True,
 ) -> User:
     """
     Create a new user.
+
+    commit=False のときは flush だけして id を付け、確定は呼び出し側の commit に任せる
+    （招待の使用済みの印と同じ取引で確定するため, #428）。
 
     Args:
         db: Database session
@@ -68,6 +72,9 @@ async def create_user(
     )
 
     db.add(user)
+    if not commit:
+        await db.flush()
+        return user
     await db.commit()
     await db.refresh(user)
 
