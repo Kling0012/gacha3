@@ -137,8 +137,8 @@ export interface Dashboard { sets: Record<string, number>; listeners: number; un
 export interface DashboardCost { cost_yen: number; pt_yen_rate: number | null; sales_yen: number | null; profit_yen: number | null; margin: number | null }
 export interface Person { id: number; name: string; is_archived: boolean; discord_channel_id: string | null; project_ids: number[]; total_pt_spent: number; pt_balance: number }
 export interface Participation { target_id: number; project_id: number; project_name: string; is_archived: boolean; dl_url: string | null; share_url?: string | null; prize_count: number; total_pt_spent: number; created_at: Iso }
-/** 人の詳細（D1）。dl_url は人ごとの受け取りリンク（D2、全部のイベント分） */
-export interface PersonDetail { id: number; name: string; is_archived: boolean; discord_channel_id: string | null; dl_url: string; share_url?: string | null; total_pt_spent: number; pt_balance: number; participations: Participation[] }
+/** 人の詳細（D1）。dl_url は人ごとの受け取りリンク（D2、全部のイベント分）。アーカイブ中は null（リンクは止まる） */
+export interface PersonDetail { id: number; name: string; is_archived: boolean; discord_channel_id: string | null; dl_url: string | null; share_url?: string | null; total_pt_spent: number; pt_balance: number; participations: Participation[] }
 /** メンバーに登録した pt（引いた分とは別、2026-11-22） */
 /** draw_id は回したときの自動の消費。voided はその回を取り消した印（残高に数えない） */
 export interface PtEntry { id: number; occurred_at: string; pt: number; memo: string | null; draw_id?: number | null; voided?: boolean }
@@ -334,6 +334,8 @@ export interface Api {
   /** other を keep にまとめる（配信者が選んだときだけ） */ mergePeople(keep: number, other: number): Promise<void>
   archivePerson(id: number): Promise<void>
   restorePerson(id: number): Promise<void>
+  /** POST /api/listeners/{lid}/rotate-token — 人ごとの受け取りリンクと短い別名を作り直す。前のリンクは使えなくなる */
+  rotatePersonToken(id: number): Promise<{ id: number; dl_url: string | null; share_url: string | null }>
   /** GET /api/listeners/{lid}/pt-entries（新しい順） */ listPtEntries(lid: number): Promise<PtEntry[]>
   addPtEntry(lid: number, body: PtEntryBody): Promise<PtSaved>
   /** PUT /api/listeners/{lid}/pt-entries/{eid} */ editPtEntry(lid: number, eid: number, body: PtEntryBody): Promise<PtSaved>

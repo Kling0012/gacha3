@@ -204,8 +204,20 @@ async def get_listener(lid: int, user: User = Depends(get_current_user), db: Asy
                       "total_pt_spent": pt.get(t.id, 0), "created_at": t.created_at})
     from app.services.discord_guilds import channels_of
     return {"id": lis.id, "name": lis.name, "is_archived": lis.is_archived, "discord_channel_id": _first_channel((await channels_of(db, [lis.id])).get(lis.id)),
-            "dl_url": _person_url(lis), "share_url": share_path(lis.short_code), "total_pt_spent": sum(x["total_pt_spent"] for x in parts),
+            "dl_url": None if lis.is_archived else _person_url(lis),
+            "share_url": None if lis.is_archived else share_path(lis.short_code),
+            "total_pt_spent": sum(x["total_pt_spent"] for x in parts),
             "pt_balance": await pt_balance.balance(db, lis.id), "participations": parts}
+
+
+@router.post("/listeners/{lid}/rotate-token")
+async def rotate_listener_token(lid: int, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    """人ごとの受け取りリンクを作り直す。前の /dl/all/{token} と短いリンクは使えなくなる。"""
+    lis = await _mine(db, user, lid)
+    lis.rotate_dl_token()
+    await db.commit()
+    await db.refresh(lis)
+    return {"id": lis.id, "dl_url": _person_url(lis), "share_url": share_path(lis.short_code)}
 
 
 class RenameBody(BaseModel):
@@ -473,7 +485,7 @@ async def list_all_pt_entries(
 @router.get("/dl-all/{token}")
 async def person_links(token: str, db: AsyncSession = Depends(get_db)):
     """人ごとの受け取りリンク（D2、ログイン不要）: その人の有効な参加の受け取りリンクを並べる。"""
-    lis = await db.scalar(select(Listener).where(Listener.dl_token == token))
+    lis = await db.scalar(select(Listener).where(Listener.dl_token == token, Listener.is_archived.is_(False)))
     if lis is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="無効なダウンロードリンクです")
     owner = await db.get(User, lis.owner_id)
