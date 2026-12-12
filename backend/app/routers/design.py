@@ -66,6 +66,10 @@ async def delete_image(image_id: int, user: User = Depends(get_current_user), db
         os.remove(r.path)
     except OSError:
         pass
+    # 配色に残った背景の画像の id も外す。残すと受け取りページの背景が壊れ、配色を保存し直せない（#499）
+    for th in (await db.execute(select(Theme).where(Theme.user_id == user.id))).scalars().all():
+        if th.tokens and th.tokens.get("bg_image_id") == image_id:
+            th.tokens = {k: v for k, v in th.tokens.items() if k != "bg_image_id"}
     await db.delete(r)
     await db.commit()
 
@@ -83,8 +87,15 @@ async def _themes(db, user) -> dict:
     projects = (await db.execute(select(Project.id, Project.theme_id).where(Project.created_by == user.id))).all()
     by_id = {t.id: t for t in rows}
     default = next((t for t in rows if t.is_default), None)
-    return {"default": default.tokens if default else None,
-            "projects": {str(pid): by_id[tid].tokens for pid, tid in projects if tid and tid in by_id},
+    # 前に消した画像の id が残っていても、編集の画面には渡さない（そのまま保存し直せるように, #499）
+    mine = set((await db.execute(select(DesignImage.id).where(DesignImage.user_id == user.id))).scalars().all())
+
+    def shown(tokens):
+        if tokens and tokens.get("bg_image_id") and tokens["bg_image_id"] not in mine:
+            return {k: v for k, v in tokens.items() if k != "bg_image_id"}
+        return tokens
+    return {"default": shown(default.tokens) if default else None,
+            "projects": {str(pid): shown(by_id[tid].tokens) for pid, tid in projects if tid and tid in by_id},
             "can_theme": can_theme(await tier_of(db, user))}
 
 
