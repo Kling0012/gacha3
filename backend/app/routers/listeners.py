@@ -460,7 +460,8 @@ async def list_all_pt_entries(
     totals = (await db.execute(select(
         func.coalesce(func.sum(case((ListenerPtEntry.pt > 0, ListenerPtEntry.pt), else_=0)), 0),
         func.coalesce(func.sum(case((ListenerPtEntry.pt < 0, ListenerPtEntry.pt), else_=0)), 0),
-    ).select_from(ListenerPtEntry).where(*filters))).one()
+    ).select_from(ListenerPtEntry).outerjoin(GachaDraw, GachaDraw.id == ListenerPtEntry.draw_id)
+        .where(*filters, pt_balance.counted()))).one()  # 合計は残高と同じく、取り消した引きの消費を数えない（#606）
     return {
         "items": [_entry(entry, bool(voided)) for entry, voided in rows],
         "total": int(totals[0] or 0) + int(totals[1] or 0),
