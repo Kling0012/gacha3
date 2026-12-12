@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, status, UploadFi
 from sqlalchemy.ext.asyncio import AsyncSession
 from app.database import get_db
 from app.models.user import User
-from app.routers.auth import get_current_user
+from app.routers.auth import get_current_upload_user, get_current_user
 from app.schemas.file import (
     FileResponse, FileListResponse, FileListSummary, TextEntryCreate, FileStockUpdate, FileRename, FileKindUpdate, FileCostUpdate,
     UploadEndpointResponse, ChunkedUploadCreate, ChunkedUploadSessionResponse,
@@ -44,7 +44,7 @@ async def upload_project_file(
     project_id: int,
     file: UploadFile = FastAPIFile(...),
     stock_quantity: int | None = Form(None),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_current_upload_user),
     db: AsyncSession = Depends(get_db)
 ):
     """
@@ -81,7 +81,7 @@ async def get_upload_endpoint(
     """
     if not settings.UPLOAD_BASE_URL:
         return UploadEndpointResponse(base_url=None, token=None)
-    token = create_access_token(data={"sub": current_user.id})
+    token = create_access_token(data={"sub": current_user.id, "scope": "upload"})
     return UploadEndpointResponse(
         base_url=settings.UPLOAD_BASE_URL.rstrip("/"),
         token=token,
@@ -97,7 +97,7 @@ async def get_upload_endpoint(
 async def create_chunked_upload(
     project_id: int,
     data: ChunkedUploadCreate,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_current_upload_user),
     db: AsyncSession = Depends(get_db)
 ):
     """
@@ -135,7 +135,7 @@ async def upload_chunk(
     upload_id: str,
     index: int,
     request: Request,
-    current_user: User = Depends(get_current_user)
+    current_user: User = Depends(get_current_upload_user)
 ):
     """
     チャンク（生バイト列）を送る。同じ index の再送は上書きで成功する（冪等）。
@@ -159,7 +159,7 @@ async def upload_chunk(
 )
 async def get_chunked_upload_status(
     upload_id: str,
-    current_user: User = Depends(get_current_user)
+    current_user: User = Depends(get_current_upload_user)
 ):
     """チャンクアップロードの受信済み状態を返す（再開用）。"""
     meta = await get_upload_session(upload_id, current_user.id)
@@ -178,7 +178,7 @@ async def get_chunked_upload_status(
 )
 async def complete_chunked_upload(
     upload_id: str,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_current_upload_user),
     db: AsyncSession = Depends(get_db)
 ):
     """受信済みチャンクを 1 つのファイルに確定し、File レコードを作る。"""
@@ -193,7 +193,7 @@ async def complete_chunked_upload(
 )
 async def abort_chunked_upload(
     upload_id: str,
-    current_user: User = Depends(get_current_user)
+    current_user: User = Depends(get_current_upload_user)
 ):
     """チャンクアップロードのセッションを中止して消す。"""
     meta = await get_upload_session(upload_id, current_user.id)
@@ -437,7 +437,7 @@ async def list_library_files(
 @router.post("/files/uploads", response_model=ChunkedUploadSessionResponse, status_code=status.HTTP_201_CREATED)
 async def create_library_chunked_upload(
     data: ChunkedUploadCreate,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_current_upload_user),
     db: AsyncSession = Depends(get_db)
 ):
     cleanup_expired_sessions()

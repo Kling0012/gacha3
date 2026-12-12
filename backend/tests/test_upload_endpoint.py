@@ -34,8 +34,8 @@ class TestUploadEndpoint:
     async def test_issues_base_url_and_bearer_token(
         self, client, test_user_token, test_user, monkeypatch
     ):
-        """With UPLOAD_BASE_URL set, a normalized base URL and a token for the
-        upload host (with the user as subject) are issued."""
+        """With UPLOAD_BASE_URL set, a normalized base URL and an upload-scoped
+        token for the upload host (with the user as subject) are issued."""
         from app.config import settings as app_settings
         monkeypatch.setattr(app_settings, "UPLOAD_BASE_URL", "https://upload.klinglab.site/gatyabox/")
 
@@ -53,3 +53,4 @@ class TestUploadEndpoint:
         payload = decode_access_token(body["token"])
         assert int(payload["sub"]) == test_user.id
         assert payload["type"] == "access"
+        assert payload["scope"] == "upload"
