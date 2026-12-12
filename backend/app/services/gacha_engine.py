@@ -682,6 +682,10 @@ async def delete_gacha_set(
     from app.models.prize_tag import PrizeTag
     await db.execute(sa_delete(PrizeTag).where(PrizeTag.gacha_set_id == gacha_set_id))
 
+    # このガチャをコピー元にしているガチャ（ほかのイベントへのコピーを含む）は、コピー元の印だけ空にする（#446）
+    from sqlalchemy import update as sa_update
+    await db.execute(sa_update(GachaSet).where(GachaSet.source_set_id == gacha_set_id).values(source_set_id=None))
+
     await db.delete(gacha_set)
     await db.commit()
 
