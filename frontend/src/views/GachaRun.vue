@@ -6,7 +6,7 @@ import { api, ApiError } from '../api/index.ts'
 import { costForRolls } from '../domain/pt.ts'
 import ListenerPicker from '../components/ListenerPicker.vue'
 import { exhaustibleLeft, listenerState, nextPities, roll, RollError, shareText, shortLine, toDraw, type RollOutcome, type RollRequest } from '../domain/draw.ts'
-import { tallyOf } from '../domain/tally.ts'
+import { ownedBefore } from '../domain/tally.ts'
 import { uid } from '../domain/templates.ts'
 import { rank } from '../domain/tags.ts'
 import { useReveal } from '../composables/reveal.ts'
@@ -64,7 +64,7 @@ const canDraw = computed(() => {
   return (count.value ?? 0) >= 1 || haipos.value
 })
 
-interface Shown { outcome: RollOutcome; listenerName: string; listenerId: string; trial: boolean; at: string }
+interface Shown { outcome: RollOutcome; listenerName: string; listenerId: string; trial: boolean; at: string; drawId: string | null }
 const shown = ref<Shown | null>(null)
 const link = ref<string | null>(null)
 let dlUrl: string | null = null // link は短いリンクを優先するので、プレビューの印に使う長いリンクを別に持つ
@@ -85,9 +85,10 @@ function draw() {
   try {
     const o = roll(ws, g.value, l.local_id, req)
     const at = new Date().toISOString()
-    if (!trial.value) addDraw(toDraw(o, g.value.local_id, l.local_id, uid('d')))
+    const drawId = trial.value ? null : uid('d')
+    if (drawId) addDraw(toDraw(o, g.value.local_id, l.local_id, drawId))
     still.value = viaKey.value
-    shown.value = { outcome: o, listenerName: l.name, listenerId: l.local_id, trial: trial.value, at }
+    shown.value = { outcome: o, listenerName: l.name, listenerId: l.local_id, trial: trial.value, at, drawId }
     link.value = null
     guestUntil.value = null
     linkErr.value = ''
@@ -100,13 +101,8 @@ function draw() {
 
 const grouped = computed(() => {
   if (!shown.value || !g.value) return []
-  // 記録から消えた古い分も「持っていた」に入れる（#124-4）
-  const owned = new Set(Object.keys(tallyOf(ws, g.value.local_id, shown.value.listenerId).prizes))
-  for (const d of ws.draws) {
-    if (d.gacha_local_id !== g.value.local_id || d.listener_local_id !== shown.value.listenerId) continue
-    if (!shown.value.trial && d.at >= shown.value.at) continue
-    for (const r of d.results) if (r.prize_local_id) owned.add(r.prize_local_id)
-  }
+  // 記録から消えた古い分も「持っていた」に入れる（#124-4）。今の回は入れない（#513）
+  const owned = ownedBefore(ws, g.value.local_id, shown.value.listenerId, shown.value.drawId, shown.value.at)
   const m = new Map<string, { key: string; name: string; tag?: { name: string; color: string }; n: number; pity: boolean; isNew: boolean; sort: number; lose: boolean; msg: string | null }>()
   for (const r of shown.value.outcome.results) {
     const p = g.value.prizes.find((x) => x.local_id === r.prize_local_id)

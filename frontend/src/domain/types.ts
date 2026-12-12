@@ -18,6 +18,8 @@ export interface Prize {
   is_lose: boolean
   lose_message: string | null
   stock_quantity: number | null
+  /** コンプで渡す。無ければ渡す（#382、#515） */
+  comp_eligible?: boolean
 }
 
 export type PityType = 'per_draw' | 'every_n' | 'total_count' | 'total_pt'
