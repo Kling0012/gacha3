@@ -10,7 +10,7 @@ import RateExamples from '../components/RateExamples.vue'
 import { weightsFor } from '../domain/rateExamples.ts'
 import { bundleProblem } from '../domain/pt.ts'
 import { prizeRates } from '../domain/draw.ts'
-import { uid } from '../domain/templates.ts'
+import { copyGacha, uid } from '../domain/templates.ts'
 import type { Gacha, PityRule, PityType, Prize, Tag } from '../domain/types.ts'
 import { findGacha, ready, removeGacha, ws } from '../store/workspace.ts'
 import { toast } from '../toast.ts'
@@ -209,9 +209,7 @@ const loses = computed(() => g.value?.prizes.filter((p) => p.is_lose) ?? [])
 
 function duplicate() {
   if (!g.value) return
-  const c = JSON.parse(JSON.stringify(g.value)) as Gacha
-  c.local_id = uid('g')
-  c.name = `${g.value.name} のコピー`
+  const c = copyGacha(g.value, `${g.value.name} のコピー`) // 景品にも新しい local_id を振る（#542）
   ws.gachas.push(c)
   toast('複製しました')
   router.push(`/local/g/${c.local_id}`)

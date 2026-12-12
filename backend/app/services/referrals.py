@@ -14,7 +14,8 @@ import time
 from datetime import datetime, timedelta, timezone
 from typing import Optional
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
+from sqlalchemy.orm.attributes import set_committed_value
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
@@ -132,20 +133,39 @@ async def register(db: AsyncSession, invitee: User, raw_code: str) -> dict:
     return {"status": OK, "granted": granted}
 
 
+async def _claim_pending(db: AsyncSession, ref: Referral, **values) -> bool:
+    """status が pending のときだけ values に変える。変えられたら True（commit は呼んだ側）。"""
+    res = await db.execute(
+        update(Referral)
+        .where(Referral.id == ref.id, Referral.status == "pending")
+        .values(**values)
+        .execution_options(synchronize_session=False)
+    )
+    if res.rowcount != 1:
+        return False
+    for key, value in values.items():
+        set_committed_value(ref, key, value)
+    return True
+
+
 async def grant_on_verify(db: AsyncSession, invitee: User) -> list:
     """メール確認の時（確認済みで登録した時も）に 1 枚ずつ付ける。付けた招待された人のチケットの id を返す。"""
     ref = await received(db, invitee)
     if ref is None or ref.status != "pending":
         return []
     if await is_blocked(db, invitee):
-        ref.status = "blocked"
+        await _claim_pending(db, ref, status="blocked")
         await db.commit()
+        return []
+    # 「pending から granted へ」は DB の上で条件付きで1回だけ変える。
+    # 確認が同時に2回走っても、変えられた1回だけがチケットを付ける（#428）。
+    now = _now()
+    if not await _claim_pending(db, ref, status="granted", granted_at=now):
+        await db.rollback()
         return []
     mine = InviteTicket(user_id=invitee.id, referral_id=ref.id)
     db.add(mine)
     db.add(InviteTicket(user_id=ref.inviter_id, referral_id=ref.id))
-    ref.status = "granted"
-    ref.granted_at = _now()
     await db.commit()
     await db.refresh(mine)
     return [mine.id]

@@ -74,5 +74,5 @@ test('端末で消した景品の累計は送らない（サーバーに行き�
   ws.gachas[0]!.prizes = ws.gachas[0]!.prizes.filter((p) => p.local_id !== 'p2')
   const sent = localImportBody(ws).tallies!
   assert.deepEqual(Object.keys(sent.g1!.l1!.prizes), ['p1'])
-  assert.equal(sent.g1!.l1!.paid, 30) // 引いた数は残る
+  assert.equal(sent.g1!.l1!.paid, 31) // 引いた数は残る（記録から消えた 30 ＋ 記録で消した景品が出た有料の 1 連は累計へ移す、#541）
 })

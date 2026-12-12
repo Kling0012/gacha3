@@ -191,11 +191,9 @@ async def delete_user(
     """
     from app.models.file import File as FileModel
     from app.models.project import Project
-    from app.models.gacha import GachaSet, GachaPrize, GachaRoll, GachaDraw, GachaDrawItem
-    from app.models.distribution import Distribution
     from app.models.target import Target
-    from app.models.prize_tag import PrizeTag
     from app.models.invitation import InvitationToken
+    from app.services.project import delete_project_children
     from sqlalchemy import delete as sa_delete
     import os
 
@@ -213,24 +211,10 @@ async def delete_user(
     project_ids = [row[0] for row in proj_result.fetchall()]
 
     if project_ids:
-        # イベント配下のガチャセットIDを取得
-        gs_result = await db.execute(
-            select(GachaSet.id).where(GachaSet.project_id.in_(project_ids))
-        )
-        gacha_set_ids = [row[0] for row in gs_result.fetchall()]
-
-        if gacha_set_ids:
-            from app.models.gacha import GachaDrawLog
-            await db.execute(sa_delete(GachaDrawLog).where(GachaDrawLog.project_id.in_(project_ids)))
-            await db.execute(sa_delete(GachaRoll).where(GachaRoll.gacha_set_id.in_(gacha_set_ids)))
-            await db.execute(sa_delete(GachaDrawItem).where(GachaDrawItem.gacha_set_id.in_(gacha_set_ids)))
-            await db.execute(sa_delete(GachaDraw).where(GachaDraw.gacha_set_id.in_(gacha_set_ids)))
-            await db.execute(sa_delete(GachaPrize).where(GachaPrize.gacha_set_id.in_(gacha_set_ids)))
-            # レアリティはガチャごと（2026-11-27）でガチャを指すので、ガチャより先に消す
-            await db.execute(sa_delete(PrizeTag).where(PrizeTag.project_id.in_(project_ids)))
-            await db.execute(sa_delete(GachaSet).where(GachaSet.id.in_(gacha_set_ids)))
-
-        await db.execute(sa_delete(Distribution).where(Distribution.project_id.in_(project_ids)))
+        # イベントの下の行は、イベントの削除と同じ順で消す。天井の付与やファイルの当選の配布が
+        # ガチャを指したまま残ると、外部キーで 500 になっていた（#538）
+        for project_id in project_ids:
+            await delete_project_children(db, project_id)
 
         # ファイルの実体も削除
         file_result = await db.execute(
@@ -244,8 +228,6 @@ async def delete_user(
                     pass
 
         await db.execute(sa_delete(FileModel).where(FileModel.project_id.in_(project_ids)))
-        await db.execute(sa_delete(Target).where(Target.project_id.in_(project_ids)))
-        await db.execute(sa_delete(PrizeTag).where(PrizeTag.project_id.in_(project_ids)))
         await db.execute(sa_delete(Project).where(Project.id.in_(project_ids)))
 
     # 他ユーザーのイベントにアップロードしたファイルも削除
@@ -262,6 +244,20 @@ async def delete_user(
 
     # 招待トークン削除
     await db.execute(sa_delete(InvitationToken).where(InvitationToken.created_by == user_id))
+
+    # ON DELETE の無い外部キーでこの利用者を指す行を外す。残すと PostgreSQL で消せず 500 になる（#492）
+    from sqlalchemy import update as sa_update
+    from app.models.password_reset import PasswordResetToken
+    from app.models.listener import Listener
+    from app.models.gacha import GachaDraw as _Draw, GachaDrawLog as _DrawLog
+    await db.execute(sa_update(InvitationToken).where(InvitationToken.used_by == user_id).values(used_by=None))
+    await db.execute(sa_delete(PasswordResetToken).where(PasswordResetToken.user_id == user_id))
+    listener_ids = select(Listener.id).where(Listener.owner_id == user_id)
+    await db.execute(sa_update(Target).where(Target.listener_id.in_(listener_ids)).values(listener_id=None))
+    await db.execute(sa_delete(Listener).where(Listener.owner_id == user_id))
+    # ほかの人のイベントでこの人が取り消した回・直した記録は残し、誰がしたかだけ空にする
+    await db.execute(sa_update(_Draw).where(_Draw.voided_by == user_id).values(voided_by=None))
+    await db.execute(sa_update(_DrawLog).where(_DrawLog.user_id == user_id).values(user_id=None))
 
     # 作り直した人に招待の特典を付けないため、メールと外部ログインをハッシュで残す（2026-11-24）
     from app.services.referrals import record_deletion

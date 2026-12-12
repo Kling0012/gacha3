@@ -17,9 +17,11 @@ from fastapi import HTTPException, status
 from sqlalchemy import delete, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models.distribution import Distribution
+from app.models.distribution import Distribution, DistributionBonusUse
 from app.models.file import File
-from app.models.gacha import GachaDraw, GachaDrawItem, GachaDrawLog, GachaPrize, GachaRoll, GachaSet
+from app.models.listener import ListenerPtEntry
+from app.models.gacha import (DeferredPityGrant, GachaDraw, GachaDrawItem, GachaDrawLog, GachaPityGrant, GachaPrize,
+                               GachaRoll, GachaSet)
 from app.models.target import Target
 from app.services import roll_store
 
@@ -106,6 +108,44 @@ async def _rewrite(db: AsyncSession, draw: GachaDraw, rolls: List[dict]) -> None
         draw.first_roll, draw.roll_count, draw.pt_total = draw.first_roll or 1, 0, 0
 
 
+def _drop_from_back(rolls: List[dict], prize_id: int, n: int) -> Tuple[List[dict], List[dict]]:
+    """prize_id の行を後ろから n 個外し、(残った行, 外した行) を返す。
+    外した行の pt は残った最初の行へ移す（pt は回の 1 行目にある、#490）。"""
+    out, dropped, moved_pt = [], [], 0
+    for r in reversed(rolls):
+        if n and r["gacha_prize_id"] == prize_id:
+            n -= 1
+            moved_pt += int(r.get("pt_spent") or 0)
+            dropped.append(r)
+            continue
+        out.append(r)
+    out.reverse()
+    dropped.reverse()
+    if moved_pt:
+        if not out:
+            _bad("pt を使った記録の景品をすべて外すことはできません。記録ごと取り消すか、引きごと移してください")
+        out[0] = {**out[0], "pt_spent": int(out[0].get("pt_spent") or 0) + moved_pt}
+    return out, dropped
+
+
+async def _move_links(db: AsyncSession, draw: GachaDraw, to: Target) -> None:
+    """引きごと移す時、その引きに付いた配ポスの使用・残高の消費・天井の権利も移す先へ付け替える（#510）。
+    付け替えられない時は何も変えずに断る。"""
+    if await db.scalar(select(DistributionBonusUse.id).where(DistributionBonusUse.draw_id == draw.id).limit(1)):
+        if await db.scalar(select(DistributionBonusUse.id).where(
+                DistributionBonusUse.gacha_set_id == draw.gacha_set_id, DistributionBonusUse.target_id == to.id).limit(1)):
+            _bad("移す先のメンバーはこのガチャの配ポスの特典をもう使っているので、配ポスを使ったこの引きは移せません",
+                 status.HTTP_409_CONFLICT)
+    paid_by_balance = await db.scalar(select(ListenerPtEntry.id).where(ListenerPtEntry.draw_id == draw.id).limit(1))
+    if paid_by_balance and to.listener_id is None:
+        _bad("移す先のメンバーに pt の残高が無いので、残高を使ったこの引きは移せません")
+    await db.execute(update(DistributionBonusUse).where(DistributionBonusUse.draw_id == draw.id).values(target_id=to.id))
+    if paid_by_balance:
+        await db.execute(update(ListenerPtEntry).where(ListenerPtEntry.draw_id == draw.id).values(listener_id=to.listener_id))
+    for grant in (GachaPityGrant, DeferredPityGrant):
+        await db.execute(update(grant).where(grant.draw_id == draw.id).values(target_id=to.id))
+
+
 async def _stock(db: AsyncSession, prize_ids: Counter, sign: int) -> None:
     """在庫を動かす。sign=+1 は戻す、-1 は使う（足りなければ止める）。無制限（NULL）は動かさない。"""
     if not prize_ids:
@@ -172,6 +212,33 @@ async def _prize_in_set(db: AsyncSession, gs: GachaSet, prize_id: int) -> GachaP
     return p
 
 
+async def _unlink_grants(db: AsyncSession, draw: GachaDraw) -> dict:
+    """取り消す引きが作った配ポスの使用を消し、まだ使っていない天井の権利を voided にする（#445）。"""
+    haipos = (await db.execute(delete(DistributionBonusUse).where(DistributionBonusUse.draw_id == draw.id))).rowcount or 0
+    choice = (await db.execute(update(GachaPityGrant).where(
+        GachaPityGrant.draw_id == draw.id, GachaPityGrant.status == "pending").values(status="voided"))).rowcount or 0
+    deferred = (await db.execute(update(DeferredPityGrant).where(
+        DeferredPityGrant.draw_id == draw.id, DeferredPityGrant.status == "pending").values(status="voided"))).rowcount or 0
+    return {"haipos": haipos > 0, "choice_grants": choice, "deferred_grants": deferred}
+
+
+async def _relink_grants(db: AsyncSession, draw: GachaDraw, haipos: bool) -> None:
+    """戻す引きの配ポスの使用と天井の権利を元に戻す（#445）。"""
+    if haipos:
+        db.add(DistributionBonusUse(gacha_set_id=draw.gacha_set_id, target_id=draw.target_id, draw_id=draw.id))
+    await db.execute(update(GachaPityGrant).where(
+        GachaPityGrant.draw_id == draw.id, GachaPityGrant.status == "voided").values(status="pending"))
+    await db.execute(update(DeferredPityGrant).where(
+        DeferredPityGrant.draw_id == draw.id, DeferredPityGrant.status == "voided").values(status="pending"))
+
+
+async def _voided_haipos(db: AsyncSession, draw: GachaDraw) -> bool:
+    """最後の取り消しで配ポスの使用を消したか（取り消しの記録の detail.haipos）。"""
+    detail = await db.scalar(select(GachaDrawLog.detail).where(
+        GachaDrawLog.draw_id == draw.id, GachaDrawLog.action == "void").order_by(GachaDrawLog.id.desc()).limit(1))
+    return bool((detail or {}).get("haipos"))
+
+
 # ---- 操作 ----
 
 async def void(db: AsyncSession, pid: int, ref: str, user_id: int) -> GachaDraw:
@@ -183,7 +250,8 @@ async def void(db: AsyncSession, pid: int, ref: str, user_id: int) -> GachaDraw:
     await _stock(db, _counts(rolls), +1)
     draw.voided_at = datetime.now(timezone.utc)
     draw.voided_by = user_id
-    await _log(db, pid, user_id, "void", draw, {"rolls": len(rolls), "pt": draw.pt_total or 0})
+    unlinked = await _unlink_grants(db, draw)
+    await _log(db, pid, user_id, "void", draw, {"rolls": len(rolls), "pt": draw.pt_total or 0, **unlinked})
     await db.flush()
     await _resync_distribution(db, pid, draw.target_id)
     return draw
@@ -197,9 +265,15 @@ async def restore(db: AsyncSession, pid: int, ref: str, user_id: int) -> GachaDr
     if gs.is_exhaustible:
         for p in set(r.gacha_prize_id for r in rolls):
             await _exhaust_check(db, gs, draw.target_id, p, draw)
+    haipos = await _voided_haipos(db, draw)
+    if haipos and await db.scalar(select(DistributionBonusUse.id).where(
+            DistributionBonusUse.gacha_set_id == draw.gacha_set_id, DistributionBonusUse.target_id == draw.target_id)):
+        # 取り消した後に配ポスの特典を使い直している（1 人 1 回、#120）
+        _bad("取り消した後にこの人が配ポスの特典を使い直しているので戻せません", status.HTTP_409_CONFLICT)
     await _stock(db, _counts(rolls), -1)
     draw.voided_at = None
     draw.voided_by = None
+    await _relink_grants(db, draw, haipos)
     await _log(db, pid, user_id, "restore", draw, {"rolls": len(rolls)})
     await db.flush()
     await _resync_distribution(db, pid, draw.target_id)
@@ -220,14 +294,7 @@ async def adjust(db: AsyncSession, pid: int, ref: str, user_id: int, prize_id: i
     if count == have:
         return draw
     if count < have:
-        drop = have - count
-        out = []
-        for r in reversed(rolls):
-            if drop and r["gacha_prize_id"] == prize_id:
-                drop -= 1
-                continue
-            out.append(r)
-        rolls = list(reversed(out))
+        rolls, _ = _drop_from_back(rolls, prize_id, have - count)
         await _stock(db, Counter({prize_id: have - count}), +1)
     else:
         await _exhaust_check(db, gs, draw.target_id, prize_id, draw)
@@ -263,6 +330,7 @@ async def transfer(db: AsyncSession, pid: int, ref: str, user_id: int, to_target
     if prize_id is None:
         for p in set(r["gacha_prize_id"] for r in rolls):
             await _exhaust_check(db, gs, to.id, p, draw)
+        await _move_links(db, draw, to)
         nxt = await roll_store.max_roll_number(db, gs.id, to.id)
         for k, r in enumerate(rolls):
             r["roll_number"] = nxt + 1 + k
@@ -276,17 +344,15 @@ async def transfer(db: AsyncSession, pid: int, ref: str, user_id: int, to_target
         if n < 1 or n > have:
             _bad(f"移せる個数は 1〜{have} です")
         await _exhaust_check(db, gs, to.id, prize_id, draw)
-        take, out = n, []
-        for r in reversed(rolls):
-            if take and r["gacha_prize_id"] == prize_id:
-                take -= 1
-                continue
-            out.append(r)
-        await _rewrite(db, draw, list(reversed(out)))
+        kept, dropped = _drop_from_back(rolls, prize_id, n)
+        await _rewrite(db, draw, kept)
         nxt = await roll_store.max_roll_number(db, gs.id, to.id)
+        # 天井のおまけ・配ポス・コンプの印はそのまま持って行く（有料の 1 回として数え直さない、#511）
         moved = await roll_store.write_draw(db, gacha_set_id=gs.id, target_id=to.id, kind="transfer", created_at=draw.created_at,
-                                            rolls=[dict(gacha_prize_id=prize_id, roll_number=nxt + 1 + k, is_pity=False, is_free_draw=False,
-                                                        is_comp=False, pt_spent=0) for k in range(n)])
+                                            rolls=[dict(gacha_prize_id=prize_id, roll_number=nxt + 1 + k, is_pity=r["is_pity"],
+                                                        is_free_draw=r["is_free_draw"], is_comp=r["is_comp"],
+                                                        is_swap=r.get("is_swap", False), pt_spent=0)
+                                                   for k, r in enumerate(dropped)])
         detail = {"from_target_id": src, "to_target_id": to.id, "prize_id": prize_id, "count": n, "new_draw_id": moved.id}
     await _log(db, pid, user_id, "transfer", draw, detail, target_id=src)
     await db.flush()
@@ -323,6 +389,9 @@ async def convert(db: AsyncSession, pid: int, ref: str, user_id: int, from_prize
     await _exhaust_check(db, gs, draw.target_id, to_prize_id, draw)
     if gs.is_exhaustible and count > 1:
         _bad("引切型では同じ景品は 1 個までです")
+    if gs.is_exhaustible and any(r["gacha_prize_id"] == to_prize_id for r in rolls):
+        # _exhaust_check はこの回の行を外して数えるので、この回の中にもうある分はここで見る（#534）
+        _bad("引切型なので、この景品はこの回にもう出ています", status.HTTP_409_CONFLICT)
     await _stock(db, Counter({to_prize_id: count}), -1)
     await _stock(db, Counter({from_prize_id: count}), +1)
     left = count
