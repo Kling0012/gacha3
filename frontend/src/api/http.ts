@@ -353,7 +353,8 @@ export const http: Api = {
   removePrize: (pid, sid, prid) => del(`/api/projects/${pid}/gacha-sets/${sid}/prizes/${prid}`),
   async reorderPrizes(pid, sid, ids) { await put(`/api/projects/${pid}/gacha-sets/${sid}/prizes/order`, { ids }); return http.getSet(pid, sid) },
   async roll(pid, sid, body) { await ensureActive(pid, sid); return rollOut(await post(`/api/projects/${pid}/gacha-sets/${sid}/roll`, rollBody(body))) },
-  async testRoll(pid, sid, body) { await ensureActive(pid, sid); return rollOut(await post(`/api/projects/${pid}/gacha-sets/${sid}/test-roll`, rollBody(body))) },
+  // テストで引くのは何も書かないので、下書きのまま送る（公開にしない, #449）
+  async testRoll(pid, sid, body) { return rollOut(await post(`/api/projects/${pid}/gacha-sets/${sid}/test-roll`, rollBody(body))) },
 
   // メンバーごとのファイル・メンバー分の保存
   listPrizeOverrides: (pid, sid, prizeId) => get(`/api/projects/${pid}/gacha-sets/${sid}/prizes/${prizeId}/overrides`),

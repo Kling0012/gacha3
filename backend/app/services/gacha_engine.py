@@ -1365,7 +1365,11 @@ async def roll_gacha(
             detail="ガチャセットが見つかりません"
         )
 
-    if gacha_set.status != GachaSetStatus.ACTIVE.value:
+    # テストで引くのは何も書かないので、下書きのままでも引ける（公開にしない, #449）
+    runnable = gacha_set.status == GachaSetStatus.ACTIVE.value or (
+        is_test and gacha_set.status == GachaSetStatus.DRAFT.value
+    )
+    if not runnable:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="有効化されたガチャセットのみ実行できます"
