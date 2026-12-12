@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func, case, or_, update
 from typing import Optional, List
 from fastapi import HTTPException, status, UploadFile
+from starlette.concurrency import run_in_threadpool
 
 from app.config import settings
 from app.models.file import File
@@ -85,16 +86,48 @@ def validate_file_name_and_type(filename: Optional[str], content_type: Optional[
             )
 
 
-async def check_storage_quota(db: AsyncSession, user_id: int, file_size: int) -> None:
+async def check_storage_quota(
+    db: AsyncSession,
+    user_id: int,
+    file_size: int,
+    exclude_upload_id: Optional[str] = None,
+    max_active_sessions: Optional[int] = None,
+) -> None:
     """
     Raise 413 if adding file_size bytes would exceed the user's storage quota.
     Text entries (file_size=0) are not counted against the quota.
+    途中の分割アップロードの size も容量に数える（確定したら File 側に入る）。
+    max_active_sessions を渡した時は、その人の生きている分割セッションの数も上限で確認する。
+    確かめて足すまでの間、利用者の行を FOR UPDATE で固めて同時完了での突破を防ぐ。
     """
-    user_result = await db.execute(select(User).where(User.id == user_id))
+    user_result = await db.execute(
+        select(User).where(User.id == user_id).with_for_update()
+    )
     user = user_result.scalar_one_or_none()
     # プランの合計の容量（entitlements.quota_for。BILLING_ENABLED が false なら無料の合計）
     from app.services.entitlements import effective_quota
     quota = await effective_quota(db, user) if user else None
+
+    active_usage = 0
+    active_count = 0
+    # 容量を数える時とセッション数を確認する時だけ走査する
+    # （通常アップロードで容量無制限の人は、セッションの走査をしない）
+    if (user is not None and quota is not None) or max_active_sessions is not None:
+        # 同期のファイル走査はイベントループを塞がないようにスレッドで行う
+        from app.services.chunked_upload import active_session_usage
+        active_usage, active_count = await run_in_threadpool(
+            active_session_usage, user_id, exclude_upload_id
+        )
+
+    if max_active_sessions is not None and active_count >= max_active_sessions:
+        raise HTTPException(
+            status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+            detail=(
+                "同時に開けるアップロードセッションの上限に達しています"
+                f"（最大 {max_active_sessions} 件）"
+            ),
+        )
+
     if user and quota is not None:
         # テキストエントリー(file_size=0)はクォータ対象外なので実際のファイルのみ集計
         current_usage = await db.scalar(
@@ -103,8 +136,8 @@ async def check_storage_quota(db: AsyncSession, user_id: int, file_size: int) ->
                 File.file_type == 'file'
             )
         ) or 0
-        if current_usage + file_size > quota:
-            remaining = max(0, quota - current_usage)
+        if current_usage + active_usage + file_size > quota:
+            remaining = max(0, quota - current_usage - active_usage)
             raise HTTPException(
                 status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
                 detail=(
