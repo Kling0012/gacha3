@@ -159,7 +159,15 @@ function cloneSet(s: DBSet, pid: number, name: string, draw_mode: GachaSet['draw
   db.sets.push(c)
   const tm = new Map<number, number>()
   for (const t of db.tags.filter((x) => x.gacha_set_id === s.id)) { const id = nid(); tm.set(t.id, id); db.tags.push({ ...t, id, project_id: pid, gacha_set_id: c.id, created_at: now() }) }
-  for (const p of db.prizes.filter((x) => x.gacha_set_id === s.id)) db.prizes.push({ ...p, id: nid(), gacha_set_id: c.id, tag_id: p.tag_id != null ? tm.get(p.tag_id) ?? p.tag_id : null, created_at: now() })
+  const pm = new Map<number, number>()
+  for (const p of db.prizes.filter((x) => x.gacha_set_id === s.id)) { const id = nid(); pm.set(p.id, id); db.prizes.push({ ...p, id, gacha_set_id: c.id, tag_id: p.tag_id != null ? tm.get(p.tag_id) ?? p.tag_id : null, created_at: now() }) }
+  // 天井の「〜以上」「この景品」は写したレアリティ・景品を指す（サーバーの remap_rule_tags・remap_rule_prizes、#581）。写した先の無い参照はそのまま
+  for (const r of c.pity_rules) {
+    if (r.reward.kind === 'tag_at_least') r.reward.tag_id = tm.get(r.reward.tag_id) ?? r.reward.tag_id
+    else if (r.reward.kind === 'prize') r.reward.prize_id = pm.get(r.reward.prize_id) ?? r.reward.prize_id
+  }
+  // メンバーごとのファイル（#383）: 同じイベントの複製はメンバーが同じなので、写した景品に付け替えて写す（別のイベントへは写さない、サーバーと同じ）
+  if (pid === s.project_id) for (const o of (db.overrides ?? []).filter((x) => pm.has(x.prize_id))) db.overrides!.push({ ...o, id: nid(), prize_id: pm.get(o.prize_id)! })
   return c
 }
 // ---- デモの Discord
