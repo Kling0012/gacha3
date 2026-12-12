@@ -316,14 +316,26 @@ async def import_project(db: AsyncSession, user_id: int, doc: dict, include_part
         for g in records.get("pity_grants", []):
             db.add(GachaPityGrant(gacha_set_id=set_map[str(g["gacha_id"])], target_id=part_map[str(g["participant_id"])], gacha_prize_id=prize_map[str(g["prize_id"])],
                                   status=g.get("status") or "pending", granted_at=_dt(g.get("granted_at")), created_at=_dt(g.get("at"))))
+        # 持ち越しはガチャ×参加×景品、配ポスの使用はガチャ×参加で 1 行。まとめたメンバーの参加が同じ参加に
+        # まとまると重なるので、ファイルの順で先の行だけを入れる（#578）
+        seen: set = set()
         for g in records.get("deferred_pity_grants", []):
-            x = DeferredPityGrant(gacha_set_id=set_map[str(g["gacha_id"])], target_id=part_map[str(g["participant_id"])], gacha_prize_id=prize_map[str(g["prize_id"])],
+            key = (set_map[str(g["gacha_id"])], part_map[str(g["participant_id"])], prize_map[str(g["prize_id"])])
+            if key in seen:
+                continue
+            seen.add(key)
+            x = DeferredPityGrant(gacha_set_id=key[0], target_id=key[1], gacha_prize_id=key[2],
                                   status=g.get("status") or "pending", attempts=g.get("attempts") or 0, granted_at=_dt(g.get("granted_at")))
             if g.get("at"):
                 x.created_at = _dt(g["at"])
             db.add(x)
+        seen = set()
         for b in records.get("bonus_uses", []):
-            x = DistributionBonusUse(gacha_set_id=set_map[str(b["gacha_id"])], target_id=part_map[str(b["participant_id"])])
+            key = (set_map[str(b["gacha_id"])], part_map[str(b["participant_id"])])
+            if key in seen:
+                continue
+            seen.add(key)
+            x = DistributionBonusUse(gacha_set_id=key[0], target_id=key[1])
             if b.get("at"):
                 x.created_at = _dt(b["at"])
             db.add(x)
