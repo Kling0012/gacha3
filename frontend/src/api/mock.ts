@@ -191,7 +191,7 @@ function toLocal(s: DBSet): { ws: Workspace; g: Gacha } {
   tags.push({ local_id: LOSE_TAG_ID, name: 'ハズレ', color: '#9ca3af', probability: 0, sort_order: 0 })
   const prizes: Prize[] = db.prizes.filter((p) => p.gacha_set_id === s.id).map((p) => ({
     local_id: pl(p.id), name: p.name, tag_local_id: p.is_lose ? LOSE_TAG_ID : p.tag_id ? tl(p.tag_id) : null, weight: p.weight, is_lose: p.is_lose, lose_message: p.lose_message,
-    stock_quantity: p.file_id ? db.files.find((f) => f.id === p.file_id)?.stock_quantity ?? null : null,
+    stock_quantity: p.file_id ? db.files.find((f) => f.id === p.file_id)?.stock_quantity ?? null : null, comp_eligible: p.comp_eligible ?? true,
   }))
   const pity_rules: PityRule[] = s.pity_rules.map((r) => ({ type: r.type, n: r.n, quantity: r.quantity, include_haipos: !!r.include_haipos,
     reward: r.reward.kind === 'tag_at_least' ? { kind: 'tag_at_least', tag_local_id: tl(r.reward.tag_id) } : r.reward.kind === 'prize' ? { kind: 'prize', prize_local_id: pl(r.reward.prize_id) } : { kind: 'choice' } }))

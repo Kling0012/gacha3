@@ -162,7 +162,7 @@ export function roll(ws: Workspace, g: Gacha, listenerId: string, req: RollReque
     const results: DrawResult[] = []
     const out: string[] = []
     for (const p of g.prizes) {
-      if (p.is_lose) continue
+      if (p.is_lose || p.comp_eligible === false) continue // コンプの対象だけ（サーバーと同じ、#515）
       if (g.draw_mode !== 'repeatable' && countOf(mine, p.local_id) + countOf(pending, p.local_id) >= 1) continue // 引切型は、まだ出ていない物だけ
       if (p.stock_quantity != null && countOf(everyone, p.local_id) + countOf(pending, p.local_id) >= p.stock_quantity) { out.push(p.name); continue }
       take(p)
