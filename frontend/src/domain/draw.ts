@@ -81,7 +81,8 @@ export function nextPities(ws: Workspace, g: Gacha, listenerId: string | null): 
 export function exhaustibleLeft(ws: Workspace, g: Gacha, listenerId: string | null): number | null {
   if (g.draw_mode === 'repeatable') return null
   const { mine, everyone } = usage(ws, g, listenerId)
-  return g.prizes.filter((p) => canServe(g, p, mine, everyone, {})).length
+  // 重み 0 の景品は通常の抽選に出ないので数えない（サーバーと同じ、#514）
+  return g.prizes.filter((p) => p.weight > 0 && canServe(g, p, mine, everyone, {})).length
 }
 
 /** 確率（%）。weight の相対比。 */
@@ -172,7 +173,8 @@ export function roll(ws: Workspace, g: Gacha, listenerId: string, req: RollReque
 
   const results: DrawResult[] = []
   for (let i = 0; i < paid + haipos; i++) {
-    const p = pickWeighted(g.prizes.filter(available), rng)
+    // 重み 0 の景品は天井の景品にだけ使い、通常の抽選には出さない（#514）
+    const p = pickWeighted(g.prizes.filter((x) => x.weight > 0 && available(x)), rng)
     if (!p) break
     take(p)
     results.push({ prize_local_id: p.local_id, is_pity: false })
