@@ -84,6 +84,12 @@ function owned(pid: number) {
   if (p.owner !== u.id) throw new ApiError(403, 'この操作にはイベントオーナー権限が必要です')
   return p
 }
+// サーバーの prize_tag._same_scope と同じ: ガチャのレアリティはそのガチャの中、分ける前の残りはイベントの残りの中で名前が重ならない
+function tagNameFree(pid: number, sid: number | null | undefined, name: string, self: number | null) {
+  if (db.tags.some((t) => t.id !== self && t.name === name && (sid != null ? t.gacha_set_id === sid : t.project_id === pid && t.gacha_set_id == null))) {
+    throw new ApiError(400, `タグ「${name}」は既に存在します`)
+  }
+}
 function setOf(pid: number, sid: number) {
   owned(pid)
   const s = db.sets.find((x) => x.id === sid && x.project_id === pid)
@@ -722,6 +728,7 @@ export const api: Api = {
   async createTag(pid, body) {
     await wait(); owned(pid)
     if (!body.name.trim()) throw new ApiError(422, '名前を入れてください')
+    tagNameFree(pid, body.gacha_set_id ?? null, body.name.trim(), null)
     const t: PrizeTag = { id: nid(), project_id: pid, gacha_set_id: body.gacha_set_id ?? null, name: body.name.trim(), color: body.color ?? null, probability: body.probability ?? null, sort_order: Math.max(0, body.sort_order), created_at: now() }
     db.tags.push(t); save(); return t
   },
@@ -729,6 +736,7 @@ export const api: Api = {
     await wait(); owned(pid)
     const t = db.tags.find((x) => x.id === tid && x.project_id === pid)
     if (!t) throw new ApiError(404, 'タグが見つかりません')
+    if (body.name != null && body.name !== t.name) tagNameFree(pid, t.gacha_set_id, body.name, t.id)
     Object.assign(t, body); save(); return t
   },
   async deleteTag(pid, tid) {
