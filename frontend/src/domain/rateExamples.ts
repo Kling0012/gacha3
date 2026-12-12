@@ -33,6 +33,7 @@ export function weightsFor(prizes: { weight: number; row: string }[], pct: Map<s
     const r = pct.get(p.row)
     if (r == null) return p.weight
     const s = sum.get(p.row) ?? 0
+    if (p.weight <= 0 && s > 0) return 0 // 重み 0（天井で名指しした時だけ出る）は 0 のまま（#512）
     const v = (s > 0 ? p.weight / s : 1 / (cnt.get(p.row) ?? 1)) * r * scale
     return scale > 1 ? Math.max(1, Math.round(v)) : v
   })
