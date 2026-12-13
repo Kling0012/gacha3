@@ -59,6 +59,11 @@ def validate_file_name_and_type(filename: Optional[str], content_type: Optional[
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="ファイル名がありません"
         )
+    if len(filename) > 255:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="ファイル名は255文字以内にしてください"
+        )
 
     # Check extension
     ext = Path(filename).suffix.lstrip('.').lower()
@@ -70,6 +75,11 @@ def validate_file_name_and_type(filename: Optional[str], content_type: Optional[
 
     # Check Content-Type against dangerous types
     if content_type:
+        if len(content_type) > 100:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Content-Typeは100文字以内にしてください"
+            )
         _DANGEROUS_MIME_TYPES = {
             "application/x-msdownload", "application/x-msdos-program",
             "application/x-executable", "application/x-sh",
@@ -144,8 +154,9 @@ async def create_file_record(
     )
 
     db.add(file_record)
-    await db.commit()
+    await db.flush()
     await db.refresh(file_record)
+    await db.commit()
 
     return file_record
 
@@ -202,18 +213,23 @@ async def upload_file(
         raise
 
     # Create database record
-    file_record = await create_file_record(
-        db=db,
-        project_id=project_id,
-        filename=filename,
-        original_name=file.filename,
-        file_path=str(file_path),
-        file_size=file_size,
-        mime_type=file.content_type,
-        user_id=user_id,
-        stock_quantity=stock_quantity,
-        owner_id=owner_id,
-    )
+    try:
+        file_record = await create_file_record(
+            db=db,
+            project_id=project_id,
+            filename=filename,
+            original_name=file.filename,
+            file_path=str(file_path),
+            file_size=file_size,
+            mime_type=file.content_type,
+            user_id=user_id,
+            stock_quantity=stock_quantity,
+            owner_id=owner_id,
+        )
+    except Exception:
+        # DBへの保存に失敗したら、容量に数えられないファイルを残さない
+        file_path.unlink(missing_ok=True)
+        raise
 
     return file_record
 
