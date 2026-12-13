@@ -480,12 +480,25 @@ async def bulk_gacha_prizes(
     prizes_by_id = {prize.id: prize for prize in prizes}
     skipped: list[int] = []
     processed: list[int] = []
-    if await roll_store.set_has_rolls(db, gacha_set_id):
-        # 抽選済みのガチャは重み・等級・削除のどれも変えない（取り消した引き・開始値も数える、4b・#228）
+    if not data.delete and await roll_store.set_has_rolls(db, gacha_set_id):
+        # 抽選済みのガチャは重み・等級を変えない（取り消した引き・開始値も数える、4b・#228）
         return {"processed": processed, "skipped": list(data.ids)}
     if data.delete:
+        non_voided = (await roll_store.set_roll_counts(db, [gacha_set_id])).get(gacha_set_id, 0)
+        if non_voided == 0 and await roll_store.set_has_rolls(db, gacha_set_id):
+            # 取り消した引き・取り込みの開始値だけなら、記録が景品を指したまま残るので何も消さない
+            return {"processed": processed, "skipped": list(data.ids)}
+        # 出たことのある景品は記録が指しているので消さない。それ以外は消せる（#354）
+        drawn = await roll_store.drawn_prize_ids(db, gacha_set_id, include_voided=True)
+        drawn |= set((await db.scalars(
+            select(GachaPityGrant.gacha_prize_id).where(GachaPityGrant.gacha_set_id == gacha_set_id)
+        )).all())
+        drawn |= set((await db.scalars(
+            select(DeferredPityGrant.gacha_prize_id).where(DeferredPityGrant.gacha_set_id == gacha_set_id)
+        )).all())
+        drawn |= set((await roll_store.tally(db, gacha_set_id, None, everyone=True)).prizes)
         for prize_id in data.ids:
-            if prize_id not in prizes_by_id:
+            if prize_id not in prizes_by_id or prize_id in drawn:
                 skipped.append(prize_id)
             else:
                 await db.delete(prizes_by_id[prize_id])

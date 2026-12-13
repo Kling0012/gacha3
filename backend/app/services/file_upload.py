@@ -59,6 +59,16 @@ def validate_file_name_and_type(filename: Optional[str], content_type: Optional[
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="ファイル名がありません"
         )
+    if len(filename) > 255:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="ファイル名は255文字以内にしてください"
+        )
+    if content_type and len(content_type) > 100:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Content-Typeは100文字以内にしてください"
+        )
 
     # Check extension
     ext = Path(filename).suffix.lstrip('.').lower()
@@ -127,6 +137,7 @@ async def create_file_record(
     stock_quantity: Optional[int] = None,
     owner_id: Optional[int] = None,
     item_kind: Optional[str] = None,
+    cleanup_on_failure: bool = True,
 ) -> File:
     """Create and commit a File record for an uploaded file."""
     file_record = File(
@@ -144,8 +155,17 @@ async def create_file_record(
     )
 
     db.add(file_record)
-    await db.commit()
-    await db.refresh(file_record)
+    try:
+        # サーバー既定値（created_at など）は commit の前に読む。
+        # commit 後に refresh が失敗すると DB 行だけ残り、呼び出し側がファイルを片付けてしまう
+        await db.flush()
+        await db.refresh(file_record)
+        await db.commit()
+    except Exception:
+        # 単発アップロードはここで片付ける。チャンクはセッションへ戻すので呼び出し側が抑制する
+        if cleanup_on_failure and file_path:
+            Path(file_path).unlink(missing_ok=True)
+        raise
 
     return file_record
 
@@ -196,24 +216,24 @@ async def upload_file(
 
         # Check storage quota for the user
         await check_storage_quota(db, user_id, file_size)
-    except HTTPException:
-        # 拒否されたアップロードの中途ファイルは残さない
+
+        # Create database record
+        file_record = await create_file_record(
+            db=db,
+            project_id=project_id,
+            filename=filename,
+            original_name=file.filename,
+            file_path=str(file_path),
+            file_size=file_size,
+            mime_type=file.content_type,
+            user_id=user_id,
+            stock_quantity=stock_quantity,
+            owner_id=owner_id,
+        )
+    except Exception:
+        # 拒否・書き込み失敗・DB保存失敗のどの場合も中途ファイルは残さない
         file_path.unlink(missing_ok=True)
         raise
-
-    # Create database record
-    file_record = await create_file_record(
-        db=db,
-        project_id=project_id,
-        filename=filename,
-        original_name=file.filename,
-        file_path=str(file_path),
-        file_size=file_size,
-        mime_type=file.content_type,
-        user_id=user_id,
-        stock_quantity=stock_quantity,
-        owner_id=owner_id,
-    )
 
     return file_record
 

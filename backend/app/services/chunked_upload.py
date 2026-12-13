@@ -354,9 +354,10 @@ async def complete_upload(db: AsyncSession, meta: Dict) -> File:
             stock_quantity=meta["stock_quantity"],
             item_kind=meta.get("item_kind"),  # 配備の前に始まったセッションには無い
             owner_id=meta["user_id"] if meta["project_id"] is None else None,
+            cleanup_on_failure=False,  # 失敗時はセッションへ戻して complete を再送できるようにする
         )
     except Exception:
-        # DB書き込みに失敗したらファイルをセッションへ戻す（戻せなければ削除）
+        # DB書き込みに失敗したらファイルをセッションへ戻す（complete を再送できるようにする。戻せなければ削除）
         try:
             os.replace(dest_path, data_path)
         except OSError:
