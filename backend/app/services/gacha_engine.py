@@ -1596,8 +1596,9 @@ async def roll_gacha(
     # Get current roll count for target in this set.
     # Completed collection draws are not part of cumulative pity.
     current_count = await roll_store.count_rolls(db, *_mine, cum_only=True)  # 番号の基準（今までどおり）
-    # 天井の累計は有料の 1 回の数（#124）
+    # 天井の累計は有料の 1 回の数（#124）。回数天井（pity_count）は配ポスの無料分も数える
     paid_before = await roll_store.count_paid(db, gacha_set_id, target_id)
+    pity_before = await roll_store.count_pity(db, gacha_set_id, target_id)
 
     # このガチャで持っている景品・ファイル（記録＋取り込みの開始値、#228）。is_new と残り全部確定（本番・試し）で使う
     already_owned_prize_ids, already_owned_file_ids = await _get_target_owned_pity_identifiers(db, gacha_set_id, target_id)
@@ -1759,10 +1760,11 @@ async def roll_gacha(
     # 引切は出せる景品の数まで。届かないのに 400 を飛ばすと、pt を取って少なく渡す
     pity_triggered = False
     if gacha_set.pity_enabled and gacha_set.pity_count:
-        paid_planned = 0 if is_free_draw else count
+        # 回数天井には配ポスの無料分も入る（#12・#15）。引切は出せる景品の数まで
+        pity_planned = count + free_roll_count
         if gacha_set.is_exhaustible:
-            paid_planned = min(paid_planned, len(drawable_prizes))
-        if paid_before < gacha_set.pity_count <= paid_before + paid_planned:
+            pity_planned = min(pity_planned, len(drawable_prizes))
+        if pity_before < gacha_set.pity_count <= pity_before + pity_planned:
             pity_triggered = True
 
     point_ceiling_triggered = False
@@ -2015,8 +2017,8 @@ async def roll_gacha(
             _consume_stock(prize)
 
     if gacha_set.pity_enabled and gacha_set.pity_count:
-        # 引けた有料の数で決め直す（在庫が尽きて頼んだより少なかったとき）
-        pity_triggered = paid_before < gacha_set.pity_count <= paid_before + paid_drawn
+        # 引けた数（有料＋配ポス）で決め直す（在庫が尽きて頼んだより少なかったとき）
+        pity_triggered = pity_before < gacha_set.pity_count <= pity_before + drawn_paid_rolls + drawn_haipos_rolls
     if gacha_set.point_ceiling_enabled and gacha_set.point_ceiling_count:
         if current_points + request_points >= gacha_set.point_ceiling_count:
             point_ceiling_triggered = True

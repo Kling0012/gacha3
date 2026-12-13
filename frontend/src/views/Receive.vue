@@ -172,10 +172,10 @@ const hint = useAdsHint(() => `/dl/${props.token}`, () => !!info.value && !archi
 <template>
   <div class="pub rcv themed" :style="themeStyle(info?.theme)">
   <RcvTop />
-  <main id="main" class="rcv-main" :class="{ 'rcv-2': !loading && !error && !archived }" tabindex="-1">
+  <main id="main" class="rcv-main" :class="{ 'rcv-2': !loading && !error && !archived, recv: true }" tabindex="-1">
     <template v-if="loading">
       <div class="rcv-side">
-        <header class="card rcv-head" aria-busy="true">
+        <header class="card rcv-head" :class="{ head: true }" aria-busy="true">
           <span class="sk sk-pre" />
           <h1 class="sk sk-title"><span class="sr-only">読み込み中</span></h1>
           <span class="sk sk-sub" />
@@ -199,7 +199,7 @@ const hint = useAdsHint(() => `/dl/${props.token}`, () => !!info.value && !archi
     <template v-else-if="info && page">
       <div class="rcv-side" :class="{ 'has-ad': !adsOff, 'has-prof': !!info.profile }">
         <PlanHint kind="ads" :text="hint" />
-        <header class="card rcv-head">
+        <header class="card rcv-head" :class="{ head: true }">
           <p v-if="info.project_name" class="small muted od-truncate">{{ info.project_name }}</p>
           <StreamerHead :name="info.streamer_name ?? '配信者'" :profile="info.profile" />
           <div class="rcv-sum">
@@ -237,13 +237,13 @@ const hint = useAdsHint(() => `/dl/${props.token}`, () => !!info.value && !archi
 
           <section v-for="g in shown" :key="g.key" class="card grp" :aria-labelledby="anchor(g.key)">
             <div class="card-h">
-              <h2 :id="anchor(g.key)" class="od-truncate" tabindex="-1">{{ g.name }}</h2>
+              <h2 :id="anchor(g.key)" class="gname od-truncate" tabindex="-1">{{ g.name }}</h2>
               <span class="small muted num od-nowrap aux-count"><template v-if="g.at">{{ date(g.at) }} · </template>{{ g.rows.length.toLocaleString('ja-JP') }} 件</span>
               <button v-if="g.set_id != null && g.rows.some((x) => x.text == null && !x.pending)" class="btn quiet gsave" type="button" :aria-label="`${g.name} を保存`" @click="save(`g${g.key}`, () => api.downloadZip(token, g.set_id!))"><span :key="st[`g${g.key}`] ?? 'idle'" class="morph"><Icon :name="st[`g${g.key}`] === 'done' ? 'check' : 'download'" size="sm" />{{ st[`g${g.key}`] === 'busy' ? '保存中…' : st[`g${g.key}`] === 'done' ? '保存済み' : '保存' }}</span></button>
             </div>
             <details v-for="t in tagRows(g)" :key="t.name ?? '_none'" class="rcv-grp" open>
               <summary><Icon name="chevron" class="chev" /><Rarity v-if="t.name" box :name="t.name" :color="colors[t.name] ?? null" /><span v-else class="rar rar-none">等級なし</span><span class="od-fill" /><span class="small muted num">{{ t.rows.length.toLocaleString('ja-JP') }} 件</span></summary>
-              <ul class="rows">
+              <ul class="rows list">
                 <li v-for="r in t.rows" :key="r.key" :class="{ playing: playing === r.key }">
                   <Rarity v-if="t.name" box class="row-rar" :name="t.name" :color="colors[t.name] ?? null" />
                   <span class="kind" aria-hidden="true"><Icon :name="r.pending ? 'gift' : r.text == null ? kindIcon(r.mime) : isUrl(r.text) ? 'link' : 'text'" size="sm" /></span>
@@ -254,10 +254,10 @@ const hint = useAdsHint(() => `/dl/${props.token}`, () => !!info.value && !archi
                   </span>
                   <span v-if="r.pending" class="tag">準備中</span>
                   <a v-if="r.text != null && isUrl(r.text)" class="btn sm" :href="r.text" target="_blank" rel="noopener" :aria-label="`${r.name} を開く`"><Icon name="external" size="sm" /><span class="lbl">開く</span></a>
-                  <button v-else-if="r.text != null" class="btn icon quiet" type="button" :aria-label="`${r.name} をコピー`" @click="copy(r)"><span :key="st[r.key] ?? 'idle'" class="morph"><Icon :name="st[r.key] === 'done' ? 'check' : 'copy'" /></span></button>
+                  <button v-else-if="r.text != null" class="btn icon quiet" type="button" title='コピー' :aria-label="`${r.name} をコピー`" @click="copy(r)"><span :key="st[r.key] ?? 'idle'" class="morph"><Icon :name="st[r.key] === 'done' ? 'check' : 'copy'" /></span><span class="lbl">コピー</span></button>
                   <button v-if="media(r)" class="btn sm play" type="button" :aria-label="playing === r.key ? `${r.name} を閉じる` : `${r.name} を再生`" :aria-expanded="playing === r.key" @click="playing = playing === r.key ? null : r.key"><Icon :name="playing === r.key ? 'x' : 'play'" size="sm" /><span class="lbl">{{ playing === r.key ? '閉じる' : '再生' }}</span></button>
-                  <button v-if="r.text == null && !r.pending && isRing(r)" class="btn icon quiet" type="button" :aria-label="`${r.name} を試着`" @click="tryOn(r)"><Icon name="user" /></button>
-                  <button v-if="r.text == null && !r.pending" class="btn icon quiet" type="button" :aria-label="`${r.name} を保存`" :aria-busy="st[r.key] === 'busy'" @click="save(r.key, () => api.downloadFile(token, r.id))"><span :key="st[r.key] ?? 'idle'" class="morph"><Icon :name="st[r.key] === 'done' ? 'check' : 'download'" /></span></button>
+                  <button v-if="r.text == null && !r.pending && isRing(r)" class="btn icon quiet" type="button" :aria-label="`${r.name} を試着`" @click="tryOn(r)"><Icon name="user" /><span class="lbl">試着</span></button>
+                  <button v-if="r.text == null && !r.pending" class="btn icon quiet" type="button" title='保存' :aria-label="`${r.name} を保存`" :aria-busy="st[r.key] === 'busy'" @click="save(r.key, () => api.downloadFile(token, r.id))"><span :key="st[r.key] ?? 'idle'" class="morph"><Icon :name="st[r.key] === 'done' ? 'check' : 'download'" /></span><span class="lbl">保存</span></button>
                   <MediaPlayer v-if="playing === r.key" :kind="media(r)!" :mime="r.mime" :label="r.name" :src="api.mediaUrl(token, r.id)" @save="save(r.key, () => api.downloadFile(token, r.id))" />
                 </li>
               </ul>
@@ -279,7 +279,7 @@ const hint = useAdsHint(() => `/dl/${props.token}`, () => !!info.value && !archi
         <div class="hide-lg rcv-box-n"><RcvBox sfx="" :added="added" :device="deviceCount" @add="addMine" /></div>
 
         <details v-if="total" class="card rcv-fold hist" @toggle="openHist">
-          <summary><Icon name="chevron" class="chev" /><span class="od-fill">抽選した記録</span><span class="small muted num">{{ histTotal != null ? `${histTotal.toLocaleString('ja-JP')} 回` : '' }}</span></summary>
+          <summary><Icon name="chevron" class="chev" /><span class="od-fill">抽選した記録</span><span class="small muted num val">{{ histTotal != null ? `${histTotal.toLocaleString('ja-JP')} 回` : '' }}</span></summary>
           <div class="fold-b">
             <template v-if="histErr">
               <p class="err" role="alert"><Icon name="alert" size="sm" />{{ histErr }}</p>
@@ -321,7 +321,7 @@ const hint = useAdsHint(() => `/dl/${props.token}`, () => !!info.value && !archi
     <p class="foot small"><RouterLink to="/">ガチャボックスで作成</RouterLink></p>
   </main>
 
-  <aside v-if="!loading && !error && !archived && page?.total_files" class="rcv-bar hide-lg" aria-label="一括保存">
+  <aside v-if="!loading && !error && !archived && page?.total_files" class="rcv-bar hide-lg" :class="{ actionbar: true }" aria-label="一括保存">
     <div class="rcv-bar-in">
       <button class="btn primary big block" type="button" @click="saveAll(() => api.downloadZip(token), page.total_files)"><Icon name="download" size="sm" />一括保存</button>
       <span class="xs muted num">ファイル {{ page.total_files.toLocaleString('ja-JP') }} 件<template v-if="page.total_size"> · {{ fmtSize(page.total_size) }}</template></span>
@@ -346,6 +346,8 @@ const hint = useAdsHint(() => `/dl/${props.token}`, () => !!info.value && !archi
 .play { flex: none; min-height: 44px; }
 .txt { overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .rates-rows li { min-height: 44px; }
+.rar { width: 52px; }
+.btn.icon .lbl { display: none; }
 .hset { display: grid; gap: var(--space-2); }
 .hname { font-size: var(--text-md); }
 .roll { min-height: 48px; }
@@ -360,6 +362,10 @@ const hint = useAdsHint(() => `/dl/${props.token}`, () => !!info.value && !archi
   .aux-count { display: none; }
   .rcv-content .btn.play { padding: 0; }
   .play .lbl { display: none; }
+  .actionbar .btn.primary.big { width: 100%; min-height: 64px; }
+  .list .btn.quiet { min-width: 48px; min-height: 48px; padding: 0; }
+  .list .btn.quiet .lbl { display: none; }
+  .rar { width: auto; }
 }
 @media (max-width: 379px) and (orientation: portrait) {
   .rcv-grp .rows .kind { display: none; }
@@ -370,6 +376,10 @@ const hint = useAdsHint(() => `/dl/${props.token}`, () => !!info.value && !archi
   .toc { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
   .toc-a { flex: none; }
   .aux-count { display: none; }
+  .head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+  .recv { max-width: none; }
+  .actionbar { padding: var(--space-2) var(--space-4) calc(var(--space-2) + env(safe-area-inset-bottom)); }
+  .actionbar .btn.primary.big { min-height: 48px; }
   .rcv-bar { padding-top: var(--space-2); padding-bottom: calc(var(--space-2) + env(safe-area-inset-bottom)); }
   .rcv-bar .btn.primary.big { min-height: 48px; }
 }

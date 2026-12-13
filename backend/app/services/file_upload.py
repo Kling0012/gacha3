@@ -156,13 +156,16 @@ async def create_file_record(
 
     db.add(file_record)
     try:
+        # サーバー既定値（created_at など）は commit の前に読む。
+        # commit 後に refresh が失敗すると DB 行だけ残り、呼び出し側がファイルを片付けてしまう
+        await db.flush()
+        await db.refresh(file_record)
         await db.commit()
     except Exception:
         # 単発アップロードはここで片付ける。チャンクはセッションへ戻すので呼び出し側が抑制する
         if cleanup_on_failure and file_path:
             Path(file_path).unlink(missing_ok=True)
         raise
-    await db.refresh(file_record)
 
     return file_record
 

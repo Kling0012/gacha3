@@ -33,8 +33,15 @@ def _paid(is_pity, is_free, is_comp, is_swap):
                       func.coalesce(GachaDraw.kind, "").notin_(("comp", "pity"))), True), else_=False)
 
 
+def _pity(is_pity, is_comp, is_swap):
+    """回数天井（pity_count）の累計に入るか。有料の 1 回に加えて配ポスの無料分も数える。
+    コンプ・天井のおまけ・kind が comp/pity の引きは外し、確定枠で置き換えた有料の行（is_swap）は入れる。"""
+    return case((and_(is_comp == False, or_(is_pity == False, is_swap == True),  # noqa: E712
+                      func.coalesce(GachaDraw.kind, "").notin_(("comp", "pity"))), True), else_=False)
+
+
 _COLS = ("rid", "gacha_set_id", "target_id", "gacha_prize_id", "is_pity", "is_free_draw", "is_comp",
-         "pt_spent", "draw_id", "rolled_at", "n", "in_cum", "paid")
+         "pt_spent", "draw_id", "rolled_at", "n", "in_cum", "paid", "pity")
 
 
 def lines(name: str = "roll_lines", cols: Optional[Sequence[str]] = None, include_voided: bool = False):
@@ -53,6 +60,7 @@ def lines(name: str = "roll_lines", cols: Optional[Sequence[str]] = None, includ
         "rolled_at": GachaRoll.rolled_at, "n": literal(1),
         "in_cum": case((or_(GachaDraw.id.is_(None), GachaDraw.kind != "comp"), True), else_=False),
         "paid": _paid(GachaRoll.is_pity, GachaRoll.is_free_draw, GachaRoll.is_comp, false()),
+        "pity": _pity(GachaRoll.is_pity, GachaRoll.is_comp, false()),
     }
     new = {
         "rid": -GachaDrawItem.id, "gacha_set_id": GachaDrawItem.gacha_set_id, "target_id": GachaDrawItem.target_id,
@@ -61,6 +69,7 @@ def lines(name: str = "roll_lines", cols: Optional[Sequence[str]] = None, includ
         "rolled_at": GachaDrawItem.created_at, "n": GachaDrawItem.count,
         "in_cum": case((GachaDraw.kind != "comp", True), else_=False),
         "paid": _paid(GachaDrawItem.is_pity, GachaDrawItem.is_free_draw, GachaDrawItem.is_comp, GachaDrawItem.is_swap),
+        "pity": _pity(GachaDrawItem.is_pity, GachaDrawItem.is_comp, GachaDrawItem.is_swap),
     }
     if include_voided:
         old["voided"] = new["voided"] = case((GachaDraw.voided_at.isnot(None), True), else_=False)
@@ -99,7 +108,8 @@ def draw_key_conds(draw_key: Optional[str], R, at) -> list:
     return [false()]
 
 
-async def count_rolls(db: AsyncSession, *conds, cum_only: bool = False, no_pity: bool = False, paid_only: bool = False) -> int:
+async def count_rolls(db: AsyncSession, *conds, cum_only: bool = False, no_pity: bool = False, paid_only: bool = False,
+                      pity_only: bool = False) -> int:
     L = lines()
     where = [c(L) if callable(c) else c for c in conds]
     if cum_only:
@@ -108,12 +118,21 @@ async def count_rolls(db: AsyncSession, *conds, cum_only: bool = False, no_pity:
         where.append(L.c.is_pity == False)  # noqa: E712
     if paid_only:
         where.append(L.c.paid == True)  # noqa: E712
+    if pity_only:
+        where.append(L.c.pity == True)  # noqa: E712
     return int(await db.scalar(select(total(L)).where(*where)) or 0)
 
 
 async def count_paid(db: AsyncSession, gacha_set_id: int, target_id: Optional[int]) -> int:
     """天井（回数・n 連ごと・残り全部確定）の累計＝そのリスナーのそのガチャの有料の 1 回の数（記録＋取り込みの開始値、#124・#228）。"""
     return await count_rolls(db, lambda L: L.c.gacha_set_id == gacha_set_id, lambda L: L.c.target_id == target_id, paid_only=True) + \
+        (await tally(db, gacha_set_id, target_id)).paid_rolls
+
+
+async def count_pity(db: AsyncSession, gacha_set_id: int, target_id: Optional[int]) -> int:
+    """回数天井（pity_count）の累計＝有料の 1 回＋配ポスの無料分（記録＋取り込みの開始値）。
+    コンプ・天井のおまけは数えない（#124）。"""
+    return await count_rolls(db, lambda L: L.c.gacha_set_id == gacha_set_id, lambda L: L.c.target_id == target_id, pity_only=True) + \
         (await tally(db, gacha_set_id, target_id)).paid_rolls
 
 
@@ -211,6 +230,13 @@ async def sets_with_rolls(db: AsyncSession, gacha_set_ids: Sequence[int]) -> set
 
 async def set_has_rolls(db: AsyncSession, gacha_set_id: int) -> bool:
     return gacha_set_id in await sets_with_rolls(db, [gacha_set_id])
+
+
+async def drawn_prize_ids(db: AsyncSession, gacha_set_id: int, include_voided: bool = False) -> set:
+    """このガチャで出た景品の id。include_voided=True は取り消した引きも数える（削除の判定用）。"""
+    L = lines(include_voided=include_voided)
+    rows = await db.execute(select(L.c.gacha_prize_id).where(L.c.gacha_set_id == gacha_set_id).distinct())
+    return {int(row[0]) for row in rows.fetchall()}
 
 
 # ---- 書く ----
