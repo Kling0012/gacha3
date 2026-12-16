@@ -26,7 +26,7 @@ async def resolve_short_link(code: str, request: Request, db: AsyncSession = Dep
         if target:
             refuse_expired(target)  # 期限の切れたゲストのリンクは 410（#389）
             return {"to": f"/dl/{target.dl_token}"}
-        token = await db.scalar(select(Listener.dl_token).where(Listener.short_code == code))
+        token = await db.scalar(select(Listener.dl_token).where(Listener.short_code == code, Listener.is_archived.is_(False)))
         if token:
             return {"to": f"/dl/all/{token}"}
     if await short_link_blocked(request):
