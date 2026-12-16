@@ -178,7 +178,7 @@ async def tickets(db: AsyncSession, user: User) -> list[InviteTicket]:
 
 async def use_ticket(db: AsyncSession, user: User, ticket_id: Optional[int] = None) -> dict:
     """1 枚使う。500 のサブスク中なら次の請求日を後ろへ、それ以外は 500 の権利を 14 日（前の分の後ろへ積む）。"""
-    from app.services import billing_hooks
+    from app.services import billing, billing_hooks
     from app.services.entitlements import active_entitlements
     q = select(InviteTicket).where(InviteTicket.user_id == user.id, InviteTicket.used_at.is_(None))
     if ticket_id is not None:
@@ -189,7 +189,10 @@ async def use_ticket(db: AsyncSession, user: User, ticket_id: Optional[int] = No
     days = settings.INVITE_TICKET_DAYS
     now = _now()
     ents = await active_entitlements(db, user.id, now)
-    if any(e.tier == 500 and e.source == "subscription" for e in ents):
+    sub500 = [e for e in ents if e.tier == 500 and e.source == "subscription"]
+    row = await billing.sub_row(db, user.id)
+    pending = row is not None and row.pending_tier is not None
+    if sub500 and not pending:
         # 500 のサブスク中は次の請求日を後ろへ。延ばせなかった時は使わずに残す（権利の行で重ねると 2 週間が無駄になる）
         if not await billing_hooks.extend_subscription(db, user, days):
             return {"used": False, "reason": "extend_failed"}
@@ -198,6 +201,10 @@ async def use_ticket(db: AsyncSession, user: User, ticket_id: Optional[int] = No
         return {"used": True, "mode": "extend_subscription"}
     tails = [_aware(e.ends_at) for e in (await db.execute(select(Entitlement).where(
         Entitlement.user_id == user.id, Entitlement.source == "ticket"))).scalars() if e.ends_at is not None]
+    if pending:
+        # 下げの予約中に請求日を動かすと sync が下げを即時に適用してしまう。
+        # 払った 500 の期間の後ろに 500 の権利を積み、予約は期間の終わりまで残す。
+        tails += [_aware(e.ends_at) for e in sub500 if e.ends_at is not None]
     start = max([now] + [x for x in tails if x > now])
     db.add(Entitlement(user_id=user.id, tier=500, source="ticket", starts_at=start,
                        ends_at=start + timedelta(days=days), ref_id=f"ticket:{t.id}"))
