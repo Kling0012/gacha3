@@ -18,6 +18,13 @@ export default defineConfig(({ mode }) => {
       // Dev を gacha-dev.klinglab.app のホスト名で開けるようにする
       allowedHosts: ['.klinglab.app'],
       port: 5173,
+      // 本番（nginx）と同じ頭書きを Dev の HTML にも付ける（#453）
+      headers: {
+        'X-Frame-Options': 'DENY',
+        'Content-Security-Policy': "frame-ancestors 'none'",
+        'X-Content-Type-Options': 'nosniff',
+        'Referrer-Policy': 'strict-origin-when-cross-origin',
+      },
       proxy: {
         '/api': { target: 'http://localhost:8000', changeOrigin: true },
         '/health': { target: 'http://localhost:8000', changeOrigin: true },
