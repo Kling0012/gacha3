@@ -112,9 +112,19 @@ async def count_rolls(db: AsyncSession, *conds, cum_only: bool = False, no_pity:
 
 
 async def count_paid(db: AsyncSession, gacha_set_id: int, target_id: Optional[int]) -> int:
-    """天井（回数・n 連ごと・残り全部確定）の累計＝そのリスナーのそのガチャの有料の 1 回の数（記録＋取り込みの開始値、#124・#228）。"""
-    return await count_rolls(db, lambda L: L.c.gacha_set_id == gacha_set_id, lambda L: L.c.target_id == target_id, paid_only=True) + \
-        (await tally(db, gacha_set_id, target_id)).paid_rolls
+    """天井の累計（記録＋取り込みの開始値）。既定は有料の 1 回だけ。ガチャが「無料の回も含める」なら配ポスの無料分も数える。"""
+    base = (lambda L: L.c.gacha_set_id == gacha_set_id, lambda L: L.c.target_id == target_id)
+    gacha_set = await db.get(GachaSet, gacha_set_id)
+    if gacha_set is not None and gacha_set.pity_counts_free:
+        # 記録の無料行はコンプ（is_comp か、引きの kind が comp）だけ外して数える。確定枠で置き換えた無料分行も数える（有料の is_swap と同じ）
+        L = lines()
+        free = and_(L.c.is_free_draw == True, L.c.is_comp == False, L.c.in_cum == True)  # noqa: E712
+        recorded = int(await db.scalar(select(total(L)).where(*[c(L) for c in base], or_(L.c.paid == True, free))) or 0)  # noqa: E712
+    else:
+        recorded = await count_rolls(db, *base, paid_only=True)
+    # 取り込みの開始値（#228）は有料の累計だけを持つ。記録から消えた無料分は数えない
+    # shortcut: 消えた無料分まで数える必要が出たら GachaTargetTally に列を足す
+    return recorded + (await tally(db, gacha_set_id, target_id)).paid_rolls
 
 
 @dataclass

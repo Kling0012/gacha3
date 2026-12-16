@@ -57,6 +57,7 @@ class GachaSet(Base):
     pity_enabled = Column(Boolean, default=False, nullable=False)  # 天井機能ON/OFF
     pity_count = Column(Integer, nullable=True)  # 天井回数
     pity_rules = Column(JSON, nullable=True)  # 天井ルール
+    pity_counts_free = Column(Boolean, default=False, nullable=False, server_default="0")  # 天井の累計に配ポスの無料分を含める
     point_ceiling_enabled = Column(Boolean, default=False, nullable=False)
     point_ceiling_count = Column(Integer, nullable=True)
     pt_per_roll = Column(Integer, nullable=True)

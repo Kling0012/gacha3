@@ -167,6 +167,7 @@ def _build_set_response(gs, prizes_list=None, prizes_copied: int = None) -> Gach
         status=gs.status,
         pity_enabled=gs.pity_enabled,
         pity_count=gs.pity_count,
+        pity_counts_free=gs.pity_counts_free,
         pity_rules=gs.pity_rules,
         point_ceiling_enabled=gs.point_ceiling_enabled,
         point_ceiling_count=gs.point_ceiling_count,
@@ -220,6 +221,7 @@ async def create_new_gacha_set(
         probability_mode=gacha_data.probability_mode,
         pity_enabled=gacha_data.pity_enabled,
         pity_count=gacha_data.pity_count,
+        pity_counts_free=gacha_data.pity_counts_free,
         pity_rules=gacha_data.pity_rules,
         point_ceiling_enabled=gacha_data.point_ceiling_enabled,
         point_ceiling_count=gacha_data.point_ceiling_count,
@@ -247,6 +249,7 @@ async def create_new_gacha_set(
         status=gacha_set.status,
         pity_enabled=gacha_set.pity_enabled,
         pity_count=gacha_set.pity_count,
+        pity_counts_free=gacha_set.pity_counts_free,
         pity_rules=gacha_set.pity_rules,
         point_ceiling_enabled=gacha_set.point_ceiling_enabled,
         point_ceiling_count=gacha_set.point_ceiling_count,
@@ -613,6 +616,7 @@ async def update_gacha_set_detail(
         probability_mode=gacha_data.probability_mode,
         pity_enabled=gacha_data.pity_enabled,
         pity_count=gacha_data.pity_count,
+        pity_counts_free=gacha_data.pity_counts_free,
         pity_rules=gacha_data.pity_rules,
         point_ceiling_enabled=gacha_data.point_ceiling_enabled,
         point_ceiling_count=gacha_data.point_ceiling_count,
@@ -1559,7 +1563,7 @@ async def gacha_progress(
     db: AsyncSession = Depends(get_db),
 ):
     """回す画面用: そのリスナーのこのガチャの全履歴から、天井の累計（連数・pt）・持っている景品・引切の残り（#122）。
-    連数は天井と同じ数え方（有料の 1 回、roll_store.count_paid）。"""
+    連数は天井と同じ数え方（ガチャの設定どおり、roll_store.count_paid）。"""
     from sqlalchemy import func
     from app.models.file import File
     from app.models.gacha import GachaPrize
