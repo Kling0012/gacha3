@@ -163,6 +163,7 @@ async def create_gacha_set(
     description: Optional[str] = None,
     pity_enabled: bool = False,
     pity_count: Optional[int] = None,
+    pity_counts_free: bool = False,
     point_ceiling_enabled: bool = False,
     point_ceiling_count: Optional[int] = None,
     pt_per_roll: Optional[int] = None,
@@ -191,6 +192,7 @@ async def create_gacha_set(
         probability_mode=probability_mode,
         pity_enabled=pity_enabled,
         pity_count=pity_count if pity_enabled else None,
+        pity_counts_free=pity_counts_free,
         pity_rules=pity_rules,
         point_ceiling_enabled=point_ceiling_enabled,
         point_ceiling_count=point_ceiling_count if point_ceiling_enabled else None,
@@ -277,6 +279,7 @@ async def copy_gacha_set(
         source_set_id=source_set.id,
         pity_enabled=source_set.pity_enabled,
         pity_count=source_set.pity_count,
+        pity_counts_free=source_set.pity_counts_free,
         pity_rules=copy.deepcopy(source_set.pity_rules),
         point_ceiling_enabled=source_set.point_ceiling_enabled,
         point_ceiling_count=source_set.point_ceiling_count,
@@ -409,6 +412,7 @@ async def copy_loaded_set_across(
         probability_mode="weight" if fixed else src.probability_mode,
         pity_enabled=src.pity_enabled,
         pity_count=src.pity_count,
+        pity_counts_free=src.pity_counts_free,
         pity_rules=copy.deepcopy(src.pity_rules),
         point_ceiling_enabled=src.point_ceiling_enabled,
         point_ceiling_count=src.point_ceiling_count,
@@ -449,6 +453,7 @@ async def update_gacha_set(
     probability_mode: Optional[str] = None,
     pity_enabled: Optional[bool] = None,
     pity_count: Optional[int] = None,
+    pity_counts_free: Optional[bool] = None,
     point_ceiling_enabled: Optional[bool] = None,
     point_ceiling_count: Optional[int] = None,
     pt_per_roll: Optional[int] = None,
@@ -499,6 +504,8 @@ async def update_gacha_set(
         gacha_set.pity_enabled = pity_enabled
     if pity_count is not None:
         gacha_set.pity_count = pity_count
+    if pity_counts_free is not None:
+        gacha_set.pity_counts_free = pity_counts_free
     if pity_rules is not None:
         # レアリティはガチャごと: ほかのガチャのレアリティを指されたら、このガチャの同じ名前の物に合わせる
         from app.services.prize_tag import rules_for_set
@@ -1596,7 +1603,7 @@ async def roll_gacha(
     # Get current roll count for target in this set.
     # Completed collection draws are not part of cumulative pity.
     current_count = await roll_store.count_rolls(db, *_mine, cum_only=True)  # 番号の基準（今までどおり）
-    # 天井の累計は有料の 1 回の数（#124）
+    # 天井の累計はガチャ設定に応じた回数（既定は有料のみ）
     paid_before = await roll_store.count_paid(db, gacha_set_id, target_id)
 
     # このガチャで持っている景品・ファイル（記録＋取り込みの開始値、#228）。is_new と残り全部確定（本番・試し）で使う
@@ -1755,11 +1762,12 @@ async def roll_gacha(
     drawable_prizes = _drawable_prizes(gacha_set, tags_dict, available_prizes)
 
     # Check pity (天井)
-    # 残り全部確定は累計が初めて n を越えた 1 回だけ（#124-1、端末の draw.ts と同じ）。ここは引ける有料の数で見る。
-    # 引切は出せる景品の数まで。届かないのに 400 を飛ばすと、pt を取って少なく渡す
+    # 残り全部確定は累計が初めて n を越えた 1 回だけ（#124-1、端末の draw.ts と同じ）。ここは引ける数で見る。
+    # 「無料の回も含める」ガチャでは今回の配ポスの無料分も数える。引切は出せる景品の数まで。届かないのに 400 を飛ばすと、pt を取って少なく渡す
     pity_triggered = False
+    counts_free = bool(gacha_set.pity_counts_free)
     if gacha_set.pity_enabled and gacha_set.pity_count:
-        paid_planned = 0 if is_free_draw else count
+        paid_planned = total_count if counts_free else (0 if is_free_draw else count)
         if gacha_set.is_exhaustible:
             paid_planned = min(paid_planned, len(drawable_prizes))
         if paid_before < gacha_set.pity_count <= paid_before + paid_planned:
@@ -1932,6 +1940,7 @@ async def roll_gacha(
     # 頼んだより少なく引けた時は、引けた数を返す。有料分が前、配ポスは後ろに並ぶ（端末の draw.ts と同じ、#537）
     drawn_paid_rolls = min(count, i)
     drawn_haipos_rolls = i - drawn_paid_rolls
+    drawn_for_pity = i if counts_free else paid_drawn  # 天井の累計に足す今回の分（記録に書く行と同じ数え方）
     if bonus_use is not None and drawn_haipos_rolls == 0:
         # 配ポスの無料分を 1 回も引けなかった時は、配ポスを使った扱いにしない
         linked_rows.remove(bonus_use)
@@ -1955,14 +1964,14 @@ async def roll_gacha(
         cum_pt_before = 0
         if any(r.get("type") == "total_pt" for r in gacha_set.pity_rules):
             cum_pt_before = await roll_store.sum_pt(db, *_mine) + (await roll_store.tally(db, gacha_set_id, target_id)).pt_spent
-        # 累計の連数は有料の 1 回（天井のおまけ・コンプ・配ポスを数えず、確定枠で置き換えた有料の行は数える。#124）
+        # 累計の連数はガチャ設定どおり（既定は有料の 1 回。「無料の回も含める」なら今回の配ポスの無料分も足す）
         bonus_number = current_count + actual_rolls
         for rule, roll_item in apply_pity_rules(
             gacha_set=gacha_set,
             results=results,
             paid_count=drawn_paid_rolls,  # 「◯連で確定」は実際に引けた回数で見る（端末の draw.ts と同じ、#602）
             cum_before=paid_before,
-            cum_after=paid_before + paid_drawn,
+            cum_after=paid_before + drawn_for_pity,
             pt_before=cum_pt_before,
             pt_after=cum_pt_before + (pt_spent or 0),
             won_prize_ids=set(won_prize_ids) if gacha_set.is_exhaustible else set(),
@@ -2015,8 +2024,8 @@ async def roll_gacha(
             _consume_stock(prize)
 
     if gacha_set.pity_enabled and gacha_set.pity_count:
-        # 引けた有料の数で決め直す（在庫が尽きて頼んだより少なかったとき）
-        pity_triggered = paid_before < gacha_set.pity_count <= paid_before + paid_drawn
+        # 引けた数で決め直す（在庫が尽きて頼んだより少なかったとき）
+        pity_triggered = paid_before < gacha_set.pity_count <= paid_before + drawn_for_pity
     if gacha_set.point_ceiling_enabled and gacha_set.point_ceiling_count:
         if current_points + request_points >= gacha_set.point_ceiling_count:
             point_ceiling_triggered = True

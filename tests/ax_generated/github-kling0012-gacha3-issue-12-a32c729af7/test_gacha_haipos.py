@@ -19,6 +19,7 @@ async def _create_active_gacha(
     *,
     free_roll_count: int = 0,
     pity_count: int | None = None,
+    pity_counts_free: bool = False,
 ) -> GachaSet:
     gacha_set = GachaSet(
         project_id=project_id,
@@ -28,6 +29,7 @@ async def _create_active_gacha(
         free_roll_count=free_roll_count,
         pity_enabled=pity_count is not None,
         pity_count=pity_count,
+        pity_counts_free=pity_counts_free,
     )
     db_session.add(gacha_set)
     await db_session.flush()
@@ -286,12 +288,14 @@ async def test_roll_with_haipos_free_rolls_count_toward_pity(
     test_target,
     test_file: File,
 ):
+    """「無料の回も含める」ガチャでは、配ポスの無料分も天井の累計に入る。"""
     gacha_set = await _create_active_gacha(
         db_session,
         test_project.id,
         test_file.id,
         free_roll_count=3,
         pity_count=5,
+        pity_counts_free=True,
     )
 
     response = await _request_roll(

@@ -155,6 +155,7 @@ class GachaSetCreate(GachaSetBase):
     tags: Optional[List[TagSeed]] = Field(None, max_length=50)
     pity_enabled: bool = False
     pity_count: Optional[int] = Field(None, ge=1, description="天井回数")
+    pity_counts_free: bool = False
     pity_rules: Optional[List[Dict[str, Any]]] = None
     point_ceiling_enabled: bool = False
     point_ceiling_count: Optional[int] = Field(None, ge=1)
@@ -189,6 +190,7 @@ class GachaSetUpdate(BaseModel):
     )
     pity_enabled: Optional[bool] = None
     pity_count: Optional[int] = Field(None, ge=1)
+    pity_counts_free: Optional[bool] = None
     pity_rules: Optional[List[Dict[str, Any]]] = None
     point_ceiling_enabled: Optional[bool] = None
     point_ceiling_count: Optional[int] = Field(None, ge=1)
@@ -216,6 +218,7 @@ class GachaSetResponse(GachaSetBase):
     status: str
     pity_enabled: bool = False
     pity_count: Optional[int] = None
+    pity_counts_free: bool = False
     pity_rules: Optional[List[Dict[str, Any]]] = None
     point_ceiling_enabled: bool = False
     point_ceiling_count: Optional[int] = None

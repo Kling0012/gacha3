@@ -22,7 +22,7 @@ _UNSET = object()
 PITY_COUNT = 3
 
 
-async def _create_pity_set(db_session: AsyncSession, project: Project):
+async def _create_pity_set(db_session: AsyncSession, project: Project, *, pity_counts_free: bool = False):
     """天井 3 回・通常の繰り返しガチャを作り、景品を 1 つだけ置く。"""
     gacha_set = await create_gacha_set(
         db=db_session,
@@ -31,6 +31,7 @@ async def _create_pity_set(db_session: AsyncSession, project: Project):
         draw_mode=DrawMode.REPEATABLE.value,
         pity_enabled=True,
         pity_count=PITY_COUNT,
+        pity_counts_free=pity_counts_free,
     )
     prize = await add_gacha_prize(
         db_session,
@@ -152,8 +153,8 @@ async def test_pity_counter_counts_distribution_free_draws(
     test_project: Project,
     test_target: Target,
 ):
-    """ビラ配布後の無料抽選は従来どおり天井カウントに含まれる。"""
-    gacha_set, prize = await _create_pity_set(db_session, test_project)
+    """「無料の回も含める」ガチャでは、ビラ配布後の無料抽選も天井カウントに含まれる。"""
+    gacha_set, prize = await _create_pity_set(db_session, test_project, pity_counts_free=True)
     await _seed_draw_rolls(
         db_session,
         gacha_set,
@@ -224,8 +225,8 @@ async def test_pity_counter_excludes_comp_but_counts_free_draws(
     test_project: Project,
     test_target: Target,
 ):
-    """コンプ 1 回は除外し、無料抽選 1 回は数えるため、合計 2 回では天井にならない。"""
-    gacha_set, prize = await _create_pity_set(db_session, test_project)
+    """「無料の回も含める」ガチャでは、コンプ 1 回は除外し、無料抽選 1 回は数えるため、合計 2 回では天井にならない。"""
+    gacha_set, prize = await _create_pity_set(db_session, test_project, pity_counts_free=True)
     await _seed_draw_rolls(
         db_session, gacha_set, test_target, prize, roll_count=1, kind="comp"
     )

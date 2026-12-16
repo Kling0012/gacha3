@@ -553,6 +553,13 @@ async function del() {
             <span v-else class="gtag">抽選済み</span>
           </div>
           <div v-if="g.can_edit" class="card-b ge-rules">
+            <fieldset class="ge-rule">
+              <legend class="ge-lbl">天井の数え方</legend>
+              <div class="seg">
+                <label><input type="radio" name="pity-count-free" value="paid" :checked="!g.pity_counts_free" @change="patch({ pity_counts_free: false })" />有料の回だけ</label>
+                <label><input type="radio" name="pity-count-free" value="free" :checked="g.pity_counts_free" @change="patch({ pity_counts_free: true })" />無料の回も含める</label>
+              </div>
+            </fieldset>
             <fieldset v-for="(r, i) in rules" :key="i" class="ge-rule">
               <legend class="sr-only">天井 {{ i + 1 }}</legend>
               <select v-model="r.type" :aria-label="`天井 ${i + 1} の種類`" @change="saveRules">
@@ -580,6 +587,7 @@ async function del() {
             <p v-if="!rules.length" class="small muted">天井はまだありません。</p>
           </div>
           <div v-else class="card-b ge-rules">
+            <div class="ge-rule"><span class="ge-lbl">天井の数え方</span><span class="small muted">{{ g.pity_counts_free ? '無料の回も含める' : '有料の回だけ' }}</span></div>
             <div v-for="(r, i) in rules" :key="i" class="ge-rule"><span class="ge-lbl">{{ pityTitle(r) }}</span><span class="small muted">{{ pityReward(r) }}</span></div>
             <p v-if="!rules.length" class="small muted">天井はありません。</p>
           </div>
