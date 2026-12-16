@@ -179,6 +179,8 @@ irgatya.klinglab.site {
 
 > **注意:** Caddy は Docker ネットワーク外にいるため、`frontend:80` ではなく `localhost:7083` を指定します。
 
+> **注意:** アプリの HTML に付けるセキュリティ関連の頭書き（`X-Frame-Options` など）は `frontend/nginx.conf` で付けるため、Caddyfile に追加する必要はありません（#453）。
+
 ### 4-3. Caddy の起動
 
 ```bash
