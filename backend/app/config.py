@@ -5,7 +5,6 @@ from pydantic_settings import BaseSettings
 from pydantic import field_validator
 from typing import Optional
 import os
-import warnings
 
 
 class Settings(BaseSettings):
@@ -189,21 +188,16 @@ class Settings(BaseSettings):
     @field_validator("SECRET_KEY")
     @classmethod
     def validate_secret_key(cls, v: str, info) -> str:
-        """Validate SECRET_KEY is not using default in production."""
+        """Validate SECRET_KEY is strong outside development."""
         environment = info.data.get("ENVIRONMENT", "development")
-        default_key = "your-secret-key-change-in-production"
-
-        if v == default_key and environment == "production":
+        # 知らない ENVIRONMENT の値は本番として扱う（開発だけが例外）。
+        if environment != "development" and (
+            len(v) < 32 or "change" in v.lower()
+        ):
             raise ValueError(
-                "SECRET_KEY must be set in production! "
+                "SECRET_KEY must be at least 32 characters and must not "
+                "contain a placeholder such as 'change' outside development! "
                 "Generate a secure key with: python -c \"import secrets; print(secrets.token_urlsafe(32))\""
-            )
-
-        if v == default_key and environment != "development":
-            warnings.warn(
-                "Using default SECRET_KEY in non-development environment. "
-                "Set a secure SECRET_KEY in .env file.",
-                UserWarning
             )
 
         return v
