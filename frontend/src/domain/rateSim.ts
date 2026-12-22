@@ -57,6 +57,20 @@ export interface Sim {
   got: Map<string, number>
 }
 
+/** 試算の結果に影響する入力だけを直列化する（名前や色などの見た目だけの変更では変わらない）。 */
+export function simInputKey(g: Gacha, tags: Tag[], n: number): string {
+  return JSON.stringify({
+    n,
+    draw_mode: g.draw_mode,
+    pity_count: g.pity_count,
+    pity_rules: g.pity_rules,
+    pt_per_roll: g.pt.pt_per_roll,
+    bundles: g.pt.bundles,
+    prizes: g.prizes.map((p) => [p.local_id, p.tag_local_id, p.weight, p.is_lose, p.stock_quantity, p.stock_key ?? null]),
+    tags: tags.map((t) => [t.local_id, t.sort_order]),
+  })
+}
+
 const bump = (m: Map<string, number>, k: string, by = 1) => m.set(k, (m.get(k) ?? 0) + by)
 
 /** まだ何も引いていない 1 人が n 連を 1 回引くのを trials 回。抽選は回す画面と同じ roll()。 */
