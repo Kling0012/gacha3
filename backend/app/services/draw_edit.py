@@ -14,7 +14,7 @@ from datetime import datetime, timezone
 from typing import Dict, List, Optional, Tuple
 
 from fastapi import HTTPException, status
-from sqlalchemy import delete, select, update
+from sqlalchemy import and_, delete, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.distribution import Distribution, DistributionBonusUse
@@ -476,18 +476,71 @@ async def new_prize_ids(db: AsyncSession, pid: int, ref: str) -> set:
     """この引きの時点で初めて持った景品（再送信の #385）。今ある記録（取り消しは除く）のこの引きより前と、取り込みの開始値が持っていた物。
     回した時と同じくファイル単位（ファイルの無い景品は景品単位）。"""
     draw, roll, gs = await resolve(db, pid, ref)
-    mine = (lambda r: r.draw_id == draw.id) if draw is not None else (lambda r: r.id == roll.id)
+    if draw is not None and draw.voided_at is not None:
+        return set()
     tid = draw.target_id if draw is not None else roll.target_id
-    rolls = (await roll_store.rolls_for(db, gacha_set_ids=[gs.id], target_id=tid, order="new"))[::-1]  # 古い順
-    first = next((k for k, r in enumerate(rolls) if mine(r)), len(rolls))
+    target_rolls = await current_rolls(db, draw, roll)
+    if not target_rolls:
+        return set()
+
+    is_compact = draw is not None and draw.seq is not None
+    if is_compact:
+        target_at = draw.created_at
+        legacy_cond = or_(GachaRoll.rolled_at.is_(None), GachaRoll.rolled_at <= target_at)
+        compact_cond = or_(
+            GachaDraw.created_at < target_at,
+            and_(GachaDraw.created_at == target_at, GachaDraw.id < draw.id),
+        )
+    else:
+        far = datetime.min.replace(tzinfo=timezone.utc)
+        target_rolls.sort(key=lambda r: (roll_store._aware(r.rolled_at) or far, (0, r.id, 0)))
+        first_roll = target_rolls[0]
+        target_at = first_roll.rolled_at
+        if target_at is None:
+            legacy_cond = and_(GachaRoll.rolled_at.is_(None), GachaRoll.id < first_roll.id)
+            compact_cond = None
+        else:
+            legacy_cond = or_(
+                GachaRoll.rolled_at.is_(None),
+                GachaRoll.rolled_at < target_at,
+                and_(GachaRoll.rolled_at == target_at, GachaRoll.id < first_roll.id),
+            )
+            compact_cond = GachaDraw.created_at < target_at
+
+    prior_prize_ids = set(
+        (await db.scalars(
+            select(GachaRoll.gacha_prize_id).distinct().where(
+                GachaRoll.gacha_set_id == gs.id,
+                GachaRoll.target_id == tid,
+                GachaRoll.voided_at.is_(None),
+                legacy_cond,
+            )
+        )).all()
+    )
+    if compact_cond is not None:
+        prior_prize_ids.update(
+            (await db.scalars(
+                select(GachaDrawItem.gacha_prize_id).distinct()
+                .join(GachaDraw, GachaDrawItem.draw_id == GachaDraw.id)
+                .where(
+                    GachaDraw.gacha_set_id == gs.id,
+                    GachaDraw.target_id == tid,
+                    GachaDraw.seq.isnot(None),
+                    GachaDraw.voided_at.is_(None),
+                    GachaDrawItem.count > 0,
+                    compact_cond,
+                )
+            )).all()
+        )
+
     keys = {p.id: p.file_id or f"p{p.id}" for p in (await db.scalars(
         select(GachaPrize).where(GachaPrize.gacha_set_id == gs.id, GachaPrize.is_lose == False))).all()}  # noqa: E712
     start = (await roll_store.tally(db, gs.id, tid)).prizes
-    owned = {keys.get(i) for i in [*start, *(r.gacha_prize_id for r in rolls[:first])]}
+    owned = {keys.get(i) for i in [*start, *prior_prize_ids]}
     new = set()
-    for r in rolls[first:]:
+    for r in target_rolls:
         key = keys.get(r.gacha_prize_id)
-        if mine(r) and key is not None and key not in owned:
+        if key is not None and key not in owned:
             new.add(r.gacha_prize_id)
             if not r.is_comp:  # コンプは同じファイルの景品も両方が新しい（回した時と同じ）
                 owned.add(key)
