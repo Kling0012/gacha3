@@ -2,6 +2,7 @@
 File router for file upload and management.
 """
 from typing import Literal
+import urllib.parse
 from fastapi import APIRouter, Depends, HTTPException, Request, status, UploadFile, File as FastAPIFile, Form, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 from app.database import get_db
@@ -514,6 +515,15 @@ async def delete_library_file(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="ファイルが見つかりません")
 
 
+_SAFE_LIBRARY_MEDIA_TYPES = frozenset({
+    "image/png",
+    "image/jpeg",
+    "image/gif",
+    "image/webp",
+    "image/bmp",
+})
+
+
 @router.get("/files/{file_id}/content")
 async def read_library_file(
     file_id: int,
@@ -526,7 +536,17 @@ async def read_library_file(
     f = await get_file_by_id(db, file_id, owner_id=current_user.id)
     if not f or f.file_type != "file" or not f.file_path or not os.path.exists(f.file_path):
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="ファイルが見つかりません")
-    return RawFile(path=f.file_path, media_type=f.mime_type or "application/octet-stream")
+    normalized_mime = (f.mime_type or "").lower().split(";")[0].strip()
+    media_type = normalized_mime if normalized_mime in _SAFE_LIBRARY_MEDIA_TYPES else "application/octet-stream"
+    encoded_filename = urllib.parse.quote(f.original_name or f.filename or "download", safe="")
+    return RawFile(
+        path=f.file_path,
+        media_type=media_type,
+        headers={
+            "Content-Disposition": f"attachment; filename*=UTF-8''{encoded_filename}",
+            "Content-Security-Policy": "default-src 'none'; sandbox",
+        },
+    )
 
 
 @router.patch("/files/{file_id}/cost", response_model=FileResponse)
