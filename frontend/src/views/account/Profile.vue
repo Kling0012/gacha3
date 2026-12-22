@@ -2,8 +2,10 @@
 // 配信者欄（/settings/profile、#390）。何も設定しなければ受け取りページは今まで通り名前だけ。右（狭い画面は下）に見出しの見本
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import Icon from '../../components/Icon.vue'
+import FormError from '../../components/FormError.vue'
 import SettingsTabs from '../../components/SettingsTabs.vue'
 import StreamerHead from '../../components/StreamerHead.vue'
+import { useFormError } from '../../composables/formError.ts'
 import { api, ApiError, type DLProfile, type FileItem, type Profile } from '../../api/index.ts'
 import { user } from '../../store/session.ts'
 import { toast } from '../../toast.ts'
@@ -30,7 +32,8 @@ const busy = ref(false)
 const uploading = ref(false)
 const loading = ref(true)
 const error = ref('')
-const linkError = ref('')
+const linkErr = useFormError()
+watch(links, () => { if (linkErr.message.value) linkErr.clear() }, { deep: true })
 
 function apply(p: Profile) {
   handle.value = p.handle ?? ''
@@ -111,8 +114,15 @@ async function upload(e: Event) {
 
 async function save() {
   const urls = links.value.map((u) => u.trim()).filter(Boolean)
-  linkError.value = !urls.every(isHttpUrl) ? 'リンクは http か https で始まる URL を入力してください' : urls.some(isTooLongUrl) ? 'リンクが長すぎます' : ''
-  if (linkError.value) return
+  const msg = !urls.every(isHttpUrl) ? 'リンクは http か https で始まる URL を入力してください' : urls.some(isTooLongUrl) ? 'リンクが長すぎます' : ''
+  if (msg) {
+    const bad = links.value
+      .map((u, i) => (u.trim() && (!isHttpUrl(u) || isTooLongUrl(u)) ? `link-${i}` : null))
+      .filter((k): k is string => k != null)
+    linkErr.set(msg, bad)
+    return
+  }
+  linkErr.clear()
   busy.value = true
   const typed = () => JSON.stringify([handle.value, bio.value, links.value, iconId.value, showNext.value])
   const sent = typed()
@@ -158,10 +168,10 @@ async function save() {
           <fieldset ref="box" class="pf-links">
             <legend>リンク</legend>
             <div v-for="(_, i) in links" :key="i" class="pf-link">
-              <input v-model="links[i]" type="url" maxlength="500" inputmode="url" placeholder="https://" :aria-label="`リンク ${i + 1}`" :aria-invalid="!!linkError && !!links[i].trim() && (!isHttpUrl(links[i]) || isTooLongUrl(links[i]))" />
+              <input v-model="links[i]" type="url" maxlength="500" inputmode="url" placeholder="https://" :aria-label="`リンク ${i + 1}`" v-bind="linkErr.fieldAttrs(`link-${i}`)" />
               <button class="btn icon quiet" type="button" :aria-label="`リンク ${i + 1} を削除`" @click="removeLink(i)"><Icon name="trash" /></button>
             </div>
-            <p v-if="linkError" class="small pf-err" role="alert">{{ linkError }}</p>
+            <FormError :error-id="linkErr.errorId" :message="linkErr.message.value" />
             <button v-if="links.length < MAX_LINKS" class="btn start" type="button" @click="addLink"><Icon name="plus" size="sm" />リンクを追加</button>
           </fieldset>
           <button class="btn primary start" type="submit" :disabled="busy || uploading">保存</button>
@@ -186,5 +196,4 @@ async function save() {
 .pf-link { display: flex; align-items: center; gap: var(--space-2); }
 .pf-link input { flex: 1 1 0; min-width: 0; }
 .pf-link .btn { flex: none; }
-.pf-err { margin: 0; color: var(--color-destructive); }
 </style>
