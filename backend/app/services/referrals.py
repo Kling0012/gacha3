@@ -176,32 +176,71 @@ async def tickets(db: AsyncSession, user: User) -> list[InviteTicket]:
         InviteTicket.user_id == user.id).order_by(InviteTicket.id))).scalars())
 
 
+async def _claim_ticket(
+    db: AsyncSession, user_id: int, now: datetime, ticket_id: Optional[int] = None
+) -> Optional[int]:
+    """未使用のチケットを DB の条件付き UPDATE で 1 枚だけ確保する。確保できたら id、無ければ None。"""
+    if ticket_id is not None:
+        res = await db.execute(
+            update(InviteTicket)
+            .where(InviteTicket.id == ticket_id, InviteTicket.user_id == user_id, InviteTicket.used_at.is_(None))
+            .values(used_at=now)
+            .execution_options(synchronize_session=False)
+        )
+        return ticket_id if res.rowcount == 1 else None
+    while True:
+        cand = await db.scalar(
+            select(InviteTicket.id)
+            .where(InviteTicket.user_id == user_id, InviteTicket.used_at.is_(None))
+            .order_by(InviteTicket.id)
+            .limit(1)
+        )
+        if cand is None:
+            return None
+        res = await db.execute(
+            update(InviteTicket)
+            .where(InviteTicket.id == cand, InviteTicket.user_id == user_id, InviteTicket.used_at.is_(None))
+            .values(used_at=now)
+            .execution_options(synchronize_session=False)
+        )
+        if res.rowcount == 1:
+            return cand
+        await db.rollback()
+
+
 async def use_ticket(db: AsyncSession, user: User, ticket_id: Optional[int] = None) -> dict:
     """1 枚使う。500 のサブスク中なら次の請求日を後ろへ、それ以外は 500 の権利を 14 日（前の分の後ろへ積む）。"""
     from app.services import billing_hooks
     from app.services.entitlements import active_entitlements
-    q = select(InviteTicket).where(InviteTicket.user_id == user.id, InviteTicket.used_at.is_(None))
-    if ticket_id is not None:
-        q = q.where(InviteTicket.id == ticket_id)
-    t = (await db.execute(q.order_by(InviteTicket.id).with_for_update())).scalars().first()
-    if t is None:
-        return {"used": False}
+    user_id = user.id
     days = settings.INVITE_TICKET_DAYS
     now = _now()
-    ents = await active_entitlements(db, user.id, now)
+    claimed_id = await _claim_ticket(db, user_id, now, ticket_id)
+    if claimed_id is None:
+        return {"used": False}
+    ents = await active_entitlements(db, user_id, now)
     if any(e.tier == 500 and e.source == "subscription" for e in ents):
+        # 先にチケットの確保を確定してから Stripe を呼ぶ（外部 HTTP の間 DB ロックを持たず、同時送信の二重適用を防ぐ）
+        await db.commit()
         # 500 のサブスク中は次の請求日を後ろへ。延ばせなかった時は使わずに残す（権利の行で重ねると 2 週間が無駄になる）
-        if not await billing_hooks.extend_subscription(db, user, days):
+        if not await billing_hooks.extend_subscription(
+            db, user, days, idempotency_key=f"invite-ticket-extend:{claimed_id}", commit=False
+        ):
+            await db.execute(
+                update(InviteTicket)
+                .where(InviteTicket.id == claimed_id, InviteTicket.user_id == user_id, InviteTicket.used_at == now)
+                .values(used_at=None)
+                .execution_options(synchronize_session=False)
+            )
+            await db.commit()
             return {"used": False, "reason": "extend_failed"}
-        t.used_at = now
         await db.commit()
         return {"used": True, "mode": "extend_subscription"}
     tails = [_aware(e.ends_at) for e in (await db.execute(select(Entitlement).where(
-        Entitlement.user_id == user.id, Entitlement.source == "ticket"))).scalars() if e.ends_at is not None]
+        Entitlement.user_id == user_id, Entitlement.source == "ticket"))).scalars() if e.ends_at is not None]
     start = max([now] + [x for x in tails if x > now])
-    db.add(Entitlement(user_id=user.id, tier=500, source="ticket", starts_at=start,
-                       ends_at=start + timedelta(days=days), ref_id=f"ticket:{t.id}"))
-    t.used_at = now
+    db.add(Entitlement(user_id=user_id, tier=500, source="ticket", starts_at=start,
+                       ends_at=start + timedelta(days=days), ref_id=f"ticket:{claimed_id}"))
     await db.commit()
     return {"used": True, "mode": "entitlement", "starts_at": start.isoformat(),
             "ends_at": (start + timedelta(days=days)).isoformat()}
