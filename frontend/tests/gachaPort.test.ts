@@ -37,9 +37,11 @@ test('「既存のガチャを取り込む」は取り込むシートを開き�
   const t = tpl('components/account/SetsTab.vue')
   assert.equal(t.match(/imp\?\.open\(\)/g)?.length, 2, '見出しの帯と空の時の 2 か所')
   assert.match(t, /<ImportSheet ref="imp"[^>]*@done="imported"/)
-  // 取り込んだ後のフォーカスは上の帯の取り込むボタンへ。知らせるのは窓が閉じた後
+  // 取り込んだ後のフォーカスは上の帯の取り込むボタンへ。sh.close() は同期で閉じるので close 待ちは不要
   assert.match(t, /<button ref="impBtn" class="btn g-copy"/)
-  assert.match(read('components/account/ImportSheet.vue'), /d\.addEventListener\('close', \(\) => emit\('done'\), \{ once: true \}\)/)
+  const imp = read('components/account/ImportSheet.vue')
+  assert.doesNotMatch(imp, /addEventListener\('close'/)
+  assert.match(imp, /sh\.close\(\)[\s\S]*emit\('done'\)/)
   assert.match(tpl('components/account/CreateSheet.vue'), /value="copy" \/>コピーする/)
 })
 

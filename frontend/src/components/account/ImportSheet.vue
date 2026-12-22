@@ -36,11 +36,9 @@ async function run() {
   busy.value = true
   try {
     const r = await api.importSets(props.pid, picked.value.map((x) => ({ gacha_set_id: x.gacha_set_id, mode: x.mode })))
-    toast(`${num(r.items.length)} 個のガチャを取り込みました`)
-    // 知らせるのは窓が閉じて開いた所へフォーカスが戻った後。閉じる前に読み直すと、空の時の開くボタンが消えてフォーカスが body へ落ちる
-    const d = dlg.value
-    if (d?.open) d.addEventListener('close', () => emit('done'), { once: true }); else emit('done')
     sh.close()
+    toast(`${num(r.items.length)} 個のガチャを取り込みました`)
+    emit('done')
   } catch (e) { err.value = errText(e, '取り込めませんでした') } finally { busy.value = false }
 }
 </script>

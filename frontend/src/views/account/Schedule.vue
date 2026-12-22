@@ -1,6 +1,6 @@
 <script setup lang="ts">
 // 配信予定（#391）。PC は月〜日の 7 列、狭い画面は日ごとの一覧。追加・編集はその場のシート。週間予定の画像（#392）は下に畳む。
-import { computed, ref, watch } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import Icon from '../../components/Icon.vue'
 import LoadError from '../../components/account/LoadError.vue'
 import ScheduleImage from '../../components/account/ScheduleImage.vue'
@@ -30,21 +30,37 @@ watch(monday, load, { immediate: true })
 const days = computed(() => byDay(monday.value, data.value?.occ ?? []).map((items, i) => ({ date: weekDates(monday.value)[i], items })))
 const empty = computed(() => data.value?.monday === monday.value && days.value.every((d) => !d.items.length))
 
+const mainEl = ref<HTMLElement>()
+const addBtn = ref<HTMLButtonElement>()
 const sheet = ref<InstanceType<typeof ScheduleSheet>>()
 const add = () => sheet.value?.openNew(offset.value === 0 ? today : monday.value)
 function edit(o: Occurrence) {
   const s = data.value?.schedules.find((x) => x.id === o.schedule_id)
   if (s) sheet.value?.openEdit(s, o)
 }
-function changed() { version.value++; void load() }
+// 削除や別日への移動で元のボタンが消えた時は、次の回のボタンか追加ボタンへフォーカスを戻す
+async function changed() {
+  const btns = Array.from(mainEl.value?.querySelectorAll<HTMLButtonElement>('.sc-ev') ?? [])
+  const prev = document.activeElement
+  const idx = prev instanceof HTMLButtonElement ? btns.indexOf(prev) : -1
+  version.value++
+  await load()
+  await nextTick()
+  const cur = document.activeElement
+  if (mainEl.value && (!cur || cur === document.body || cur === mainEl.value || !mainEl.value.contains(cur))) {
+    const next = mainEl.value.querySelectorAll<HTMLButtonElement>('.sc-ev')
+    const target = idx >= 0 && next.length ? next[Math.min(idx, next.length - 1)] : (next[0] ?? addBtn.value)
+    target?.focus()
+  }
+}
 const imageOpen = ref(false)
 </script>
 
 <template>
-  <main id="main" class="page" tabindex="-1">
+  <main id="main" ref="mainEl" class="page" tabindex="-1">
     <header class="ph">
       <div class="ph-t"><h1>配信予定</h1></div>
-      <div class="ph-acts"><button class="btn primary" type="button" :disabled="!data" @click="add"><Icon name="plus" size="sm" />追加</button></div>
+      <div class="ph-acts"><button ref="addBtn" class="btn primary" type="button" :disabled="!data" @click="add"><Icon name="plus" size="sm" />追加</button></div>
     </header>
     <LoadError v-if="error" :error="error" />
     <p v-else-if="!data" class="small muted" aria-live="polite">読み込み中…</p>
