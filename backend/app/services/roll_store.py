@@ -418,45 +418,104 @@ async def hydrate(db: AsyncSession, rolls: List[RollView], *, prize: bool = True
     return rolls
 
 
+def _expand_slice_desc(draw: GachaDraw, keys: set, skip: int, take: int) -> List[RollView]:
+    """seq を後ろから見て条件（keys）に合う行だけ取り、先頭 skip 件を飛ばして take 件集めたら止める。"""
+    if take <= 0 or not keys:
+        return []
+    seq = draw.seq or {}
+    pal, idx = seq.get("p") or [], seq.get("i") or []
+    flags, pts, nums = seq.get("f") or {}, seq.get("pt") or {}, seq.get("r")
+    first = draw.first_roll or 1
+    voided = draw.voided_at is not None
+    out: List[RollView] = []
+    skipped = 0
+    for k in range(len(idx) - 1, -1, -1):
+        pid = int(pal[idx[k]])
+        f = int(flags.get(str(k), 0))
+        is_pity = bool(f & PITY)
+        is_free = bool(f & FREE)
+        is_comp = bool(f & COMP)
+        if (pid, is_pity, is_free, is_comp) not in keys:
+            continue
+        if skipped < skip:
+            skipped += 1
+            continue
+        out.append(RollView(
+            id=f"d{draw.id}-{k}", gacha_set_id=draw.gacha_set_id, target_id=draw.target_id, gacha_prize_id=pid,
+            roll_number=int(nums[k]) if nums else first + k, is_pity=is_pity, is_free_draw=is_free,
+            is_comp=is_comp, pt_spent=int(pts.get(str(k), 0)), draw_id=draw.id, rolled_at=draw.created_at, draw_index=k,
+            voided=voided, is_swap=bool(f & SWAP),
+        ))
+        if len(out) >= take:
+            break
+    return out
+
+
 async def page_new_first(db: AsyncSession, legacy_q, items_q, offset: int, limit: int) -> List[RollView]:
     """新しい順の 1 ページ。legacy_q は条件つきの select(GachaRoll.id, GachaRoll.rolled_at)、
     items_q は条件つきの select(GachaDrawItem.draw_id, GachaDrawItem.gacha_prize_id, is_pity, is_free_draw, is_comp, count, created_at)。
     どちらも絞り込みは済ませておく（景品・人・ガチャ・日時）。新しい形は条件に合う（景品・印）だけを広げる。"""
+    if limit <= 0:
+        return []
     need = offset + limit
     far = datetime.min.replace(tzinfo=timezone.utc)
-    old = (await db.execute(legacy_q.order_by(GachaRoll.rolled_at.desc(), GachaRoll.id.desc()).limit(need))).all()
-    items = (await db.execute(items_q)).all()
-    by_draw: Dict[int, dict] = {}
-    for draw_id, pid, p, fr, c, n, at in items:
-        b = by_draw.setdefault(draw_id, {"at": at, "n": 0, "keys": set()})
-        b["n"] += int(n)
-        b["keys"].add((int(pid), bool(p), bool(fr), bool(c)))
-    blocks = sorted(by_draw.items(), key=lambda kv: (_aware(kv[1]["at"]) or far, kv[0]), reverse=True)
-    # 時刻で 2 本を合わせる（新しい形の引きは 1 塊、中は順番の新しい方から）
-    seq_out: List[tuple] = []
+    old = (await db.execute(
+        legacy_q.order_by(GachaRoll.rolled_at.desc().nulls_last(), GachaRoll.id.desc()).limit(need)
+    )).all()
+    sub = items_q.subquery("page_items")
+    max_at = func.max(sub.c.created_at)
+    blocks = (await db.execute(
+        select(sub.c.draw_id, max_at.label("at"), func.sum(sub.c.count).label("n"))
+        .group_by(sub.c.draw_id)
+        .order_by(max_at.desc().nulls_last(), sub.c.draw_id.desc())
+        .limit(need)
+    )).all()
+    # 時刻で 2 本を合わせ、ページ範囲 [offset, need) に重なる分だけ残す（新しい形の引きは 1 塊、中は順番の新しい方から）
+    selected: List[tuple] = []
     oi = bi = 0
     got = 0
     while got < need and (oi < len(old) or bi < len(blocks)):
-        o_at = _aware(old[oi][1]) if oi < len(old) else None
-        b_at = _aware(blocks[bi][1]["at"]) if bi < len(blocks) else None
-        take_block = b_at is not None and (o_at is None or b_at >= o_at)
+        if oi >= len(old):
+            take_block = True
+        elif bi >= len(blocks):
+            take_block = False
+        else:
+            o_at = _aware(old[oi][1])
+            b_at = _aware(blocks[bi][1])
+            take_block = (b_at or far) >= (o_at or far)
         if take_block:
-            seq_out.append(("d", blocks[bi][0], blocks[bi][1]))
-            got += blocks[bi][1]["n"]
+            draw_id, _, n = blocks[bi]
+            count = int(n or 0)
+            start, end = got, got + count
+            ov_start = max(start, offset)
+            ov_end = min(end, need)
+            if ov_end > ov_start:
+                selected.append(("d", draw_id, ov_start - start, ov_end - ov_start))
+            got = end
             bi += 1
         else:
-            seq_out.append(("o", old[oi][0], None))
-            got += 1
+            start, end = got, got + 1
+            if end > offset:
+                selected.append(("o", old[oi][0], 0, 1))
+            got = end
             oi += 1
-    draw_ids = [x[1] for x in seq_out if x[0] == "d"]
+    draw_ids = [x[1] for x in selected if x[0] == "d"]
+    keys_by_draw: Dict[int, set] = {}
+    if draw_ids:
+        key_rows = (await db.execute(
+            select(sub.c.draw_id, sub.c.gacha_prize_id, sub.c.is_pity, sub.c.is_free_draw, sub.c.is_comp)
+            .where(sub.c.draw_id.in_(draw_ids))
+            .distinct()
+        )).all()
+        for draw_id, pid, p, fr, c in key_rows:
+            keys_by_draw.setdefault(draw_id, set()).add((int(pid), bool(p), bool(fr), bool(c)))
     draws = {d.id: d for d in (await db.scalars(select(GachaDraw).where(GachaDraw.id.in_(draw_ids)))).all()} if draw_ids else {}
-    old_ids = [x[1] for x in seq_out if x[0] == "o"]
+    old_ids = [x[1] for x in selected if x[0] == "o"]
     olds = {r.id: r for r in (await db.scalars(select(GachaRoll).where(GachaRoll.id.in_(old_ids)))).all()} if old_ids else {}
     flat: List[RollView] = []
-    for kind, key, b in seq_out:
+    for kind, key, skip, take in selected:
         if kind == "o":
             flat.append(from_legacy(olds[key]))
         else:
-            rs = [r for r in expand(draws[key]) if (r.gacha_prize_id, r.is_pity, r.is_free_draw, r.is_comp) in b["keys"]]
-            flat.extend(reversed(rs))
-    return flat[offset:offset + limit]
+            flat.extend(_expand_slice_desc(draws[key], keys_by_draw.get(key, set()), skip, take))
+    return flat
