@@ -9,3 +9,22 @@ test('仮置き: サーバーの is_pending を景品に残す（ガチャの中
   const g = setFromServer(set([prize({ is_pending: true }), prize({ id: 2, is_pending: false }), prize({ id: 3 })]) as never, [])
   assert.deepEqual(g.prizes.map((p) => p.is_pending), [true, false, false])
 })
+
+test('埋め込みファイル: サーバーの prize.file（stock_quantity・mime_type を含む）を残す', () => {
+  const g = setFromServer(set([
+    prize({
+      id: 1,
+      file_id: 10,
+      file: { id: 10, original_name: 'art.png', file_size: 2048, stock_quantity: 0, mime_type: 'image/png' },
+    }),
+    prize({ id: 2, file_id: null, file: null }),
+  ]) as never, [])
+  assert.deepEqual(g.prizes[0].file, {
+    id: 10,
+    original_name: 'art.png',
+    file_size: 2048,
+    stock_quantity: 0,
+    mime_type: 'image/png',
+  })
+  assert.equal(g.prizes[1].file, null)
+})

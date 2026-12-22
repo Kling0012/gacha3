@@ -247,8 +247,8 @@ test('景品が 1 つだけの等級には並べ替えのボタンを出さな�
 })
 
 async function swap(stocks: [number | null, number | null]) {
-  const v = await open(false, { prizes: [{ ...prize(1, '壁紙', 7), file_id: 40 }, prize(2, 'ハズレ券', null, true)] },
-    { listFiles: async () => ({ items: [file(40, stocks[0]), file(41, stocks[1])], total: 2, page: 1, page_size: 200, pages: 1 }) })
+  const v = await open(false, { prizes: [{ ...prize(1, '壁紙', 7), file_id: 40, file: file(40, stocks[0]) }, prize(2, 'ハズレ券', null, true)] },
+    { listFiles: async () => ({ items: [file(40, stocks[0]), file(41, stocks[1])], total: 2, page: 1, page_size: 50, pages: 1, summary: null }) })
   await v.click(v.button('変更')[0])
   assert.equal(v.button('ファイルを解除').length, 0, '抽選済みはファイルを解除できない')
   await v.click(v.find((n) => n.tag === 'button' && n.props.class === 'item pick' && textOf(n).includes('ファイル41'))[0])

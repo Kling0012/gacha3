@@ -413,3 +413,84 @@ class TestFileUploadOperations:
         files = await get_files_by_ids(db_session, [])
 
         assert files == []
+
+    @pytest.mark.asyncio
+    async def test_get_project_files_picker_options_and_query_count(
+        self, db_session, test_project, test_user
+    ):
+        """Test exclude_ids, skipping summary query, and deferring text_content while keeping search."""
+        from sqlalchemy import event
+
+        f1 = File(
+            project_id=test_project.id,
+            owner_id=test_user.id,
+            filename="a.stored",
+            original_name="Alpha.png",
+            file_path="/tmp/a",
+            file_size=100,
+            mime_type="image/png",
+            uploaded_by=test_user.id,
+            file_type="file",
+        )
+        f2 = File(
+            project_id=test_project.id,
+            owner_id=test_user.id,
+            filename="b.stored",
+            original_name="Secret Note",
+            file_path="",
+            file_size=0,
+            mime_type="text/plain",
+            uploaded_by=test_user.id,
+            file_type="text",
+            text_content="hidden-search-key-" + ("x" * 2048),
+        )
+        db_session.add_all([f1, f2])
+        await db_session.commit()
+        await db_session.refresh(f1)
+        await db_session.refresh(f2)
+        project_id = test_project.id
+        f1_id, f2_id = f1.id, f2.id
+        db_session.expire_all()
+
+        sync_engine = db_session.get_bind()
+        statements: list[str] = []
+
+        def _capture(_conn, _cursor, statement, _params, _context, _executemany):
+            statements.append(statement)
+
+        event.listen(sync_engine, "before_cursor_execute", _capture)
+        try:
+            # Default: 3 queries (count, summary, select)
+            statements.clear()
+            items_default, total_default, summary_default = await get_project_files(
+                db_session, project_id
+            )
+            assert total_default == 2
+            assert len(items_default) == 2
+            assert summary_default is not None
+            assert summary_default["total_files"] == 2
+            assert len(statements) == 3
+
+            # Picker mode: 2 queries (count, select), summary is None, text_content deferred in SELECT
+            db_session.expire_all()
+            statements.clear()
+            items_picker, total_picker, summary_picker = await get_project_files(
+                db_session,
+                project_id,
+                search="hidden-search-key",
+                exclude_ids=[f1_id],
+                include_summary=False,
+                include_text_content=False,
+            )
+            assert total_picker == 1
+            assert [f.id for f in items_picker] == [f2_id]
+            assert summary_picker is None
+            assert len(statements) == 2
+            select_sql = statements[-1]
+            # SELECT list omits files.text_content, while WHERE clause still filters on it
+            select_clause = select_sql.split("FROM")[0]
+            assert "text_content" not in select_clause
+            assert "text_content" in select_sql.split("FROM", 1)[1]
+        finally:
+            event.remove(sync_engine, "before_cursor_execute", _capture)
+

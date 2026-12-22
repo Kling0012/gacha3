@@ -39,6 +39,47 @@ from app.utils.security import create_access_token
 router = APIRouter()
 
 
+def _parse_exclude_ids(raw: str | None) -> list[int] | None:
+    """Parse comma-separated integer IDs for exclude_ids query parameter."""
+    if not raw:
+        return None
+    ids: list[int] = []
+    for part in raw.split(","):
+        token = part.strip()
+        if not token:
+            continue
+        try:
+            ids.append(int(token))
+        except ValueError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="exclude_ids はカンマ区切りの整数で指定してください",
+            ) from exc
+    return list(dict.fromkeys(ids)) if ids else None
+
+
+def _to_file_response(f, include_text_content: bool = True) -> FileResponse:
+    """Serialize a File ORM row without touching deferred text_content when omitted."""
+    if include_text_content:
+        return FileResponse.model_validate(f)
+    return FileResponse(
+        id=f.id,
+        project_id=f.project_id,
+        owner_id=f.owner_id,
+        filename=f.filename,
+        original_name=f.original_name,
+        file_size=f.file_size,
+        mime_type=f.mime_type,
+        uploaded_by=f.uploaded_by,
+        file_type=f.file_type,
+        text_content=None,
+        stock_quantity=f.stock_quantity,
+        item_kind=f.item_kind,
+        cost_yen=f.cost_yen,
+        created_at=f.created_at,
+    )
+
+
 @router.post("/projects/{project_id}/files/upload", response_model=FileResponse, status_code=status.HTTP_201_CREATED)
 async def upload_project_file(
     project_id: int,
@@ -211,6 +252,9 @@ async def list_project_files(
     sort_order: Literal["asc", "desc"] = Query("desc"),
     page: int = Query(1, ge=1),
     page_size: int = Query(50, ge=1, le=200),
+    exclude_ids: str | None = Query(None),
+    include_summary: bool = Query(True),
+    include_text_content: bool = Query(True),
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db)
 ):
@@ -223,6 +267,7 @@ async def list_project_files(
             detail="この操作にはイベント管理者権限が必要です"
         )
 
+    parsed_exclude_ids = _parse_exclude_ids(exclude_ids)
     files, total, summary = await get_project_files(
         db,
         project_id,
@@ -234,15 +279,18 @@ async def list_project_files(
         sort_order=sort_order,
         page=page,
         page_size=page_size,
+        exclude_ids=parsed_exclude_ids,
+        include_summary=include_summary,
+        include_text_content=include_text_content,
     )
 
     return FileListResponse(
-        items=[FileResponse.model_validate(f) for f in files],
+        items=[_to_file_response(f, include_text_content=include_text_content) for f in files],
         total=total,
         page=page,
         page_size=page_size,
         pages=(total + page_size - 1) // page_size if total > 0 else 0,
-        summary=FileListSummary.model_validate(summary),
+        summary=FileListSummary.model_validate(summary) if summary is not None else None,
     )
 
 
@@ -419,18 +467,23 @@ async def list_library_files(
     sort_order: Literal["asc", "desc"] = Query("desc"),
     page: int = Query(1, ge=1),
     page_size: int = Query(50, ge=1, le=200),
+    exclude_ids: str | None = Query(None),
+    include_summary: bool = Query(True),
+    include_text_content: bool = Query(True),
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db)
 ):
+    parsed_exclude_ids = _parse_exclude_ids(exclude_ids)
     files, total, summary = await get_project_files(
         db, None, search=search, file_type=file_type, media=media, stock_status=stock_status,
         sort_by=sort_by, sort_order=sort_order, page=page, page_size=page_size, owner_id=current_user.id,
+        exclude_ids=parsed_exclude_ids, include_summary=include_summary, include_text_content=include_text_content,
     )
     return FileListResponse(
-        items=[FileResponse.model_validate(f) for f in files],
+        items=[_to_file_response(f, include_text_content=include_text_content) for f in files],
         total=total, page=page, page_size=page_size,
         pages=(total + page_size - 1) // page_size if total > 0 else 0,
-        summary=FileListSummary.model_validate(summary),
+        summary=FileListSummary.model_validate(summary) if summary is not None else None,
     )
 
 
