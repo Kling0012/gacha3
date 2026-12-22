@@ -55,10 +55,10 @@ const strip = useHorizontalScroll<HTMLElement>(computed(() => route.fullPath))
     <span class="nav-scroll-edge right" :class="{ on: strip.s.right }" aria-hidden="true" />
   </div>
   <div class="app-body" :class="{ solo: pid == null }">
-    <aside v-if="pid != null" class="side" aria-label="イベント">
+    <aside v-if="pid != null" class="side" :aria-labelledby="name ? 'side-event-name' : undefined" :aria-label="name ? undefined : 'イベント'">
       <div class="card side-proj">
         <RouterLink class="linkish" to="/p"><Icon name="back" size="sm" />イベント一覧</RouterLink>
-        <h2 :title="name">{{ name }}</h2>
+        <p id="side-event-name" class="side-proj-name" :title="name">{{ name }}</p>
       </div>
       <nav class="card side-nav" aria-label="イベントのメニュー">
         <ul><li v-for="i in items" :key="i.to"><RouterLink class="nav-btn" :to="i.to" :aria-current="cur(i)"><Icon :name="i.icon" />{{ i.label }}</RouterLink></li></ul>

@@ -27,7 +27,11 @@ defineProps<{ narrow?: boolean; bare?: boolean; box?: boolean }>()
         <RouterLink v-else-if="sessionReady && !user && route.path !== '/login'" class="btn" to="/login">ログイン</RouterLink>
       </div>
     </header>
-    <main id="main" tabindex="-1" :class="narrow ? 'auth' : bare ? 'pub-bare' : 'wrap pub-page'"><slot /></main>
+    <div v-if="$slots.aside" class="wrap pub-body">
+      <slot name="aside" />
+      <main id="main" tabindex="-1" :class="narrow ? 'auth' : bare ? 'pub-bare' : 'pub-page'"><slot /></main>
+    </div>
+    <main v-else id="main" tabindex="-1" :class="narrow ? 'auth' : bare ? 'pub-bare' : 'wrap pub-page'"><slot /></main>
     <footer class="wrap pub-foot muted">
       <nav aria-label="案内と規約">
         <ul class="foot-links">

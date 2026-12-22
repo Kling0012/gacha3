@@ -4,6 +4,7 @@
 // 横幅が狭い画面（960px 未満）は目次を上の帯に畳み、押すと開く。
 // 見本の画像はホームと同じ物（components/home/shots.ts）を使う。
 import { computed, h, nextTick, onBeforeUnmount, onMounted, ref, type FunctionalComponent } from 'vue'
+import PubShell from '../components/PubShell.vue'
 import Shot from '../components/home/Shot.vue'
 import Icon from '../components/Icon.vue'
 import { shots as S } from '../components/home/shots.ts'
@@ -22,7 +23,8 @@ const open = ref(false)
 const bar = ref<HTMLElement | null>(null)
 const toggle = ref<HTMLButtonElement | null>(null)
 const narrow = () => !!bar.value && getComputedStyle(bar.value).position === 'sticky' && window.matchMedia('(max-width: 959px)').matches
-const offset = () => (narrow() ? (bar.value?.offsetHeight ?? 0) : 0) + 12
+const topH = () => document.querySelector<HTMLElement>('.pub-top')?.offsetHeight ?? 0
+const offset = () => topH() + (narrow() ? (bar.value?.offsetHeight ?? 0) : 0) + 12
 
 function spy() {
   const y = offset() + 24
@@ -78,16 +80,8 @@ const is = <K extends string>(b: Block, k: K): b is Extract<Block, Record<K, unk
 </script>
 
 <template>
-  <main id="main" class="hm gd" tabindex="-1">
-    <header class="top">
-      <RouterLink class="brand" to="/"><svg class="mark" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="var(--color-primary)" /><path d="M8 13h16v11H8zM6 9h20v4H6zM16 9v15" fill="none" stroke="var(--color-on-primary)" stroke-width="2.5" stroke-linejoin="round" /></svg><span translate="no">ガチャボックス</span></RouterLink>
-      <nav class="links" aria-label="ガイド">
-        <RouterLink to="/">ホーム</RouterLink>
-        <RouterLink v-if="!user" to="/login">ログイン</RouterLink>
-      </nav>
-    </header>
-
-    <div class="doc">
+  <PubShell bare class="hm">
+    <template #aside>
       <nav ref="bar" class="side" :class="{ open }" aria-label="目次">
         <button ref="toggle" class="side-toggle" type="button" :aria-expanded="open" aria-controls="toc-list" @click="open = !open">
           <Icon name="list" size="sm" /><span class="side-label">目次</span><span class="side-cur">{{ curTitle }}</span><Icon class="chev" name="chevron" size="sm" />
@@ -98,8 +92,9 @@ const is = <K extends string>(b: Block, k: K): b is Extract<Block, Record<K, unk
           </li>
         </ol>
       </nav>
+    </template>
 
-      <div class="body">
+    <div class="body">
         <div class="cover">
           <h1 tabindex="-1">使い方ガイド</h1>
           <p class="lead">アカウント作成から景品の登録、ガチャの作成、配信での抽選、結果の確認までの手順</p>
@@ -153,26 +148,13 @@ const is = <K extends string>(b: Block, k: K): b is Extract<Block, Record<K, unk
             <RouterLink v-if="!user" class="btn" to="/login">ログイン</RouterLink>
           </div>
         </section>
-
-        <footer class="foot small">
-          <RouterLink to="/">ホーム</RouterLink>
-        </footer>
       </div>
-    </div>
-  </main>
+  </PubShell>
 </template>
 
 <style scoped>
-.gd { width: 100%; max-width: 1200px; margin: 0 auto; padding: 0 var(--gutter); }
-.top { display: flex; align-items: center; justify-content: space-between; gap: var(--space-6); min-height: 56px; padding-top: env(safe-area-inset-top); }
-.brand { display: flex; align-items: center; gap: var(--space-3); font-weight: 800; font-size: var(--text-lg); white-space: nowrap; color: var(--color-foreground); text-decoration: none; }
-.mark { width: 32px; height: 32px; flex: none; }
-.links { display: flex; gap: 0 var(--space-6); }
-.links a { display: inline-flex; align-items: center; min-height: 44px; font-weight: 700; font-size: var(--text-sm); color: var(--color-foreground); }
-
 /* 横長: 左に目次、右に本文 */
-.doc { display: grid; grid-template-columns: 15rem minmax(0, 46rem); justify-content: center; gap: var(--space-16); align-items: start; }
-.side { position: sticky; top: 0; max-height: 100svh; overflow-y: auto; padding-block: var(--space-8); }
+.side { position: sticky; top: calc(var(--top-h) + env(safe-area-inset-top)); max-height: calc(100svh - var(--top-h) - env(safe-area-inset-top)); overflow-y: auto; padding-block: var(--space-8); }
 .side-toggle { display: none; }
 .side-list { display: grid; gap: var(--space-1); margin: 0; padding: 0; list-style: none; }
 .side-list a { display: flex; align-items: center; gap: var(--space-3); min-height: 40px; padding: 0 var(--space-3); border-radius: var(--radius-md); color: var(--color-muted-foreground); font-weight: 600; text-decoration: none; }
@@ -224,13 +206,10 @@ const is = <K extends string>(b: Block, k: K): b is Extract<Block, Record<K, unk
 .end-btns .btn { width: 100%; }
 .end-btns .big { gap: var(--space-6); padding: 0 var(--space-6); }
 .end-btns > .btn:only-child { grid-column: 1 / -1; }
-.foot { display: flex; gap: 0 var(--space-6); }
-.foot a { display: inline-flex; align-items: center; min-height: 44px; color: var(--color-muted-foreground); }
 .wait { visibility: hidden; }
 
 /* 狭い画面: 目次は上の帯に畳む */
 @media (max-width: 959px) {
-  .doc { grid-template-columns: minmax(0, 1fr); gap: 0; }
   .side { z-index: var(--z-bar); max-height: none; overflow: visible; margin-inline: calc(-1 * var(--gutter)); padding: 0 var(--gutter); background: var(--color-background); border-bottom: 1px solid var(--color-border); }
   .side-toggle { display: flex; align-items: center; gap: var(--space-2); width: 100%; min-height: 48px; padding: 0; border: 0; background: none; color: var(--color-foreground); font: inherit; font-weight: 700; text-align: left; }
   .side-label { flex: none; }
