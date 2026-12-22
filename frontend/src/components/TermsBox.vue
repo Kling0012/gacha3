@@ -1,6 +1,7 @@
 <script setup lang="ts">
 // 規約の小窓（150px、中でスクロール）と同意のチェック 1 つ（D6）。読み切りは求めない。
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
+import Icon from './Icon.vue'
 import { TERMS, TERMS_UPDATED } from '../domain/terms.ts'
 import { moreSides } from '../domain/sheet.ts'
 // 続きがある側だけ薄く消す（説明文でなくレイアウトで「まだ続く」を見せる、skill 版）
@@ -9,7 +10,9 @@ const more = ref({ top: false, bottom: true })
 function onScroll() { const b = box.value; if (b) more.value = moreSides(b.scrollTop, b.scrollHeight, b.clientHeight) }
 onMounted(onScroll)
 const agreed = defineModel<boolean>({ default: false })
-defineProps<{ invalid?: boolean }>()
+const props = defineProps<{ invalid?: boolean; error?: string; errorId?: string }>()
+const resolvedErrorId = computed(() => props.errorId ?? 'terms-err')
+const isInvalid = computed(() => Boolean(props.invalid || props.error))
 </script>
 
 <template>
@@ -19,9 +22,10 @@ defineProps<{ invalid?: boolean }>()
       <template v-for="s in TERMS" :key="s.h"><p class="sh">{{ s.h }}</p><p v-for="(t, i) in s.p" :key="i">{{ t }}</p></template>
     </div></div>
     <div class="row between">
-      <label class="check ck"><input v-model="agreed" type="checkbox" :aria-invalid="invalid" /><svg viewBox="0 0 22 22" aria-hidden="true"><rect class="bx" x="1" y="1" width="20" height="20" rx="5" /><path class="mk" d="M6 11.5l3.2 3.2L16 8" /></svg>同意する</label>
+      <label class="check ck"><input v-model="agreed" type="checkbox" :aria-invalid="isInvalid" :aria-describedby="error ? resolvedErrorId : undefined" /><svg viewBox="0 0 22 22" aria-hidden="true"><rect class="bx" x="1" y="1" width="20" height="20" rx="5" /><path class="mk" d="M6 11.5l3.2 3.2L16 8" /></svg>同意する</label>
       <RouterLink class="small" to="/terms" target="_blank">全文を開く</RouterLink>
     </div>
+    <p v-if="error" :id="resolvedErrorId" class="err" role="alert"><Icon name="alert" size="sm" /><span>{{ error }}</span></p>
   </div>
 </template>
 
