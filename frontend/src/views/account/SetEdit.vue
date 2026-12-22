@@ -1,16 +1,19 @@
 <script setup lang="ts">
 import PasteRows from '../../components/PasteRows.vue'
-import { computed, nextTick, ref, watch } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
+import { computed, nextTick, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
+import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
+import ConfirmSheet from '../../components/ConfirmSheet.vue'
 import Icon from '../../components/Icon.vue'
 import Rarity from '../../components/Rarity.vue'
 import RateSim from '../../components/RateSim.vue'
 import RateExamples from '../../components/RateExamples.vue'
+import SaveStatus from '../../components/SaveStatus.vue'
 import { weightsFor } from '../../domain/rateExamples.ts'
 import FilePicker from '../../components/account/FilePicker.vue'
 import LoadError from '../../components/account/LoadError.vue'
 import MenuImage from '../../components/account/MenuImage.vue'
 import PrizeOverrides from '../../components/account/PrizeOverrides.vue'
+import { useSaveStatus } from '../../composables/saveStatus.ts'
 import { allFiles } from '../../domain/files.ts'
 import { canAddPrizes, prizeUndo, usedFileIds } from '../../domain/prizeImport.ts'
 import { api, type FileItem, type GachaPrize, type GachaSet, type GachaSetPatch, type PrizeTag, type ServerPityRule } from '../../api/index.ts'
@@ -18,8 +21,9 @@ import { bundleProblem } from '../../domain/pt.ts'
 import { fromServerSet } from '../../domain/rateSim.ts'
 import { RARITY_PRESETS } from '../../domain/tags.ts'
 import type { Bundle, PityType } from '../../domain/types.ts'
+import { canClearPtPerRoll, parseStrictInt, validateRequiredName } from '../../domain/validate.ts'
 import { toast } from '../../toast.ts'
-import { byRank, errText, modeLabel, num, optInt, pityToResync, rescale, statusLabel } from '../../components/account/util.ts'
+import { byRank, errText, modeLabel, num, pityToResync, rescale, statusLabel } from '../../components/account/util.ts'
 
 const props = defineProps<{ pid: number; sid: number }>()
 const router = useRouter()
@@ -38,7 +42,37 @@ const stockText = (fid: number | null) => { if (!fid) return '—'; const v = fi
 const simSet = computed(() => (g.value ? fromServerSet(g.value, tags.value, fileStock) : null))
 const outCount = computed(() => (g.value?.prizes ?? []).filter((p) => p.file_id && fileStock(p.file_id) === 0).length)
 const weightSum = computed(() => (g.value?.prizes ?? []).reduce((a, p) => a + p.weight, 0))
-function setWeight(p: GachaPrize, v: string) { const n = Math.max(0, Math.round(Number(v))); if (Number.isFinite(n) && n !== p.weight) void updatePrize(p, { weight: n }) }
+const confirmSheet = ref<InstanceType<typeof ConfirmSheet>>()
+const save = useSaveStatus()
+const bypassLeave = ref(false)
+const fieldErr = reactive({ gachaName: '', ptPerRoll: '', haipos: '', compPt: '' })
+const prizeNameErr = reactive<Record<number, string>>({})
+const prizeWeightErr = reactive<Record<number, string>>({})
+const stockErr = reactive<Record<number, string>>({})
+const tagNameInvalid = ref<number | null>(null)
+
+function clearErrors() {
+  fieldErr.gachaName = ''
+  fieldErr.ptPerRoll = ''
+  fieldErr.haipos = ''
+  fieldErr.compPt = ''
+  tagNameInvalid.value = null
+  for (const k of Object.keys(prizeNameErr)) delete prizeNameErr[Number(k)]
+  for (const k of Object.keys(prizeWeightErr)) delete prizeWeightErr[Number(k)]
+  for (const k of Object.keys(stockErr)) delete stockErr[Number(k)]
+}
+watch(selId, () => {
+  for (const k of Object.keys(prizeNameErr)) delete prizeNameErr[Number(k)]
+  for (const k of Object.keys(prizeWeightErr)) delete prizeWeightErr[Number(k)]
+})
+
+function setWeight(p: GachaPrize, e: Event) {
+  const el = e.target as HTMLInputElement
+  const res = parseStrictInt(el.value, { allowEmpty: false, min: 0 })
+  if (!res.ok) { prizeWeightErr[p.id] = res.error; return }
+  delete prizeWeightErr[p.id]
+  if (res.value !== p.weight) void updatePrize(p, { weight: res.value! })
+}
 const picking = ref<number | 'new' | null>(null) // ファイルの添付（行ごとに 1 つだけ開く）
 // 仮置き（ファイル未設定）の景品だけに絞る。回す画面の「ファイル未設定の景品が N 個」から来たときは最初から絞る
 const pendingCount = computed(() => (g.value?.prizes ?? []).filter((p) => p.is_pending).length)
@@ -60,7 +94,7 @@ async function reload() {
 }
 // 複製した先へ移ると同じ画面が使い回されるので、id が変わるたびに読み直す
 watch(() => props.sid, async () => {
-  g.value = null; picking.value = null; loadErr.value = null
+  g.value = null; picking.value = null; loadErr.value = null; clearErrors(); save.reset()
   try {
     ;[g.value, tags.value, files.value] = await Promise.all([api.getSet(props.pid, props.sid), api.listTags(props.pid, props.sid), allFiles((q) => api.listFiles(props.pid, q))])
   } catch (e) { loadErr.value = e }
@@ -91,27 +125,85 @@ const subText = (p: GachaPrize) => (p.is_lose ? `メッセージ「${p.lose_mess
 
 // ---- ガチャ本体（変えたら送る。失敗したら元に戻して知らせる）
 async function patch(body: GachaSetPatch) {
-  try { g.value = await api.updateSet(props.pid, props.sid, body) } catch (e) { toast(errText(e, '保存できませんでした')); await reload() }
+  const res = await save.run(() => api.updateSet(props.pid, props.sid, body))
+  if (res.ok) g.value = res.value
+  else { toast(res.error); await reload() }
 }
 const val = (e: Event) => (e.target as HTMLInputElement).value
+function setGachaName(e: Event) {
+  if (!g.value) return
+  const el = e.target as HTMLInputElement
+  const res = validateRequiredName(el.value, 'ガチャの名前')
+  if (!res.ok) { fieldErr.gachaName = res.error; el.value = g.value.name; return }
+  fieldErr.gachaName = ''
+  if (res.value !== g.value.name) void patch({ name: res.value })
+  else el.value = g.value.name
+}
+function setPtPerRoll(e: Event) {
+  if (!g.value) return
+  const el = e.target as HTMLInputElement
+  const res = parseStrictInt(el.value, { allowEmpty: true, min: 1 })
+  if (!res.ok) { fieldErr.ptPerRoll = res.error; return }
+  if (res.value == null) {
+    const warn = canClearPtPerRoll(g.value.bundles.length, rules.value.some((r) => r.type === 'total_pt'))
+    if (warn) { fieldErr.ptPerRoll = warn; return }
+  }
+  fieldErr.ptPerRoll = ''
+  if (res.value !== (g.value.pt_per_roll ?? null)) void patch({ pt_per_roll: res.value })
+}
+function setHaipos(e: Event, apply: (v: number | null) => Promise<void>) {
+  if (!g.value) return
+  const el = e.target as HTMLInputElement
+  const res = parseStrictInt(el.value, { allowEmpty: true, min: 1 })
+  if (!res.ok) { fieldErr.haipos = res.error; return }
+  fieldErr.haipos = ''
+  if (res.value !== (g.value.haipos_free_rolls ?? null)) void apply(res.value)
+}
+function setCompPt(e: Event) {
+  if (!g.value) return
+  const el = e.target as HTMLInputElement
+  const res = parseStrictInt(el.value, { allowEmpty: true, min: 1 })
+  if (!res.ok) { fieldErr.compPt = res.error; return }
+  fieldErr.compPt = ''
+  if (res.value !== (g.value.comp_pt ?? null)) void patch({ comp_pt: res.value })
+}
 
 // ---- 景品
 const LOSE = 'lose'
 const tagValue = (p: GachaPrize) => (p.is_lose ? LOSE : p.tag_id ? String(p.tag_id) : '')
 async function updatePrize(p: GachaPrize, body: Parameters<typeof api.updatePrize>[3], reloadAfter = true) {
-  try { await api.updatePrize(props.pid, props.sid, p.id, body); if (reloadAfter) await reload() } catch (e) { toast(errText(e, '保存できませんでした')); await reload() }
+  const res = await save.run(async () => {
+    await api.updatePrize(props.pid, props.sid, p.id, body)
+    if (reloadAfter) await reload()
+  })
+  if (!res.ok) { toast(res.error); await reload() }
 }
-function setTag(p: GachaPrize, v: string) {
-  if (v === LOSE && p.file_id && !confirm(`ハズレにすると、付いているファイル「${fileName(p.file_id)}」が解除されます。`)) { void reload(); return }
-  void updatePrize(p, v === LOSE ? { is_lose: true, tag_id: null, file_id: null, lose_message: p.lose_message ?? loseMessage.value ?? null } : { is_lose: false, tag_id: v ? Number(v) : null })
+async function setTag(p: GachaPrize, e: Event) {
+  const el = e.target as HTMLSelectElement
+  const v = el.value
+  if (v === LOSE && p.file_id) {
+    const ok = await confirmSheet.value?.ask({
+      title: 'ハズレに変更',
+      message: `ハズレにすると、付いているファイル「${fileName(p.file_id)}」が解除されます。`,
+      confirmLabel: 'ハズレに変更',
+      danger: true,
+    })
+    if (!ok) { el.value = tagValue(p); return }
+  }
+  await updatePrize(p, v === LOSE ? { is_lose: true, tag_id: null, file_id: null, lose_message: p.lose_message ?? loseMessage.value ?? null } : { is_lose: false, tag_id: v ? Number(v) : null })
   if (v === LOSE && p.file_id) toast('ハズレにして、ファイルを解除しました')
 }
 // ピックアップの倍率（#381）。サーバーは百分率で 150・200・300・500 だけ受け付ける
 const PICKUP_RATES = [150, 200, 300, 500]
 const pickupLabel = (r: number) => `${r / 100} 倍`
 const checked = (e: Event) => (e.target as HTMLInputElement).checked
-function rename(p: GachaPrize, v: string) {
-  if (v.trim() && v.trim() !== p.name) void updatePrize(p, { name: v.trim() })
+function rename(p: GachaPrize, e: Event) {
+  const el = e.target as HTMLInputElement
+  const res = validateRequiredName(el.value, '景品の名前')
+  if (!res.ok) { prizeNameErr[p.id] = res.error; el.value = p.name; return }
+  delete prizeNameErr[p.id]
+  if (res.value !== p.name) void updatePrize(p, { name: res.value })
+  else el.value = p.name
 }
 async function removePrize(p: GachaPrize) {
   // 元に戻す時に同じ景品になるよう、仮置き（ファイル未設定）・説明・ピックアップ・コンプの設定も控える（#496）
@@ -280,9 +372,24 @@ const tagErr = ref('')
 // resync: レアリティの並びが変わる時（足す・動かす・消す）は、「〜以上」の天井を今の並びで送り直す（#586）
 async function tagCall<T>(f: () => Promise<T>, resync = false) {
   tagErr.value = ''
-  try { await f(); tags.value = await api.listTags(props.pid, props.sid); await reload() } catch (e) { tagErr.value = errText(e, 'レアリティを変えられませんでした'); return }
+  tagNameInvalid.value = null
+  const res = await save.run(async () => {
+    await f()
+    tags.value = await api.listTags(props.pid, props.sid)
+    await reload()
+  }, 'レアリティを変えられませんでした')
+  if (!res.ok) { tagErr.value = res.error; return }
   const rules = resync && g.value ? pityToResync(g.value, tags.value) : null
   if (rules) await patch({ pity_rules: rules })
+}
+function renameTag(t: PrizeTag, e: Event) {
+  const el = e.target as HTMLInputElement
+  const res = validateRequiredName(el.value, 'レアリティの名前')
+  if (!res.ok) { tagErr.value = res.error; tagNameInvalid.value = t.id; el.value = t.name; return }
+  tagErr.value = ''
+  tagNameInvalid.value = null
+  if (res.value !== t.name) void tagCall(() => api.updateTag(props.pid, t.id, { name: res.value }))
+  else el.value = t.name
 }
 const topOrder = () => Math.max(-1, ...tags.value.map((t) => t.sort_order)) + 1
 function addRarity() {
@@ -299,8 +406,14 @@ function moveTag(i: number, d: -1 | 1) {
   // 同じ sort_order の時も入れ替わるよう、上へ行く方を 1 大きく
   void tagCall(() => Promise.all([api.updateTag(props.pid, up.id, { sort_order: hi === lo ? hi + 1 : hi }), api.updateTag(props.pid, down.id, { sort_order: lo })]), true)
 }
-function delTag(t: PrizeTag) {
-  if (!confirm(`レアリティ「${t.name}」を削除します。この等級の景品は等級なしになります`)) return
+async function delTag(t: PrizeTag) {
+  const ok = await confirmSheet.value?.ask({
+    title: 'レアリティの削除',
+    message: `レアリティ「${t.name}」を削除します。この等級の景品は等級なしになります。`,
+    confirmLabel: '削除',
+    danger: true,
+  })
+  if (!ok) return
   void tagCall(() => api.deleteTag(props.pid, t.id), true)
 }
 
@@ -368,8 +481,16 @@ function pityReward(r: UIRule): string {
 const pitySummary = computed(() => (rules.value.length ? `${rules.value.length} 件` : 'なし'))
 
 // ---- 在庫（ファイルごと）
-async function setStock(fid: number, v: string) {
-  try { const f = await api.updateFileStock(props.pid, fid, v.trim() === '0' ? 0 : optInt(v)); files.value = files.value.map((x) => (x.id === f.id ? f : x)) } catch (e) { toast(errText(e, '在庫を変更できませんでした')) }
+async function setStock(fid: number, e: Event) {
+  const el = e.target as HTMLInputElement
+  const res = parseStrictInt(el.value, { allowEmpty: true, min: 0 })
+  if (!res.ok) { stockErr[fid] = res.error; return }
+  delete stockErr[fid]
+  const cur = fileStock(fid)
+  if (res.value === cur) return
+  const r = await save.run(() => api.updateFileStock(props.pid, fid, res.value), '在庫を変更できませんでした')
+  if (r.ok) files.value = files.value.map((x) => (x.id === r.value.id ? r.value : x))
+  else toast(r.error)
 }
 const withFile = computed(() => {
   const seen = new Set<number>()
@@ -388,7 +509,13 @@ async function copy() {
   try { const c = await api.copySet(props.pid, props.sid); toast(`「${c.name}」を作りました`); router.push(`/p/${props.pid}/g/${c.id}`) } catch (e) { toast(errText(e, '複製できませんでした')) }
 }
 async function finish() {
-  if (!g.value || !confirm(`「${g.value.name}」を終えます。回せなくなります。受け取りリンクと記録はそのまま残ります`)) return
+  if (!g.value) return
+  const ok = await confirmSheet.value?.ask({
+    title: 'ガチャの終了',
+    message: `「${g.value.name}」を終えます。回せなくなります。受け取りリンクと記録はそのまま残ります。`,
+    confirmLabel: '終了',
+  })
+  if (!ok) return
   try {
     await api.finishSet(props.pid, props.sid); await reload()
     toast('終えました', { label: '元に戻す', run: () => void api.reopenSet(props.pid, props.sid).then(reload).catch((e) => toast(errText(e, '戻せませんでした'))) })
@@ -401,9 +528,42 @@ async function reopen() {
   try { await api.reopenSet(props.pid, props.sid); await reload(); toast('再開しました') } catch (e) { toast(errText(e, '戻せませんでした')) }
 }
 async function del() {
-  if (!g.value || !confirm(`「${g.value.name}」と引いた記録を削除します`)) return
-  try { await api.deleteSet(props.pid, props.sid); toast('削除しました'); router.replace(`/p/${props.pid}/sets`) } catch (e) { toast(errText(e, '削除できませんでした')) }
+  if (!g.value) return
+  const ok = await confirmSheet.value?.ask({
+    title: 'ガチャの削除',
+    message: `「${g.value.name}」と引いた記録を削除します。`,
+    confirmLabel: '削除',
+    danger: true,
+  })
+  if (!ok) return
+  try { bypassLeave.value = true; await api.deleteSet(props.pid, props.sid); toast('削除しました'); router.replace(`/p/${props.pid}/sets`) } catch (e) { bypassLeave.value = false; toast(errText(e, '削除できませんでした')) }
 }
+
+const hasInvalid = computed(() =>
+  !!fieldErr.ptPerRoll || !!fieldErr.haipos || !!fieldErr.compPt ||
+  Object.values(prizeWeightErr).some(Boolean) ||
+  Object.values(stockErr).some(Boolean) ||
+  rules.value.some(pityProblem) ||
+  (g.value != null && bundles.value.some((b) => bundleProblem(b, g.value!.pt_per_roll))),
+)
+const hasPendingOrInvalid = computed(() => !bypassLeave.value && (save.isPending.value || hasInvalid.value))
+
+onBeforeRouteLeave(async () => {
+  if (!hasPendingOrInvalid.value) return true
+  return (await confirmSheet.value?.ask({
+    title: '未保存の変更',
+    message: '保存中または入力に誤りのある項目があります。このまま移動すると、反映されていない変更は失われます。',
+    confirmLabel: 'このまま移動',
+    danger: true,
+  })) ?? false
+})
+function onBeforeUnload(e: BeforeUnloadEvent) {
+  if (!hasPendingOrInvalid.value) return
+  e.preventDefault()
+  e.returnValue = ''
+}
+onMounted(() => window.addEventListener('beforeunload', onBeforeUnload))
+onUnmounted(() => window.removeEventListener('beforeunload', onBeforeUnload))
 </script>
 
 <template>
@@ -412,7 +572,7 @@ async function del() {
       <div class="ph-t">
         <RouterLink class="linkish" :to="`/p/${pid}/sets`"><Icon name="back" size="sm" />ガチャ一覧</RouterLink>
         <h1>{{ g?.name || 'ガチャ' }}</h1>
-        <p v-if="g" class="ge-meta small muted"><span class="gtag" :class="{ ok: g.status === 'active' }">{{ statusLabel(g.status) }}</span><span class="num">{{ priceText }}</span></p>
+        <p v-if="g" class="ge-meta small muted"><span class="gtag" :class="{ ok: g.status === 'active' }">{{ statusLabel(g.status) }}</span><span class="num">{{ priceText }}</span><SaveStatus :status="save.status.value" :error-text="save.errorText.value" /></p>
       </div>
       <div v-if="g" class="ph-acts">
         <button v-if="g.status === 'distributed'" class="btn primary big" type="button" @click="reopen">再開</button>
@@ -503,18 +663,21 @@ async function del() {
                   <span class="ge-rate num">{{ fmtRate(p.calculated_probability ?? 0) }}%</span>
                 </button>
                 <div v-if="selId === p.id" :id="`pe-${p.id}`" class="ge-edit">
-                  <label class="field">名前<input :value="p.name" maxlength="80" autocomplete="off" @change="rename(p, val($event))" /></label>
-                  <label v-if="g.can_edit" class="field">レアリティ<select :value="tagValue(p)" @change="setTag(p, val($event))">
+                  <label class="field">名前<input :value="p.name" maxlength="80" autocomplete="off" :aria-invalid="!!prizeNameErr[p.id]" :aria-describedby="`pe-name-err-${p.id}`" @change="rename(p, $event)" /></label>
+                  <label v-if="g.can_edit" class="field">レアリティ<select :value="tagValue(p)" @change="setTag(p, $event)">
                     <option v-if="!p.is_lose && !p.tag_id" value="">なし</option>
                     <option v-for="t in sortedTags" :key="t.id" :value="String(t.id)">{{ t.name }}</option>
                     <option :value="LOSE">ハズレ</option>
                   </select></label>
                   <div v-else class="field">レアリティ<span class="ge-ro"><Rarity box :name="tagMap.get(p.tag_id ?? 0)?.name ?? null" :color="tagMap.get(p.tag_id ?? 0)?.color" :lose="p.is_lose" /></span></div>
-                  <label v-if="g.can_edit" class="field">重み<input :value="p.weight" inputmode="numeric" @change="setWeight(p, val($event))" /></label>
+                  <label v-if="g.can_edit" class="field">重み<input :value="p.weight" inputmode="numeric" :aria-invalid="!!prizeWeightErr[p.id]" :aria-describedby="`pe-weight-err-${p.id}`" @change="setWeight(p, $event)" /></label>
                   <div v-else class="field">重み<span class="ge-ro num">{{ num(p.weight) }}</span></div>
                   <label v-if="g.can_edit && !p.is_lose" class="check"><input type="checkbox" :checked="!!p.is_pickup" @change="updatePrize(p, { is_pickup: checked($event) })" /><span class="grow">ピックアップ</span></label>
                   <label v-if="g.comp_pt != null && !p.is_lose" class="check"><input type="checkbox" :checked="p.comp_eligible !== false" @change="updatePrize(p, { comp_eligible: checked($event) })" /><span class="grow">コンプの対象</span></label>
-                  <label v-if="p.file_id" class="field">ファイルの在庫<input :value="fileStock(p.file_id) ?? ''" inputmode="numeric" placeholder="無制限" @change="setStock(p.file_id!, val($event))" /></label>
+                  <label v-if="p.file_id" class="field">ファイルの在庫<input :value="fileStock(p.file_id) ?? ''" inputmode="numeric" placeholder="無制限" :aria-invalid="!!stockErr[p.file_id]" :aria-describedby="`pe-stock-err-${p.id}`" @change="setStock(p.file_id!, $event)" /></label>
+                  <p :id="`pe-name-err-${p.id}`" class="err ge-span" role="alert"><template v-if="prizeNameErr[p.id]"><Icon name="alert" size="sm" />{{ prizeNameErr[p.id] }}</template></p>
+                  <p v-if="g.can_edit" :id="`pe-weight-err-${p.id}`" class="err ge-span" role="alert"><template v-if="prizeWeightErr[p.id]"><Icon name="alert" size="sm" />{{ prizeWeightErr[p.id] }}</template></p>
+                  <p v-if="p.file_id" :id="`pe-stock-err-${p.id}`" class="err ge-span" role="alert"><template v-if="stockErr[p.file_id]"><Icon name="alert" size="sm" />{{ stockErr[p.file_id] }}</template></p>
                   <div v-if="!p.is_lose" class="field ge-file">ファイル
                     <span class="ge-fl"><span class="grow small"><span v-if="p.is_pending" class="gtag bad">未設定</span><template v-else>{{ fileName(p.file_id) ?? 'なし' }}</template></span>
                       <button class="btn" type="button" :aria-expanded="picking === p.id" :aria-controls="`pk-${p.id}`" @click="picking = picking === p.id ? null : p.id">{{ p.file_id ? '変更' : '設定' }}</button></span>
@@ -581,7 +744,7 @@ async function del() {
                 <span v-else class="grow small muted">未排出の当たりをすべて</span>
                 <button class="btn icon quiet" type="button" :aria-label="`天井 ${i + 1} を削除`" @click="rules.splice(i, 1); saveRules()"><Icon name="x" /></button>
               </div>
-              <p :id="`pt-${i}`" class="err">{{ pityProblem(r) ?? '' }}</p>
+              <p :id="`pt-${i}`" class="err" role="alert">{{ pityProblem(r) ?? '' }}</p>
               <label v-if="r.type === 'per_draw' && g.haipos_free_rolls" class="check"><input v-model="r.include_haipos" type="checkbox" @change="saveRules" /><span class="grow">配ポスの無料分を連数に含める</span></label>
             </fieldset>
             <p v-if="!rules.length" class="small muted">天井はまだありません。</p>
@@ -599,11 +762,13 @@ async function del() {
           <div class="card-h"><h2 id="set-h">設定</h2></div>
           <div class="card-b ge-base">
             <label class="field">ガチャの名前
-              <input :value="g.name" maxlength="60" autocomplete="off" @change="val($event).trim() && patch({ name: val($event).trim() })" />
+              <input :value="g.name" maxlength="60" autocomplete="off" :aria-invalid="!!fieldErr.gachaName" aria-describedby="ge-name-err" @change="setGachaName($event)" />
             </label>
             <label class="field ge-ppr">1 回
-              <span class="unit"><input class="pt" inputmode="numeric" :value="g.pt_per_roll ?? ''" placeholder="回数だけ" @change="patch({ pt_per_roll: optInt(val($event)) })" /><span>pt</span></span>
+              <span class="unit"><input class="pt" inputmode="numeric" :value="g.pt_per_roll ?? ''" placeholder="回数だけ" :aria-invalid="!!fieldErr.ptPerRoll" aria-describedby="ge-ppr-err" @change="setPtPerRoll($event)" /><span>pt</span></span>
             </label>
+            <p id="ge-name-err" class="err ge-span" role="alert"><template v-if="fieldErr.gachaName"><Icon name="alert" size="sm" />{{ fieldErr.gachaName }}</template></p>
+            <p id="ge-ppr-err" class="err ge-span" role="alert"><template v-if="fieldErr.ptPerRoll"><Icon name="alert" size="sm" />{{ fieldErr.ptPerRoll }}</template></p>
           </div>
           <div class="folds ge-folds">
             <details class="fold">
@@ -617,7 +782,7 @@ async function del() {
                       @change="b.pt = Math.floor(Number(val($event)) || 0); saveBundles()" /><span>pt</span></span>
                     <button class="btn icon quiet" type="button" :aria-label="`まとめ買い ${i + 1} を削除`" @click="bundles.splice(i, 1); saveBundles()"><Icon name="x" /></button>
                   </div>
-                  <p :id="`bd-${i}`" class="err">{{ bundleProblem(b, g.pt_per_roll) ?? '' }}</p>
+                  <p :id="`bd-${i}`" class="err" role="alert">{{ bundleProblem(b, g.pt_per_roll) ?? '' }}</p>
                 </div>
                 <button class="btn quiet ge-start" type="button" :disabled="bundles.length >= 5 || g.pt_per_roll == null" @click="addBundle">まとめ買いを追加</button>
               </div>
@@ -627,9 +792,10 @@ async function del() {
               <summary>配ポス特典<span class="val num">{{ g.haipos_free_rolls ? `${g.haipos_free_rolls}回無料` : 'なし' }}</span></summary>
               <div class="body">
                 <label v-if="g.can_edit" class="field">1 人 1 回の無料回数
-                  <span class="unit"><input class="pt" inputmode="numeric" :value="g.haipos_free_rolls ?? ''" placeholder="なし" @change="patch({ haipos_free_rolls: optInt(val($event)) })" /><span>回</span></span>
+                  <span class="unit"><input class="pt" inputmode="numeric" :value="g.haipos_free_rolls ?? ''" placeholder="なし" :aria-invalid="!!fieldErr.haipos" aria-describedby="ge-haipos-err" @change="setHaipos($event, (v) => patch({ haipos_free_rolls: v }))" /><span>回</span></span>
                 </label>
                 <div v-else class="field">1 人 1 回の無料回数<span class="ge-ro">{{ g.haipos_free_rolls ? `${g.haipos_free_rolls}回無料` : 'なし' }}<span class="gtag">抽選済み</span></span></div>
+                <p id="ge-haipos-err" class="err" role="alert"><template v-if="fieldErr.haipos"><Icon name="alert" size="sm" />{{ fieldErr.haipos }}</template></p>
               </div>
             </details>
 
@@ -637,8 +803,9 @@ async function del() {
               <summary>コンプ<span class="val num">{{ g.comp_pt != null ? `${num(g.comp_pt)}pt` : 'なし' }}</span></summary>
               <div class="body">
                 <label class="field">全種類の当たりを 1 個ずつ
-                  <span class="unit"><input class="pt" inputmode="numeric" :value="g.comp_pt ?? ''" placeholder="なし" @change="patch({ comp_pt: optInt(val($event)) })" /><span>pt</span></span>
+                  <span class="unit"><input class="pt" inputmode="numeric" :value="g.comp_pt ?? ''" placeholder="なし" :aria-invalid="!!fieldErr.compPt" aria-describedby="ge-comp-err" @change="setCompPt($event)" /><span>pt</span></span>
                 </label>
+                <p id="ge-comp-err" class="err" role="alert"><template v-if="fieldErr.compPt"><Icon name="alert" size="sm" />{{ fieldErr.compPt }}</template></p>
               </div>
             </details>
 
@@ -652,10 +819,13 @@ async function del() {
                 </fieldset>
                 <div v-else class="field">引き方<span class="ge-ro">{{ modeLabel(g.draw_mode) }}<span class="gtag">抽選済み</span></span></div>
                 <ul v-if="withFile.length" class="list">
-                  <li v-for="p in withFile" :key="p.id" class="item">
-                    <span class="grow"><span class="title">{{ p.name }}</span><span class="sub">{{ fileName(p.file_id) }}</span></span>
-                    <span class="unit ge-stock"><input class="pt" inputmode="numeric" :value="fileMap.get(p.file_id!)?.stock_quantity ?? ''" placeholder="無制限" :aria-label="`${p.name} の在庫`"
-                      @change="setStock(p.file_id!, val($event))" /><span>個</span></span>
+                  <li v-for="p in withFile" :key="p.id" class="ge-stock-li">
+                    <div class="item">
+                      <span class="grow"><span class="title">{{ p.name }}</span><span class="sub">{{ fileName(p.file_id) }}</span></span>
+                      <span class="unit ge-stock"><input class="pt" inputmode="numeric" :value="fileMap.get(p.file_id!)?.stock_quantity ?? ''" placeholder="無制限" :aria-label="`${p.name} の在庫`"
+                        :aria-invalid="!!stockErr[p.file_id!]" :aria-describedby="`fold-stock-err-${p.id}`" @change="setStock(p.file_id!, $event)" /><span>個</span></span>
+                    </div>
+                    <p :id="`fold-stock-err-${p.id}`" class="err" role="alert"><template v-if="stockErr[p.file_id!]"><Icon name="alert" size="sm" />{{ stockErr[p.file_id!] }}</template></p>
                   </li>
                 </ul>
                 <p v-else class="small muted">在庫はファイルを設定した景品ごとに設定します。</p>
@@ -712,7 +882,7 @@ async function del() {
                 <ul class="list">
                   <li v-for="(t, i) in sortedTags" :key="t.id" class="ge-tagrow">
                     <input type="color" class="ge-color" :value="t.color ?? '#64748b'" :aria-label="`${t.name} の色`" @change="tagCall(() => api.updateTag(pid, t.id, { color: val($event) }))" />
-                    <input :value="t.name" class="inline grow" maxlength="20" :aria-label="`レアリティの名前 ${t.name}`" @change="val($event).trim() && tagCall(() => api.updateTag(pid, t.id, { name: val($event).trim() }))" />
+                    <input :value="t.name" class="inline grow" maxlength="20" :aria-label="`レアリティの名前 ${t.name}`" :aria-invalid="tagNameInvalid === t.id" aria-describedby="ge-tag-err" @change="renameTag(t, $event)" />
                     <button class="btn icon quiet" type="button" :disabled="i === 0" :aria-label="`${t.name} を上へ`" @click="moveTag(i, -1)"><Icon name="arrowUp" /></button>
                     <button class="btn icon quiet" type="button" :disabled="i === sortedTags.length - 1" :aria-label="`${t.name} を下へ`" @click="moveTag(i, 1)"><Icon name="arrowDown" /></button>
                     <button v-if="g.can_edit || !g.prizes.some((x) => x.tag_id === t.id)" class="btn icon quiet" type="button" :aria-label="`${t.name} を削除`" @click="delTag(t)"><Icon name="trash" /></button>
@@ -731,7 +901,7 @@ async function del() {
                   </div>
                   <button class="btn ge-start" type="submit"><Icon name="plus" size="sm" />レアリティを追加</button>
                 </form>
-                <p class="err" role="alert"><template v-if="tagErr"><Icon name="alert" size="sm" />{{ tagErr }}</template></p>
+                <p id="ge-tag-err" class="err" role="alert"><template v-if="tagErr"><Icon name="alert" size="sm" />{{ tagErr }}</template></p>
               </div>
             </details>
 
@@ -752,6 +922,7 @@ async function del() {
         </section>
       </div>
     </div>
+    <ConfirmSheet ref="confirmSheet" />
   </main>
 </template>
 
