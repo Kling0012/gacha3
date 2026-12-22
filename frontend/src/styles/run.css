@@ -78,7 +78,7 @@
 .run-list .rar-w { width: 64px; flex: none; }
 .run-list .lose { color: var(--color-muted-foreground); }
 .run-list .cnt { font-weight: 700; }
-.run-res.void .run-list { opacity: .55; }
+.run-res.void .run-list { background: var(--color-muted); color: var(--color-muted-foreground); }
 .run-res.void .run-list .title { text-decoration: line-through; }
 .run .gtag.info { background: color-mix(in srgb, var(--color-accent) 10%, var(--color-card)); color: var(--run-accent-text); }
 .run-acts { display: flex; flex-wrap: wrap; gap: var(--space-2); }

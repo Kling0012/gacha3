@@ -89,7 +89,7 @@ const imageOpen = ref(false)
 .sc-day > h3 { display: flex; align-items: center; min-height: 44px; font-size: var(--text-sm); font-weight: 700; white-space: nowrap; }
 .sc-day[aria-current] > h3 { color: var(--color-primary-text); }
 .sc-day > ul { display: grid; gap: var(--space-1); min-width: 0; align-self: center; }
-.sc-ev { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2); width: 100%; min-height: 44px; padding: var(--space-1) var(--space-2); border: 1px solid var(--color-border); border-radius: var(--radius-md); background: var(--color-card); color: var(--color-foreground); font: inherit; font-size: var(--text-sm); text-align: left; cursor: pointer; }
+.sc-ev { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2); width: 100%; min-height: 44px; padding: var(--space-1) var(--space-2); border: 1px solid var(--color-input); border-radius: var(--radius-md); background: var(--color-card); color: var(--color-foreground); font: inherit; font-size: var(--text-sm); text-align: left; cursor: pointer; }
 .sc-time { font-weight: 700; }
 /* 長い題名は 3 行まで（全文は開くと出る） */
 .sc-title { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; min-width: 0; overflow-wrap: anywhere; }
@@ -97,7 +97,7 @@ const imageOpen = ref(false)
 .sc-ev.off { background: var(--color-muted); color: var(--color-muted-foreground); }
 .sc-ev.off .sc-title { text-decoration: line-through; }
 .sc-ev.off .badge { background: var(--color-card); }
-@media (hover: hover) and (pointer: fine) { .sc-ev:hover { border-color: var(--color-input); } }
+@media (hover: hover) and (pointer: fine) { .sc-ev:hover { border-color: var(--color-foreground); } }
 /* PC は 1 週間を 7 列に */
 @media (min-width: 1024px) {
   .sc-nav h2 { margin-left: var(--space-2); }
