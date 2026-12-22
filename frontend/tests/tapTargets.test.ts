@@ -41,8 +41,10 @@ test('上のバーのロゴ・使い方・戻る・アカウントは幅も 44px
   assert.match(rule('style.css', '.logo'), /min-width: 44px/)
   assert.match(rule('style.css', '.top-q'), /min-width: 44px/)
   // 公開ページの帯は .wrap > * の min-width: 0 より強い選択子で指定する
-  assert.match(rule('styles/public.css', '.pub-top .wrap > .logo, .pub-top .wrap > .btn'), /min-width: 44px/)
-  assert.match(rule('components/AccountMenu.vue', '.acct-btn'), /min-width: 44px/)
+  assert.match(rule('styles/public.css', '.pub-top .wrap > .logo, .pub-top .wrap > .btn'), /min-width: var\(--tap\)/)
+  assert.match(rule('styles/public.css', '.pub-top .wrap > .logo, .pub-top .wrap > .btn'), /justify-content: center/)
+  assert.match(rule('components/AccountMenu.vue', '.acct-btn'), /min-width: var\(--tap\)/)
+  assert.match(rule('components/AccountMenu.vue', '.acct-btn'), /justify-content: center/)
 })
 
 test('受け取りページの目次は縦のスマホでも 44px 未満にしない', () => {
