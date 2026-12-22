@@ -7,6 +7,7 @@ import Rarity from '../../components/Rarity.vue'
 import FilePicker from '../../components/account/FilePicker.vue'
 import { addEach } from '../../domain/pickMany.ts'
 import LoadError from '../../components/account/LoadError.vue'
+import LoadingState from '../../components/LoadingState.vue'
 import { api, type DLPage, type DLTagColor, type FileItem, type Target } from '../../api/index.ts'
 import { saveBlob, saveRanges } from '../../domain/receive.ts'
 import { copyText, toast } from '../../toast.ts'
@@ -115,7 +116,7 @@ async function saveZip(range?: { gacha_set_id?: number }) {
     </header>
 
     <LoadError v-if="loadErr" :error="loadErr" />
-    <div v-else-if="!t" class="pe-stack" aria-busy="true" aria-label="読み込み中"><span class="pe-sk pe-sk-a" /><span class="pe-sk pe-sk-b" /></div>
+    <LoadingState v-else-if="!t" class="pe-stack"><span class="pe-sk pe-sk-a" /><span class="pe-sk pe-sk-b" /></LoadingState>
 
     <div v-else class="pe-stack">
       <section class="pe-stats two" aria-label="数字の要約、このイベント">

@@ -3,6 +3,7 @@
 // 取り消しは確認なしでトーストの「戻す」、Discord への送り直しだけ確認を挟む（外に出て戻せない）
 import { computed, ref } from 'vue'
 import Icon from '../Icon.vue'
+import LiveStatus from '../LiveStatus.vue'
 import Rarity from '../Rarity.vue'
 import { api, type DrawDetail, type Target } from '../../api/index.ts'
 import { drawLogText, maxOf } from '../../domain/drawLog.ts'
@@ -72,7 +73,7 @@ async function resend() {
 <template>
   <dialog ref="dlg" class="sheet dsheet" aria-labelledby="ds-h" @cancel="sh.onCancel">
     <div class="sheet-grab" v-on="sh.grab"><span class="sheet-grip" aria-hidden="true" /><div class="sheet-head"><h2 id="ds-h">この回</h2><button class="btn icon quiet" type="button" aria-label="閉じる" @click="sh.close()"><Icon name="x" /></button></div></div>
-    <p v-if="!d && !err" class="small muted" aria-live="polite">読み込み中…</p>
+    <LiveStatus as="p" mode="polite" class="small muted"><template v-if="!d && !err">読み込み中…</template></LiveStatus>
     <template v-if="d">
       <p class="meta small"><span class="title">{{ d.target_name }}</span> · {{ d.gacha_set_name }} · <time v-if="d.at" :datetime="d.at" class="num">{{ timeText(d.at) }}</time> · <span class="num">{{ num(d.rolls) }} 連<template v-if="d.pt_spent"> · {{ num(d.pt_spent) }} pt</template></span></p>
       <p v-if="d.voided" class="voided"><span class="badge">取り消し</span><button class="btn" type="button" :disabled="busy" @click="run('restore', undefined, '戻しました')">戻す</button></p>

@@ -5,6 +5,7 @@
 import { computed, onMounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import Icon from '../../components/Icon.vue'
+import LiveStatus from '../../components/LiveStatus.vue'
 import SettingsTabs from '../../components/SettingsTabs.vue'
 import { useTickets } from '../../components/account/tickets.ts'
 import { ApiError } from '../../api/index.ts'
@@ -93,18 +94,18 @@ async function verify() {
       <p v-if="loadErr" class="err" role="alert"><Icon name="alert" size="sm" />{{ loadErr }}</p>
       <p v-else-if="off" class="small muted">招待とチケットは利用不可</p>
       <div v-else-if="invite" class="acct-stack">
-        <section v-if="justGranted" class="card ac-granted" role="status" aria-labelledby="h-gr">
-          <div class="card-b ac-acts">
+        <LiveStatus as="section" class="card ac-granted" :aria-labelledby="justGranted ? 'h-gr' : undefined">
+          <div v-if="justGranted" class="card-b ac-acts">
             <p id="h-gr" class="grow"><strong>招待特典のチケットを受け取り済み</strong></p>
             <button class="btn primary" type="button" :disabled="busy" @click="use(justGranted)">今すぐ使用</button>
             <button class="btn" type="button" @click="justGranted = null">あとで</button>
           </div>
-        </section>
+        </LiveStatus>
 
         <section class="card" aria-labelledby="h-code">
           <div class="card-h"><h2 id="h-code">自分の招待コード</h2></div>
           <div class="card-b stack">
-            <p class="ac-code num" aria-label="あなたの招待コード">{{ invite.code }}</p>
+            <p class="ac-code num">{{ invite.code }}</p>
             <div class="ac-acts">
               <button class="btn primary" type="button" :disabled="full" @click="copy('code')"><Icon name="copy" size="sm" />コードをコピー</button>
               <button class="btn" type="button" :disabled="full" @click="copy('link')"><Icon name="link" size="sm" />リンクをコピー</button>
@@ -149,7 +150,7 @@ async function verify() {
                 <button class="btn" type="submit" :disabled="busy || !code">登録</button>
               </form>
             </template>
-            <p v-if="codeMsg" class="small" role="status">{{ codeMsg }}</p>
+            <LiveStatus as="p" class="small"><template v-if="codeMsg">{{ codeMsg }}</template></LiveStatus>
           </div>
         </section>
       </div>

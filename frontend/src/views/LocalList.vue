@@ -3,6 +3,7 @@ import { computed, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import PubShell from '../components/PubShell.vue'
 import Icon from '../components/Icon.vue'
+import LiveStatus from '../components/LiveStatus.vue'
 import { TEMPLATES, type TemplateId } from '../domain/templates.ts'
 import { gachaRolls } from '../domain/tally.ts'
 import { addGacha, exportJson, importJson, ready, storage, ws } from '../store/workspace.ts'
@@ -79,7 +80,7 @@ function price(g: (typeof ws.gachas)[number]) {
     </header>
 
     <div class="stack-md">
-      <p v-if="storage === 'memory'" class="err" role="status"><Icon name="alert" size="sm" />この端末では保存できません。閉じると消えます。</p>
+      <LiveStatus as="p" class="err"><template v-if="storage === 'memory'"><Icon name="alert" size="sm" />この端末では保存できません。閉じると消えます。</template></LiveStatus>
       <div v-if="user && pending" class="card card-b lg-claim">
         <p class="small">ログイン前にこの端末で発行した受け取りリンクがあります。</p>
         <button class="btn primary sm" type="button" :disabled="claiming" @click="claim">アカウントに移す</button>

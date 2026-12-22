@@ -5,6 +5,7 @@ import PubShell from '../components/PubShell.vue'
 import Icon from '../components/Icon.vue'
 import Rarity from '../components/Rarity.vue'
 import LoadError from '../components/account/LoadError.vue'
+import LoadingState from '../components/LoadingState.vue'
 import { api, type PublicHistory, type PublicPage } from '../api/index.ts'
 import { modeLabel, num, timeText } from '../components/account/util.ts'
 
@@ -43,7 +44,7 @@ const range = computed(() => hist.value && hist.value.total ? `${num(hist.value.
       </div>
     </header>
     <LoadError v-if="loadErr" :error="loadErr" />
-    <div v-else-if="!page" class="stack" aria-busy="true" aria-label="読み込み中"><span class="sk" style="height: 64px" /></div>
+    <LoadingState v-else-if="!page" class="stack"><span class="sk" style="height: 64px" /></LoadingState>
     <div v-else class="stack">
       <p v-if="page.description" class="desc">{{ page.description }}</p>
 

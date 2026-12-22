@@ -8,6 +8,7 @@ import { useRouter } from 'vue-router'
 import Icon from '../../components/Icon.vue'
 import Rarity from '../../components/Rarity.vue'
 import LoadError from '../../components/account/LoadError.vue'
+import LoadingState from '../../components/LoadingState.vue'
 import DrawLog from '../../components/account/DrawLog.vue'
 import PtLog from './PtLog.vue'
 import { api, type DrawSummary, type Person, type PersonDetail } from '../../api/index.ts'
@@ -113,7 +114,7 @@ async function restore() {
       </div>
     </header>
     <LoadError v-if="loadErr" :error="loadErr" />
-    <div v-else-if="!p" class="pe-stack" aria-busy="true" aria-label="読み込み中"><span class="pe-sk pe-sk-a" /><span class="pe-sk pe-sk-b" /></div>
+    <LoadingState v-else-if="!p" class="pe-stack"><span class="pe-sk pe-sk-a" /><span class="pe-sk pe-sk-b" /></LoadingState>
     <div v-else class="pe-stack">
       <p v-if="p.is_archived" class="free-note pe-note"><Icon name="archive" size="sm" /><span class="grow">アーカイブした参加者です。名前で探しても出ません。記録は変更できません。</span><button class="btn quiet" type="button" @click="restore">元に戻す</button></p>
 
