@@ -9,7 +9,7 @@ import { addEach } from '../../domain/pickMany.ts'
 import LoadError from '../../components/account/LoadError.vue'
 import { api, type DLPage, type DLTagColor, type FileItem, type Target } from '../../api/index.ts'
 import { saveBlob, saveRanges } from '../../domain/receive.ts'
-import { copyText, toast } from '../../toast.ts'
+import { copyText, toast, toastLoading } from '../../toast.ts'
 import { openPreview } from '../../composables/adsHint.ts'
 import { useActState } from '../../composables/actState.ts'
 import { errText, fileIcon, fmtBytes, isUrl, num } from '../../components/account/util.ts'
@@ -30,7 +30,7 @@ async function loadPage() {
   if (!t.value) return
   try { page.value = await api.dlPage(t.value.dl_token); colors.value = api.tagColors(t.value.dl_token) } catch (e) { toast(errText(e, '景品を読めませんでした')) }
 }
-watch(() => props.tid, async () => {
+async function load() {
   t.value = null; page.value = null; loadErr.value = null; picking.value = false
   try {
     const found = (await api.listTargets(props.pid)).find((x) => x.id === props.tid)
@@ -38,7 +38,8 @@ watch(() => props.tid, async () => {
     t.value = found; newName.value = found.name
     await loadPage()
   } catch (e) { loadErr.value = e }
-}, { immediate: true })
+}
+watch(() => props.tid, () => { void load() }, { immediate: true })
 
 const shareUrl = computed(() => t.value?.share_url ?? t.value?.dl_url ?? null)
 async function copy() { toast(shareUrl.value && (await copyText(shareUrl.value)) ? '受け取りリンクをコピーしました' : 'コピーできませんでした') }
@@ -96,10 +97,18 @@ const zipOpen = ref<HTMLDetailsElement>()
 const { st: zipState, act: zipAct } = useActState()
 async function saveZip(range?: { gacha_set_id?: number }) {
   if (!t.value) return
-  zipOpen.value!.open = false
-  zipOpen.value!.querySelector('summary')?.focus()
-  const note = toast('保存中…')
-  try { await zipAct('zip', async () => saveBlob(await api.memberZip(props.pid, t.value!.id, range))); note.update('保存しました') } catch (e) { note.update(errText(e, '保存できませんでした')) }
+  await zipAct('zip', async () => {
+    zipOpen.value!.open = false
+    zipOpen.value!.querySelector('summary')?.focus()
+    const note = toastLoading('保存中…')
+    try {
+      saveBlob(await api.memberZip(props.pid, t.value!.id, range))
+      note.update('保存しました')
+    } catch (e) {
+      note.update(errText(e, '保存できませんでした'))
+      return false
+    }
+  })
 }
 </script>
 
@@ -114,7 +123,7 @@ async function saveZip(range?: { gacha_set_id?: number }) {
       <div v-if="t?.listener_id" class="ph-acts"><RouterLink class="btn" :to="`/listeners/${t.listener_id}`"><Icon name="users" size="sm" />すべてのイベントの記録</RouterLink></div>
     </header>
 
-    <LoadError v-if="loadErr" :error="loadErr" />
+    <LoadError v-if="loadErr" :error="loadErr" @retry="load" />
     <div v-else-if="!t" class="pe-stack" aria-busy="true" aria-label="読み込み中"><span class="pe-sk pe-sk-a" /><span class="pe-sk pe-sk-b" /></div>
 
     <div v-else class="pe-stack">

@@ -11,16 +11,28 @@ import RcvTop from '../components/RcvTop.vue'
 import { themeStyle, type PageTheme } from '../domain/theme.ts'
 import { api, ApiError, type MyLink } from '../api/index.ts'
 import { errorAdOff } from '../domain/ads.ts'
+import { isPermanentLinkError } from '../domain/receive.ts'
 
 const props = defineProps<{ token: string }>()
 const data = ref<{ name: string; streamer_name: string | null; links: MyLink[]; ads?: boolean; theme?: PageTheme } | null>(null)
 const error = ref('')
 const errStatus = ref<number | null>(null)
 const count = ref<number | null>(null)
-watch(() => props.token, async (t) => {
+let loadSeq = 0
+async function load(t = props.token) {
+  const my = ++loadSeq
   data.value = null; error.value = ''; errStatus.value = null; count.value = null
-  try { data.value = await api.personLinks(t) } catch (e) { error.value = e instanceof ApiError ? e.message : '読み込めませんでした'; errStatus.value = e instanceof ApiError ? e.status : null }
-}, { immediate: true })
+  try {
+    const next = await api.personLinks(t)
+    if (my === loadSeq) data.value = next
+  } catch (e) {
+    if (my !== loadSeq) return
+    error.value = e instanceof ApiError ? e.message : '読み込めませんでした'
+    errStatus.value = e instanceof ApiError ? e.status : null
+  }
+}
+watch(() => props.token, (t) => { void load(t) }, { immediate: true })
+const permanentError = computed(() => isPermanentLinkError(errStatus.value))
 const adsOff = computed(() => data.value?.ads === false)
 const hint = useAdsHint(() => `/dl/all/${props.token}`, () => !!data.value && !adsOff.value)
 </script>
@@ -30,7 +42,12 @@ const hint = useAdsHint(() => `/dl/all/${props.token}`, () => !!data.value && !a
   <RcvTop />
   <main id="main" class="rcv-main" :class="{ 'rcv-2': !!data }" tabindex="-1">
     <template v-if="error">
-      <div class="card empty"><Icon name="alert" /><h1>{{ error }}</h1><p class="muted small">配信者に新しいリンクの発行を依頼してください。</p></div>
+      <div class="card empty" role="alert">
+        <Icon name="alert" />
+        <h1>{{ error }}</h1>
+        <p class="muted small">{{ permanentError ? '配信者に新しいリンクの発行を依頼してください。' : '通信状況を確認して、もう一度お試しください。' }}</p>
+        <button v-if="!permanentError" class="btn primary" type="button" @click="load()"><Icon name="refresh" size="sm" />もう一度読み込む</button>
+      </div>
       <AdSlot name="empty" variant="banner" :off="errorAdOff(null, errStatus)" />
     </template>
     <template v-else-if="data">

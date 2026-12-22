@@ -14,21 +14,26 @@ const offset = ref(0)
 const monday = computed(() => mondayOf(now, offset.value))
 const data = ref<{ monday: string; schedules: Schedule[]; occ: Occurrence[] } | null>(null)
 const error = ref<unknown>(null)
+const loading = ref(false)
 const version = ref(0)
 
 let reading = 0
 async function load() {
   const n = ++reading, m = monday.value, { start, end } = queryRange(m)
+  loading.value = true
+  error.value = null
   try {
     const [schedules, occ] = await Promise.all([api.listSchedules(), api.occurrences(start, end)])
     if (n === reading) { data.value = { monday: m, schedules, occ }; error.value = null }
-  } catch (e) { if (n === reading) error.value = e }
+  } catch (e) { if (n === reading) error.value = e } finally { if (n === reading) loading.value = false }
 }
 watch(monday, load, { immediate: true })
 
-// 週を移った直後は前の週の読み込みのままなので、日の欄は今の週の日付で分ける
-const days = computed(() => byDay(monday.value, data.value?.occ ?? []).map((items, i) => ({ date: weekDates(monday.value)[i], items })))
-const empty = computed(() => data.value?.monday === monday.value && days.value.every((d) => !d.items.length))
+// 週を移った直後は新しい週が届くまで前の週の予定を残し、読み込み中の表示を重ねる
+const shownMonday = computed(() => data.value?.monday ?? monday.value)
+const switching = computed(() => !!data.value && (loading.value || data.value.monday !== monday.value))
+const days = computed(() => byDay(shownMonday.value, data.value?.occ ?? []).map((items, i) => ({ date: weekDates(shownMonday.value)[i], items })))
+const empty = computed(() => !switching.value && data.value?.monday === monday.value && days.value.every((d) => !d.items.length))
 
 const sheet = ref<InstanceType<typeof ScheduleSheet>>()
 const add = () => sheet.value?.openNew(offset.value === 0 ? today : monday.value)
@@ -46,16 +51,27 @@ const imageOpen = ref(false)
       <div class="ph-t"><h1>配信予定</h1></div>
       <div class="ph-acts"><button class="btn primary" type="button" :disabled="!data" @click="add"><Icon name="plus" size="sm" />追加</button></div>
     </header>
-    <LoadError v-if="error" :error="error" />
-    <p v-else-if="!data" class="small muted" aria-live="polite">読み込み中…</p>
+    <LoadError v-if="error" :error="error" @retry="load" />
+    <div v-else-if="!data" class="stack" aria-busy="true" aria-label="読み込み中">
+      <div class="sc-nav" aria-hidden="true">
+        <span class="sk sc-sk-nav" />
+      </div>
+      <ul class="sc-week" aria-hidden="true">
+        <li v-for="i in 7" :key="i" class="card sc-day">
+          <span class="sk sc-sk-h" />
+          <div class="sc-sk-b"><span class="sk sc-sk-ev" /><span class="sk sc-sk-ev short" /></div>
+        </li>
+      </ul>
+    </div>
     <div v-else class="stack">
       <div class="sc-nav" role="group" aria-label="週の移動">
         <button class="btn" type="button" @click="offset--"><Icon name="back" size="sm" />前の週</button>
         <button class="btn" type="button" @click="offset = 0">今週</button>
         <button class="btn" type="button" @click="offset++">次の週<Icon name="chevron" size="sm" /></button>
         <h2 class="num" aria-live="polite">{{ weekLabel(monday, now) }}</h2>
+        <span v-if="switching" class="small muted" role="status" aria-live="polite">読み込み中…</span>
       </div>
-      <ul class="sc-week">
+      <ul class="sc-week" :class="{ busy: switching }" :aria-busy="switching">
         <li v-for="d in days" :key="d.date" class="card sc-day" :aria-current="d.date === today ? 'date' : undefined">
           <h3 class="num">{{ dayLabel(d.date) }}</h3>
           <ul>
@@ -82,7 +98,13 @@ const imageOpen = ref(false)
 
 <style scoped>
 .sc-nav { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
-.sc-week { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-2); }
+.sc-week { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-2); transition: opacity var(--dur-enter) var(--ease-out); }
+.sc-week.busy { opacity: 0.55; }
+.sc-sk-nav { display: block; width: 220px; height: 36px; }
+.sc-sk-h { display: block; width: 4.5em; height: 20px; align-self: center; }
+.sc-sk-b { display: grid; gap: var(--space-1); align-self: center; min-width: 0; }
+.sc-sk-ev { display: block; width: 100%; height: 20px; }
+.sc-sk-ev.short { width: 65%; }
 /* 狭い画面は 1 日が 1 行: 左に日付、右にその日の回 */
 .sc-day { display: grid; grid-template-columns: 5em minmax(0, 1fr); gap: var(--space-2); align-items: start; padding: var(--space-1) var(--space-2) var(--space-1) var(--space-3); }
 .sc-day[aria-current] { border-color: var(--color-primary); box-shadow: inset 0 0 0 1px var(--color-primary); }

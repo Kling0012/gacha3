@@ -9,14 +9,14 @@ import { themeStyle } from '../domain/theme.ts'
 import Icon from '../components/Icon.vue'
 import Rarity from '../components/Rarity.vue'
 import { api, ApiError, type DLHistorySet, type DLPage, type DLTagColor, type DownloadInfo } from '../api/index.ts'
-import { fmtSize, groupItems, isUrl, kindIcon, mediaOf, saveBlob, type RecvGroup, type RecvRow } from '../domain/receive.ts'
+import { fmtSize, groupItems, isPermanentLinkError, isUrl, kindIcon, mediaOf, saveBlob, type RecvGroup, type RecvRow } from '../domain/receive.ts'
 import MediaPlayer from '../components/MediaPlayer.vue'
 import { deviceRecord, listDeviceLinks, markDeviceLinkInvalid, rememberDeviceLink } from '../domain/deviceLinks.ts'
 import RcvBox from '../components/RcvBox.vue'
-import { copyText, toast } from '../toast.ts'
+import { copyText, toast, toastLoading } from '../toast.ts'
 import { middleName } from '../domain/middle.ts'
 import { histView, slotKey, type HistKind, type HistSlot } from '../domain/histPage.ts'
-import { useActState } from '../composables/actState.ts'
+import { useActState, useBusyGuard } from '../composables/actState.ts'
 import RingTry from '../components/RingTry.vue'
 import StreamerHead from '../components/StreamerHead.vue'
 import { isRing } from '../domain/ringtry.ts'
@@ -51,7 +51,9 @@ async function keep(work: Promise<void>) {
   }
 }
 
-watch(() => props.token, async (t) => {
+let loadSeq = 0
+async function load(t = props.token) {
+  const my = ++loadSeq
   loading.value = true
   error.value = ''
   errStatus.value = null
@@ -62,21 +64,28 @@ watch(() => props.token, async (t) => {
     // info を先に反映する（プランが分かった時点で読み込み中の広告の枠を決める、#309）
     const pp = api.dlPage(t)
     pp.catch(() => {})
-    info.value = await api.downloadInfo(t)
-    page.value = await pp
+    const nextInfo = await api.downloadInfo(t)
+    if (my !== loadSeq) return
+    info.value = nextInfo
+    const nextPage = await pp
+    if (my !== loadSeq) return
+    page.value = nextPage
     colors.value = api.tagColors(t)
     const i = info.value, d = page.value!
     void keep(i.is_archived || d.is_archived ? markDeviceLinkInvalid(t, true) : rememberDeviceLink(deviceRecord(t, i, d, new Date().toISOString())))
   } catch (e) {
+    if (my !== loadSeq) return
     error.value = e instanceof ApiError ? e.message : '読み込めませんでした'
     errStatus.value = e instanceof ApiError ? e.status : null
     if (errStatus.value === 404 || errStatus.value === 410) void keep(markDeviceLinkInvalid(t, true))
   } finally {
-    loading.value = false
+    if (my === loadSeq) loading.value = false
   }
-}, { immediate: true })
+}
+watch(() => props.token, (t) => { void load(t) }, { immediate: true })
 
 const archived = computed(() => !!info.value?.is_archived)
+const permanentError = computed(() => isPermanentLinkError(errStatus.value, archived.value))
 const groups = computed(() => (page.value ? groupItems(page.value) : []))
 const total = computed(() => groups.value.reduce((s, g) => s + g.rows.length, 0))
 const shown = computed(() => {
@@ -106,24 +115,29 @@ async function jump(key: string) {
 
 // 1 件の保存・コピーはボタン自身が状態を返す。一括保存は 1 つのトーストが「保存中…」→「保存しました」に変わる
 const { st, act } = useActState()
+const { isBusy, guard } = useBusyGuard()
 async function save(key: string, fn: () => Promise<{ blob: Blob; filename: string }>) {
   try { await act(key, async () => saveBlob(await fn())) } catch (e) { toast(e instanceof ApiError ? e.message : '保存できませんでした') }
 }
 async function saveAll(fn: () => Promise<{ blob: Blob; filename: string }>, n: number) {
-  const t = toast(`${n.toLocaleString('ja-JP')} 件を保存中…`)
-  try { saveBlob(await fn()); t.update(`${n.toLocaleString('ja-JP')} 件を保存しました`) } catch (e) { t.update(e instanceof ApiError ? e.message : '保存できませんでした') }
+  await guard('saveAll', async () => {
+    const t = toastLoading(`${n.toLocaleString('ja-JP')} 件を保存中…`)
+    try { saveBlob(await fn()); t.update(`${n.toLocaleString('ja-JP')} 件を保存しました`) } catch (e) { t.update(e instanceof ApiError ? e.message : '保存できませんでした') }
+  })
 }
 async function copy(r: RecvRow) {
   await act(r.key, async () => { if (await copyText(r.text ?? '')) return; toast('コピーできませんでした'); return false })
 }
 async function addMine() {
-  try {
-    await api.addMyLink(props.token)
-    added.value = true
-    toast('自分の景品に追加しました')
-  } catch (e) {
-    toast(e instanceof ApiError ? e.message : '追加できませんでした')
-  }
+  await guard('addMine', async () => {
+    try {
+      await api.addMyLink(props.token)
+      added.value = true
+      toast('自分の景品に追加しました')
+    } catch (e) {
+      toast(e instanceof ApiError ? e.message : '追加できませんでした')
+    }
+  })
 }
 
 async function loadHist() {
@@ -188,10 +202,11 @@ const hint = useAdsHint(() => `/dl/${props.token}`, () => !!info.value && !archi
     </template>
 
     <template v-else-if="error || archived">
-      <div class="card empty">
+      <div class="card empty" role="alert">
         <Icon name="alert" />
         <h1>{{ errStatus === 410 ? '受け取りの期限が切れました' : error || info?.message || 'このリンクは無効化されています' }}</h1>
-        <p class="muted small">配信者に新しいリンクの発行を依頼してください。</p>
+        <p class="muted small">{{ permanentError ? '配信者に新しいリンクの発行を依頼してください。' : '通信状況を確認して、もう一度お試しください。' }}</p>
+        <button v-if="!permanentError" class="btn primary" type="button" @click="load()"><Icon name="refresh" size="sm" />もう一度読み込む</button>
       </div>
       <AdSlot name="empty" variant="banner" :off="errorAdOff(info, errStatus)" />
     </template>
@@ -210,10 +225,10 @@ const hint = useAdsHint(() => `/dl/${props.token}`, () => !!info.value && !archi
         </header>
         <div class="rcv-act show-lg">
           <div v-if="page.total_files" class="card card-b rcv-save">
-            <button class="btn primary big block" type="button" @click="saveAll(() => api.downloadZip(token), page.total_files)"><Icon name="download" size="sm" />一括保存</button>
+            <button class="btn primary big block" type="button" :disabled="isBusy('saveAll')" :aria-busy="isBusy('saveAll')" @click="saveAll(() => api.downloadZip(token), page.total_files)"><Icon name="download" size="sm" />{{ isBusy('saveAll') ? '保存中…' : '一括保存' }}</button>
             <span class="xs muted num">ファイル {{ page.total_files.toLocaleString('ja-JP') }} 件<template v-if="page.total_size"> · {{ fmtSize(page.total_size) }}</template></span>
           </div>
-          <RcvBox sfx="-s" :added="added" :device="deviceCount" @add="addMine" />
+          <RcvBox sfx="-s" :added="added" :device="deviceCount" :busy="isBusy('addMine')" @add="addMine" />
         </div>
         <AdSlot name="rect" variant="rect" :off="adsOff" />
       </div>
@@ -276,7 +291,7 @@ const hint = useAdsHint(() => `/dl/${props.token}`, () => !!info.value && !archi
           </section>
         </template>
 
-        <div class="hide-lg rcv-box-n"><RcvBox sfx="" :added="added" :device="deviceCount" @add="addMine" /></div>
+        <div class="hide-lg rcv-box-n"><RcvBox sfx="" :added="added" :device="deviceCount" :busy="isBusy('addMine')" @add="addMine" /></div>
 
         <details v-if="total" class="card rcv-fold hist" @toggle="openHist">
           <summary><Icon name="chevron" class="chev" /><span class="od-fill">抽選した記録</span><span class="small muted num">{{ histTotal != null ? `${histTotal.toLocaleString('ja-JP')} 回` : '' }}</span></summary>
@@ -323,7 +338,7 @@ const hint = useAdsHint(() => `/dl/${props.token}`, () => !!info.value && !archi
 
   <aside v-if="!loading && !error && !archived && page?.total_files" class="rcv-bar hide-lg" aria-label="一括保存">
     <div class="rcv-bar-in">
-      <button class="btn primary big block" type="button" @click="saveAll(() => api.downloadZip(token), page.total_files)"><Icon name="download" size="sm" />一括保存</button>
+      <button class="btn primary big block" type="button" :disabled="isBusy('saveAll')" :aria-busy="isBusy('saveAll')" @click="saveAll(() => api.downloadZip(token), page.total_files)"><Icon name="download" size="sm" />{{ isBusy('saveAll') ? '保存中…' : '一括保存' }}</button>
       <span class="xs muted num">ファイル {{ page.total_files.toLocaleString('ja-JP') }} 件<template v-if="page.total_size"> · {{ fmtSize(page.total_size) }}</template></span>
     </div>
   </aside>
