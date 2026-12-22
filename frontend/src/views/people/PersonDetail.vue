@@ -16,6 +16,9 @@ import { nameKey, searchNames } from '../../domain/names.ts'
 import { dateText, errText, num } from '../../components/account/util.ts'
 import { copyText, toast } from '../../toast.ts'
 import { openPreview } from '../../composables/adsHint.ts'
+import { useConfirm } from '../../composables/confirm.ts'
+
+const { confirm } = useConfirm()
 
 const props = defineProps<{ lid: number }>()
 const router = useRouter()
@@ -86,11 +89,21 @@ async function openMerge() {
 }
 const candidates = computed(() => (nameKey(mq.value) ? searchNames(others.value, mq.value) : others.value).slice(0, 30))
 async function merge(o: Person) {
-  if (!p.value || !confirm(`「${o.name}」を「${p.value.name}」にまとめます。参加したイベントと受け取りリンクはそのまま残ります`)) return
+  if (!p.value || !await confirm({
+    title: `「${o.name}」を「${p.value.name}」にまとめますか？`,
+    message: '参加したイベントと受け取りリンクはそのまま残ります。',
+    confirmLabel: 'まとめる',
+    tone: 'primary',
+  })) return
   try { await api.mergePeople(p.value.id, o.id); merging.value = false; others.value = []; drawsChanged(); toast(`${o.name} さんをまとめました`) } catch (e) { toast(errText(e, 'まとめられませんでした')) }
 }
 async function archive() {
-  if (!p.value || !confirm(`「${p.value.name}」をアーカイブします。名前で探しても出なくなります。各イベントの受け取りリンクはそのままです`)) return
+  if (!p.value || !await confirm({
+    title: `「${p.value.name}」をアーカイブしますか？`,
+    message: '名前で探しても出なくなります。各イベントの受け取りリンクはそのままです。',
+    confirmLabel: 'アーカイブする',
+    tone: 'danger',
+  })) return
   try { await api.archivePerson(p.value.id); toast('アーカイブしました'); router.replace('/listeners') } catch (e) { error.value = errText(e, 'アーカイブできませんでした') }
 }
 async function restore() {

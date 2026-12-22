@@ -12,6 +12,9 @@ import { paid, type BillingSub } from '../../api/paid.ts'
 import { INVITE_RESULT, looksLikeCode, signupInviteToast } from '../../domain/plan.ts'
 import { features, featuresLoaded } from '../../store/features.ts'
 import { copyText, toast } from '../../toast.ts'
+import { useConfirm } from '../../composables/confirm.ts'
+
+const { confirm } = useConfirm()
 
 const route = useRoute()
 const loadErr = ref('')
@@ -43,7 +46,12 @@ async function copy(kind: 'code' | 'link') {
   if (await copyText(kind === 'code' ? invite.value.code : invite.value.link)) toast(kind === 'code' ? '招待コードをコピーしました' : '招待リンクをコピーしました')
 }
 async function regenerate() {
-  if (!confirm('今のコードは使用できなくなります。招待コードを再発行しますか')) return
+  if (!await confirm({
+    title: '招待コードを再発行しますか？',
+    message: '今のコードは使用できなくなります。',
+    confirmLabel: '再発行する',
+    tone: 'danger',
+  })) return
   const r = await run(() => paid.regenerateCode())
   if (r) { invite.value = r; toast('招待コードを再発行しました') }
 }

@@ -12,7 +12,10 @@ import { saveBlob, saveRanges } from '../../domain/receive.ts'
 import { copyText, toast } from '../../toast.ts'
 import { openPreview } from '../../composables/adsHint.ts'
 import { useActState } from '../../composables/actState.ts'
+import { useConfirm } from '../../composables/confirm.ts'
 import { errText, fileIcon, fmtBytes, isUrl, num } from '../../components/account/util.ts'
+
+const { confirm } = useConfirm()
 
 const props = defineProps<{ pid: number; tid: number }>()
 const router = useRouter()
@@ -47,12 +50,22 @@ async function rename() {
   try { t.value = await api.renameTarget(props.pid, props.tid, newName.value); toast('名前を変更しました') } catch (e) { error.value = errText(e, '変更できませんでした') }
 }
 async function rotate() {
-  if (!confirm('リンクを再発行します。前のリンクは使えなくなります')) return
+  if (!await confirm({
+    title: 'リンクを再発行しますか？',
+    message: '前のリンクは使えなくなります。',
+    confirmLabel: '再発行する',
+    tone: 'danger',
+  })) return
   error.value = ''
   try { t.value = await api.rotateToken(props.pid, props.tid); await loadPage(); toast('新しいリンクを発行しました', { label: 'コピー', run: () => void copy() }) } catch (e) { toast(errText(e, '再発行できませんでした')) }
 }
 async function archive() {
-  if (!t.value || !confirm(`「${t.value.name}」をアーカイブします。受け取りリンクは使えなくなります`)) return
+  if (!t.value || !await confirm({
+    title: `「${t.value.name}」をアーカイブしますか？`,
+    message: '受け取りリンクは使えなくなります。',
+    confirmLabel: 'アーカイブする',
+    tone: 'danger',
+  })) return
   try { await api.archiveTarget(props.pid, props.tid); toast('アーカイブしました'); router.replace(back.value) } catch (e) { error.value = errText(e, 'アーカイブできませんでした') }
 }
 

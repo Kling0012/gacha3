@@ -8,6 +8,9 @@ import { api, type PtEntry } from '../../api/index.ts'
 import { errText, num, timeText } from '../../components/account/util.ts'
 import { fromLocalInput, localInput, ptInput, shortText } from '../../domain/ptEntries.ts'
 import { toast } from '../../toast.ts'
+import { useConfirm } from '../../composables/confirm.ts'
+
+const { confirm } = useConfirm()
 
 const props = defineProps<{ lid: number; balance: number; disabled?: boolean }>()
 const emit = defineEmits<{ changed: []; count: [n: number] }>()
@@ -53,7 +56,12 @@ async function save(use: boolean) {
   } catch (e) { error.value = errText(e, '記録できませんでした') } finally { busy.value = false }
 }
 async function remove(e: PtEntry) {
-  if (!confirm(`${timeText(e.occurred_at)} の ${num(e.pt)}pt を削除します`)) return
+  if (!await confirm({
+    title: `${timeText(e.occurred_at)} の ${num(e.pt)}pt を削除しますか？`,
+    message: 'このポイント履歴が削除されます。この操作は取り消せません。',
+    confirmLabel: '削除する',
+    tone: 'danger',
+  })) return
   try { await api.removePtEntry(props.lid, e.id); if (editing.value === e.id) reset(); await load(); emit('changed'); toast('削除しました') } catch (err) { toast(errText(err, '削除できませんでした')) }
 }
 

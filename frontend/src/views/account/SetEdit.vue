@@ -19,7 +19,10 @@ import { fromServerSet } from '../../domain/rateSim.ts'
 import { RARITY_PRESETS } from '../../domain/tags.ts'
 import type { Bundle, PityType } from '../../domain/types.ts'
 import { toast } from '../../toast.ts'
+import { useConfirm } from '../../composables/confirm.ts'
 import { byRank, errText, modeLabel, num, optInt, pityToResync, rescale, statusLabel } from '../../components/account/util.ts'
+
+const { confirm } = useConfirm()
 
 const props = defineProps<{ pid: number; sid: number }>()
 const router = useRouter()
@@ -101,8 +104,13 @@ const tagValue = (p: GachaPrize) => (p.is_lose ? LOSE : p.tag_id ? String(p.tag_
 async function updatePrize(p: GachaPrize, body: Parameters<typeof api.updatePrize>[3], reloadAfter = true) {
   try { await api.updatePrize(props.pid, props.sid, p.id, body); if (reloadAfter) await reload() } catch (e) { toast(errText(e, '保存できませんでした')); await reload() }
 }
-function setTag(p: GachaPrize, v: string) {
-  if (v === LOSE && p.file_id && !confirm(`ハズレにすると、付いているファイル「${fileName(p.file_id)}」が解除されます。`)) { void reload(); return }
+async function setTag(p: GachaPrize, v: string) {
+  if (v === LOSE && p.file_id && !await confirm({
+    title: 'この景品をハズレにしますか？',
+    message: `付いているファイル「${fileName(p.file_id)}」が解除されます。`,
+    confirmLabel: 'ハズレにする',
+    tone: 'danger',
+  })) { void reload(); return }
   void updatePrize(p, v === LOSE ? { is_lose: true, tag_id: null, file_id: null, lose_message: p.lose_message ?? loseMessage.value ?? null } : { is_lose: false, tag_id: v ? Number(v) : null })
   if (v === LOSE && p.file_id) toast('ハズレにして、ファイルを解除しました')
 }
@@ -299,8 +307,13 @@ function moveTag(i: number, d: -1 | 1) {
   // 同じ sort_order の時も入れ替わるよう、上へ行く方を 1 大きく
   void tagCall(() => Promise.all([api.updateTag(props.pid, up.id, { sort_order: hi === lo ? hi + 1 : hi }), api.updateTag(props.pid, down.id, { sort_order: lo })]), true)
 }
-function delTag(t: PrizeTag) {
-  if (!confirm(`レアリティ「${t.name}」を削除します。この等級の景品は等級なしになります`)) return
+async function delTag(t: PrizeTag) {
+  if (!await confirm({
+    title: `レアリティ「${t.name}」を削除しますか？`,
+    message: 'この等級の景品は等級なしになります。',
+    confirmLabel: '削除する',
+    tone: 'danger',
+  })) return
   void tagCall(() => api.deleteTag(props.pid, t.id), true)
 }
 
@@ -388,7 +401,12 @@ async function copy() {
   try { const c = await api.copySet(props.pid, props.sid); toast(`「${c.name}」を作りました`); router.push(`/p/${props.pid}/g/${c.id}`) } catch (e) { toast(errText(e, '複製できませんでした')) }
 }
 async function finish() {
-  if (!g.value || !confirm(`「${g.value.name}」を終えます。回せなくなります。受け取りリンクと記録はそのまま残ります`)) return
+  if (!g.value || !await confirm({
+    title: `「${g.value.name}」を終えますか？`,
+    message: '回せなくなります。受け取りリンクと記録はそのまま残ります。',
+    confirmLabel: '終える',
+    tone: 'primary',
+  })) return
   try {
     await api.finishSet(props.pid, props.sid); await reload()
     toast('終えました', { label: '元に戻す', run: () => void api.reopenSet(props.pid, props.sid).then(reload).catch((e) => toast(errText(e, '戻せませんでした'))) })
@@ -401,7 +419,12 @@ async function reopen() {
   try { await api.reopenSet(props.pid, props.sid); await reload(); toast('再開しました') } catch (e) { toast(errText(e, '戻せませんでした')) }
 }
 async function del() {
-  if (!g.value || !confirm(`「${g.value.name}」と引いた記録を削除します`)) return
+  if (!g.value || !await confirm({
+    title: `「${g.value.name}」を削除しますか？`,
+    message: '引いた記録もすべて削除されます。この操作は取り消せません。',
+    confirmLabel: '削除する',
+    tone: 'danger',
+  })) return
   try { await api.deleteSet(props.pid, props.sid); toast('削除しました'); router.replace(`/p/${props.pid}/sets`) } catch (e) { toast(errText(e, '削除できませんでした')) }
 }
 </script>
