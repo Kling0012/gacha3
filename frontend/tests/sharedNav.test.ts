@@ -5,11 +5,16 @@ import { accountMenu, adminNav, eventMore, eventNav, eventTabs, globalNav, navCu
 
 const labels = (xs: { to: string; label: string }[]) => xs.map((i) => [i.to, i.label])
 
-test('上のバーの共通のメニュー: イベント・参加者・ファイル・履歴・配信予定の順（全部のイベントのガチャの一覧は無いので出さない）', () => {
-  assert.deepEqual(labels(globalNav()), [['/p', 'イベント'], ['/listeners', '参加者'], ['/files', 'ファイル'], ['/history', '履歴'], ['/schedule', '配信予定']])
+test('上のバーの共通のメニュー: イベント・全メンバー・ファイル・全履歴・配信予定の順（全部のイベントのガチャの一覧は無いので出さない）', () => {
+  assert.deepEqual(labels(globalNav()), [['/p', 'イベント'], ['/listeners', '全メンバー'], ['/files', 'ファイル'], ['/history', '全履歴'], ['/schedule', '配信予定']])
   const sc = globalNav()[4]
   assert.equal(navCurrent(sc, '/schedule'), 'page')
   assert.equal(navCurrent(sc, '/p/3'), undefined)
+})
+
+test('共通のメニューとイベントの中のメニューで同じ名前が重ならない', () => {
+  const gLabels = new Set(globalNav().map((i) => i.label))
+  for (const e of eventNav(7)) assert.ok(!gLabels.has(e.label), `重複ラベル: ${e.label}`)
 })
 
 test('参加者に切り替えている時は配信予定を出さない（ほかの共通のメニューは今のまま）', () => {
@@ -35,13 +40,13 @@ test('上のバーの共通のメニュー: 一覧は "page"、イベントの�
   assert.equal(navCurrent(fi, '/p/3'), undefined)
 })
 
-test('イベントの中のメニュー: ダッシュボード・ガチャ・ガチャ実行・参加者・履歴・設定の順', () => {
+test('イベントの中のメニュー: ダッシュボード・ガチャ・ガチャ実行・イベント参加者・イベント履歴・設定の順', () => {
   assert.deepEqual(labels(eventNav(7)), [
-    ['/p/7', 'ダッシュボード'], ['/p/7/sets', 'ガチャ'], ['/p/7/run', 'ガチャ実行'], ['/p/7/targets', '参加者'], ['/p/7/history', '履歴'], ['/p/7/settings', '設定'],
+    ['/p/7', 'ダッシュボード'], ['/p/7/sets', 'ガチャ'], ['/p/7/run', 'ガチャ実行'], ['/p/7/targets', 'イベント参加者'], ['/p/7/history', 'イベント履歴'], ['/p/7/settings', '設定'],
   ])
 })
 
-test('イベントの中のメニュー: 今いる所（ガチャの中身はガチャ、その実行はガチャ実行、参加者の詳しい所は参加者）', () => {
+test('イベントの中のメニュー: 今いる所（ガチャの中身はガチャ、その実行はガチャ実行、参加者の詳しい所はイベント参加者）', () => {
   const [dash, sets, run, targets, hist, set] = eventNav(7)
   assert.equal(navCurrent(dash, '/p/7'), 'page')
   assert.equal(navCurrent(dash, '/p/7/sets'), undefined)
@@ -60,7 +65,7 @@ test('イベントの中のメニュー: 今いる所（ガチャの中身はガ
 
 test('狭い画面の下のタブ: ホーム・ガチャ・ガチャ実行の 3 つ、残りは「その他」', () => {
   assert.deepEqual(eventTabs(7).map((i) => i.tab ?? i.label), ['ホーム', 'ガチャ', 'ガチャ実行'])
-  assert.deepEqual(eventMore(7).map((i) => i.label), ['参加者', '履歴', '設定'])
+  assert.deepEqual(eventMore(7).map((i) => i.label), ['イベント参加者', 'イベント履歴', '設定'])
 })
 
 const M = (o: Partial<{ admin: boolean; billing: boolean; viewer: boolean }> = {}) => accountMenu({ admin: false, billing: false, viewer: false, ...o })

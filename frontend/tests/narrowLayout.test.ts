@@ -12,9 +12,19 @@ test('狭い画面の横スクロール部品は端の合図と現在項目の�
   assert.match(composable, /scrollIntoView/)
   assert.match(composable, /prefers-reduced-motion/)
   assert.match(composable, /scrollWidth/)
-  assert.match(tpl('components/StreamerNav.vue'), /gnav-strip[\s\S]*nav-scroll-edge/)
   assert.match(tpl('components/SettingsTabs.vue'), /acct-nav-scroll/)
   assert.match(tpl('views/people/PersonDetail.vue'), /pe-tabs-scroll/)
+})
+
+test('狭い画面の共通メニューは下の帯を出さず上のバーのメニューボタンから開く', () => {
+  const nav = read('components/StreamerNav.vue')
+  const t = tpl('components/StreamerNav.vue')
+  assert.doesNotMatch(t, /gnav-strip/)
+  assert.match(t, /class="gnav-menu"/)
+  assert.match(t, /class="btn quiet gnav-menu-btn"/)
+  assert.match(t, /class="menu gnav-pop"/)
+  assert.match(nav, /Escape/)
+  assert.match(nav, /watch\(\(\) => route\.fullPath/)
 })
 
 test('続きの合図は、メニューの置き場所によらず出せる（display: none で打ち消さない）', () => {

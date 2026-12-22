@@ -26,7 +26,7 @@ test('枠に使う値（上のバーの高さ・左の列の幅・薄いロー�
 
 test('共通の部品がそろっている', () => {
   for (const sel of [
-    '.topbar', '.topbar-in', '.logo', '.gnav', '.gnav-b', '.gnav-strip', '.top-q', '.evsw', '.acct', '.menu', '.menu-lbl', '.menu-i',
+    '.topbar', '.topbar-in', '.logo', '.gnav', '.gnav-b', '.gnav-menu', '.gnav-menu-btn', '.gnav-pop', '.top-q', '.evsw', '.acct', '.menu', '.menu-lbl', '.menu-i',
     '.app-body', '.app-body.solo', '.app-body > .side', '.side-proj', '.side-nav ul', '.nav-btn', '.tabbar.ev',
     '.ph', '.ph-t', '.ph-lead', '.ph-acts', '.card', '.card-h', '.card-b', '.card-f', '.toolbar', '.meter', '.meter-bar', '.free-note', '.hint', '.linkish',
   ]) rule(sel)
@@ -38,15 +38,15 @@ test('上のバーは画面の上に留まり、見出しの帯（移植前の .
   assert.match(rule('.app-body > .side'), /position: sticky; top: calc\(var\(--top-h\)/)
 })
 
-test('狭い画面: 1024px 未満は共通のメニューを下の帯へ・左の列を隠す。イベントの切り替えがある時は 1440px 未満で下の帯へ', () => {
-  assert.match(css, /@media \(max-width: 1023px\) \{ \.gnav-top \{ display: none; \} \.gnav-strip \{ display: block; \}/)
+test('狭い画面: 1024px 未満は共通のメニューを上のバーのボタンへ・左の列を隠す。イベントの切り替えがある時は 1440px 未満でボタンへ', () => {
+  assert.match(css, /@media \(max-width: 1023px\) \{ \.gnav-top \{ display: none; \} \.gnav-menu \{ display: block; \}/)
   assert.match(css, /@media \(max-width: 1023px\) \{ \.app-body \{ grid-template-columns: minmax\(0, 1fr\); \} \.app-body > \.side \{ display: none; \} \}/)
-  assert.match(css, /@media \(max-width: 1439px\) \{ \.topbar\.has-ev \.gnav-top \{ display: none; \} \.gnav-strip\.has-ev \{ display: block; \} \}/)
+  assert.match(css, /@media \(max-width: 1439px\) \{ \.topbar\.has-ev \.gnav-top \{ display: none; \} \.topbar\.has-ev \.gnav-menu \{ display: block; \} \}/)
   assert.match(css, /@media \(min-width: 1024px\) \{ \.tabbar\.ev \{ display: none; \} \}/)
 })
 
 test('押せる物の高さは 44px 以上', () => {
-  for (const sel of ['.gnav-b', '.top-q', '.evsw', '.menu-i', '.fchip', '.linkish']) assert.ok(px(rule(sel), 'min-height') >= 44, sel)
+  for (const sel of ['.gnav-b', '.gnav-menu-btn', '.top-q', '.evsw', '.menu-i', '.fchip', '.linkish']) assert.ok(px(rule(sel), 'min-height') >= 44, sel)
   assert.match(rule('.nav-btn'), /min-height: var\(--tap\)/)
   assert.match(rule('.logo'), /min-height: var\(--tap\)/)
 })
