@@ -5,7 +5,7 @@ from datetime import datetime, timezone
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func, or_
 from sqlalchemy.orm import selectinload
-from typing import Optional, List
+from typing import Optional, List, Sequence
 from fastapi import HTTPException, status
 from app.services.names import name_key
 
@@ -314,6 +314,66 @@ async def get_project_target_pt_totals(
         target_id: total_pt_spent
         for target_id, total_pt_spent in result.all()
     }
+
+
+async def count_targets_dl_items(
+    db: AsyncSession,
+    targets: Sequence[Target],
+) -> dict[int, int]:
+    """受け取りページに出る景品の数（ファイル・テキスト・仮置き・個別ファイル）を対象者まとめて数える。
+
+    get_target_dl_page_data の 5 リスト（files / text_entries / pending_entries /
+    common_files / common_text_entries）の合計件数と一致する。
+    """
+    targets_by_id = {t.id: t for t in targets}
+    if not targets_by_id:
+        return {}
+
+    from app.services import prize_override
+
+    target_ids = list(targets_by_id.keys())
+    counts: dict[int, int] = {tid: 0 for tid in target_ids}
+
+    L = roll_store.lines(cols=("target_id", "gacha_set_id", "gacha_prize_id"))
+    resolved_item_id = func.coalesce(File.id, -GachaPrize.id)
+    won_entries = (
+        prize_override.join(
+            select(
+                L.c.target_id.label("target_id"),
+                L.c.gacha_set_id.label("gacha_set_id"),
+                GachaPrize.tag_id.label("tag_id"),
+                resolved_item_id.label("item_id"),
+            ).select_from(L),
+            L,
+        )
+        .outerjoin(File, File.id == prize_override.file_id())
+        .where(L.c.target_id.in_(target_ids), GachaPrize.is_lose == False)  # noqa: E712
+        .distinct()
+        .subquery()
+    )
+    won_rows = (
+        await db.execute(
+            select(won_entries.c.target_id, func.count())
+            .group_by(won_entries.c.target_id)
+        )
+    ).all()
+    for target_id, cnt in won_rows:
+        counts[target_id] = int(cnt or 0)
+
+    all_common_ids: set[int] = set()
+    for target in targets_by_id.values():
+        if target.common_files:
+            all_common_ids.update(target.common_files)
+
+    if all_common_ids:
+        existing_common_ids = set(
+            (await db.scalars(select(File.id).where(File.id.in_(all_common_ids)))).all()
+        )
+        for target_id, target in targets_by_id.items():
+            if target.common_files:
+                counts[target_id] += len(set(target.common_files) & existing_common_ids)
+
+    return counts
 
 
 async def get_target_dl_page_data(

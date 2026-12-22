@@ -77,7 +77,8 @@ async def claim_receive_link(
 
 async def list_receive_links(db: AsyncSession, user_id: int) -> list[dict]:
     """ログインした視聴者が足した受け取りリンクの一覧（新しい順）。"""
-    from app.services.target import get_target_dl_page_data
+    from app.services.guest_links import expired
+    from app.services.target import count_targets_dl_items
 
     rows = (await db.execute(
         select(ViewerReceiveLink, Target, Project.name, User.username)
@@ -87,8 +88,8 @@ async def list_receive_links(db: AsyncSession, user_id: int) -> list[dict]:
         .where(ViewerReceiveLink.user_id == user_id)
         .order_by(ViewerReceiveLink.added_at.desc(), ViewerReceiveLink.id.desc())
     )).all()
-    out = []
-    from app.services.guest_links import expired
+    classified = []
+    active_targets = []
     for link, target, project_name, streamer_name in rows:
         if target.is_archived or expired(target):  # 期限の切れたゲストのリンク（#389）も止めたリンクとして出す
             status = "archived"
@@ -96,17 +97,19 @@ async def list_receive_links(db: AsyncSession, user_id: int) -> list[dict]:
             status = "rotated"
         else:
             status = "ok"
-        file_count = None
-        if status == "ok":
-            page = await get_target_dl_page_data(db, target.dl_token)
-            # 受け取りページに出る景品の数（ファイル＋テキスト・リンク、個別に足した物も）
-            file_count = len(page["files"]) + len(page["text_entries"]) + len(page.get("pending_entries", [])) + len(page["common_files"]) + len(page["common_text_entries"])
+            active_targets.append(target)
+        classified.append((link, target, project_name, streamer_name, status))
+
+    counts = await count_targets_dl_items(db, active_targets)
+
+    out = []
+    for link, target, project_name, streamer_name, status in classified:
         out.append({
             "id": link.id,
             "project_name": project_name,
             "streamer_name": streamer_name,
             "target_name": target.archived_name or target.name if target.is_archived else target.name,
-            "file_count": file_count,
+            "file_count": counts.get(target.id, 0) if status == "ok" else None,
             "dl_url": f"/dl/{target.dl_token}" if status == "ok" else None,
             "status": status,
             "token": link.dl_token,
