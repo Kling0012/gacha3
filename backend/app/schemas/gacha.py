@@ -255,6 +255,44 @@ class GachaSetListResponse(BaseModel):
     status_counts: Dict[str, int] = {}
 
 
+class GachaSetSummaryResponse(BaseModel):
+    """Lightweight summary item for GET /projects/{project_id}/gacha-sets?view=summary."""
+    id: int
+    project_id: int
+    name: str
+    status: str
+    draw_mode: str
+    pt_per_roll: Optional[int] = None
+    sort_order: int = 0
+    created_at: datetime
+    roll_count: int = 0
+    last_rolled_at: Optional[datetime] = None
+    prize_count: int
+    win_prize_count: int
+
+
+class GachaSetSummaryListResponse(BaseModel):
+    """Summary gacha set list response."""
+    items: List[GachaSetSummaryResponse]
+    total: int
+    status_counts: Dict[str, int] = {}
+
+
+class GachaSetCopySourceResponse(BaseModel):
+    """Lightweight copy-source item for GET /projects/{project_id}/gacha-sets/copy-sources."""
+    id: int
+    name: str
+    project_id: int
+    project_name: str
+    draw_mode: str
+    prize_count: int = 0
+
+
+class GachaSetCopySourceListResponse(BaseModel):
+    """Copy-source list response."""
+    items: List[GachaSetCopySourceResponse]
+
+
 class GachaSetBulkRequest(BaseModel):
     """Schema for bulk gacha set operations."""
     ids: List[int] = Field(..., min_length=1)

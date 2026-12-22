@@ -758,6 +758,42 @@ export const api: Api = {
 
   // ---- ガチャ
   async listSets(pid) { await wait(); owned(pid); return db.sets.filter((s) => s.project_id === pid).sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0) || a.id - b.id).map(setOut) },
+  async listSetSummaries(pid) {
+    await wait(); owned(pid)
+    return db.sets.filter((s) => s.project_id === pid)
+      .sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0) || a.id - b.id)
+      .map((s) => {
+        const o = setOut(s)
+        return {
+          id: o.id, project_id: o.project_id, name: o.name, status: o.status, draw_mode: o.draw_mode,
+          pt_per_roll: o.pt_per_roll, sort_order: o.sort_order, created_at: o.created_at,
+          roll_count: o.roll_count, last_rolled_at: o.last_rolled_at,
+          prize_count: o.prizes.length, win_prize_count: o.prizes.filter((p) => !p.is_lose).length,
+        }
+      })
+  },
+  async listCopySources(pid) {
+    await wait(); owned(pid)
+    const u = me()
+    const ps = new Map(db.projects.filter((p) => p.owner === u.id && !p.solo).map((p) => [p.id, p]))
+    return db.sets
+      .filter((s) => ps.has(s.project_id))
+      .sort((a, b) => {
+        const ac = a.project_id === pid ? 0 : 1
+        const bc = b.project_id === pid ? 0 : 1
+        if (ac !== bc) return ac - bc
+        if (a.project_id !== b.project_id) {
+          const pa = ps.get(a.project_id)!
+          const pb = ps.get(b.project_id)!
+          return pb.created_at.localeCompare(pa.created_at) || pb.id - pa.id
+        }
+        return (a.sort_order ?? 0) - (b.sort_order ?? 0) || a.id - b.id
+      })
+      .map((s) => ({
+        id: s.id, name: s.name, project_id: s.project_id, project_name: ps.get(s.project_id)!.name,
+        draw_mode: s.draw_mode, prize_count: db.prizes.filter((p) => p.gacha_set_id === s.id).length,
+      }))
+  },
   async reorderSets(pid, ids) {
     await wait(); owned(pid)
     const mine = db.sets.filter((s) => s.project_id === pid)

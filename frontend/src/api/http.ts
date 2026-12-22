@@ -8,7 +8,7 @@ import { tagsForServer } from '../domain/tags.ts'
 import { importRecords } from '../domain/tally.ts'
 import { uniquePrizeIds } from '../domain/templates.ts'
 import {
-  ApiError, type Api, type AuthUser, type DLPage, type DLTagColor, type FileItem, type GachaPrize, type GachaSet, type GachaSetPatch, type ImportSource,
+  ApiError, type Api, type AuthUser, type CopySource, type DLPage, type DLTagColor, type FileItem, type GachaPrize, type GachaSet, type GachaSetPatch, type GachaSetSummary, type ImportSource,
   type MyLink, type PityGrant, type PrizeOverride, type PrizeTag, type Project, type PublicProject, type RollBody, type RollResponse, type ServerPityRule, type Target, type Person, type PersonDetail, type PtEntry, type Dashboard,
   type Occurrence, type Schedule,
 } from './types.ts'
@@ -321,6 +321,12 @@ export const http: Api = {
   async listSets(pid) {
     const [r, tags] = await Promise.all([get<{ items: Json[] }>(`/api/projects/${pid}/gacha-sets?include_distributed=true`), http.listTags(pid)])
     return r.items.map((s) => setFromServer(s, tags))
+  },
+  async listSetSummaries(pid) {
+    return (await get<{ items: GachaSetSummary[] }>(`/api/projects/${pid}/gacha-sets?include_distributed=true&view=summary`)).items
+  },
+  async listCopySources(pid) {
+    return (await get<{ items: CopySource[] }>(`/api/projects/${pid}/gacha-sets/copy-sources`)).items
   },
   async reorderSets(pid, ids) { await put(`/api/projects/${pid}/gacha-sets/order`, { ids }) },
   async importSources(pid) { return (await get<{ items: ImportSource[] }>(`/api/projects/${pid}/gacha-sets/import-sources`)).items },
