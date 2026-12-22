@@ -8,6 +8,13 @@ import { loginTo } from './domain/auth.ts'
 import { isSite } from './site/flag.ts'
 import { isStaleChunk, reloadOnce } from './domain/staleChunk.ts'
 import { toast } from './toast.ts'
+import { formatPageTitle, projectSectionTitle, resolveRouteTitle, type RouteTitle } from './composables/pageTitle.ts'
+
+declare module 'vue-router' {
+  interface RouteMeta {
+    title?: RouteTitle
+  }
+}
 
 const num = (k: string) => (r: { params: Record<string, string | string[]> }) => ({ [k]: Number(r.params[k]) })
 const nums = (...ks: string[]) => (r: { params: Record<string, string | string[]> }) => Object.fromEntries(ks.map((k) => [k, Number(r.params[k])]))
@@ -46,15 +53,15 @@ export const router = createRouter({
     // レアリティはガチャごとにガチャ設定の中で持つ（2026-11-27）。前のレアリティのページはガチャ設定へ
     { path: '/p/:pid(\\d+)/tags', redirect: (to) => `/p/${to.params.pid}/sets` },
     { path: '/p/:pid(\\d+)/:section(sets|run|targets|history|settings)', component: () => import('./views/project/ProjectSection.vue'),
-      props: (r) => ({ pid: Number(r.params.pid), section: r.params.section }), meta: { auth: true, title: 'イベント', project: true } },
+      props: (r) => ({ pid: Number(r.params.pid), section: r.params.section }), meta: { auth: true, title: projectSectionTitle, project: true } },
     { path: '/p/:pid/g/:sid', component: () => import('./views/account/SetEdit.vue'), props: nums('pid', 'sid'), meta: { auth: true, title: 'ガチャの中身' } },
     { path: '/p/:pid/g/:sid/run', component: () => import('./views/account/SetRun.vue'), props: nums('pid', 'sid'), meta: { auth: true, title: '回す' } },
     // Discord は配信者全体の 1 ページ（2026-11-22）。古いイベントの下の URL はそこへ
     // 設定（2026-11-25 利用者「セキュリティじゃなくて設定というタブを作って、その中に」）: アカウント・ログインのタブ
     { path: '/settings', redirect: '/settings/account' },
-    { path: '/settings/account', component: () => import('./views/account/AccountSettings.vue'), meta: { auth: true, title: '設定', global: true } },
-    { path: '/settings/login', component: () => import('./views/account/Security.vue'), meta: { auth: true, title: '設定', global: true } },
-    { path: '/settings/profile', component: () => import('./views/account/Profile.vue'), meta: { auth: true, title: '設定', global: true } },
+    { path: '/settings/account', component: () => import('./views/account/AccountSettings.vue'), meta: { auth: true, title: 'アカウント設定', global: true } },
+    { path: '/settings/login', component: () => import('./views/account/Security.vue'), meta: { auth: true, title: 'ログインと安全', global: true } },
+    { path: '/settings/profile', component: () => import('./views/account/Profile.vue'), meta: { auth: true, title: 'プロフィール設定', global: true } },
     // 外部ログインの連携から戻る所（/security?oauth=…）も含めて、前の URL はログインのタブへ
     { path: '/security', redirect: (to) => ({ path: '/settings/login', query: to.query }) },
     { path: '/design', component: () => import('./views/account/Design.vue'), meta: { auth: true, title: 'デザイン', global: true } },
@@ -62,12 +69,12 @@ export const router = createRouter({
     { path: '/plan', component: () => import('./views/account/Plan.vue'), meta: { auth: true, title: 'プラン', global: true },
       beforeEnter: (to) => (typeof to.query.invite === 'string' ? { path: '/settings/invite', query: to.query } : true) },
     { path: '/settings/invite', component: () => import('./views/account/Invite.vue'), meta: { auth: true, title: '招待とチケット', global: true } },
-    { path: '/discord', component: () => import('./views/account/DiscordSettings.vue'), meta: { auth: true, title: 'Discord', global: true } },
+    { path: '/discord', component: () => import('./views/account/DiscordSettings.vue'), meta: { auth: true, title: 'Discord 連携', global: true } },
     { path: '/p/:pid/discord', redirect: '/discord' },
-    { path: '/discord/callback', component: () => import('./views/account/DiscordCallback.vue'), meta: { auth: true, title: 'Discord', global: true } },
+    { path: '/discord/callback', component: () => import('./views/account/DiscordCallback.vue'), meta: { auth: true, title: 'Discord 連携の確認', global: true } },
     { path: '/p/:pid/t/:tid', component: () => import('./views/account/TargetDetail.vue'), props: nums('pid', 'tid'), meta: { auth: true, title: '参加者' } },
     { path: '/listeners', component: () => import('./views/people/People.vue'), meta: { auth: true, title: 'メンバー', global: true } },
-    { path: '/listeners/:lid', component: () => import('./views/people/PersonDetail.vue'), props: num('lid'), meta: { auth: true, title: 'メンバー', global: true } },
+    { path: '/listeners/:lid', component: () => import('./views/people/PersonDetail.vue'), props: num('lid'), meta: { auth: true, title: 'メンバー詳細', global: true } },
     { path: '/files', component: () => import('./views/people/Library.vue'), meta: { auth: true, title: '景品ファイル', global: true } },
     // 全部のイベントの履歴（2026-11-28 の新しいデザイン）
     { path: '/history', component: () => import('./views/account/AllHistory.vue'), meta: { auth: true, title: '履歴', global: true } },
@@ -78,7 +85,7 @@ export const router = createRouter({
     { path: '/invites', redirect: '/admin/invites' },
     { path: '/admin', component: () => import('./views/admin/SiteAdmin.vue'), meta: { auth: true, title: 'ユーザー', global: true } },
     { path: '/admin/invites', component: () => import('./views/admin/AdminInvites.vue'), meta: { auth: true, title: '招待', global: true } },
-    { path: '/admin/discord', component: () => import('./views/admin/AdminDiscord.vue'), meta: { auth: true, title: 'Discord', global: true } },
+    { path: '/admin/discord', component: () => import('./views/admin/AdminDiscord.vue'), meta: { auth: true, title: 'Discord の管理', global: true } },
     { path: '/pp/:id(\\d+)', component: () => import('./views/PublicProject.vue'), props: (r) => ({ id: Number(r.params.id) }), meta: { title: '公開イベント' } },
     { path: '/projects', component: () => import('./views/Explore.vue'), meta: { title: '公開中のイベント' } },
     // 旧い URL
@@ -116,6 +123,5 @@ router.onError((err, to) => {
 
 router.afterEach((to) => {
   if (to.meta.project && to.params.pid) localStorage.setItem('gacha3-last-project', String(to.params.pid))
-  const t = to.meta.title as string | undefined
-  document.title = t && t !== 'ガチャボックス' ? `${t} – ガチャボックス` : 'ガチャボックス'
+  document.title = formatPageTitle(resolveRouteTitle(to))
 })
