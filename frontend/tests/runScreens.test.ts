@@ -47,6 +47,8 @@ test('ListenerPicker: 名前を打つ前は札の一覧、打ったら見つか�
   assert.match(t, /名前で検索・新規追加/)
   assert.match(t, /v-for="g in shownGroups"/)
   assert.match(t, /class="pchip"[^>]*:aria-pressed/)
+  assert.match(t, /v-for="x in g\.items"[\s\S]*?<span v-if="x\.sub" class="pchip-s">\{\{\s*x\.sub\s*\}\}<\/span><\/button>/, '一覧の札にも他イベントの補助ラベルを出す')
+  assert.match(t, /v-for="x in matches\.slice\(0, MAX\)"[\s\S]*?<span v-if="x\.sub" class="pchip-s">\{\{\s*x\.sub\s*\}\}<\/span><\/button>/, '検索の札にも補助ラベルを出す')
   assert.match(t, /を参加者に追加/)
   assert.match(t, /Discord のメンバー/, 'Discord の名前の候補を残す')
 })

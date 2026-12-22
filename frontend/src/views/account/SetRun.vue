@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { nameKey, sameName } from '../../domain/names.ts'
+import { buildPickItems } from '../../domain/pickItems.ts'
 import { drawLabel as labelFor } from '../../domain/runLabel.ts'
 import { useReveal } from '../../composables/reveal.ts'
 import { revealTier, revealVars, topSort } from '../../domain/reveal.ts'
@@ -315,11 +316,7 @@ async function copyTargetLink(d: DrawRow) {
 }
 const time = (iso: string) => new Date(iso).toLocaleTimeString('ja-JP', { hour: '2-digit', minute: '2-digit' })
 // このイベントの人を先に、まだ参加していない人（配信者の他のイベントの人）を後ろに
-const pickItems = computed(() => {
-  const here = new Set(targets.value.map((t) => t.listener_id).filter((x) => x != null))
-  return [...targets.value.map((t) => ({ id: t.id as number | string, name: t.name })),
-    ...people.value.filter((p) => !here.has(p.id)).map((p) => ({ id: `l${p.id}`, name: p.name, sub: p.project_ids.map((x) => projectNames.value.get(x)).filter(Boolean).join('・') || 'ほかのイベント' }))]
-})
+const pickItems = computed(() => buildPickItems(targets.value, people.value, projectNames.value))
 const lineHint = computed(() => [remaining.value != null ? `残り ${num(remaining.value)} 回` : '', pities.value.length ? `次の天井まで: ${pities.value.map((p) => `${p.label} あと ${num(p.left)} ${p.unit}`).join('、')}` : ''].filter(Boolean).join(' · '))
 // 名前を打つ前の札（モックの pickerHTML）: 今日このイベントで抽選した人・その前に抽選した人・まだの人の順に 16 人まで
 const pickGroups = computed(() => {
