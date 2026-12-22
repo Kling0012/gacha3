@@ -3,6 +3,7 @@
 // 絞り込みのカード（検索・イベント・参加者・期間・ガチャ・等級・状態・ハズレを除く）、表示の切り替え（抽選単位・景品単位・集計）、日ごとのまとまり、行の受け取りリンク・直す・取り消し。
 // event はイベントの API（終了したイベントも開ける。「取り消しだけ」の絞り込みは無い）、all と person は全部のイベントの API（終了したイベントは入らない）
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
+import DisclosureMenu from '../DisclosureMenu.vue'
 import Icon from '../Icon.vue'
 import Rarity from '../Rarity.vue'
 import DrawOpen from './DrawOpen.vue'
@@ -208,17 +209,15 @@ const csv = (kind: 'listener' | 'rows') => downloadText(`${csvName.value}-${kind
         <div class="pe-chips">
           <button v-for="g in sel.slice(0, 5)" :key="g.id" class="fchip" type="button" aria-pressed="true" :aria-label="`${g.name} を外す`" @click="toggleSet(g.id)"><span class="pe-cut">{{ g.name }}</span><Icon name="x" size="sm" /></button>
           <span v-if="sel.length > 5" class="small muted num">ほか {{ num(sel.length - 5) }} 個</span>
-          <details class="pe-pick">
-            <summary class="btn">{{ sel.length ? 'ガチャを選び直す' : 'ガチャを選ぶ' }}<Icon name="chevron" size="sm" class="pe-chev" /></summary>
-            <div class="pe-menu">
-              <input v-if="gachas.length > 8" v-model="gq" type="search" autocomplete="off" aria-label="ガチャを検索" :placeholder="scopeIds.length > 1 ? 'ガチャ名・イベント名で検索' : 'ガチャ名で検索'" />
-              <div class="pe-opts">
-                <label v-for="g in gHits" :key="g.id" class="pe-opt"><input type="checkbox" :checked="setIds.includes(g.id)" @change="toggleSet(g.id)" /><span class="pe-main"><span class="pe-title">{{ g.name }}</span><span v-if="g.event" class="pe-sub">{{ g.event }}</span></span></label>
-                <p v-if="!gHits.length" class="small muted">「{{ gq.trim() }}」に合うガチャはありません</p>
-              </div>
-              <button class="btn quiet" type="button" :disabled="!sel.length" @click="setIds = []"><Icon name="x" size="sm" />選択をすべて外す</button>
+          <DisclosureMenu class="pe-pick" trigger-class="btn" panel-class="pe-menu" label="ガチャを選ぶ">
+            <template #trigger>{{ sel.length ? 'ガチャを選び直す' : 'ガチャを選ぶ' }}<Icon name="chevron" size="sm" class="pe-chev" /></template>
+            <input v-if="gachas.length > 8" v-model="gq" type="search" autocomplete="off" aria-label="ガチャを検索" :placeholder="scopeIds.length > 1 ? 'ガチャ名・イベント名で検索' : 'ガチャ名で検索'" />
+            <div class="pe-opts">
+              <label v-for="g in gHits" :key="g.id" class="pe-opt"><input type="checkbox" :checked="setIds.includes(g.id)" @change="toggleSet(g.id)" /><span class="pe-main"><span class="pe-title">{{ g.name }}</span><span v-if="g.event" class="pe-sub">{{ g.event }}</span></span></label>
+              <p v-if="!gHits.length" class="small muted">「{{ gq.trim() }}」に合うガチャはありません</p>
             </div>
-          </details>
+            <button class="btn quiet" type="button" :disabled="!sel.length" @click="setIds = []"><Icon name="x" size="sm" />選択をすべて外す</button>
+          </DisclosureMenu>
         </div>
       </div>
       <label v-if="tagNames.length" class="field">等級<select v-model="tagMin"><option value="">すべての等級</option><option v-for="n in tagNames" :key="n" :value="n">{{ n }} 以上</option></select></label>

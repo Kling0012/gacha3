@@ -52,7 +52,8 @@ test('アカウントのメニュー: 縦に収まらない時は中でスクロ
   assert.match(rule('.menu'), /overflow-y:\s*auto/)
   assert.match(rule('.menu'), /right:\s*0/)
   assert.match(rule('.menu'), /max-width:\s*calc\(100vw/)
-  // 上のバーと、枠の外の画面の見出しに置かれる。id を決め打ちにしない
+  // 上のバーと、枠の外の画面の見出しに置かれる。id を決め打ちにしない（共通の disclosure.ts で useId() を使う）
   assert.doesNotMatch(v, /id="acct-menu"/)
-  assert.match(v, /useId\(\)/)
+  assert.match(v, /<DisclosureMenu\b/)
+  assert.match(readFileSync(SRC + 'composables/disclosure.ts', 'utf8'), /useId\(\)/)
 })

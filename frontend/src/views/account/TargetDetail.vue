@@ -2,6 +2,7 @@
 // イベントの中の参加者 1 人。新しいデザインのモック（members.js の viewMember、2026-11-28）の形: 見出し・数字のカード・受け取りリンク・当たった景品・個別の景品・名前の変更・アーカイブ
 import { computed, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
+import DisclosureMenu from '../../components/DisclosureMenu.vue'
 import Icon from '../../components/Icon.vue'
 import Rarity from '../../components/Rarity.vue'
 import FilePicker from '../../components/account/FilePicker.vue'
@@ -92,12 +93,11 @@ const won = computed(() => {
 const ranges = computed(() => saveRanges(page.value))
 const zipSets = computed(() => ranges.value.sets)
 const canZip = computed(() => ranges.value.any)
-const zipOpen = ref<HTMLDetailsElement>()
+const zipMenu = ref<InstanceType<typeof DisclosureMenu>>()
 const { st: zipState, act: zipAct } = useActState()
 async function saveZip(range?: { gacha_set_id?: number }) {
   if (!t.value) return
-  zipOpen.value!.open = false
-  zipOpen.value!.querySelector('summary')?.focus()
+  zipMenu.value?.close(true)
   const note = toast('保存中…')
   try { await zipAct('zip', async () => saveBlob(await api.memberZip(props.pid, t.value!.id, range))); note.update('保存しました') } catch (e) { note.update(errText(e, '保存できませんでした')) }
 }
@@ -138,15 +138,13 @@ async function saveZip(range?: { gacha_set_id?: number }) {
 
       <section class="card" aria-labelledby="won-h" :aria-busy="page == null">
         <div class="card-h"><h2 id="won-h">当たった景品</h2><span v-if="page" class="pe-count">{{ num(won.reduce((a, g) => a + g.items.length, 0)) }} 件</span>
-          <details v-if="canZip" ref="zipOpen" class="pe-pick">
-            <summary class="btn"><Icon name="download" size="sm" />まとめて保存<Icon name="chevron" size="sm" class="pe-chev" /></summary>
-            <div class="pe-menu pe-menu-r">
-              <div class="pe-opts">
-                <button class="btn quiet" type="button" :disabled="zipState.zip === 'busy'" @click="saveZip()">すべて</button>
-                <button v-for="g in zipSets" :key="g.id" class="btn quiet" type="button" :disabled="zipState.zip === 'busy'" @click="saveZip({ gacha_set_id: g.id })">{{ g.name }}</button>
-              </div>
+          <DisclosureMenu v-if="canZip" ref="zipMenu" class="pe-pick" trigger-class="btn" panel-class="pe-menu pe-menu-r" label="まとめて保存">
+            <template #trigger><Icon name="download" size="sm" />まとめて保存<Icon name="chevron" size="sm" class="pe-chev" /></template>
+            <div class="pe-opts">
+              <button class="btn quiet" type="button" :disabled="zipState.zip === 'busy'" @click="saveZip()">すべて</button>
+              <button v-for="g in zipSets" :key="g.id" class="btn quiet" type="button" :disabled="zipState.zip === 'busy'" @click="saveZip({ gacha_set_id: g.id })">{{ g.name }}</button>
             </div>
-          </details>
+          </DisclosureMenu>
         </div>
         <ul v-if="page == null" class="pe-rows" aria-hidden="true"><li v-for="i in 3" :key="i"><span class="pe-sk pe-w60" /></li></ul>
         <div v-else-if="!won.length" class="pe-empty"><Icon name="gift" /><p class="small muted">まだ当たった景品はありません。</p></div>
