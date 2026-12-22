@@ -9,6 +9,7 @@ import { user } from '../../store/session.ts'
 import { toast } from '../../toast.ts'
 import { dateText, errText, num } from '../../components/account/util.ts'
 import { importedProject, rememberImport } from '../../domain/imported.ts'
+import { useFocusReturn } from '../../composables/focusReturn.ts'
 
 const router = useRouter()
 // 多いときの一覧（#352）: 探す・並べ替え・開催中／終了・ピン留めを先に・30 件ずつ。
@@ -56,6 +57,9 @@ const name = ref('')
 const error = ref('')
 const busy = ref(false)
 const nameEl = ref<HTMLInputElement>()
+const newBtn = ref<HTMLButtonElement>()
+const createForm = ref<HTMLFormElement>()
+const { restoreFocus: restoreCreateFocus } = useFocusReturn(newBtn, { panel: createForm })
 const importedId = computed(() => (user.value ? importedProject(localStorage, user.value.id) : null))
 // 取り込んだ先がまだあれば「開く」にする（消していたらまた取り込める）。一覧は 30 件ずつなので別に確かめる
 const imported = ref<Project | null>(null)
@@ -69,6 +73,10 @@ async function openCreate() {
   creating.value = true
   await nextTick()
   nameEl.value?.focus()
+}
+function closeCreate() {
+  creating.value = false
+  void restoreCreateFocus()
 }
 async function create() {
   error.value = ''
@@ -122,13 +130,13 @@ async function importLocal() {
         <h1>イベント</h1>
         <p class="ph-lead">配信のイベントごとに、ガチャと pt の記録をまとめます。参加者とファイルはすべてのイベントで共通です。</p>
       </div>
-      <div class="ph-acts"><button class="btn primary" type="button" :aria-expanded="creating" @click="openCreate"><Icon name="plus" size="sm" />新しいイベント</button></div>
+      <div class="ph-acts"><button ref="newBtn" class="btn primary" type="button" :aria-expanded="creating" aria-controls="ev-create-form" @click="openCreate"><Icon name="plus" size="sm" />新しいイベント</button></div>
     </div>
 
     <LoadError v-if="loadErr" :error="loadErr" />
 
     <template v-else>
-      <form v-if="creating" class="card ev-create" novalidate aria-labelledby="pj-new-h" @submit.prevent="create">
+      <form v-if="creating" id="ev-create-form" ref="createForm" class="card ev-create" novalidate aria-labelledby="pj-new-h" @submit.prevent="create">
         <div class="card-h"><h2 id="pj-new-h">新しいイベント</h2></div>
         <div class="card-b stack">
           <label class="field">イベント名
@@ -136,7 +144,7 @@ async function importLocal() {
             <span id="pj-err" class="err" role="alert"><template v-if="error"><Icon name="alert" size="sm" />{{ error }}</template></span>
           </label>
           <div class="grid2">
-            <button class="btn quiet" type="button" @click="creating = false">キャンセル</button>
+            <button class="btn quiet" type="button" @click="closeCreate">キャンセル</button>
             <button class="btn primary" type="submit" :disabled="busy">作成</button>
           </div>
         </div>
