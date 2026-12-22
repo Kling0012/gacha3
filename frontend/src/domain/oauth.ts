@@ -5,6 +5,7 @@ export const OAUTH_MESSAGE: Record<string, string> = {
   cancelled: 'ログインを取り消しました',
   failed: '外部サービスでログインできませんでした。もう一度お試しください',
   x_paused: 'X ログインは一時的に利用できません。ほかの方法でログインしてください',
+  closed: '現在、新規登録は受け付けていません',
   need_login: 'ログインしてから連携してください',
   linked: '連携しました',
   taken: 'この外部アカウントはほかのアカウントに連携されています',
