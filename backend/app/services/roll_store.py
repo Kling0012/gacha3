@@ -17,7 +17,7 @@ from typing import Any, Dict, Iterable, List, Optional, Sequence
 from sqlalchemy import and_, case, false, func, insert, literal, or_, select, union_all
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models.gacha import GachaDraw, GachaDrawItem, GachaRoll, GachaSet, GachaTargetTally
+from app.models.gacha import GachaDraw, GachaDrawItem, GachaPrize, GachaRoll, GachaSet, GachaTargetTally
 
 PITY, FREE, COMP, SWAP = 1, 2, 4, 8
 
@@ -152,6 +152,125 @@ async def tally(db: AsyncSession, gacha_set_id: int, target_id: Optional[int], *
     return out
 
 
+@dataclass
+class TargetRollSnapshot:
+    """1 回のロールに必要なターゲットの集計スナップショット（tally 1 回 + lines() 集計 1 回）。"""
+    current_count: int = 0
+    paid_before: int = 0
+    already_owned_prize_ids: set[int] = field(default_factory=set)
+    already_owned_file_ids: set[int] = field(default_factory=set)
+    drawn_prize_ids: set[int] = field(default_factory=set)
+    current_points: int = 0
+    cum_pt_before: int = 0
+    haipos_used: bool = False
+
+
+async def target_roll_snapshot(
+    db: AsyncSession,
+    gacha_set_id: int,
+    target_id: Optional[int],
+    *,
+    pity_counts_free: bool = False,
+    prizes: Optional[Sequence[GachaPrize]] = None,
+) -> TargetRollSnapshot:
+    """ロール 1 回に必要なターゲット履歴を tally 1 回 + lines() グループ集計 1 回でまとめて取得する。"""
+    if target_id is None:
+        return TargetRollSnapshot()
+
+    t = await tally(db, gacha_set_id, target_id)
+
+    L = lines(cols=(
+        "gacha_set_id", "target_id", "gacha_prize_id",
+        "is_pity", "is_free_draw", "is_comp", "pt_spent", "in_cum", "paid",
+    ))
+    if pity_counts_free:
+        paid_cond = or_(
+            L.c.paid == True,  # noqa: E712
+            and_(L.c.is_free_draw == True, L.c.is_comp == False, L.c.in_cum == True),  # noqa: E712
+        )
+    else:
+        paid_cond = L.c.paid == True  # noqa: E712
+
+    rows = (await db.execute(
+        select(
+            L.c.gacha_prize_id,
+            GachaPrize.id,
+            GachaPrize.file_id,
+            GachaPrize.is_lose,
+            func.coalesce(func.sum(case((L.c.in_cum == True, L.c.n), else_=0)), 0),  # noqa: E712
+            func.coalesce(func.sum(case((paid_cond, L.c.n), else_=0)), 0),
+            func.coalesce(
+                func.sum(
+                    case(
+                        (and_(L.c.is_pity == False, L.c.is_free_draw == False, GachaPrize.id.isnot(None)),  # noqa: E712
+                         func.coalesce(GachaPrize.point_value, 0) * L.c.n),
+                        else_=0,
+                    )
+                ),
+                0,
+            ),
+            func.coalesce(func.sum(L.c.pt_spent), 0),
+        )
+        .select_from(L)
+        .outerjoin(GachaPrize, L.c.gacha_prize_id == GachaPrize.id)
+        .where(L.c.gacha_set_id == gacha_set_id, L.c.target_id == target_id)
+        .group_by(L.c.gacha_prize_id, GachaPrize.id, GachaPrize.file_id, GachaPrize.is_lose)
+    )).all()
+
+    current_count = 0
+    recorded_paid = 0
+    current_points = 0
+    recorded_pt = 0
+    owned_prize_ids: set[int] = set()
+    owned_file_ids: set[int] = set()
+    drawn_prize_ids: set[int] = set()
+
+    for raw_pid, prize_id, file_id, is_lose, cum_n, paid_n, points_sum, pt_sum in rows:
+        current_count += int(cum_n or 0)
+        recorded_paid += int(paid_n or 0)
+        current_points += int(points_sum or 0)
+        recorded_pt += int(pt_sum or 0)
+        if raw_pid is not None:
+            drawn_prize_ids.add(int(raw_pid))
+        if prize_id is not None and not is_lose:
+            owned_prize_ids.add(int(prize_id))
+            if file_id is not None:
+                owned_file_ids.add(int(file_id))
+
+    start_prize_ids = set(t.prizes)
+    if start_prize_ids:
+        drawn_prize_ids.update(start_prize_ids)
+        if prizes is not None:
+            for p in prizes:
+                if p.id in start_prize_ids and p.gacha_set_id == gacha_set_id and not p.is_lose:
+                    owned_prize_ids.add(p.id)
+                    if p.file_id is not None:
+                        owned_file_ids.add(p.file_id)
+        else:
+            tally_rows = (await db.execute(
+                select(GachaPrize.id, GachaPrize.file_id).where(
+                    GachaPrize.id.in_(start_prize_ids),
+                    GachaPrize.gacha_set_id == gacha_set_id,
+                    GachaPrize.is_lose == False,  # noqa: E712
+                )
+            )).all()
+            for pid, fid in tally_rows:
+                owned_prize_ids.add(int(pid))
+                if fid is not None:
+                    owned_file_ids.add(int(fid))
+
+    return TargetRollSnapshot(
+        current_count=current_count,
+        paid_before=recorded_paid + t.paid_rolls,
+        already_owned_prize_ids=owned_prize_ids,
+        already_owned_file_ids=owned_file_ids,
+        drawn_prize_ids=drawn_prize_ids,
+        current_points=current_points,
+        cum_pt_before=recorded_pt + t.pt_spent,
+        haipos_used=t.haipos_used,
+    )
+
+
 async def sum_pt(db: AsyncSession, *conds) -> int:
     L = lines()
     where = [c(L) if callable(c) else c for c in conds]
@@ -274,18 +393,31 @@ async def write_draw(
     if not rolls:
         return draw
     now = created_at or datetime.now(timezone.utc)
+    seq, first = build_seq(rolls)
+    roll_count = len(rolls)
+    pt_total = sum(int(r.get("pt_spent") or 0) for r in rolls)
     if draw is None:
-        draw = GachaDraw(gacha_set_id=gacha_set_id, target_id=target_id, kind=kind, local_id=local_id, created_at=now)
+        draw = GachaDraw(
+            gacha_set_id=gacha_set_id,
+            target_id=target_id,
+            kind=kind,
+            local_id=local_id,
+            created_at=now,
+            seq=seq,
+            first_roll=first,
+            roll_count=roll_count,
+            pt_total=pt_total,
+        )
         db.add(draw)
         await db.flush()
-    elif draw.created_at is None:
-        draw.created_at = now
+    else:
+        if draw.created_at is None:
+            draw.created_at = now
+        draw.seq = seq
+        draw.first_roll = first
+        draw.roll_count = roll_count
+        draw.pt_total = pt_total
         await db.flush()
-    seq, first = build_seq(rolls)
-    draw.seq = seq
-    draw.first_roll = first
-    draw.roll_count = len(rolls)
-    draw.pt_total = sum(int(r.get("pt_spent") or 0) for r in rolls)
     at = draw.created_at or now
     groups: Dict[tuple, List[int]] = {}
     for r in rolls:
