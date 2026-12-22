@@ -79,7 +79,10 @@ async def image_file(image_id: int, db: AsyncSession = Depends(get_db)):
     r = await db.get(DesignImage, image_id)
     if r is None or not os.path.exists(r.path):
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not Found")
-    return FileResponse(r.path, media_type="image/webp", headers={"Cache-Control": "public, max-age=86400"})
+    path = r.path
+    # 依存の後始末は本文を送り終えた後なので、ファイル送信前に接続を返す
+    await db.close()
+    return FileResponse(path, media_type="image/webp", headers={"Cache-Control": "public, max-age=86400"})
 
 
 async def _themes(db, user) -> dict:
