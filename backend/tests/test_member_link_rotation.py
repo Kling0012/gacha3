@@ -221,3 +221,31 @@ async def test_restored_member_link_is_the_same_and_works_again(client, test_use
     assert (after["dl_url"], after["share_url"]) == (before["dl_url"], before["share_url"])
     assert (await client.get(f"/api/dl-all/{_dl_token(before['dl_url'])}")).status_code == 200
     assert (await client.get(f"/api/s/{_short_code(before['share_url'])}")).status_code == 200
+
+
+async def test_rotated_event_link_response_keeps_listener_id(client, test_user_token):
+    headers = _auth(test_user_token)
+    project_id = await _create_project(client, headers)
+    target, _ = await _create_member(client, headers, project_id, "ゆき")
+
+    response = await client.post(
+        f"/api/projects/{project_id}/targets/{target['id']}/rotate-token", headers=headers
+    )
+
+    assert response.status_code == 200, response.text
+    assert response.json()["listener_id"] == target["listener_id"]
+
+
+async def test_renamed_target_response_keeps_listener_id(client, test_user_token):
+    headers = _auth(test_user_token)
+    project_id = await _create_project(client, headers)
+    target, _ = await _create_member(client, headers, project_id, "ゆき")
+
+    response = await client.patch(
+        f"/api/projects/{project_id}/targets/{target['id']}",
+        json={"name": "あき"},
+        headers=headers,
+    )
+
+    assert response.status_code == 200, response.text
+    assert response.json()["listener_id"] == target["listener_id"]
