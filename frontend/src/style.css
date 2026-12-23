@@ -338,7 +338,7 @@ details.fold > .body .row { flex-wrap: wrap; }
   contain: layout size; content-visibility: auto; contain-intrinsic-size: auto 100px;
 }
 .empty { display: grid; justify-items: center; gap: var(--space-3); padding: var(--space-12) 0 var(--space-6); text-align: center; }
-.empty .i { width: 40px; height: 40px; color: var(--color-muted-foreground); }
+.empty > .i { width: 40px; height: 40px; color: var(--color-muted-foreground); }
 .sk { background: var(--color-muted); border-radius: var(--radius-sm); }
 
 /* 動きを減らす: ゼロではなく、移動・光・縮みを消して薄く出るのだけ 150ms 残す */

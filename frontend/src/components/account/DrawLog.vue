@@ -10,7 +10,7 @@ import DrawSheet from './DrawSheet.vue'
 import { api, type GachaSet, type GlobalDrawRow, type DrawSummary, type HistoryQuery, type PrizeTag } from '../../api/index.ts'
 import { allPages, byDay, canSaveDraw, dayLabel, drawsToRows, loadView, rangeStart, rollsText, saveView, type HistoryView } from '../../domain/historyDraws.ts'
 import { downloadText, historyCsv, summarize, toCsv } from '../../domain/summary.ts'
-import { copyText, toast } from '../../toast.ts'
+import { copyText, toast, toastLoading } from '../../toast.ts'
 import { saveBlob } from '../../domain/receive.ts'
 import { useActState } from '../../composables/actState.ts'
 import { ApiError } from '../../api/types.ts'
@@ -170,9 +170,16 @@ async function voidDraw(d: GlobalDrawRow) {
 const { st: zipState, act: zipAct } = useActState()
 const canZip = (d: GlobalDrawRow) => canSaveDraw(d) && (d.project_id ?? props.pid) != null
 async function saveZip(d: GlobalDrawRow) {
-  const note = toast('保存中…')
-  try { await zipAct(`zip-${rkey(d)}`, async () => saveBlob(await api.memberZip(d.project_id ?? props.pid!, d.target_id, { draw: d.key }))); note.update('保存しました') }
-  catch (e) { note.update(e instanceof ApiError && e.status === 404 ? '保存する景品がありません' : errText(e, '保存できませんでした')) }
+  await zipAct(`zip-${rkey(d)}`, async () => {
+    const note = toastLoading('保存中…')
+    try {
+      saveBlob(await api.memberZip(d.project_id ?? props.pid!, d.target_id, { draw: d.key }))
+      note.update('保存しました')
+    } catch (e) {
+      note.update(e instanceof ApiError && e.status === 404 ? '保存する景品がありません' : errText(e, '保存できませんでした'))
+      return false
+    }
+  })
 }
 
 // ---- 集計（取り消した抽選は数えない）

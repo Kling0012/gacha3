@@ -9,6 +9,7 @@ import { api, type FileItem, type FileListSummary, type FileQuery } from '../../
 import { paid, type MyPlan } from '../../api/paid.ts'
 import { features } from '../../store/features.ts'
 import { toast } from '../../toast.ts'
+import { useBusyGuard } from '../../composables/actState.ts'
 import { errText, fileIcon, fmtBytes, isUrl, num, optInt } from './util.ts'
 import { middleName } from '../../domain/middle.ts'
 import { SHARE_LINK_NOTE, capName, guideOpenAt } from '../../domain/files.ts'
@@ -57,13 +58,24 @@ const page = ref(1)
 const total = ref(0)
 const pages = ref(0)
 const loading = ref(false)
+const loadErr = ref('')
+let loadSeq = 0
 async function load() {
+  const my = ++loadSeq
   loading.value = true
+  loadErr.value = ''
   const [sort_by, sort_order] = sort.value.split(':') as [FileQuery['sort_by'], FileQuery['sort_order']]
   try {
     const r = await api.listFiles(props.pid ?? null, { search: q.value.trim() || undefined, file_type: kind.value || undefined, stock_status: stockSt.value, sort_by, sort_order, page: page.value, page_size: size.value })
+    if (my !== loadSeq) return
     files.value = r.items; summary.value = r.summary; total.value = r.total; pages.value = r.pages
-  } catch (e) { files.value = []; toast(errText(e, '景品を読めませんでした')) } finally { loading.value = false }
+  } catch (e) {
+    if (my !== loadSeq) return
+    loadErr.value = errText(e, '景品を読めませんでした')
+    toast(loadErr.value)
+  } finally {
+    if (my === loadSeq) loading.value = false
+  }
 }
 onMounted(load)
 let timer: ReturnType<typeof setTimeout> | undefined
@@ -86,34 +98,46 @@ function toggle(f: FileItem) {
   if (open.value === f.id) { open.value = null; return }
   open.value = f.id; editName.value = f.original_name; editStock.value = f.stock_quantity == null ? '' : String(f.stock_quantity); editCost.value = f.cost_yen == null ? '' : String(f.cost_yen)
 }
+const { isBusy, guard } = useBusyGuard()
 function replace(f: FileItem) { files.value = (files.value ?? []).map((x) => (x.id === f.id ? f : x)) }
 async function rename(f: FileItem) {
-  rowErr.value = ''
-  try { replace(await api.renameFile(props.pid ?? null, f.id, editName.value)); toast('名前を変えました') } catch (e) { rowErr.value = errText(e, '変えられませんでした') }
+  await guard(`rename-${f.id}`, async () => {
+    rowErr.value = ''
+    try { replace(await api.renameFile(props.pid ?? null, f.id, editName.value)); toast('名前を変えました') } catch (e) { rowErr.value = errText(e, '変えられませんでした') }
+  })
 }
 async function stock(f: FileItem) {
-  rowErr.value = ''
-  const v = int0(editStock.value)
-  try { replace(await api.updateFileStock(props.pid ?? null, f.id, v)); toast(v == null ? '在庫を無制限にしました' : `在庫を ${v} 個にしました`) } catch (e) { rowErr.value = errText(e, '変えられませんでした') }
+  await guard(`stock-${f.id}`, async () => {
+    rowErr.value = ''
+    const v = int0(editStock.value)
+    try { replace(await api.updateFileStock(props.pid ?? null, f.id, v)); toast(v == null ? '在庫を無制限にしました' : `在庫を ${v} 個にしました`) } catch (e) { rowErr.value = errText(e, '変えられませんでした') }
+  })
 }
 // 発注原価（B-6）。入れた景品だけダッシュボードの原価・利益に入る
 async function cost(f: FileItem) {
-  rowErr.value = ''
-  const v = int0(editCost.value)
-  try { replace(await api.updateFileCost(props.pid ?? null, f.id, v)); toast(v == null ? '原価を外しました' : `原価を ${num(v)} 円にしました`) } catch (e) { rowErr.value = errText(e, '変えられませんでした') }
+  await guard(`cost-${f.id}`, async () => {
+    rowErr.value = ''
+    const v = int0(editCost.value)
+    try { replace(await api.updateFileCost(props.pid ?? null, f.id, v)); toast(v == null ? '原価を外しました' : `原価を ${num(v)} 円にしました`) } catch (e) { rowErr.value = errText(e, '変えられませんでした') }
+  })
 }
 // 選んだらすぐ保存する（押す手数を増やさない）
 async function setKind(f: FileItem, v: string) {
-  rowErr.value = ''
-  const k = (v || null) as ItemKind | null
-  try { replace(await api.updateFileKind(props.pid ?? null, f.id, k)); toast(k ? `種類を${KIND_LABEL[k]}にしました` : '種類を未設定にしました') } catch (e) { rowErr.value = errText(e, '変えられませんでした') }
+  await guard(`kind-${f.id}`, async () => {
+    rowErr.value = ''
+    const k = (v || null) as ItemKind | null
+    try { replace(await api.updateFileKind(props.pid ?? null, f.id, k)); toast(k ? `種類を${KIND_LABEL[k]}にしました` : '種類を未設定にしました') } catch (e) { rowErr.value = errText(e, '変えられませんでした') }
+  })
 }
 const MEDIA: Record<string, string> = { image: '画像', video: '動画', audio: '音声' }
 const typeText = (f: FileItem) => (f.item_kind ? KIND_LABEL[f.item_kind] : MEDIA[f.mime_type?.split('/')[0] ?? ''] ?? 'その他')
 async function del(f: FileItem) {
+  if (isBusy(`del-${f.id}`)) return
   if (!confirm(`「${f.original_name}」を削除します`)) return
-  rowErr.value = ''
-  try { await api.deleteFile(props.pid ?? null, f.id); open.value = null; toast('削除しました'); await load() } catch (e) { rowErr.value = errText(e, '削除できませんでした') }
+  await guard(`del-${f.id}`, async () => {
+    rowErr.value = ''
+    try { await api.deleteFile(props.pid ?? null, f.id); open.value = null; toast('削除しました'); await load() } catch (e) { rowErr.value = errText(e, '削除できませんでした') }
+  })
 }
 
 async function upload(e: Event) {
@@ -134,9 +158,12 @@ async function upload(e: Event) {
   await load()
 }
 async function createText() {
+  if (isBusy('createText')) return
   addErr.value = ''
   if (!tLabel.value.trim() || !tContent.value.trim()) { addErr.value = '名前と中身を入れてください'; return }
-  try { await api.createTextFile(props.pid ?? null, { label: tLabel.value, content: tContent.value }); tLabel.value = ''; tContent.value = ''; textOpen.value = false; toast('追加しました'); await load() } catch (e) { addErr.value = errText(e, '追加できませんでした') }
+  await guard('createText', async () => {
+    try { await api.createTextFile(props.pid ?? null, { label: tLabel.value, content: tContent.value }); tLabel.value = ''; tContent.value = ''; textOpen.value = false; toast('追加しました'); await load() } catch (e) { addErr.value = errText(e, '追加できませんでした') }
+  })
 }
 </script>
 
@@ -159,7 +186,7 @@ async function createText() {
     <form v-if="textOpen" id="fl-text" class="card card-b stack tform" novalidate @submit.prevent="createText">
       <label class="field">名前<input v-model="tLabel" maxlength="80" autocomplete="off" /></label>
       <label class="field">内容<input v-model="tContent" maxlength="2000" autocomplete="off" placeholder="URL または文章" /></label>
-      <button class="btn primary" type="submit">追加</button>
+      <button class="btn primary" type="submit" :disabled="isBusy('createText')" :aria-busy="isBusy('createText')">{{ isBusy('createText') ? '追加中…' : '追加' }}</button>
     </form>
     <p class="err" role="alert"><template v-if="addErr"><Icon name="alert" size="sm" />{{ addErr }}</template></p>
 
@@ -205,7 +232,13 @@ async function createText() {
 
     <p class="small muted num" aria-live="polite">{{ num(total) }} 件中 {{ num(from) }}–{{ num(to) }}<template v-if="summary"> · 無制限 {{ num(summary.unlimited_stock_count) }} · <span :class="{ warn: summary.out_of_stock_count }">在庫切れ {{ num(summary.out_of_stock_count) }}</span></template></p>
 
-    <ul v-if="files == null" class="files" aria-busy="true" aria-label="読み込み中"><li v-for="i in 4" :key="i" class="card ftile"><span class="fthumb sk" /><span class="sk l1" /></li></ul>
+    <div v-if="loadErr" class="card empty" role="alert">
+      <Icon name="alert" />
+      <p class="fg-st">{{ loadErr }}</p>
+      <p class="small muted">通信状況を確認して、もう一度お試しください。</p>
+      <button class="btn primary" type="button" :disabled="loading" @click="load()"><Icon name="refresh" size="sm" />もう一度読み込む</button>
+    </div>
+    <ul v-else-if="files == null" class="files" aria-busy="true" aria-label="読み込み中"><li v-for="i in 4" :key="i" class="card ftile"><span class="fthumb sk" /><span class="sk l1" /></li></ul>
     <ul v-else-if="shown.length" class="files" :aria-busy="loading" aria-label="ファイルの一覧">
       <li v-for="f in shown" :key="f.id" class="card ftile" :class="{ open: open === f.id }">
         <span class="fthumb" aria-hidden="true"><Icon :name="fileIcon(f)" /></span>
@@ -219,22 +252,22 @@ async function createText() {
         </span>
         <span class="ft-acts">
           <button class="btn quiet" type="button" :aria-label="`${f.original_name} を編集`" :aria-expanded="open === f.id" :aria-controls="`fl-${f.id}`" @click="toggle(f)"><Icon name="edit" size="sm" />編集</button>
-          <button class="btn quiet danger" type="button" :aria-label="`${f.original_name} を削除`" @click="del(f)"><Icon name="trash" size="sm" />削除</button>
+          <button class="btn quiet danger" type="button" :aria-label="`${f.original_name} を削除`" :disabled="isBusy(`del-${f.id}`)" :aria-busy="isBusy(`del-${f.id}`)" @click="del(f)"><Icon name="trash" size="sm" />{{ isBusy(`del-${f.id}`) ? '削除中…' : '削除' }}</button>
         </span>
         <div v-if="open === f.id" :id="`fl-${f.id}`" class="ops">
           <form class="row end" novalidate @submit.prevent="rename(f)">
             <label class="field grow">名前<input v-model="editName" maxlength="120" autocomplete="off" /></label>
-            <button class="btn" type="submit" :disabled="!editName.trim() || editName.trim() === f.original_name">変更</button>
+            <button class="btn" type="submit" :disabled="!editName.trim() || editName.trim() === f.original_name || isBusy(`rename-${f.id}`)">{{ isBusy(`rename-${f.id}`) ? '変更中…' : '変更' }}</button>
           </form>
           <form class="row end" novalidate @submit.prevent="stock(f)">
             <label class="field grow">在庫<span class="unit"><input v-model="editStock" class="pt" inputmode="numeric" placeholder="無制限" /><span>個</span></span></label>
-            <button class="btn" type="submit">保存</button>
+            <button class="btn" type="submit" :disabled="isBusy(`stock-${f.id}`)">{{ isBusy(`stock-${f.id}`) ? '保存中…' : '保存' }}</button>
           </form>
           <form class="row end" novalidate @submit.prevent="cost(f)">
             <label class="field grow">原価<span class="unit"><input v-model="editCost" class="pt" inputmode="numeric" autocomplete="off" /><span>円</span></span></label>
-            <button class="btn" type="submit">保存</button>
+            <button class="btn" type="submit" :disabled="isBusy(`cost-${f.id}`)">{{ isBusy(`cost-${f.id}`) ? '保存中…' : '保存' }}</button>
           </form>
-          <label v-if="f.file_type === 'file'" class="field">種類<select :value="f.item_kind ?? ''" @change="setKind(f, ($event.target as HTMLSelectElement).value)"><option value="">未設定</option><option v-for="k in ITEM_KINDS" :key="k" :value="k">{{ KIND_LABEL[k] }}</option></select></label>
+          <label v-if="f.file_type === 'file'" class="field">種類<select :value="f.item_kind ?? ''" :disabled="isBusy(`kind-${f.id}`)" @change="setKind(f, ($event.target as HTMLSelectElement).value)"><option value="">未設定</option><option v-for="k in ITEM_KINDS" :key="k" :value="k">{{ KIND_LABEL[k] }}</option></select></label>
           <p class="err" role="alert"><template v-if="rowErr"><Icon name="alert" size="sm" />{{ rowErr }}</template></p>
         </div>
       </li>

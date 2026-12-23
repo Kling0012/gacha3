@@ -6,7 +6,7 @@ import Icon from './Icon.vue'
 import { registrationOpen, user } from '../store/session.ts'
 
 // device はこの端末に記録のある受け取りリンクの数。2 つ以上で一覧への入口を出す（#388）
-defineProps<{ sfx: string; added: boolean; device: number }>()
+defineProps<{ sfx: string; added: boolean; device: number; busy?: boolean }>()
 defineEmits<{ add: [] }>()
 const route = useRoute()
 </script>
@@ -20,7 +20,7 @@ const route = useRoute()
     </template>
     <template v-else>
       <p class="small muted">このイベントの景品を、自分の景品の一覧にまとめます。新しく当たった景品も自動で増えます。</p>
-      <button class="btn primary block" type="button" @click="$emit('add')"><Icon name="plus" size="sm" />自分の景品に追加</button>
+      <button class="btn primary block" type="button" :disabled="busy" :aria-busy="busy" @click="$emit('add')"><Icon name="plus" size="sm" />{{ busy ? '追加中…' : '自分の景品に追加' }}</button>
       <RouterLink v-if="device >= 2" class="btn block" to="/me"><Icon name="box" size="sm" />自分の景品を開く</RouterLink>
     </template>
   </section>
