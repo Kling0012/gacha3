@@ -1,7 +1,7 @@
 /* 新しいデザインの画面ごとの部品（events）。共通の部品は ../style.css */
 
 /* 小さな札（モックの .tag）。色だけに頼らず字で伝える */
-.ev-tag { display: inline-flex; align-items: center; gap: var(--space-1); height: 24px; padding: 0 var(--space-2); border-radius: var(--radius-sm); background: var(--color-muted); color: var(--color-muted-foreground); font-size: var(--text-xs); font-weight: 600; white-space: nowrap; flex: none; }
+.ev-tag { display: inline-flex; align-items: center; gap: var(--space-1); min-height: 1.5rem; padding: 0.125rem var(--space-2); border-radius: var(--radius-sm); background: var(--color-muted); color: var(--color-muted-foreground); font-size: var(--text-xs); font-weight: 600; line-height: 1.25; white-space: nowrap; flex: none; }
 .ev-tag.ok { color: var(--color-success); }
 .ev-tag.hot { background: var(--color-primary-soft); color: var(--color-primary-text); }
 .ev-empty { padding: var(--space-8) var(--space-4); }
@@ -37,7 +37,7 @@ a.ev-card:active { background: var(--color-muted); }
 .ev-stat-top { display: flex; align-items: center; gap: var(--space-2); }
 .ev-stat-l { flex: 1 1 0; min-width: 0; font-size: var(--text-sm); font-weight: 600; color: var(--color-muted-foreground); }
 .ev-stat-ic { display: grid; place-items: center; width: 36px; height: 36px; flex: none; border-radius: var(--radius-md); background: var(--color-muted); color: var(--color-muted-foreground); }
-.ev-stat-n { font-size: clamp(28px, 3vw, 36px); font-weight: 700; line-height: 1.1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ev-stat-n { font-size: clamp(1.75rem, calc(1.75rem + 1.5vw), 2.25rem); font-weight: 700; line-height: 1.1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ev-stat-n small { margin-left: 4px; font-size: var(--text-sm); font-weight: 600; color: var(--color-muted-foreground); }
 a.ev-stat:active { background: var(--color-muted); }
 @media (hover: hover) and (pointer: fine) { a.ev-stat:hover { border-color: var(--color-input); } }
@@ -54,13 +54,14 @@ a.ev-stat:active { background: var(--color-muted); }
 .ev-steps { margin: 0; padding: 0; list-style: none; }
 .ev-steps > li { display: flex; align-items: flex-start; gap: var(--space-3); min-height: 60px; padding: var(--space-3) var(--space-4); }
 .ev-steps > li + li { border-top: 1px solid var(--color-border); }
-.ev-step-n { display: grid; place-items: center; width: 28px; height: 28px; flex: none; border: 1.5px solid var(--color-input); border-radius: 50%; font-size: var(--text-sm); font-weight: 700; }
+.ev-step-n { display: grid; place-items: center; min-width: 1.75rem; min-height: 1.75rem; aspect-ratio: 1; padding: 0.125rem; flex: none; border: 1.5px solid var(--color-input); border-radius: 50%; font-size: var(--text-sm); font-weight: 700; line-height: 1; }
 .ev-steps > li.done .ev-step-n { border-color: var(--color-success); background: var(--color-success); color: var(--color-card); }
 .ev-step-main { display: grid; gap: 2px; flex: 1 1 0; min-width: 0; }
 .ev-step-t { font-weight: 600; }
 .ev-steps > li.done .ev-step-t { color: var(--color-muted-foreground); }
 .ev-step-sub { font-size: var(--text-sm); color: var(--color-muted-foreground); }
 .ev-draw { gap: var(--space-3); }
+.item.ev-draw .sub.num { white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: anywhere; }
 
 /* ===== イベントの設定 ===== */
 .ev-set { display: grid; gap: var(--space-6); }

@@ -3,14 +3,14 @@
    style.css の .chip（等級の点）・.seg・.fold・.actionbar・.warn・.unit とは別の名前にする */
 
 /* 状態の小さな札（モックの .tag）。ok は緑、hot はローズ、bad は赤 */
-.gtag { display: inline-flex; align-items: center; gap: var(--space-1); flex: none; height: 24px; padding: 0 var(--space-2); border-radius: var(--radius-sm); background: var(--color-muted); color: var(--color-muted-foreground); font-size: var(--text-xs); font-weight: 600; white-space: nowrap; }
+.gtag { display: inline-flex; align-items: center; gap: var(--space-1); flex: none; min-height: 1.5rem; padding: 0.125rem var(--space-2); border-radius: var(--radius-sm); background: var(--color-muted); color: var(--color-muted-foreground); font-size: var(--text-xs); font-weight: 600; line-height: 1.25; white-space: nowrap; }
 .gtag.ok { color: var(--color-success); }
 .gtag.ok::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
 .gtag.hot { background: var(--color-primary-soft); color: var(--color-primary-text); }
 .gtag.bad { background: color-mix(in srgb, var(--color-destructive) 12%, var(--color-card)); color: var(--color-destructive); }
 
 /* 等級の枠つきの札（Rarity の box）。色は --tc */
-.rar { display: inline-flex; align-items: center; justify-content: center; flex: none; min-width: 44px; max-width: 8em; height: 24px; padding: 0 var(--space-2); border: 1.5px solid currentColor; border-radius: var(--radius-sm); font-size: var(--text-xs); font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--color-foreground); }
+.rar { display: inline-flex; align-items: center; justify-content: center; flex: none; min-width: 2.75rem; max-width: 8em; min-height: 1.5rem; padding: 0.125rem var(--space-2); border: 1.5px solid currentColor; border-radius: var(--radius-sm); font-size: var(--text-xs); font-weight: 700; line-height: 1.25; text-align: center; white-space: normal; overflow-wrap: anywhere; color: var(--color-foreground); }
 /* 等級の色は利用者が選ぶので、文字は前景へ寄せて明暗差を保ち、枠だけその色にする */
 .rar[style] { color: color-mix(in srgb, var(--tc) 40%, var(--color-foreground)); border-color: var(--tc); }
 .rar-none { color: var(--color-muted-foreground); border-style: dotted; font-weight: 600; }
@@ -113,7 +113,7 @@
 @media (hover: hover) and (pointer: fine) { .ge-rows > li:not(.on) > .ge-row:hover { background: var(--color-muted); } }
 .ge-rm { display: grid; gap: 2px; flex: 1 1 0; min-width: 0; }
 .ge-rt { font-weight: 600; overflow-wrap: anywhere; }
-.ge-rs { font-size: var(--text-sm); color: var(--color-muted-foreground); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ge-rs { font-size: var(--text-sm); color: var(--color-muted-foreground); white-space: normal; overflow-wrap: anywhere; }
 .ge-edit { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: var(--space-3); padding: var(--space-3) var(--space-4) var(--space-4); background: var(--color-primary-soft); }
 .ge-edit > .ge-file, .ge-edit > .ge-pick, .ge-edit > .ge-ovr, .ge-edit > .ge-editf { grid-column: 1 / -1; }
 .ge-edit > .check { display: flex; align-items: center; gap: var(--space-2); min-height: var(--tap); }

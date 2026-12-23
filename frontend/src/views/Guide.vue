@@ -183,7 +183,7 @@ const is = <K extends string>(b: Block, k: K): b is Extract<Block, Record<K, unk
 
 .body { min-width: 0; padding-bottom: var(--space-8); }
 .cover { display: grid; gap: var(--space-3); padding-block: var(--space-8) var(--space-6); }
-.cover h1 { font-size: clamp(28px, 3.4vw, var(--text-3xl)); font-weight: 800; outline: none; }
+.cover h1 { font-size: clamp(1.75rem, calc(1.75rem + 2vw), var(--text-3xl)); font-weight: 800; outline: none; }
 .lead { color: var(--color-muted-foreground); font-size: var(--text-lg); line-height: 1.6; word-break: auto-phrase; }
 
 .ch { padding-block: var(--space-8); border-top: 1px solid var(--color-border); line-height: 1.8; }
