@@ -102,7 +102,7 @@ async function rotateLink() {
   if (!p.value || rotating.value) return
   if (!confirm(`「${p.value.name}」さんの受け取りリンクを作り直します。前のリンクと短いリンクは使えなくなります`)) return
   rotating.value = true
-  try { await api.rotatePersonToken(p.value.id); await load(); toast('受け取りリンクを作り直しました。前のリンクは使えなくなります') } catch (e) { toast(errText(e, '作り直せませんでした')) } finally { rotating.value = false }
+  try { await api.rotatePersonToken(p.value.id); await load(); toast('受け取りリンクを作り直しました。前のリンクは使えなくなりました') } catch (e) { toast(errText(e, '作り直せませんでした')) } finally { rotating.value = false }
 }
 </script>
 
