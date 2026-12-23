@@ -42,6 +42,7 @@ const editName = ref('')
 const editStock = ref('')
 const editCost = ref('')
 const rowErr = ref('')
+const rowErrField = ref<'name' | 'stock' | 'cost' | 'kind' | null>(null)
 const uploading = ref<{ done: number; total: number } | null>(null)
 const textOpen = ref(false)
 const tLabel = ref('')
@@ -83,36 +84,37 @@ const kindCount = (v: '' | 'file' | 'text') => (!summary.value ? 0 : v === 'file
 
 function toggle(f: FileItem) {
   rowErr.value = ''
+  rowErrField.value = null
   if (open.value === f.id) { open.value = null; return }
   open.value = f.id; editName.value = f.original_name; editStock.value = f.stock_quantity == null ? '' : String(f.stock_quantity); editCost.value = f.cost_yen == null ? '' : String(f.cost_yen)
 }
 function replace(f: FileItem) { files.value = (files.value ?? []).map((x) => (x.id === f.id ? f : x)) }
 async function rename(f: FileItem) {
-  rowErr.value = ''
-  try { replace(await api.renameFile(props.pid ?? null, f.id, editName.value)); toast('名前を変えました') } catch (e) { rowErr.value = errText(e, '変えられませんでした') }
+  rowErr.value = ''; rowErrField.value = null
+  try { replace(await api.renameFile(props.pid ?? null, f.id, editName.value)); toast('名前を変えました') } catch (e) { rowErr.value = errText(e, '変えられませんでした'); rowErrField.value = 'name' }
 }
 async function stock(f: FileItem) {
-  rowErr.value = ''
+  rowErr.value = ''; rowErrField.value = null
   const v = int0(editStock.value)
-  try { replace(await api.updateFileStock(props.pid ?? null, f.id, v)); toast(v == null ? '在庫を無制限にしました' : `在庫を ${v} 個にしました`) } catch (e) { rowErr.value = errText(e, '変えられませんでした') }
+  try { replace(await api.updateFileStock(props.pid ?? null, f.id, v)); toast(v == null ? '在庫を無制限にしました' : `在庫を ${v} 個にしました`) } catch (e) { rowErr.value = errText(e, '変えられませんでした'); rowErrField.value = 'stock' }
 }
 // 発注原価（B-6）。入れた景品だけダッシュボードの原価・利益に入る
 async function cost(f: FileItem) {
-  rowErr.value = ''
+  rowErr.value = ''; rowErrField.value = null
   const v = int0(editCost.value)
-  try { replace(await api.updateFileCost(props.pid ?? null, f.id, v)); toast(v == null ? '原価を外しました' : `原価を ${num(v)} 円にしました`) } catch (e) { rowErr.value = errText(e, '変えられませんでした') }
+  try { replace(await api.updateFileCost(props.pid ?? null, f.id, v)); toast(v == null ? '原価を外しました' : `原価を ${num(v)} 円にしました`) } catch (e) { rowErr.value = errText(e, '変えられませんでした'); rowErrField.value = 'cost' }
 }
 // 選んだらすぐ保存する（押す手数を増やさない）
 async function setKind(f: FileItem, v: string) {
-  rowErr.value = ''
+  rowErr.value = ''; rowErrField.value = null
   const k = (v || null) as ItemKind | null
-  try { replace(await api.updateFileKind(props.pid ?? null, f.id, k)); toast(k ? `種類を${KIND_LABEL[k]}にしました` : '種類を未設定にしました') } catch (e) { rowErr.value = errText(e, '変えられませんでした') }
+  try { replace(await api.updateFileKind(props.pid ?? null, f.id, k)); toast(k ? `種類を${KIND_LABEL[k]}にしました` : '種類を未設定にしました') } catch (e) { rowErr.value = errText(e, '変えられませんでした'); rowErrField.value = 'kind' }
 }
 const MEDIA: Record<string, string> = { image: '画像', video: '動画', audio: '音声' }
 const typeText = (f: FileItem) => (f.item_kind ? KIND_LABEL[f.item_kind] : MEDIA[f.mime_type?.split('/')[0] ?? ''] ?? 'その他')
 async function del(f: FileItem) {
   if (!confirm(`「${f.original_name}」を削除します`)) return
-  rowErr.value = ''
+  rowErr.value = ''; rowErrField.value = null
   try { await api.deleteFile(props.pid ?? null, f.id); open.value = null; toast('削除しました'); await load() } catch (e) { rowErr.value = errText(e, '削除できませんでした') }
 }
 
@@ -157,11 +159,15 @@ async function createText() {
 
   <div class="fl-stack">
     <form v-if="textOpen" id="fl-text" class="card card-b stack tform" novalidate @submit.prevent="createText">
-      <label class="field">名前<input v-model="tLabel" maxlength="80" autocomplete="off" /></label>
-      <label class="field">内容<input v-model="tContent" maxlength="2000" autocomplete="off" placeholder="URL または文章" /></label>
+      <label class="field">名前<input v-model="tLabel" maxlength="80" autocomplete="off"
+        :aria-invalid="!!addErr && (!tLabel.trim() || !!tContent.trim())"
+        :aria-describedby="addErr && (!tLabel.trim() || !!tContent.trim()) ? 'fl-add-err' : undefined" /></label>
+      <label class="field">内容<input v-model="tContent" maxlength="2000" autocomplete="off" placeholder="URL または文章"
+        :aria-invalid="!!addErr && (!tContent.trim() || !!tLabel.trim())"
+        :aria-describedby="addErr && (!tContent.trim() || !!tLabel.trim()) ? 'fl-add-err' : undefined" /></label>
       <button class="btn primary" type="submit">追加</button>
     </form>
-    <p class="err" role="alert"><template v-if="addErr"><Icon name="alert" size="sm" />{{ addErr }}</template></p>
+    <p id="fl-add-err" class="err" role="alert"><template v-if="addErr"><Icon name="alert" size="sm" />{{ addErr }}</template></p>
 
     <details class="card fguide" :open="guideOpen" @toggle="onGuide">
       <summary><Icon name="chevron" size="sm" class="chev" /><span class="fg-t">ファイル景品のしくみ</span><span class="small muted fg-s">置いておけば、当たった人が自分で受け取ります</span></summary>
@@ -223,19 +229,28 @@ async function createText() {
         </span>
         <div v-if="open === f.id" :id="`fl-${f.id}`" class="ops">
           <form class="row end" novalidate @submit.prevent="rename(f)">
-            <label class="field grow">名前<input v-model="editName" maxlength="120" autocomplete="off" /></label>
+            <label class="field grow">名前<input v-model="editName" maxlength="120" autocomplete="off"
+              :aria-invalid="!!rowErr && rowErrField === 'name'"
+              :aria-describedby="rowErr && rowErrField === 'name' ? `fl-row-err-${f.id}` : undefined" /></label>
             <button class="btn" type="submit" :disabled="!editName.trim() || editName.trim() === f.original_name">変更</button>
           </form>
           <form class="row end" novalidate @submit.prevent="stock(f)">
-            <label class="field grow">在庫<span class="unit"><input v-model="editStock" class="pt" inputmode="numeric" placeholder="無制限" /><span>個</span></span></label>
+            <label class="field grow">在庫<span class="unit"><input v-model="editStock" class="pt" inputmode="numeric" placeholder="無制限"
+              :aria-invalid="!!rowErr && rowErrField === 'stock'"
+              :aria-describedby="rowErr && rowErrField === 'stock' ? `fl-row-err-${f.id}` : undefined" /><span>個</span></span></label>
             <button class="btn" type="submit">保存</button>
           </form>
           <form class="row end" novalidate @submit.prevent="cost(f)">
-            <label class="field grow">原価<span class="unit"><input v-model="editCost" class="pt" inputmode="numeric" autocomplete="off" /><span>円</span></span></label>
+            <label class="field grow">原価<span class="unit"><input v-model="editCost" class="pt" inputmode="numeric" autocomplete="off"
+              :aria-invalid="!!rowErr && rowErrField === 'cost'"
+              :aria-describedby="rowErr && rowErrField === 'cost' ? `fl-row-err-${f.id}` : undefined" /><span>円</span></span></label>
             <button class="btn" type="submit">保存</button>
           </form>
-          <label v-if="f.file_type === 'file'" class="field">種類<select :value="f.item_kind ?? ''" @change="setKind(f, ($event.target as HTMLSelectElement).value)"><option value="">未設定</option><option v-for="k in ITEM_KINDS" :key="k" :value="k">{{ KIND_LABEL[k] }}</option></select></label>
-          <p class="err" role="alert"><template v-if="rowErr"><Icon name="alert" size="sm" />{{ rowErr }}</template></p>
+          <label v-if="f.file_type === 'file'" class="field">種類<select :value="f.item_kind ?? ''"
+            :aria-invalid="!!rowErr && rowErrField === 'kind'"
+            :aria-describedby="rowErr && rowErrField === 'kind' ? `fl-row-err-${f.id}` : undefined"
+            @change="setKind(f, ($event.target as HTMLSelectElement).value)"><option value="">未設定</option><option v-for="k in ITEM_KINDS" :key="k" :value="k">{{ KIND_LABEL[k] }}</option></select></label>
+          <p :id="`fl-row-err-${f.id}`" class="err" role="alert"><template v-if="rowErr"><Icon name="alert" size="sm" />{{ rowErr }}</template></p>
         </div>
       </li>
     </ul>

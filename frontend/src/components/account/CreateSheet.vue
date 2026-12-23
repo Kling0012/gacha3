@@ -28,8 +28,8 @@ const MODES: GachaSet['draw_mode'][] = ['repeatable', 'exhaustible_target', 'exh
 const sources = computed(() => copySources(props.pid, lists.value ?? [], q.value))
 const picked = computed(() => sources.value.find((x) => x.id === src.value) ?? (lists.value ?? []).flatMap((l) => l.sets).find((x) => x.id === src.value) ?? null)
 
-watch(preset, (p) => { const x = PRESETS.find((t) => t.id === p); if (x) { name.value = x.name; mode.value = 'repeatable' } })
-watch(src, () => { const p = picked.value; if (p) { name.value = p.name; mode.value = p.draw_mode as GachaSet['draw_mode'] } })
+watch(preset, (p) => { err.value = ''; const x = PRESETS.find((t) => t.id === p); if (x) { name.value = x.name; mode.value = 'repeatable' } })
+watch(src, () => { err.value = ''; const p = picked.value; if (p) { name.value = p.name; mode.value = p.draw_mode as GachaSet['draw_mode'] } })
 watch(tab, async (t) => {
   err.value = ''
   if (t !== 'copy') { name.value = ''; mode.value = 'repeatable'; src.value = null }
@@ -70,22 +70,28 @@ async function make() {
         <label><input v-model="tab" type="radio" name="cs-tab" value="preset" />プリセット</label>
         <label><input v-model="tab" type="radio" name="cs-tab" value="copy" />コピーする</label>
       </fieldset>
-      <div v-if="tab === 'preset'" class="presets" role="radiogroup" aria-label="プリセット">
+      <div v-if="tab === 'preset'" class="presets" role="radiogroup" aria-label="プリセット"
+        :aria-invalid="!!err && tab === 'preset' && !preset"
+        :aria-describedby="err && tab === 'preset' && !preset ? 'cs-err' : undefined">
         <label v-for="t in PRESETS" :key="t.id" class="preset" :class="{ on: preset === t.id }"><input v-model="preset" class="sr-only" type="radio" name="cs-preset" :value="t.id" />
           <span class="title">{{ t.label }}</span><span class="sub num">{{ t.price }}</span><span class="sub num">景品 {{ t.prizes }}</span></label>
       </div>
       <template v-if="tab === 'copy'">
         <label class="field">元のガチャを探す<input v-model="q" type="search" autocomplete="off" /></label>
         <p v-if="lists == null" class="small muted" aria-live="polite">読み込み中…</p>
-        <div v-else class="srcs" role="radiogroup" aria-label="元のガチャ">
+        <div v-else class="srcs" role="radiogroup" aria-label="元のガチャ"
+          :aria-invalid="!!err && tab === 'copy' && !src"
+          :aria-describedby="err && tab === 'copy' && !src ? 'cs-err' : undefined">
           <label v-for="x in sources" :key="x.id" class="check src"><input v-model="src" type="radio" name="cs-src" :value="x.id" />
             <span class="grow"><span class="title">{{ x.project ? `${x.project} / ${x.name}` : x.name }}</span><span class="sub">{{ x.project ? '別のイベント · ' : '' }}景品 {{ x.prizes }} · {{ modeLabel(x.draw_mode as never) }}</span></span></label>
           <p v-if="!sources.length" class="small muted">見つかりません</p>
         </div>
       </template>
-      <label class="field">名前<input v-model="name" maxlength="255" autocomplete="off" :placeholder="tab === 'new' ? '新しいガチャ' : ''" /></label>
+      <label class="field">名前<input v-model="name" maxlength="255" autocomplete="off" :placeholder="tab === 'new' ? '新しいガチャ' : ''"
+        :aria-invalid="!!err && (tab === 'new' || (tab === 'preset' && !!preset) || (tab === 'copy' && !!src))"
+        :aria-describedby="err && (tab === 'new' || (tab === 'preset' && !!preset) || (tab === 'copy' && !!src)) ? 'cs-err' : undefined" /></label>
       <label class="field">引き方<select v-model="mode"><option v-for="m in MODES" :key="m" :value="m">{{ modeLabel(m) }}</option></select></label>
-      <p class="err" role="alert"><template v-if="err"><Icon name="alert" size="sm" />{{ err }}</template></p>
+      <p id="cs-err" class="err" role="alert"><template v-if="err"><Icon name="alert" size="sm" />{{ err }}</template></p>
       <button class="btn primary block" type="submit" :disabled="busy">{{ tab === 'copy' ? 'コピーして作る' : '作る' }}</button>
     </form>
   </dialog>

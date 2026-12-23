@@ -100,7 +100,8 @@ async function doImport() {
         <p v-if="mode === 'login' && nextQ" class="small muted">この画面を表示するには、ログインしてください。</p>
         <div class="field">
           <label for="au-email">メールアドレス<span class="req">必須</span></label>
-          <input id="au-email" v-model="email" name="email" type="email" inputmode="email" autocomplete="email" spellcheck="false" required />
+          <input id="au-email" v-model="email" name="email" type="email" inputmode="email" autocomplete="email" spellcheck="false" required
+            :aria-invalid="!!error" :aria-describedby="error ? 'auth-err' : undefined" />
         </div>
         <div v-if="mode === 'signup' && features.billing" class="field">
           <label for="au-invite">招待コード</label>
@@ -117,13 +118,14 @@ async function doImport() {
           <span class="pw">
             <input id="au-pass" v-model="password" name="password" :type="showPw ? 'text' : 'password'" minlength="8" maxlength="100" required
               :autocomplete="mode === 'signup' ? 'new-password' : 'current-password'"
-              :aria-describedby="mode === 'signup' ? 'pw-rule' : undefined" />
+              :aria-invalid="!!error"
+              :aria-describedby="mode === 'signup' ? (error ? 'pw-rule auth-err' : 'pw-rule') : (error ? 'auth-err' : undefined)" />
             <button class="btn icon" type="button" :aria-label="showPw ? 'パスワードを隠す' : 'パスワードを表示'" :aria-pressed="showPw" @click="showPw = !showPw"><Icon :name="showPw ? 'eyeOff' : 'eye'" /></button>
           </span>
           <span v-if="mode === 'signup'" id="pw-rule" class="hint">8 文字以上</span>
         </div>
-        <TermsBox v-if="mode === 'signup'" v-model="agreed" :invalid="!!error && !agreed" />
-        <p v-if="error" class="err" role="alert"><Icon name="alert" size="sm" />{{ error }}</p>
+        <TermsBox v-if="mode === 'signup'" v-model="agreed" :invalid="!!error && !agreed" :described-by="error && !agreed ? 'auth-err' : undefined" />
+        <p id="auth-err" class="err" role="alert"><template v-if="error"><Icon name="alert" size="sm" />{{ error }}</template></p>
         <button class="btn primary big block" type="submit" :disabled="busy" :aria-busy="busy">{{ mode === 'signup' ? 'アカウント作成' : 'ログイン' }}</button>
         <button v-if="mode === 'login' && features.passkey" class="btn block" type="button" :disabled="busy" @click="passkey"><Icon name="lock" size="sm" />パスキーでログイン</button>
         <OAuthButtons :invite="mode === 'signup' && features.billing ? inviteCode : undefined" :next="typeof route.query.next === 'string' ? route.query.next : undefined"
@@ -152,7 +154,7 @@ async function doImport() {
           <li v-for="g in ws.gachas" :key="g.local_id"><span class="row-main"><span class="row-title">{{ g.name }}</span><span class="row-sub num">景品 {{ g.prizes.length }}</span></span></li>
         </ul>
         <p class="small muted">引いた記録は取り込まれません。</p>
-        <p v-if="error" class="err" role="alert"><Icon name="alert" size="sm" />{{ error }}</p>
+        <p class="err" role="alert"><template v-if="error"><Icon name="alert" size="sm" />{{ error }}</template></p>
         <button class="btn primary big block" type="button" :disabled="busy" @click="doImport">取り込む</button>
         <RouterLink class="btn block" to="/p" replace>あとで</RouterLink>
       </div>
