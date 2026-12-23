@@ -143,18 +143,61 @@ async def import_project(db: AsyncSession, user_id: int, doc: dict, include_part
     if not name or len(name) > 255:
         _bad("イベントの名前がありません")
     tags, gachas = doc.get("tags") or [], doc.get("gachas") or []
+    if not isinstance(tags, list) or not isinstance(gachas, list):
+        _bad("データの形が正しくありません")
+    if len(tags) > settings.IMPORT_MAX_TAGS:
+        _bad("レアリティ数が上限を超えています")
     if len(gachas) > settings.IMPORT_MAX_GACHAS:
         _bad("ガチャ数が上限を超えています")
+    legacy_doc = not any(isinstance(t, dict) and "gacha_id" in t for t in tags)
+    if legacy_doc and len(tags) * len(gachas) > settings.IMPORT_MAX_TOTAL_CLONED_TAGS:
+        _bad("レアリティの展開数が上限を超えています")
     prizes = [p for g in gachas for p in (g.get("prizes") or [])]
     if len(prizes) > settings.IMPORT_MAX_PRIZES:
         _bad("賞品数が上限を超えています")
+    if not legacy_doc and gachas and tags:
+        tags_by_gacha: dict[str, set[str]] = {}
+        for t in tags:
+            gid = t.get("gacha_id")
+            if gid is not None:
+                tags_by_gacha.setdefault(str(gid), set()).add(str(t.get("id")))
+        known_tag_ids = {str(t.get("id")) for t in tags}
+        planned_cloned = 0
+        for g in gachas:
+            own_ids = tags_by_gacha.get(str(g.get("id")), set())
+            used = {str(p["tag_id"]) for p in (g.get("prizes") or []) if p.get("tag_id") is not None}
+            used |= {str(x) for r in (g.get("pity_rules") or []) for x in (r.get("tag_ids") or [])}
+            planned_cloned += len(own_ids) + len((used - own_ids) & known_tag_ids)
+        if planned_cloned > settings.IMPORT_MAX_TOTAL_CLONED_TAGS:
+            _bad("レアリティの展開数が上限を超えています")
     with_people = include_participants or include_records
     participants = (doc.get("participants") or []) if with_people else []
+    if not isinstance(participants, list):
+        _bad("データの形が正しくありません")
     if with_people and len(participants) > settings.IMPORT_MAX_LISTENERS:
         _bad("メンバー数が上限を超えています")
     records = (doc.get("records") or {}) if include_records else {}
     if include_records and not doc.get("records"):
         _bad("このファイルには回した記録が入っていません")
+    if not isinstance(records, dict):
+        _bad("記録の形が正しくありません")
+    if include_records:
+        record_limits = (
+            ("draws", settings.IMPORT_MAX_DRAWS, "抽選回数"),
+            ("rolls", settings.IMPORT_MAX_ROLLS, "抽選結果数"),
+            ("pity_grants", settings.IMPORT_MAX_PITY_GRANTS, "天井付与数"),
+            ("deferred_pity_grants", settings.IMPORT_MAX_DEFERRED_PITY_GRANTS, "持ち越し天井数"),
+            ("bonus_uses", settings.IMPORT_MAX_BONUS_USES, "ボーナス使用数"),
+            ("target_tallies", settings.IMPORT_MAX_TARGET_TALLIES, "累計開始値数"),
+            ("distributions", settings.IMPORT_MAX_DISTRIBUTIONS, "配布記録数"),
+        )
+        for key, max_count, label in record_limits:
+            items = records.get(key)
+            if items is not None:
+                if not isinstance(items, list):
+                    _bad("記録の形が正しくありません")
+                if len(items) > max_count:
+                    _bad(f"{label}が上限を超えています")
     if with_people and "participants" not in doc:
         _bad("このファイルには参加者が入っていません")
     if not include_records:
@@ -219,7 +262,6 @@ async def import_project(db: AsyncSession, user_id: int, doc: dict, include_part
     # レアリティはガチャごと（2026-11-27）。gacha_id の無い古いファイルは、全部のレアリティを各ガチャへ写す
     # （分ける前はどのガチャも同じ一覧を見ていたので、その見え方を保つ）
     from app.services.prize_tag import clone_tags_into_set
-    legacy_doc = not any("gacha_id" in t for t in tags)
     tag_by_id = {str(t["id"]): t for t in tags}
     seed = lambda t: dict(key=str(t["id"]), name=t["name"], color=t.get("color"), probability=t.get("probability"), sort_order=t.get("sort_order") or 0)
     for t in tags:
@@ -296,13 +338,15 @@ async def import_project(db: AsyncSession, user_id: int, doc: dict, include_part
         part_map[str(t["id"])] = nt.id
 
     if include_records:
-        dmap = {}
+        draw_pairs = []
         for d in records.get("draws", []):
             nd = GachaDraw(gacha_set_id=set_map[str(d["gacha_id"])], target_id=part_map[str(d["participant_id"])], kind=d.get("kind"),
                            created_at=_dt(d["at"]) if d.get("at") else datetime.now(timezone.utc))
-            db.add(nd)
+            draw_pairs.append((str(d["id"]), nd))
+        if draw_pairs:
+            db.add_all([nd for _, nd in draw_pairs])
             await db.flush()
-            dmap[str(d["id"])] = nd.id
+        dmap = {old_id: nd.id for old_id, nd in draw_pairs}
         # 引きのある行は 1 回の引き 1 行の新しい形で、引きの無い古い行はそのまま 1 連 1 行で入れる（2026-11-22）
         from app.services import roll_store
         by_draw: dict = {}
