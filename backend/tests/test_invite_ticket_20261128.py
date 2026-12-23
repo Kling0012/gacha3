@@ -132,7 +132,7 @@ async def test_ticket_on_500_sub_extend_failure_keeps_ticket(client, db_session,
     db_session.add(InviteTicket(user_id=u.id))
     await db_session.commit()
 
-    async def fail(db, user, days):
+    async def fail(db, user, days, **kwargs):
         return False
     monkeypatch.setattr("app.services.billing_hooks.extend_subscription", fail)
     r = await client.post("/api/me/tickets/use", headers=H(u), json={})
