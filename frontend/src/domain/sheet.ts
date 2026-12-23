@@ -7,3 +7,13 @@ export const backdropFor = (dy: number, h: number) => Math.max(0, 1 - Math.max(0
 export function moreSides(top: number, height: number, client: number): { top: boolean; bottom: boolean } {
   return { top: top > 2, bottom: top + client < height - 2 }
 }
+// <dialog> の暗い幕（枠の外）を押したか判定する。form 部品やキーボード由来の (0, 0) クリックを誤認しない
+export function isBackdropClick(
+  e: { target: unknown; clientX: number; clientY: number; detail: number },
+  dialog: unknown,
+  rect: { left: number; right: number; top: number; bottom: number },
+): boolean {
+  if (e.target !== dialog) return false
+  if (e.detail === 0 && e.clientX === 0 && e.clientY === 0) return false
+  return e.clientX < rect.left || e.clientX > rect.right || e.clientY < rect.top || e.clientY > rect.bottom
+}

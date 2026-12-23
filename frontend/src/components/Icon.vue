@@ -7,6 +7,7 @@ const P: Record<string, string> = {
   tag: 'M20.6 13.4l-7.2 7.2a2 2 0 0 1-2.8 0L2 12V2h10l8.6 8.6a2 2 0 0 1 0 2.8zM7 7h.01',
   menu: 'M3 12h18M3 6h18M3 18h18',
   chevron: 'M9 18l6-6-6-6',
+  chevronDown: 'M6 9l6 6 6-6',
   play: 'M7 4v16l13-8z',
   plus: 'M12 5v14M5 12h14',
   x: 'M18 6 6 18M6 6l12 12',

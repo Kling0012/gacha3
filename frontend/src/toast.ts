@@ -14,6 +14,8 @@ export function dismiss(id: number) {
 }
 function arm(t: ToastItem) {
   clearTimeout(t.tm)
+  t.tm = undefined
+  if (t.action) return
   if (toastState.paused || (typeof document !== 'undefined' && document.hidden)) return
   t.start = Date.now()
   t.tm = setTimeout(() => dismiss(t.id), t.left)
@@ -25,12 +27,12 @@ export function resumeAll() { for (const t of toasts) arm(t) }
 function say(text: string) { toastState.announce = ''; setTimeout(() => (toastState.announce = text), 30) }
 
 export function toast(text: string, action?: { label: string; run: () => void }) {
-  const t: ToastItem = { id: ++seq, text, action: action ?? null, left: action ? 6000 : 4000, start: 0, gone: false }
+  const t: ToastItem = { id: ++seq, text, action: action ?? null, left: action ? 0 : 4000, start: 0, gone: false }
   toasts.unshift(t)
   if (toasts.length > 5) toasts.splice(5).forEach((x) => clearTimeout(x.tm))
   say(text)
   arm(toasts[0])
-  return { update(next: string) { const x = toasts.find((y) => y.id === t.id); if (!x) return; x.text = next; x.left = 4000; say(next); arm(x) } }
+  return { update(next: string) { const x = toasts.find((y) => y.id === t.id); if (!x) return; x.text = next; if (!x.action) x.left = 4000; say(next); arm(x) } }
 }
 export function runToastAction(id: number) {
   const t = toasts.find((x) => x.id === id)
