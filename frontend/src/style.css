@@ -384,6 +384,10 @@ details.fold > .body .row { flex-wrap: wrap; }
 .tbl td.nm > a, .tbl td.nm > span, .tbl td.nm > button { display: inline-block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: middle; }
 .tbl .btn { min-height: 32px; }
 .tbl .btn.icon { width: 32px; }
+@media (pointer: coarse) {
+  .tbl .btn { min-height: 44px; }
+  .tbl .btn.icon { width: 44px; }
+}
 .tbl .ops { flex-wrap: wrap; gap: var(--space-3); align-items: flex-end; padding: var(--space-2) 0; }
 .warn { color: var(--color-destructive); font-weight: 700; }
 .statusbar { position: sticky; bottom: 0; z-index: 1; display: flex; flex-wrap: wrap; gap: var(--space-4); margin-top: var(--space-3); padding: var(--space-2) var(--space-4); background: var(--color-card); border: 1px solid var(--color-border); border-radius: var(--radius-md); font-size: var(--text-sm); color: var(--color-muted-foreground); }
@@ -522,3 +526,5 @@ details.fold > .body .row { flex-wrap: wrap; }
 .free-note svg { flex: none; margin-top: 2px; }
 /* 文の中のリンクのように見えるボタン・リンク（押せる高さは 44px） */
 .linkish { display: inline-flex; align-items: center; justify-self: start; gap: var(--space-1); min-height: 44px; padding: 0; border: 0; background: none; color: var(--color-foreground); font: inherit; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
+/* 表の中のチェックボックスなどを 48px の押せる範囲で包む */
+.hit-cell { display: inline-flex; align-items: center; justify-content: center; min-width: var(--tap); min-height: var(--tap); }

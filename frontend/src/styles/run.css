@@ -62,13 +62,15 @@
 .run details.card.fold > summary .val { flex: none; }
 
 /* 配信中の設定のスイッチ（モックの .switch） */
-.run-switch { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-3); min-height: var(--tap); }
+.run-switch-w { display: grid; gap: var(--space-1); }
+.run-switch { display: flex; align-items: center; gap: var(--space-3); min-height: var(--tap); }
 .run-switch > input { appearance: none; position: relative; flex: none; width: 44px; height: 26px; margin: 0; border: 1px solid var(--color-input); border-radius: 13px; background: var(--color-muted); transition: background-color var(--dur-press) var(--ease-out); }
 .run-switch > input::after { content: ""; position: absolute; top: 3px; left: 3px; width: 18px; height: 18px; border-radius: 50%; background: var(--color-muted-foreground); transition: transform var(--dur-enter) var(--ease-out), background-color var(--dur-press); }
 .run-switch > input:checked { background: var(--color-accent); border-color: var(--color-accent); }
 .run-switch > input:checked::after { transform: translateX(18px); background: var(--color-card); }
+.run-switch > input:focus-visible { outline: 3px solid var(--color-ring); outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) { .run-switch > input, .run-switch > input::after { transition: none; } }
 .run-switch-t { flex: 1; min-width: 0; font-weight: 600; }
-.run-switch .hint { flex-basis: 100%; }
 
 /* 結果 */
 .run-who { display: grid; gap: 2px; margin: 0; }

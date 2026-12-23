@@ -212,7 +212,7 @@ async function createText() {
         <span class="ft-main">
           <span class="ft-name" :title="f.original_name">{{ f.file_type === 'file' ? middleName(f.original_name, 40) : f.original_name }}</span>
           <span class="small muted num ft-sub">
-            <template v-if="f.file_type === 'text'"><a v-if="isUrl(f.text_content)" :href="f.text_content!" target="_blank" rel="noopener">リンク<Icon name="external" size="sm" /></a><template v-else>テキスト</template></template>
+            <template v-if="f.file_type === 'text'"><a v-if="isUrl(f.text_content)" class="linkish" :href="f.text_content!" target="_blank" rel="noopener">リンク<Icon name="external" size="sm" /></a><template v-else>テキスト</template></template>
             <template v-else>{{ typeText(f) }} · {{ fmtBytes(f.file_size) }}</template>
           </span>
           <span class="small num" :class="{ warn: f.stock_quantity === 0 }">{{ stockText(f) }}</span>
@@ -307,6 +307,7 @@ async function createText() {
 .ft-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ft-sub { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ft-sub a { display: inline-flex; align-items: center; gap: 2px; }
+.ft-sub a:focus-visible { outline-offset: -3px; }
 .ft-acts { display: flex; flex-wrap: wrap; gap: var(--space-1); margin-left: calc(-1 * var(--space-3)); }
 .ops { display: grid; gap: var(--space-3); padding-top: var(--space-3); border-top: 1px solid var(--color-border); }
 @media (min-width: 768px) { .ops { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: end; } }

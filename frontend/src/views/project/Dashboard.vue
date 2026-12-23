@@ -198,7 +198,8 @@ async function saveRate() {
 .ev-todo .item { min-height: 52px; }
 .ev-todo .cnt { font-size: var(--text-lg); font-weight: 700; }
 .ev-todo .go { font-size: var(--text-sm); font-weight: 600; color: var(--color-primary-text); }
-.ev-who { color: inherit; text-decoration: none; }
+.ev-draw .title { overflow: visible; }
+.ev-who { display: inline-flex; align-items: center; min-height: var(--tap); max-width: 100%; color: inherit; text-decoration: none; }
 .ev-who:hover { text-decoration: underline; }
 .ev-sk-row { display: block; height: 20px; width: 60%; }
 .ev-stat-sk { display: inline-block; width: 3ch; height: 28px; vertical-align: middle; }
