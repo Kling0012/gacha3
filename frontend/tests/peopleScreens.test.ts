@@ -71,6 +71,11 @@ test('イベントの中の参加者 1 人: 見出し・数字のカード・受
   for (const w of ['リンクをコピー', '新しいリンクを発行', '個別に景品を追加']) assert.ok(t.includes(w), w)
 })
 
+test('イベントの中の参加者 1 人: すべてのイベントをまとめたリンクは新しくならないことを、メンバーのページがある時だけ知らせる（#498）', () => {
+  const t = tpl('views/account/TargetDetail.vue')
+  assert.match(t, /<div v-if="t\?\.listener_id" class="pe-act">\s*<p[^>]*>すべてのイベントをまとめたリンクは新しくなりません。[^<]*<\/p>\s*<RouterLink class="btn" :to="`\/listeners\/\$\{t\.listener_id\}`">メンバーのページを開く<\/RouterLink>/)
+})
+
 test('日ごとの見出しは括弧を使わない', async () => {
   const { dayLabel } = await import('../src/domain/historyDraws.ts')
   const now = new Date('2026-11-28T12:00:00')
