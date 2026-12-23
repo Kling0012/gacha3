@@ -334,11 +334,19 @@ async def download_member_prizes(
     if not files:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="保存する景品がありません")
 
+    from types import SimpleNamespace
+
     name = target.archived_name if target.is_archived and target.archived_name else target.name
     part = f"_{draw}" if draw else f"_set{gacha_set_id}" if gacha_set_id is not None else ""
     filename = urllib.parse.quote(f"{name}{part}_prizes.zip")
+    zip_entries = [
+        SimpleNamespace(original_name=f.original_name, file_path=f.file_path)
+        for f in files
+    ]
+    # 依存の後始末は本文を送り終えた後なので、ストリーミング開始前に接続を返す
+    await db.close()
     return StreamingResponse(
-        generate_zip_stream(files),
+        generate_zip_stream(zip_entries),
         media_type="application/zip",
         headers={"Content-Disposition": f"attachment; filename*=UTF-8''{filename}"},
     )

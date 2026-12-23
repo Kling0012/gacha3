@@ -526,7 +526,11 @@ async def read_library_file(
     f = await get_file_by_id(db, file_id, owner_id=current_user.id)
     if not f or f.file_type != "file" or not f.file_path or not os.path.exists(f.file_path):
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="ファイルが見つかりません")
-    return RawFile(path=f.file_path, media_type=f.mime_type or "application/octet-stream")
+    file_path = f.file_path
+    media_type = f.mime_type or "application/octet-stream"
+    # 依存の後始末は本文を送り終えた後なので、ファイル送信前に接続を返す
+    await db.close()
+    return RawFile(path=file_path, media_type=media_type)
 
 
 @router.patch("/files/{file_id}/cost", response_model=FileResponse)

@@ -188,7 +188,10 @@ async def _live(db, cid: str) -> SharedCard:
 @router.get("/shared-cards/{cid}/image")
 async def shared_image(cid: str, db: AsyncSession = Depends(get_db)):
     r = await _live(db, cid)
-    return FileResponse(r.file_path, media_type="image/png", headers={"Cache-Control": "public, max-age=86400"})
+    file_path = r.file_path
+    # 依存の後始末は本文を送り終えた後なので、ファイル送信前に接続を返す
+    await db.close()
+    return FileResponse(file_path, media_type="image/png", headers={"Cache-Control": "public, max-age=86400"})
 
 
 PAGE = """<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
