@@ -3,7 +3,9 @@
 // カードの「編集」で、名前・在庫・原価・種類をその場で変える（前の表と一覧の操作をそのまま持つ）。
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import Icon from '../Icon.vue'
+import FormField from '../FormField.vue'
 import PlanHint from '../PlanHint.vue'
+import { useFieldValidation } from '../../composables/formValidation.ts'
 import { storageHint } from '../../domain/planHint.ts'
 import { api, type FileItem, type FileListSummary, type FileQuery } from '../../api/index.ts'
 import { paid, type MyPlan } from '../../api/paid.ts'
@@ -43,10 +45,13 @@ const editStock = ref('')
 const editCost = ref('')
 const rowErr = ref('')
 const uploading = ref<{ done: number; total: number } | null>(null)
+const textFormEl = ref<HTMLFormElement>()
+const tv = useFieldValidation<'label' | 'content'>(textFormEl)
 const textOpen = ref(false)
 const tLabel = ref('')
 const tContent = ref('')
 const addErr = ref('')
+watch(textOpen, (isOpen) => { if (!isOpen) tv.clearAll() })
 
 // 絞り込み（今の本番と同じ 5 項目、畳まずに出す。設計案 見本 2c・P4）。サーバーで絞ってページ送り（#132）
 const kind = ref<'' | 'file' | 'text'>('')
@@ -135,8 +140,12 @@ async function upload(e: Event) {
 }
 async function createText() {
   addErr.value = ''
-  if (!tLabel.value.trim() || !tContent.value.trim()) { addErr.value = '名前と中身を入れてください'; return }
-  try { await api.createTextFile(props.pid ?? null, { label: tLabel.value, content: tContent.value }); tLabel.value = ''; tContent.value = ''; textOpen.value = false; toast('追加しました'); await load() } catch (e) { addErr.value = errText(e, '追加できませんでした') }
+  const ok = tv.validate({
+    label: () => (!tLabel.value.trim() ? '名前を入力してください' : null),
+    content: () => (!tContent.value.trim() ? '内容を入力してください' : null),
+  })
+  if (!ok) return
+  try { await api.createTextFile(props.pid ?? null, { label: tLabel.value, content: tContent.value }); tLabel.value = ''; tContent.value = ''; tv.clearAll(); textOpen.value = false; toast('追加しました'); await load() } catch (e) { addErr.value = errText(e, '追加できませんでした') }
 }
 </script>
 
@@ -156,9 +165,17 @@ async function createText() {
   </header>
 
   <div class="fl-stack">
-    <form v-if="textOpen" id="fl-text" class="card card-b stack tform" novalidate @submit.prevent="createText">
-      <label class="field">名前<input v-model="tLabel" maxlength="80" autocomplete="off" /></label>
-      <label class="field">内容<input v-model="tContent" maxlength="2000" autocomplete="off" placeholder="URL または文章" /></label>
+    <form v-if="textOpen" id="fl-text" ref="textFormEl" class="card card-b stack tform" novalidate @submit.prevent="createText">
+      <FormField id="fl-tlabel" label="名前" required :error="tv.errors.label">
+        <template #default="{ id, describedBy, invalid }">
+          <input :id="id" v-model="tLabel" maxlength="80" autocomplete="off" required :aria-invalid="invalid" :aria-describedby="describedBy" @input="tv.clear('label')" />
+        </template>
+      </FormField>
+      <FormField id="fl-tcontent" label="内容" required :error="tv.errors.content">
+        <template #default="{ id, describedBy, invalid }">
+          <input :id="id" v-model="tContent" maxlength="2000" autocomplete="off" placeholder="URL または文章" required :aria-invalid="invalid" :aria-describedby="describedBy" @input="tv.clear('content')" />
+        </template>
+      </FormField>
       <button class="btn primary" type="submit">追加</button>
     </form>
     <p class="err" role="alert"><template v-if="addErr"><Icon name="alert" size="sm" />{{ addErr }}</template></p>
