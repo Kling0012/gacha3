@@ -61,6 +61,7 @@ a.ev-stat:active { background: var(--color-muted); }
 .ev-steps > li.done .ev-step-t { color: var(--color-muted-foreground); }
 .ev-step-sub { font-size: var(--text-sm); color: var(--color-muted-foreground); }
 .ev-draw { gap: var(--space-3); }
+.ev-draw .sub.num { white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: anywhere; }
 
 /* ===== イベントの設定 ===== */
 .ev-set { display: grid; gap: var(--space-6); }
