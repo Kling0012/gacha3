@@ -153,6 +153,8 @@ class Settings(BaseSettings):
     DISCORD_SLOTS_500: int = 5
     DESIGN_IMAGES_MAX: int = 20
     SHARED_CARD_DAYS: int = 90
+    SHARED_CARD_MAX_PER_USER: int = 50
+    SHARED_CARD_RATE_LIMIT_PER_HOUR: int = 30
     # 招待コード
     INVITE_CODE_MAX_USES: int = 20
     INVITE_TICKET_DAYS: int = 14

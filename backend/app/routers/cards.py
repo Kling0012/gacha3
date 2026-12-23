@@ -7,11 +7,12 @@ GET     /c/{id}                     共有ページ（リンクのプレビュ�
 BILLING_ENABLED が false なら /api の口は 404（画像で共有は今まで通りブラウザだけで出来る）。
 """
 import html
+import io
 import os
 import secrets
 from datetime import datetime, timedelta, timezone
 
-from fastapi import APIRouter, Depends, File as Upload, HTTPException, UploadFile, status
+from fastapi import APIRouter, Depends, File as Upload, HTTPException, Request, UploadFile, status
 from fastapi.responses import FileResponse, HTMLResponse
 from pydantic import BaseModel
 from sqlalchemy import delete, select
@@ -19,6 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
 from app.database import get_db
+from app.middleware.rate_limit import check_rate_limit
 from app.models.billing import CardDesign, DesignImage, SharedCard
 from app.models.user import User
 from app.routers.auth import get_current_user
@@ -158,19 +160,53 @@ async def purge_expired(db: AsyncSession) -> int:
 
 
 @router.post("/shared-cards", status_code=status.HTTP_201_CREATED)
-async def create_shared(file: UploadFile = Upload(...), title: str | None = None,
+async def create_shared(request: Request, file: UploadFile = Upload(...), title: str | None = None,
                         user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    from PIL import Image, UnidentifiedImageError
     _need()
-    await purge_expired(db)  # 期限の過ぎた物はここで消す（作るたびに）
+    await check_rate_limit(
+        request, settings.SHARED_CARD_RATE_LIMIT_PER_HOUR, "shared_card", window=3600, ident=str(user.id)
+    )
     data = await file.read(MAX_PNG + 1)
     if len(data) > MAX_PNG:
         raise HTTPException(status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, detail="画像は 2MB までです")
     if not data.startswith(b"\x89PNG\r\n\x1a\n"):
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="PNG の画像を送ってください")
+    try:
+        with Image.open(io.BytesIO(data)) as im:
+            if im.format != "PNG":
+                raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="PNG の画像を送ってください")
+            im.verify()
+        with Image.open(io.BytesIO(data)) as im:
+            im.load()
+            im = im.convert("RGBA") if im.mode in ("RGBA", "LA", "P") else im.convert("RGB")
+            clean = Image.new(im.mode, im.size)  # メタデータ等を持たない新しい PNG に写す
+            clean.paste(im)
+            buf = io.BytesIO()
+            clean.save(buf, "PNG")
+            png_bytes = buf.getvalue()
+    except (UnidentifiedImageError, OSError, SyntaxError, Image.DecompressionBombError):
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="PNG の画像を送ってください")
+    await purge_expired(db)  # 期限の過ぎた物はここで消す（上限のカウントより先）
+    existing = (
+        await db.execute(
+            select(SharedCard)
+            .where(SharedCard.user_id == user.id)
+            .order_by(SharedCard.created_at.asc(), SharedCard.id.asc())
+        )
+    ).scalars().all()
+    if settings.SHARED_CARD_MAX_PER_USER > 0 and len(existing) >= settings.SHARED_CARD_MAX_PER_USER:
+        evict = existing[: len(existing) - settings.SHARED_CARD_MAX_PER_USER + 1]
+        for r in evict:
+            try:
+                os.remove(r.file_path)
+            except OSError:
+                pass
+        await db.execute(delete(SharedCard).where(SharedCard.id.in_([r.id for r in evict])))
     cid = secrets.token_urlsafe(12)
     path = os.path.join(_dir(), f"{cid}.png")
     with open(path, "wb") as f:
-        f.write(data)
+        f.write(png_bytes)
     now = datetime.now(timezone.utc)
     db.add(SharedCard(id=cid, user_id=user.id, file_path=path, title=(title or "").strip()[:200] or None,
                       created_at=now, expires_at=now + timedelta(days=settings.SHARED_CARD_DAYS)))
