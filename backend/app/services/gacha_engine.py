@@ -4,6 +4,8 @@ Supports both repeatable and exhaustible modes.
 Supports weight and fixed probability modes.
 """
 import asyncio
+import heapq
+import itertools
 import random
 import secrets
 import copy
@@ -16,7 +18,7 @@ from sqlalchemy.orm import selectinload
 from typing import Optional, List, Dict
 from fastapi import HTTPException, status
 
-from app.models.gacha import GachaSet, GachaPrize, GachaDraw, GachaRoll, DeferredPityGrant, GachaPityGrant, GachaSetStatus, DrawMode, ProbabilityMode, PrizeFileOverride
+from app.models.gacha import GachaSet, GachaPrize, GachaDraw, GachaDrawItem, GachaRoll, DeferredPityGrant, GachaPityGrant, GachaSetStatus, DrawMode, ProbabilityMode, PrizeFileOverride
 from app.models.target import Target
 from app.models.distribution import Distribution
 from app.models.distribution import DistributionBonusUse
@@ -2202,6 +2204,7 @@ async def roll_gacha(
 
 # 履歴は 1 回に返す行の数に上限を付け、続きは offset で取る（#167）。数（合計・当たり・ハズレ・天井）は SQL で数える。
 HISTORY_PAGE = 200
+_HISTORY_DRAW_BATCH = 32
 
 
 def _history_kind(kind: str):
@@ -2245,20 +2248,90 @@ async def history_rolls_page(
     own = {pid: f.id for pid, f in (await prize_override.files_of(db, target_id)).items()} if with_file else {}
     rows = [((rn, 0, rid, 0), name, is_lose, is_pity, at, own.get(pid, fid))
             for rn, rid, name, is_lose, is_pity, at, fid, pid in (await db.execute(q.order_by(GachaRoll.roll_number, GachaRoll.id).limit(need))).all()]
-    draws = (await db.scalars(select(GachaDraw).where(
-        GachaDraw.gacha_set_id == gacha_set_id, GachaDraw.target_id == target_id, GachaDraw.seq.isnot(None),
-        GachaDraw.voided_at.is_(None)))).all()
-    if draws:
-        pids = {pid for d in draws for pid in (d.seq.get("p") or [])}
-        prizes = {p.id: p for p in (await db.scalars(select(GachaPrize).where(GachaPrize.id.in_(pids)))).all()}
-        for d in draws:
-            for r in roll_store.expand(d):
+    draw_meta_q = select(GachaDraw.id, GachaDraw.first_roll, GachaDraw.roll_count).where(
+        GachaDraw.gacha_set_id == gacha_set_id,
+        GachaDraw.target_id == target_id,
+        GachaDraw.seq.isnot(None),
+        GachaDraw.voided_at.is_(None),
+    )
+    if kind in ("win", "lose", "pity"):
+        item_q = select(GachaDrawItem.id).where(
+            GachaDrawItem.draw_id == GachaDraw.id,
+            GachaDrawItem.count > 0,
+        )
+        if kind == "pity":
+            item_q = item_q.where(GachaDrawItem.is_pity == True)  # noqa: E712
+        else:
+            item_q = item_q.join(GachaPrize, GachaDrawItem.gacha_prize_id == GachaPrize.id).where(
+                GachaPrize.is_lose == (kind == "lose")
+            )
+        draw_meta_q = draw_meta_q.where(item_q.exists())
+    draw_meta = (
+        await db.execute(
+            draw_meta_q.order_by(func.coalesce(GachaDraw.first_roll, 1), GachaDraw.id)
+        )
+    ).all()
+    if draw_meta:
+        prizes: Dict[int, GachaPrize] = {}
+
+        def _iter_draw_rows(d: GachaDraw):
+            for r in roll_store.iter_expand(d):
                 pz = prizes.get(r.gacha_prize_id)
                 is_lose = bool(pz.is_lose) if pz else False
                 if not _history_keep(kind, is_lose, r.is_pity):
                     continue
-                rows.append(((r.roll_number, 1, d.id, r.draw_index), pz.name if pz else None, is_lose, r.is_pity, r.rolled_at, own.get(pz.id, pz.file_id) if pz else None))
-        rows.sort(key=lambda x: x[0])
+                yield (
+                    (r.roll_number, 1, d.id, r.draw_index),
+                    pz.name if pz else None,
+                    is_lose,
+                    r.is_pity,
+                    r.rolled_at,
+                    own.get(pz.id, pz.file_id) if pz else None,
+                )
+
+        pos = 0
+        total_draws = len(draw_meta)
+        while pos < total_draws:
+            if len(rows) >= need and (draw_meta[pos][1] or 1) > rows[need - 1][0][0]:
+                break
+            batch_ids: List[int] = []
+            if len(rows) >= need:
+                cutoff = rows[need - 1][0][0]
+                while pos < total_draws and len(batch_ids) < _HISTORY_DRAW_BATCH and (draw_meta[pos][1] or 1) <= cutoff:
+                    batch_ids.append(draw_meta[pos][0])
+                    pos += 1
+            else:
+                remaining = need - len(rows)
+                cum_rolls = 0
+                while pos < total_draws and len(batch_ids) < _HISTORY_DRAW_BATCH:
+                    did, _, rc = draw_meta[pos]
+                    batch_ids.append(did)
+                    pos += 1
+                    cum_rolls += max(rc or 0, 0)
+                    if cum_rolls >= remaining:
+                        break
+            if not batch_ids:
+                break
+            draws_by_id = {
+                d.id: d
+                for d in (await db.scalars(select(GachaDraw).where(GachaDraw.id.in_(batch_ids)))).all()
+            }
+            batch_draws = [draws_by_id[did] for did in batch_ids if did in draws_by_id]
+            new_pids = {
+                pid
+                for d in batch_draws
+                for pid in ((d.seq or {}).get("p") or [])
+                if pid not in prizes
+            }
+            if new_pids:
+                for p in (await db.scalars(select(GachaPrize).where(GachaPrize.id.in_(new_pids)))).all():
+                    prizes[p.id] = p
+            rows = list(
+                itertools.islice(
+                    heapq.merge(rows, *(_iter_draw_rows(d) for d in batch_draws), key=lambda x: x[0]),
+                    need,
+                )
+            )
     rows = rows[offset:offset + limit + 1]
     more = len(rows) > limit
     out = []

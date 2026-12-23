@@ -12,7 +12,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
-from typing import Any, Dict, Iterable, List, Optional, Sequence
+from typing import Any, Dict, Iterable, Iterator, List, Optional, Sequence
 
 from sqlalchemy import and_, case, false, func, insert, literal, or_, select, union_all
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -329,21 +329,24 @@ class RollView:
     extra: Dict[str, Any] = field(default_factory=dict)
 
 
-def expand(draw: GachaDraw) -> List[RollView]:
+def iter_expand(draw: GachaDraw) -> Iterator[RollView]:
     seq = draw.seq or {}
     pal, idx = seq.get("p") or [], seq.get("i") or []
     flags, pts, nums = seq.get("f") or {}, seq.get("pt") or {}, seq.get("r")
     first = draw.first_roll or 1
-    out = []
+    voided = draw.voided_at is not None
     for k, j in enumerate(idx):
         f = int(flags.get(str(k), 0))
-        out.append(RollView(
+        yield RollView(
             id=f"d{draw.id}-{k}", gacha_set_id=draw.gacha_set_id, target_id=draw.target_id, gacha_prize_id=int(pal[j]),
             roll_number=int(nums[k]) if nums else first + k, is_pity=bool(f & PITY), is_free_draw=bool(f & FREE),
             is_comp=bool(f & COMP), pt_spent=int(pts.get(str(k), 0)), draw_id=draw.id, rolled_at=draw.created_at, draw_index=k,
-            voided=draw.voided_at is not None, is_swap=bool(f & SWAP),
-        ))
-    return out
+            voided=voided, is_swap=bool(f & SWAP),
+        )
+
+
+def expand(draw: GachaDraw) -> List[RollView]:
+    return list(iter_expand(draw))
 
 
 def from_legacy(r: GachaRoll) -> RollView:
