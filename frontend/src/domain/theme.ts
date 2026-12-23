@@ -57,7 +57,7 @@ export function themeStyle(th: PageTheme): Record<string, string> {
     s['--color-foreground'] = t.text; s.color = t.text
     // 薄い文字・枠も文字色から作る（暗い表示の色が明るいデザインの上に残らないように）
     const under = (t.card && HEX.test(t.card) ? t.card : t.background && HEX.test(t.background) ? t.background : null)
-    if (under) { s['--color-muted-foreground'] = mix(t.text, under, 0.72); s['--color-border'] = mix(t.text, under, 0.16); s['--color-input'] = mix(t.text, under, 0.4); s['--color-muted'] = mix(t.text, under, 0.06) }
+    if (under) { s['--color-muted-foreground'] = mix(t.text, under, 0.72); s['--color-border'] = mix(t.text, under, 0.16); s['--color-input'] = mix(t.text, under, 0.5); s['--color-muted'] = mix(t.text, under, 0.06) }
   }
   const f = FONTS.find((x) => x.id === t.font)
   if (f && f.id !== 'system') s['font-family'] = f.stack

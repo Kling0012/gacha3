@@ -93,10 +93,10 @@ async function make() {
 
 <style scoped>
 .presets { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: var(--space-2); }
-.preset { display: grid; gap: var(--space-1); align-content: start; min-height: 88px; padding: var(--space-3) var(--space-4); border: 1px solid var(--color-border); border-radius: var(--radius-lg); background: var(--color-card); cursor: pointer; transition: border-color var(--dur-press) linear; }
+.preset { display: grid; gap: var(--space-1); align-content: start; min-height: 88px; padding: var(--space-3) var(--space-4); border: 1px solid var(--color-input); border-radius: var(--radius-lg); background: var(--color-card); cursor: pointer; transition: border-color var(--dur-press) linear; }
 .preset .title { font-weight: 600; overflow-wrap: anywhere; }
 .preset .sub { font-size: var(--text-sm); color: var(--color-muted-foreground); }
 .preset.on { border-color: var(--color-primary); box-shadow: inset 0 0 0 1px var(--color-primary); }
 .preset:has(:focus-visible) { outline: 3px solid var(--color-ring); outline-offset: 2px; }
-@media (hover: hover) and (pointer: fine) { .preset:hover { border-color: var(--color-input); } .preset.on:hover { border-color: var(--color-primary); } }
+@media (hover: hover) and (pointer: fine) { .preset:hover { border-color: var(--color-foreground); } .preset.on:hover { border-color: var(--color-primary); } }
 </style>
