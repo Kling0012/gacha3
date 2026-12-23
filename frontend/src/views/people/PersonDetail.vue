@@ -16,6 +16,9 @@ import { nameKey, searchNames } from '../../domain/names.ts'
 import { dateText, errText, num } from '../../components/account/util.ts'
 import { copyText, toast } from '../../toast.ts'
 import { openPreview } from '../../composables/adsHint.ts'
+import { useConfirm } from '../../composables/confirm.ts'
+
+const { confirm } = useConfirm()
 
 const props = defineProps<{ lid: number }>()
 const router = useRouter()
@@ -87,11 +90,21 @@ async function openMerge() {
 }
 const candidates = computed(() => (nameKey(mq.value) ? searchNames(others.value, mq.value) : others.value).slice(0, 30))
 async function merge(o: Person) {
-  if (!p.value || !confirm(`「${o.name}」を「${p.value.name}」にまとめます。参加したイベントと受け取りリンクはそのまま残ります`)) return
+  if (!p.value || !await confirm({
+    title: `「${o.name}」を「${p.value.name}」にまとめますか？`,
+    message: '参加したイベントと受け取りリンクはそのまま残ります。',
+    confirmLabel: 'まとめる',
+    tone: 'primary',
+  })) return
   try { await api.mergePeople(p.value.id, o.id); merging.value = false; others.value = []; drawsChanged(); toast(`${o.name} さんをまとめました`) } catch (e) { toast(errText(e, 'まとめられませんでした')) }
 }
 async function archive() {
-  if (!p.value || !confirm(`「${p.value.name}」をアーカイブします。名前で探しても出なくなり、人ごとの受け取りリンクも使えなくなります。各イベントのリンクはそのままです`)) return
+  if (!p.value || !await confirm({
+    title: `「${p.value.name}」をアーカイブしますか？`,
+    message: '名前で探しても出なくなり、人ごとの受け取りリンクも使えなくなります。各イベントのリンクはそのままです。',
+    confirmLabel: 'アーカイブする',
+    tone: 'danger',
+  })) return
   try { await api.archivePerson(p.value.id); toast('アーカイブしました'); router.replace('/listeners') } catch (e) { error.value = errText(e, 'アーカイブできませんでした') }
 }
 async function restore() {
@@ -100,7 +113,12 @@ async function restore() {
 }
 async function rotateLink() {
   if (!p.value || rotating.value) return
-  if (!confirm(`「${p.value.name}」さんの受け取りリンクを作り直します。前のリンクと短いリンクは使えなくなります`)) return
+  if (!await confirm({
+    title: `「${p.value.name}」さんの受け取りリンクを作り直しますか？`,
+    message: '前のリンクと短いリンクは使えなくなります。',
+    confirmLabel: '作り直す',
+    tone: 'danger',
+  })) return
   rotating.value = true
   try { await api.rotatePersonToken(p.value.id); await load(); toast('受け取りリンクを作り直しました。前のリンクは使えなくなりました') } catch (e) { toast(errText(e, '作り直せませんでした')) } finally { rotating.value = false }
 }

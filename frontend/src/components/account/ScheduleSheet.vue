@@ -5,8 +5,11 @@ import Icon from '../Icon.vue'
 import { api, type Occurrence, type Schedule } from '../../api/index.ts'
 import { WEEKDAYS, dayLabel, emptyForm, formOf, scheduleInput, timeRange, validateSchedule, weekdayOf, type ScheduleForm } from '../../domain/schedule.ts'
 import { useSheet } from '../../composables/sheet.ts'
+import { useConfirm } from '../../composables/confirm.ts'
 import { toast } from '../../toast.ts'
 import { errText } from './util.ts'
+
+const { confirm } = useConfirm()
 
 const emit = defineEmits<{ changed: [] }>()
 const dlg = ref<HTMLDialogElement>()
@@ -36,9 +39,14 @@ function save() {
   // 更新は全部の置き換えなので、画面に欄の無い timezone は今の値を送る
   void run(() => (s ? api.updateSchedule(s.id, { ...body, timezone: s.timezone }) : api.createSchedule(body)), '保存しました', '保存できませんでした')
 }
-function remove() {
+async function remove() {
   const s = editing.value
-  if (!s || !confirm(s.kind === 'weekly' ? `毎週の予定「${s.title}」を全部の回ごと削除します` : `「${s.title}」を削除します`)) return
+  if (!s || !await confirm({
+    title: s.kind === 'weekly' ? `毎週の予定「${s.title}」を削除しますか？` : `「${s.title}」を削除しますか？`,
+    message: s.kind === 'weekly' ? 'すべての回がまとめて削除されます。この操作は取り消せません。' : 'この予定が削除されます。この操作は取り消せません。',
+    confirmLabel: '削除する',
+    tone: 'danger',
+  })) return
   void run(() => api.deleteSchedule(s.id), '削除しました', '削除できませんでした')
 }
 function skip(on: boolean) {

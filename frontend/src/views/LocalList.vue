@@ -8,8 +8,11 @@ import { gachaRolls } from '../domain/tally.ts'
 import { addGacha, exportJson, importJson, ready, storage, ws } from '../store/workspace.ts'
 import { registrationOpen, user } from '../store/session.ts'
 import { toast } from '../toast.ts'
+import { useConfirm } from '../composables/confirm.ts'
 import { api, ApiError } from '../api/index.ts'
 import { forgetGuest, guestPending } from '../domain/guestLinks.ts'
+
+const { confirm } = useConfirm()
 
 const router = useRouter()
 const fileInput = ref<HTMLInputElement>()
@@ -34,7 +37,15 @@ function exportFile() {
 async function importFile(e: Event) {
   const f = (e.target as HTMLInputElement).files?.[0]
   if (!f) return
-  if (ws.gachas.length > 0 && !confirm('この端末のガチャを、読み込むファイルの中身で置き換えます')) return
+  if (ws.gachas.length > 0 && !await confirm({
+    title: 'この端末のガチャを置き換えますか？',
+    message: '現在のガチャは読み込むファイルの中身で上書きされます。',
+    confirmLabel: '置き換える',
+    tone: 'danger',
+  })) {
+    if (fileInput.value) fileInput.value.value = ''
+    return
+  }
   const err = importJson(await f.text())
   toast(err ?? '読み込みました')
   if (fileInput.value) fileInput.value.value = ''

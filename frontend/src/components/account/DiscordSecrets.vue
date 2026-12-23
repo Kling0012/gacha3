@@ -5,7 +5,10 @@ import { onMounted, ref } from 'vue'
 import Icon from '../Icon.vue'
 import { api, type DiscordSecretKey, type DiscordSecrets } from '../../api/index.ts'
 import { toast } from '../../toast.ts'
+import { useConfirm } from '../../composables/confirm.ts'
 import { errText } from './util.ts'
+
+const { confirm } = useConfirm()
 import { gatewayText } from '../../domain/gatewayText.ts'
 
 const rows: { key: DiscordSecretKey; label: string }[] = [
@@ -37,7 +40,12 @@ async function save() {
   } catch (e) { toast(errText(e, '保存できませんでした')) } finally { busy.value = false }
 }
 async function clear(r: { key: DiscordSecretKey; label: string }) {
-  if (!confirm(`画面から入れた${r.label}を削除します。サーバーの環境変数に値があればそれに戻ります。`)) return
+  if (!await confirm({
+    title: `画面から入れた${r.label}を削除しますか？`,
+    message: 'サーバーの環境変数に値があればそれに戻ります。',
+    confirmLabel: '削除する',
+    tone: 'danger',
+  })) return
   busy.value = true
   try { st.value = await api.adminSaveDiscord({ clear: [r.key] }); toast('削除しました') }
   catch (e) { toast(errText(e, '削除できませんでした')) } finally { busy.value = false }

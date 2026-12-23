@@ -9,7 +9,10 @@ import { api, type FileItem, type FileListSummary, type FileQuery } from '../../
 import { paid, type MyPlan } from '../../api/paid.ts'
 import { features } from '../../store/features.ts'
 import { toast } from '../../toast.ts'
+import { useConfirm } from '../../composables/confirm.ts'
 import { errText, fileIcon, fmtBytes, isUrl, num, optInt } from './util.ts'
+
+const { confirm } = useConfirm()
 import { middleName } from '../../domain/middle.ts'
 import { SHARE_LINK_NOTE, capName, guideOpenAt } from '../../domain/files.ts'
 import { usagePct } from '../../domain/listing.ts'
@@ -111,7 +114,12 @@ async function setKind(f: FileItem, v: string) {
 const MEDIA: Record<string, string> = { image: '画像', video: '動画', audio: '音声' }
 const typeText = (f: FileItem) => (f.item_kind ? KIND_LABEL[f.item_kind] : MEDIA[f.mime_type?.split('/')[0] ?? ''] ?? 'その他')
 async function del(f: FileItem) {
-  if (!confirm(`「${f.original_name}」を削除します`)) return
+  if (!await confirm({
+    title: `「${f.original_name}」を削除しますか？`,
+    message: 'このファイルは完全に削除されます。この操作は取り消せません。',
+    confirmLabel: '削除する',
+    tone: 'danger',
+  })) return
   rowErr.value = ''
   try { await api.deleteFile(props.pid ?? null, f.id); open.value = null; toast('削除しました'); await load() } catch (e) { rowErr.value = errText(e, '削除できませんでした') }
 }
