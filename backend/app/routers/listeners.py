@@ -214,6 +214,8 @@ async def get_listener(lid: int, user: User = Depends(get_current_user), db: Asy
 async def rotate_listener_token(lid: int, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
     """人ごとの受け取りリンクを作り直す。前の /dl/all/{token} と短いリンクは使えなくなる。"""
     lis = await _mine(db, user, lid)
+    if lis.is_archived:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="アーカイブしたメンバーの受け取りリンクは作り直せません")
     lis.rotate_dl_token()
     await db.commit()
     await db.refresh(lis)

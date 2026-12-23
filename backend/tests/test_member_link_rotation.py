@@ -178,3 +178,46 @@ async def test_rotated_member_link_keeps_participation_links(client, test_user_t
     row = next(item for item in rows if item["id"] == target["id"])
     assert row["dl_token"] == target["dl_token"]
     assert row["share_url"] == target["share_url"]
+
+
+async def test_archived_member_link_cannot_be_rotated(client, test_user_token):
+    headers = _auth(test_user_token)
+    project_id = await _create_project(client, headers)
+    target, _ = await _create_member(client, headers, project_id, "ゆき")
+    lid = target["listener_id"]
+    assert (await client.post(f"/api/listeners/{lid}/archive", headers=headers)).status_code == 200
+
+    response = await client.post(f"/api/listeners/{lid}/rotate-token", headers=headers)
+
+    assert response.status_code == 400, response.text
+
+
+async def test_archived_member_short_code_returns_404(client, test_user_token):
+    headers = _auth(test_user_token)
+    project_id = await _create_project(client, headers)
+    target, detail = await _create_member(client, headers, project_id, "ゆき")
+    code = _short_code(detail["share_url"])
+    assert (await client.get(f"/api/s/{code}")).status_code == 200
+
+    response = await client.post(f"/api/listeners/{target['listener_id']}/archive", headers=headers)
+
+    assert response.status_code == 200, response.text
+    assert (await client.get(f"/api/s/{code}")).status_code == 404
+
+
+async def test_restored_member_link_is_the_same_and_works_again(client, test_user_token):
+    headers = _auth(test_user_token)
+    project_id = await _create_project(client, headers)
+    target, before = await _create_member(client, headers, project_id, "ゆき")
+    lid = target["listener_id"]
+    assert (await client.post(f"/api/listeners/{lid}/archive", headers=headers)).status_code == 200
+    archived = (await client.get(f"/api/listeners/{lid}", headers=headers)).json()
+    assert (archived["dl_url"], archived["share_url"]) == (None, None)
+
+    response = await client.post(f"/api/listeners/{lid}/restore", headers=headers)
+
+    assert response.status_code == 200, response.text
+    after = (await client.get(f"/api/listeners/{lid}", headers=headers)).json()
+    assert (after["dl_url"], after["share_url"]) == (before["dl_url"], before["share_url"])
+    assert (await client.get(f"/api/dl-all/{_dl_token(before['dl_url'])}")).status_code == 200
+    assert (await client.get(f"/api/s/{_short_code(before['share_url'])}")).status_code == 200

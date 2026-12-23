@@ -1074,6 +1074,7 @@ export const api: Api = {
     const t = db.targets.find((x) => x.id === id)
     if (!t) throw new ApiError(404, 'メンバーが見つかりません')
     owned(t.project_id)
+    if (t.is_archived) throw new ApiError(400, 'アーカイブしたメンバーの受け取りリンクは作り直せません')
     t.dl_token = token(); t.updated_at = now()
     save()
     return { id, dl_url: dlUrl(t.dl_token), share_url: null }
