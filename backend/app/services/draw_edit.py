@@ -23,7 +23,7 @@ from app.models.listener import ListenerPtEntry
 from app.models.gacha import (DeferredPityGrant, GachaDraw, GachaDrawItem, GachaDrawLog, GachaPityGrant, GachaPrize,
                                GachaRoll, GachaSet)
 from app.models.target import Target
-from app.services import roll_store
+from app.services import pt_balance, roll_store
 
 ACTIONS = {"void", "restore", "adjust", "transfer", "convert", "resend"}
 
@@ -275,6 +275,13 @@ async def restore(db: AsyncSession, pid: int, ref: str, user_id: int) -> GachaDr
     if gs.is_exhaustible:
         for p in set(r.gacha_prize_id for r in rolls):
             await _exhaust_check(db, gs, draw.target_id, p, draw)
+    entries = (await db.scalars(select(ListenerPtEntry).where(ListenerPtEntry.draw_id == draw.id))).all()
+    if entries:
+        lid = entries[0].listener_id
+        await pt_balance.lock(db, lid)
+        used = -sum(e.pt for e in entries)
+        if used > 0 and await pt_balance.balance(db, lid) < used:
+            _bad("残高が足りないので戻せません", status.HTTP_409_CONFLICT)
     haipos = await _voided_haipos(db, draw)
     if haipos and await db.scalar(select(DistributionBonusUse.id).where(
             DistributionBonusUse.gacha_set_id == draw.gacha_set_id, DistributionBonusUse.target_id == draw.target_id)):
