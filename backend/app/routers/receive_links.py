@@ -1,9 +1,13 @@
 """Router for receive links owned by the logged-in user."""
 
-from fastapi import APIRouter, Depends, HTTPException, Response, status
+import asyncio
+
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.config import settings
 from app.database import get_db
+from app.middleware.rate_limit import record_short_link_failure, short_link_blocked
 from app.models.user import User
 from app.routers.auth import get_current_user
 from app.schemas.receive_link import ReceiveLinkCreate, ReceiveLinkListItem, ReceiveLinkResponse
@@ -16,6 +20,7 @@ router = APIRouter()
 @router.post("", response_model=ReceiveLinkResponse)
 async def create_receive_link(
     payload: ReceiveLinkCreate,
+    request: Request,
     response: Response,
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
@@ -27,6 +32,14 @@ async def create_receive_link(
         payload.link,
     )
     if receive_link is None:
+        if await short_link_blocked(request):
+            await asyncio.sleep(1)  # 総当たりを遅らせる
+            raise HTTPException(
+                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                detail="リクエスト回数が多すぎます。しばらく待ってから再度お試しください。",
+                headers={"Retry-After": str(settings.SHORT_LINK_BLOCK_SECONDS)},
+            )
+        await record_short_link_failure(request)
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="この受け取りリンクは追加できません。リンクを確かめてください")
 
     response.status_code = (
