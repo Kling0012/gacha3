@@ -49,7 +49,8 @@ async function rename() {
   try { t.value = await api.renameTarget(props.pid, props.tid, newName.value); toast('名前を変更しました') } catch (e) { error.value = errText(e, '変更できませんでした') }
 }
 async function rotate() {
-  if (!confirm('リンクを再発行します。前のリンクは使えなくなります')) return
+  const all = t.value?.listener_id ? '。すべてのイベントをまとめたリンクは新しくなりません。そちらも送った場合は、メンバーのページで作り直します' : ''
+  if (!confirm(`リンクを再発行します。前のリンクは使えなくなります${all}`)) return
   error.value = ''
   try { t.value = await api.rotateToken(props.pid, props.tid); await loadPage(); toast('新しいリンクを発行しました', { label: 'コピー', run: () => void copy() }) } catch (e) { toast(errText(e, '再発行できませんでした')) }
 }
@@ -140,6 +141,10 @@ async function saveZip(range?: { gacha_set_id?: number }) {
             <button class="btn" type="button" @click="rotate"><Icon name="refresh" size="sm" />新しいリンクを発行</button>
           </div>
           <p class="hint">間違った人に送った場合は、新しいリンクを発行します。前のリンクは使えなくなり、当たった景品は新しいリンクで受け取れます。</p>
+          <div v-if="t?.listener_id" class="pe-act">
+            <p class="grow small muted">すべてのイベントをまとめたリンクは新しくなりません。そちらも送った場合は、メンバーのページで作り直します。</p>
+            <RouterLink class="btn" :to="`/listeners/${t.listener_id}`">メンバーのページを開く</RouterLink>
+          </div>
         </div>
       </section>
 
