@@ -102,8 +102,9 @@ async def clone_tags_into_set(
 ) -> Dict:
     """sources（PrizeTag か name/color/probability/sort_order を持つ dict、dict なら key も）を、このガチャの
     レアリティとして写す。戻り値は 元の id（dict は key）→ 新しい id。同じ名前は 1 つにまとめる。"""
-    out: Dict = {}
     by_name: Dict[str, PrizeTag] = {t.name: t for t in await get_project_tags(db, project_id, gacha_set_id)}
+    new_tags: List[PrizeTag] = []
+    key_to_tag: List[tuple] = []
     for src in sources:
         get = (lambda k: src.get(k)) if isinstance(src, dict) else (lambda k: getattr(src, k))
         key = get("key") if isinstance(src, dict) else src.id
@@ -112,11 +113,13 @@ async def clone_tags_into_set(
         if t is None:
             t = PrizeTag(project_id=project_id, gacha_set_id=gacha_set_id, name=name, color=get("color"),
                          probability=get("probability"), sort_order=get("sort_order") or 0)
-            db.add(t)
-            await db.flush()
             by_name[name] = t
-        out[key] = t.id
-    return out
+            new_tags.append(t)
+        key_to_tag.append((key, t))
+    if new_tags:
+        db.add_all(new_tags)
+        await db.flush()
+    return {key: t.id for key, t in key_to_tag}
 
 
 def remap_rule_tags(rules, tag_map: Dict):
