@@ -17,7 +17,7 @@ services:
     restart: unless-stopped
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-postgres}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env.prod}
       POSTGRES_DB: ${POSTGRES_DB:-gacha3}
     volumes:
       - postgres_data:/var/lib/postgresql/data
@@ -115,7 +115,7 @@ services:
     container_name: gacha3-frontend
     restart: unless-stopped
     ports:
-      - "7083:80"   # 外部公開ポート
+      - "127.0.0.1:7083:80"   # ローカルのみ待ち受け（Caddy からのリバースプロキシ専用）
     depends_on:
       - backend
     networks:
