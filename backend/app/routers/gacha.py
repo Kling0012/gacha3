@@ -1212,28 +1212,34 @@ async def _get_roll_target(
     return target
 
 
-async def _resolve_roll_quantity(db: AsyncSession, gacha_set_id: int, roll_data: GachaRollRequest) -> dict:
+async def _resolve_roll_quantity(
+    db: AsyncSession,
+    gacha_set_id: int,
+    roll_data: GachaRollRequest,
+    *,
+    gacha_set: Optional[GachaSet] = None,
+) -> dict:
     """pt で回すとき、pt_per_roll があれば連数に換算する（無ければ従来の 1pt=1 連）。"""
     if roll_data.pt is None:
         if roll_data.comp or not roll_data.count:
             return {"count": roll_data.count or 0, "pt_spent": 0, "pt_on_first_roll": False,
                     "pt_leftover": None, "draw_kind": "comp" if roll_data.comp else "count"}
         # 連数で回す: 記録する pt は 1 回の値段×連数（まとめ買いがあれば一番安い組み合わせ）、値段が無ければ 0
-        gs = await db.get(GachaSet, gacha_set_id)
+        gs = gacha_set if gacha_set is not None else await db.get(GachaSet, gacha_set_id)
         spent = cost_for_rolls(roll_data.count, gs.pt_per_roll if gs else None, effective_bundles(gs) if gs else [])
         return {"count": roll_data.count, "pt_spent": spent, "pt_on_first_roll": spent > 0,
                 "pt_leftover": None, "draw_kind": "count"}
-    gacha_set = await db.get(GachaSet, gacha_set_id)
-    if gacha_set is None or not gacha_set.pt_per_roll:
+    gs = gacha_set if gacha_set is not None else await db.get(GachaSet, gacha_set_id)
+    if gs is None or not gs.pt_per_roll:
         return {"count": roll_data.pt, "pt_spent": roll_data.pt, "pt_on_first_roll": False,
                 "pt_leftover": None, "draw_kind": "pt", "legacy": True}
-    bundles = [{"bundle_count": b["rolls"], "bundle_price": b["pt"]} for b in effective_bundles(gacha_set)]
+    bundles = [{"bundle_count": b["rolls"], "bundle_price": b["pt"]} for b in effective_bundles(gs)]
     try:
-        rolls, spent, leftover = convert_pt_to_rolls(roll_data.pt, gacha_set.pt_per_roll, bundles)
+        rolls, spent, leftover = convert_pt_to_rolls(roll_data.pt, gs.pt_per_roll, bundles)
     except ValueError:
         raise HTTPException(
             status_code=422,
-            detail=f"pt が 1 回分に足りません（1 連 {gacha_set.pt_per_roll} pt）",
+            detail=f"pt が 1 回分に足りません（1 連 {gs.pt_per_roll} pt）",
         )
     return {"count": rolls, "pt_spent": spent, "pt_on_first_roll": True,
             "pt_leftover": leftover, "draw_kind": "pt"}
@@ -1265,6 +1271,7 @@ def summarize_roll_results(results: list) -> list:
 def _roll_out(result: dict, detail: Optional[str]) -> JSONResponse:
     """応答は景品ごとのまとめ。1 連 1 個の一覧は detail=rolls の時だけ付ける（1 万連で 3MB を返さない）。"""
     result = dict(result)
+    result.pop("draw_created_at", None)
     result["items"] = summarize_roll_results(result.get("results") or [])
     if detail != "rolls":
         result["results"] = None
@@ -1287,15 +1294,30 @@ async def roll_gacha_for_target(
     """
     Roll gacha for a target (Project Owner only).
     """
-    if not await is_project_owner(db, current_user.id, project_id):
+    gacha_set = await get_gacha_set_by_id(db, gacha_set_id, include_roll_stats=False)
+    if gacha_set is not None and gacha_set.project_id == project_id:
+        project = gacha_set.project
+    else:
+        project = await db.get(Project, project_id)
+
+    if project is None or project.created_by != current_user.id:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="この操作にはイベントオーナー権限が必要です"
         )
 
-    target = await _get_roll_target(db, project_id, gacha_set_id, roll_data.target_id)
+    target = await db.get(Target, roll_data.target_id)
+    if (
+        gacha_set is None
+        or gacha_set.project_id != project_id
+        or (target is not None and target.project_id != project_id)
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="ガチャセットまたは対象者が見つかりません",
+        )
 
-    q = await _resolve_roll_quantity(db, gacha_set_id, roll_data)
+    q = await _resolve_roll_quantity(db, gacha_set_id, roll_data, gacha_set=gacha_set)
     result = await roll_gacha(
         db=db,
         gacha_set_id=gacha_set_id,
@@ -1309,6 +1331,10 @@ async def roll_gacha_for_target(
         pt_on_first_roll=q["pt_on_first_roll"],
         draw_kind=q["draw_kind"],
         pt_leftover=q["pt_leftover"],
+        gacha_set=gacha_set,
+        target=target,
+        owner_id=project.created_by,
+        commit=False,
     )
 
     # Sync distribution if there are won files
@@ -1318,7 +1344,9 @@ async def roll_gacha_for_target(
             target_id=roll_data.target_id,
             project_id=project_id,
             file_ids=result["summary"]["file_ids"],
-            gacha_set_id=gacha_set_id
+            gacha_set_id=gacha_set_id,
+            commit=False,
+            refresh=False,
         )
 
     result["dl_url"] = f"/dl/{target.dl_token}" if not target.is_archived else None
@@ -1326,32 +1354,38 @@ async def roll_gacha_for_target(
     # 残高から消費（A-3）: 値段で出た pt だけ。値段の無いガチャ（legacy）・引きの無い物は消費しない
     if roll_data.use_balance and target.listener_id and result.get("draw_id") and int(result.get("pt_spent") or 0) > 0 and not q.get("legacy"):
         from app.services import pt_balance
-        draw = await db.get(GachaDraw, result["draw_id"])
+        draw_created_at = result.get("draw_created_at")
         memo = f"{result['gacha_set_name']} {result['total_rolls']}連"[:200]
         e, short = await pt_balance.consume(db, target.listener_id, current_user.id, int(result["pt_spent"]),
-                                            at=draw.created_at, memo=memo, draw_id=draw.id)
+                                            at=draw_created_at, memo=memo, draw_id=result["draw_id"])
         result["balance_used"], result["balance_short"] = (-e.pt if e else 0), short
-        await db.commit()
 
-    project = await db.get(Project, project_id)
     template = project.discord_message_template  # 本文の 1 行目（#384）
+    new_only = gacha_set.discord_new_only
+    watch_on = project.watch_on
+    watch_code = project.watch_code
+    target_id_val = target.id
+    target_listener_id = target.listener_id
+    target_is_archived = target.is_archived
+
+    await touch_project_used(db, project_id, project=project, commit=False)
+    await db.commit()
+
     # リスナーの Discord に結果を送る（応答を返した後。失敗しても抽選は取り消さない）
     # Bot: リスナーを作るときに付けた個人チャンネルへ（#115）。試し引きは別の口なので送らない
-    if target.listener_id and not target.is_archived and discord_bot.enabled():
+    if target_listener_id and not target_is_archived and discord_bot.enabled():
         # 「新しく取った景品だけ」（#385）は個人チャンネルだけ。新しい物が無ければ送らない
-        new_only = (await db.get(GachaSet, gacha_set_id)).discord_new_only
         listed = discord.new_wins(result) if new_only else result["results"]
         if listed or not new_only:
-            background.add_task(discord_bot.send_if_set, project_id, target.id,
+            background.add_task(discord_bot.send_if_set, project_id, target_id_val,
                                 discord.roll_message(result, discord.full_url(result["share_url"]), listed=listed, template=template),
                                 discord.roll_message(result, None, listed=listed, template=template))
     # イベントで選んだチャンネルにも流す（A-2、既定はなし。リンクは付けない）
     if discord_bot.enabled():
         background.add_task(discord_bot.send_feed, project_id, discord.roll_message(result, None, template=template))
     # ウォッチパーティー（C-9、既定はオフ）。試しの引きは別の口なので流さない
-    if project.watch_on and project.watch_code:
-        background.add_task(watch.publish, project.watch_code, watch.payload(result, summarize_roll_results(result.get("results") or [])))
-    await touch_project_used(db, project_id)
+    if watch_on and watch_code:
+        background.add_task(watch.publish, watch_code, watch.payload(result, summarize_roll_results(result.get("results") or [])))
 
     return _roll_out(result, detail)
 
@@ -1368,20 +1402,37 @@ async def test_roll_gacha(
     """
     Test roll gacha (no DB writes, results are not saved).
     """
-    if not await is_project_owner(db, current_user.id, project_id):
+    gacha_set = await get_gacha_set_by_id(db, gacha_set_id, include_roll_stats=False)
+    if gacha_set is not None and gacha_set.project_id == project_id:
+        project = gacha_set.project
+    else:
+        project = await db.get(Project, project_id)
+
+    if project is None or project.created_by != current_user.id:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="この操作にはイベントオーナー権限が必要です"
         )
 
+    target = None
     if roll_data.target_id is None:
         if not (roll_data.name or "").strip():
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="メンバーを選ぶか、名前を入れてください")
-        await _set_in_project(db, project_id, gacha_set_id)
+        if gacha_set is None or gacha_set.project_id != project_id:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="ガチャセットが見つかりません")
     else:
-        await _get_roll_target(db, project_id, gacha_set_id, roll_data.target_id)
+        target = await db.get(Target, roll_data.target_id)
+        if (
+            gacha_set is None
+            or gacha_set.project_id != project_id
+            or (target is not None and target.project_id != project_id)
+        ):
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="ガチャセットまたは対象者が見つかりません",
+            )
 
-    q = await _resolve_roll_quantity(db, gacha_set_id, roll_data)
+    q = await _resolve_roll_quantity(db, gacha_set_id, roll_data, gacha_set=gacha_set)
     result = await roll_gacha(
         db=db,
         gacha_set_id=gacha_set_id,
@@ -1396,6 +1447,9 @@ async def test_roll_gacha(
         pt_on_first_roll=q["pt_on_first_roll"],  # 引けた分の pt に直すのは本番と同じ（#489・#577）
         pt_leftover=q["pt_leftover"],
         test_name=roll_data.name,
+        gacha_set=gacha_set,
+        target=target,
+        owner_id=project.created_by,
     )
 
     result["dl_url"] = None

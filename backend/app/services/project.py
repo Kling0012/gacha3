@@ -623,9 +623,21 @@ async def unarchive_project(
 TOUCH_EVERY = timedelta(minutes=1)
 
 
-async def touch_project_used(db: AsyncSession, project_id: int) -> None:
+async def touch_project_used(
+    db: AsyncSession,
+    project_id: int,
+    *,
+    project: Optional[Project] = None,
+    commit: bool = True,
+) -> None:
     """持ち主がイベントを使った時刻を残す（#352）。1 分以内なら書かない。updated_at は変えない。"""
     now = datetime.now(timezone.utc)
+    if project is not None and project.last_used_at is not None:
+        last = project.last_used_at
+        if last.tzinfo is None:
+            last = last.replace(tzinfo=timezone.utc)
+        if last >= now - TOUCH_EVERY:
+            return
     r = await db.execute(
         update(Project)
         .where(Project.id == project_id,
@@ -634,7 +646,10 @@ async def touch_project_used(db: AsyncSession, project_id: int) -> None:
         .execution_options(synchronize_session=False)
     )
     if r.rowcount:
-        await db.commit()
+        if project is not None:
+            project.last_used_at = now
+        if commit:
+            await db.commit()
 
 
 MY_SORTS = ("used", "created", "name")
