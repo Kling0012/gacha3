@@ -72,6 +72,44 @@ def _is_expired(created_at: datetime) -> bool:
     )
 
 
+def active_session_usage(
+    user_id: int, exclude_upload_id: Optional[str] = None
+) -> tuple[int, int]:
+    """
+    その人の期限が切れていない分割セッションの (size 合計, 個数) を返す。
+
+    確定中のセッションは data.part が rename で移動済みなので数えない
+    （確定した分は File レコードとして容量に入る）。
+    同期でファイルを走査するので、async からは run_in_threadpool 経由で呼ぶ。
+    """
+    total = 0
+    count = 0
+    root = _sessions_root()
+    try:
+        entries = list(root.iterdir()) if root.is_dir() else []
+    except OSError:
+        return 0, 0
+    for entry in entries:
+        try:
+            if not entry.is_dir() or not (entry / DATA_FILE).exists():
+                continue
+            if exclude_upload_id is not None and entry.name == exclude_upload_id:
+                continue
+            meta = json.loads((entry / META_FILE).read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if not isinstance(meta, dict) or meta.get("user_id") != user_id:
+            continue
+        created_at = _parse_created_at(meta)
+        if created_at is None or _is_expired(created_at):
+            continue
+        size = meta.get("size")
+        if isinstance(size, int) and size > 0:
+            total += size
+            count += 1
+    return total, count
+
+
 def discard_session(upload_id: str) -> None:
     """セッションのディレクトリを消す（中止・完了・期限切れで使う）。"""
     if not _UPLOAD_ID_RE.fullmatch(upload_id):
@@ -138,7 +176,13 @@ async def create_upload_session(
         )
 
     # この時点で容量上限を超えるなら拒否する（complete でも再確認する）
-    await check_storage_quota(db, user_id, size)
+    # 同時に開けるセッション数の上限も、同じ走査・同じロックの中で確認する
+    await check_storage_quota(
+        db,
+        user_id,
+        size,
+        max_active_sessions=settings.MAX_ACTIVE_UPLOAD_SESSIONS,
+    )
 
     chunk_size = settings.UPLOAD_CHUNK_BYTES
     total_chunks = (size + chunk_size - 1) // chunk_size
@@ -334,7 +378,18 @@ async def complete_upload(db: AsyncSession, meta: Dict) -> File:
             status_code=status.HTTP_403_FORBIDDEN,
             detail="この操作にはイベント管理者権限が必要です",
         )
-    await check_storage_quota(db, meta["user_id"], meta["size"])
+    try:
+        await check_storage_quota(
+            db,
+            meta["user_id"],
+            meta["size"],
+            exclude_upload_id=meta.get("upload_id"),
+        )
+    except HTTPException as exc:
+        # 容量超過で断られたセッションは捨てる（TTL まで data.part を残さない）
+        if exc.status_code == status.HTTP_413_REQUEST_ENTITY_TOO_LARGE:
+            discard_session(meta["upload_id"])
+        raise
 
     # 同じボリューム内へ rename し、既存と同じ項目で File レコードを作る
     dest_dir = get_upload_path(meta["project_id"]) if meta["project_id"] is not None else get_owner_upload_path(meta["user_id"])
