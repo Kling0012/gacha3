@@ -2,20 +2,24 @@
 // 確率の欄の「おすすめの例」（#277）。今の確率と並べて見せ、「入れる」を押した時だけ確率に入る
 import { computed, ref } from 'vue'
 import Icon from './Icon.vue'
+import { useFocusReturn } from '../composables/focusReturn.ts'
 import { EXAMPLES, exampleRates } from '../domain/rateExamples.ts'
 
 const props = defineProps<{ rows: { key: string; name: string; pct: number }[]; busy?: boolean }>()
 const emit = defineEmits<{ apply: [pct: Map<string, number>] }>()
 const open = ref(false)
+const toggleBtn = ref<HTMLButtonElement>()
+const listEl = ref<HTMLUListElement>()
+const { restoreFocus } = useFocusReturn(toggleBtn, { panel: listEl })
 const fmt = (n: number) => String(Math.round(n * 10) / 10)
 const examples = computed(() => EXAMPLES.map((e) => ({ pt: e.pt, rates: exampleRates(e, props.rows.length) })))
-function apply(rates: number[]) { emit('apply', new Map(props.rows.map((r, i) => [r.key, rates[i]]))); open.value = false }
+function apply(rates: number[]) { emit('apply', new Map(props.rows.map((r, i) => [r.key, rates[i]]))); open.value = false; void restoreFocus() }
 </script>
 
 <template>
   <div class="rex">
-    <button class="btn quiet rex-open" type="button" :aria-expanded="open" aria-controls="rex-list" @click="open = !open"><Icon name="star" size="sm" />おすすめの例</button>
-    <ul v-if="open" id="rex-list" class="list rex-list" aria-label="おすすめの例">
+    <button ref="toggleBtn" class="btn quiet rex-open" type="button" :aria-expanded="open" aria-controls="rex-list" @click="open = !open"><Icon name="star" size="sm" />おすすめの例</button>
+    <ul v-if="open" id="rex-list" ref="listEl" class="list rex-list" aria-label="おすすめの例">
       <li class="item rex-row now">
         <span class="rex-pt">今の確率</span>
         <span class="rex-rates num"><span v-for="r in rows" :key="r.key">{{ r.name }} {{ fmt(r.pct) }}%</span></span>

@@ -1,8 +1,9 @@
 <script setup lang="ts">
 // 参加者を選ぶ（2026-11-21 利用者決定、見た目は 2026-11-28 のモックの札）。名前を打つと全員からキーワードで探す（空白・全角半角・大文字小文字は無視）。
 // 比べて同じ名前の人がいればその人を選ぶ。当たらなければ「参加者に追加」を押したときだけ作る（自動では作らない）。
-import { computed, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import Icon from './Icon.vue'
+import { useFocusReturn } from '../composables/focusReturn.ts'
 import { nameKey, sameName, searchNames } from '../domain/names.ts'
 import { discordCandidates } from '../domain/discordNames.ts'
 
@@ -37,7 +38,20 @@ const shownGroups = computed(() => {
 const rest = computed(() => props.items.length - new Set(shownGroups.value.flatMap((g) => g.items.map((x) => x.id))).size)
 const canCreate = computed(() => !!nameKey(query.value) && !exact.value)
 const named = computed(() => (current.value ? [] : discordCandidates(props.names ?? [], props.items, query.value)))
-function pick(x: Item) { selected.value = x.id; query.value = x.name }
+const searchEl = ref<HTMLInputElement>()
+const matchesEl = ref<HTMLDivElement>()
+const namedEl = ref<HTMLDivElement>()
+const { restoreFocus } = useFocusReturn(searchEl)
+function pick(x: Item) {
+  const fromMatches = !browsing.value
+  selected.value = x.id
+  query.value = x.name
+  if (fromMatches) void restoreFocus(matchesEl)
+}
+function pickDiscord(n: string) {
+  query.value = n
+  void restoreFocus(namedEl)
+}
 // Enter では引かない（#122）。当たりが 1 人ならその人を選ぶだけ
 function onEnter() { if (!current.value && matches.value.length === 1) pick(matches.value[0]) }
 </script>
@@ -45,7 +59,7 @@ function onEnter() { if (!current.value && matches.value.length === 1) pick(matc
 <template>
   <div class="lpick">
     <label class="field">名前で検索・新規追加
-      <input v-model="query" name="listener" type="search" autocomplete="off" maxlength="40" enterkeyhint="search"
+      <input ref="searchEl" v-model="query" name="listener" type="search" autocomplete="off" maxlength="40" enterkeyhint="search"
         :aria-invalid="!!error" aria-describedby="lp-h lp-err" @keydown.enter.prevent="onEnter" />
     </label>
     <span id="lp-h" class="hint">Enter で、候補が 1 人ならその人を選びます。</span>
@@ -65,7 +79,7 @@ function onEnter() { if (!current.value && matches.value.length === 1) pick(matc
     <template v-else>
       <template v-if="matches.length">
         <p class="small muted lp-lbl">{{ current ? '同じ名前の参加者' : `${matches.length} 人が見つかりました` }}</p>
-        <div class="pchips" role="group" aria-label="見つかった参加者">
+        <div ref="matchesEl" class="pchips" role="group" aria-label="見つかった参加者">
           <button v-for="x in matches.slice(0, MAX)" :key="x.id" class="pchip" type="button" :aria-pressed="selected === x.id" @click="pick(x)"><span class="pchip-t">{{ x.name }}</span><span v-if="x.sub" class="pchip-s">{{ x.sub }}</span></button>
         </div>
         <p v-if="matches.length > MAX" class="small muted lp-lbl">他に {{ matches.length - MAX }} 人います。もう少し入力してください。</p>
@@ -73,8 +87,8 @@ function onEnter() { if (!current.value && matches.value.length === 1) pick(matc
       <p v-else-if="!named.length" class="small muted lp-lbl">「{{ query.trim() }}」に当てはまる参加者はいません。</p>
       <template v-if="named.length">
         <p class="small muted lp-lbl">Discord のメンバー</p>
-        <div class="pchips" role="group" aria-label="Discord のメンバー">
-          <button v-for="n in named" :key="`d:${n}`" class="pchip" type="button" @click="query = n"><span class="pchip-t">{{ n }}</span></button>
+        <div ref="namedEl" class="pchips" role="group" aria-label="Discord のメンバー">
+          <button v-for="n in named" :key="`d:${n}`" class="pchip" type="button" @click="pickDiscord(n)"><span class="pchip-t">{{ n }}</span></button>
         </div>
       </template>
     </template>

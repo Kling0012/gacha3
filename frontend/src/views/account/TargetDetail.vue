@@ -12,6 +12,7 @@ import { saveBlob, saveRanges } from '../../domain/receive.ts'
 import { copyText, toast } from '../../toast.ts'
 import { openPreview } from '../../composables/adsHint.ts'
 import { useActState } from '../../composables/actState.ts'
+import { useFocusReturn } from '../../composables/focusReturn.ts'
 import { errText, fileIcon, fmtBytes, isUrl, num } from '../../components/account/util.ts'
 
 const props = defineProps<{ pid: number; tid: number }>()
@@ -25,6 +26,9 @@ const loadErr = ref<unknown>(null)
 const newName = ref('')
 const error = ref('')
 const picking = ref(false)
+const pickBtn = ref<HTMLButtonElement>()
+const pickBox = ref<HTMLDivElement>()
+const { restoreFocus: restorePickFocus } = useFocusReturn(pickBtn, { panel: pickBox })
 
 async function loadPage() {
   if (!t.value) return
@@ -60,10 +64,12 @@ async function archive() {
 const common = computed(() => (page.value ? [...page.value.common_files.map((f) => ({ ...f, text: null as string | null })), ...page.value.common_text_entries.map((x) => ({ ...x, file_size: 0, mime_type: null, text: x.text_content }))] : []))
 async function addCommon(f: FileItem) {
   picking.value = false
+  void restorePickFocus()
   try { await api.addCommonFile(props.pid, props.tid, f.id); await loadPage(); toast(`「${f.original_name}」を追加しました`) } catch (e) { toast(errText(e, '追加できませんでした')) }
 }
 async function addCommonMany(fs: FileItem[]) {
   picking.value = false
+  void restorePickFocus()
   const r = await addEach(fs.map((f) => ({ id: f.id, name: f.original_name })), (id) => api.addCommonFile(props.pid, props.tid, id))
   await loadPage()
   toast(r.failed.length ? `${r.ok} 件を追加しました。追加できなかった物: ${r.failed.join('、')}` : `${r.ok} 件を追加しました`)
@@ -180,9 +186,9 @@ async function saveZip(range?: { gacha_set_id?: number }) {
         <div class="card-b pe-stack-md">
           <div class="pe-act">
             <p class="grow small muted">抽選とは別に、この人だけに渡す景品です。受け取りページに並びます。</p>
-            <button class="btn" type="button" :aria-expanded="picking" aria-controls="cm-pick" @click="picking = !picking"><Icon name="plus" size="sm" />個別に景品を追加</button>
+            <button ref="pickBtn" class="btn" type="button" :aria-expanded="picking" aria-controls="cm-pick" @click="picking = !picking"><Icon name="plus" size="sm" />個別に景品を追加</button>
           </div>
-          <div v-if="picking" id="cm-pick" class="pe-pickbox">
+          <div v-if="picking" id="cm-pick" ref="pickBox" class="pe-pickbox">
             <FilePicker :pid="pid" label="個別に追加する景品" multiple :exclude="common.map((c) => c.id)" @pick="addCommon" @pick-many="addCommonMany" />
           </div>
         </div>
