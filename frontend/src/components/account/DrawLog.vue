@@ -9,6 +9,7 @@ import DrawOpen from './DrawOpen.vue'
 import DrawSheet from './DrawSheet.vue'
 import { api, type GachaSet, type GlobalDrawRow, type DrawSummary, type HistoryQuery, type PrizeTag } from '../../api/index.ts'
 import { allPages, byDay, canSaveDraw, dayLabel, drawsToRows, loadView, rangeStart, rollsText, saveView, type HistoryView } from '../../domain/historyDraws.ts'
+import { buildActiveFilterChips, personOptionLabel, type ActiveFilterChip, type FilterRange } from '../../domain/drawLogFilters.ts'
 import { downloadText, historyCsv, summarize, toCsv } from '../../domain/summary.ts'
 import { copyText, toast } from '../../toast.ts'
 import { saveBlob } from '../../domain/receive.ts'
@@ -24,8 +25,7 @@ const k = props.scope
 const q = ref('')
 const ev = ref('')
 const who = ref('')
-type Range = 'all' | 'today' | '7' | '30' | 'custom'
-const range = ref<Range>('all')
+const range = ref<FilterRange>('all')
 const from = ref('')
 const to = ref('')
 const setIds = ref<number[]>([])
@@ -34,6 +34,8 @@ const st = ref<'all' | 'live' | 'voided'>('all')
 const noLose = ref(false)
 const mode = ref('')
 const view = ref<HistoryView>(loadView(localStorage))
+const filtersOpen = ref(false)
+const panelId = `dl-filters-${k}`
 const STATES = [['all', 'すべて'], ['live', '有効だけ'], ['voided', '取り消しだけ']] as const
 const states = k === 'event' ? STATES.slice(0, 2) : STATES
 
@@ -63,11 +65,11 @@ const tagIds = computed(() => {
   return ids.length ? ids.join(',') : '0'
 })
 
-// 参加者の選択肢: 全部のイベントは名簿の人、イベントの中はそのイベントの参加者
-const people = ref<{ id: number; name: string }[]>([])
+// 参加者の選択肢: 全部のイベントはアーカイブを含めた名簿の人、イベントの中はそのイベントの参加者
+const people = ref<{ id: number; name: string; is_archived?: boolean }[]>([])
 onMounted(() => {
-  if (k === 'all') api.listPeople().then((ps) => (people.value = ps)).catch(() => {})
-  else if (k === 'event') api.listTargets(props.pid!, true).then((ts) => (people.value = ts.map((t) => ({ id: t.id, name: t.name })))).catch(() => {})
+  if (k === 'all') api.listPeople(true).then((ps) => (people.value = ps)).catch(() => {})
+  else if (k === 'event') api.listTargets(props.pid!, true).then((ts) => (people.value = ts.map((t) => ({ id: t.id, name: t.is_archived ? t.archived_name ?? t.name : t.name, is_archived: t.is_archived })))).catch(() => {})
 })
 
 const dayIso = (d: string, plus = 0) => { const x = new Date(`${d}T00:00:00`); x.setDate(x.getDate() + plus); return x.toISOString() }
@@ -79,9 +81,41 @@ function query(): HistoryQuery {
     date_to: range.value === 'custom' && to.value ? dayIso(to.value, 1) : undefined,
   }
 }
-const nOn = computed(() => [q.value.trim(), ev.value, who.value, range.value !== 'all', sel.value.length, tagMin.value, st.value !== 'all', noLose.value, mode.value].filter(Boolean).length)
+const whoLabel = computed(() => { const p = people.value.find((x) => String(x.id) === who.value); return p ? personOptionLabel(p) : '' })
+const activeChips = computed(() => buildActiveFilterChips({
+  scope: k,
+  view: view.value,
+  q: q.value,
+  ev: ev.value,
+  evLabel: ev.value ? evName(Number(ev.value)) : '',
+  who: who.value,
+  whoLabel: whoLabel.value,
+  mode: mode.value,
+  modeLabel: mode.value ? modeLabel(mode.value as GachaSet['draw_mode']) : '',
+  range: range.value,
+  from: from.value,
+  to: to.value,
+  selectedSets: sel.value,
+  tagMin: tagMin.value,
+  st: st.value,
+  noLose: noLose.value,
+}))
+const nOn = computed(() => activeChips.value.length)
+function removeChip(c: ActiveFilterChip) {
+  switch (c.kind) {
+    case 'q': q.value = ''; break
+    case 'ev': ev.value = ''; break
+    case 'who': who.value = ''; break
+    case 'mode': mode.value = ''; break
+    case 'range': range.value = 'all'; from.value = ''; to.value = ''; break
+    case 'set': if (c.setId != null) toggleSet(c.setId); break
+    case 'tagMin': tagMin.value = ''; break
+    case 'st': st.value = 'all'; break
+    case 'noLose': noLose.value = false; break
+  }
+}
 function clear() { q.value = ''; ev.value = ''; who.value = ''; range.value = 'all'; from.value = ''; to.value = ''; setIds.value = []; tagMin.value = ''; st.value = 'all'; noLose.value = false; mode.value = '' }
-function pickRange(v: Range) { range.value = v; from.value = ''; to.value = '' }
+function pickRange(v: FilterRange) { range.value = v; from.value = ''; to.value = '' }
 function pickDate() { range.value = from.value || to.value ? 'custom' : 'all' }
 
 // ---- 読む
@@ -186,55 +220,68 @@ const csv = (kind: 'listener' | 'rows') => downloadText(`${csvName.value}-${kind
 
 <template>
   <div class="pe-stack-md">
-    <section class="card pe-filter" role="search" :aria-label="k === 'person' ? '抽選の記録を絞り込む' : k === 'event' ? 'このイベントの中で絞り込む' : 'すべてのイベントで絞り込む'">
-      <div class="pe-q-row">
-        <label class="field pe-q">検索<input v-model="q" type="search" autocomplete="off" enterkeyhint="search" :placeholder="k === 'person' ? '景品・ガチャの名前' : '景品・参加者・ガチャの名前'" /></label>
+    <section class="card pe-filter pe-filter-compact" role="search" :aria-label="k === 'person' ? '抽選の記録を絞り込む' : k === 'event' ? 'このイベントの中で絞り込む' : 'すべてのイベントで絞り込む'">
+      <div class="pe-q-row pe-ftop">
+        <label class="field pe-q"><span class="sr-only">検索</span><input v-model="q" type="search" autocomplete="off" enterkeyhint="search" :placeholder="k === 'person' ? '景品・ガチャの名前' : '景品・参加者・ガチャの名前'" /></label>
+        <button class="btn pe-ftoggle" type="button" :aria-expanded="filtersOpen" :aria-controls="panelId" @click="filtersOpen = !filtersOpen">
+          <Icon name="sliders" size="sm" />
+          <span>絞り込み<template v-if="nOn"> (<span class="num">{{ num(nOn) }}</span>)</template></span>
+          <Icon name="chevron" size="sm" class="pe-chev" />
+        </button>
+        <button v-if="nOn" class="btn quiet pe-fclear" type="button" @click="clear">すべて外す</button>
       </div>
-      <div v-if="k !== 'event'" class="pe-event-row">
-        <label class="field">イベント<select v-model="ev"><option value="">すべてのイベント</option><option v-for="e in events ?? []" :key="e.id" :value="String(e.id)">{{ e.name }}</option></select></label>
+      <div v-if="activeChips.length" class="pe-achips" role="group" aria-label="適用中の絞り込み">
+        <button v-for="c in activeChips" :key="c.key" class="pe-achip" type="button" :aria-label="`${c.label} を外す`" @click="removeChip(c)">
+          <span class="pe-cut">{{ c.label }}</span>
+          <Icon name="x" size="sm" />
+        </button>
       </div>
-      <label v-if="k !== 'person'" class="field">参加者<select v-model="who"><option value="">{{ k === 'event' ? 'このイベントの全員' : 'すべての参加者' }}</option><option v-for="p in people" :key="p.id" :value="String(p.id)">{{ p.name }} さん</option></select></label>
-      <label v-if="k === 'event'" class="field">引き方<select v-model="mode"><option value="">すべて</option><option v-for="m in (['repeatable', 'exhaustible_target', 'exhaustible_set'] as const)" :key="m" :value="m">{{ modeLabel(m) }}</option></select></label>
-      <span class="pe-brk" aria-hidden="true" />
-      <fieldset class="pe-fit"><legend>期間</legend>
-        <div class="pe-tabs"><button v-for="[v, l] in ([['all', 'すべて'], ['today', '今日'], ['7', '7 日'], ['30', '30 日']] as const)" :key="v" class="fchip" type="button" :aria-pressed="range === v" @click="pickRange(v)">{{ l }}</button></div>
-      </fieldset>
-      <div class="pe-dates">
-        <label class="field">いつから<input v-model="from" type="date" @change="pickDate" /></label>
-        <label class="field">いつまで<input v-model="to" type="date" @change="pickDate" /></label>
-      </div>
-      <div v-if="gachas.length" class="pe-wide">
-        <p class="pe-lbl">ガチャ<span v-if="sel.length" class="num"> · {{ num(sel.length) }} 個を選択中</span></p>
-        <div class="pe-chips">
-          <button v-for="g in sel.slice(0, 5)" :key="g.id" class="fchip" type="button" aria-pressed="true" :aria-label="`${g.name} を外す`" @click="toggleSet(g.id)"><span class="pe-cut">{{ g.name }}</span><Icon name="x" size="sm" /></button>
-          <span v-if="sel.length > 5" class="small muted num">ほか {{ num(sel.length - 5) }} 個</span>
-          <details class="pe-pick">
-            <summary class="btn">{{ sel.length ? 'ガチャを選び直す' : 'ガチャを選ぶ' }}<Icon name="chevron" size="sm" class="pe-chev" /></summary>
-            <div class="pe-menu">
-              <input v-if="gachas.length > 8" v-model="gq" type="search" autocomplete="off" aria-label="ガチャを検索" :placeholder="scopeIds.length > 1 ? 'ガチャ名・イベント名で検索' : 'ガチャ名で検索'" />
-              <div class="pe-opts">
-                <label v-for="g in gHits" :key="g.id" class="pe-opt"><input type="checkbox" :checked="setIds.includes(g.id)" @change="toggleSet(g.id)" /><span class="pe-main"><span class="pe-title">{{ g.name }}</span><span v-if="g.event" class="pe-sub">{{ g.event }}</span></span></label>
-                <p v-if="!gHits.length" class="small muted">「{{ gq.trim() }}」に合うガチャはありません</p>
-              </div>
-              <button class="btn quiet" type="button" :disabled="!sel.length" @click="setIds = []"><Icon name="x" size="sm" />選択をすべて外す</button>
-            </div>
-          </details>
+      <div v-show="filtersOpen" :id="panelId" class="pe-fpanel">
+        <div v-if="k !== 'event'" class="pe-event-row">
+          <label class="field">イベント<select v-model="ev"><option value="">すべてのイベント</option><option v-for="e in events ?? []" :key="e.id" :value="String(e.id)">{{ e.name }}</option></select></label>
         </div>
+        <label v-if="k !== 'person'" class="field">参加者<select v-model="who"><option value="">{{ k === 'event' ? 'このイベントの全員' : 'すべての参加者' }}</option><option v-for="p in people" :key="p.id" :value="String(p.id)">{{ personOptionLabel(p) }}</option></select></label>
+        <label v-if="k === 'event'" class="field">引き方<select v-model="mode"><option value="">すべて</option><option v-for="m in (['repeatable', 'exhaustible_target', 'exhaustible_set'] as const)" :key="m" :value="m">{{ modeLabel(m) }}</option></select></label>
+        <span class="pe-brk" aria-hidden="true" />
+        <fieldset class="pe-fit"><legend>期間</legend>
+          <div class="pe-tabs"><button v-for="[v, l] in ([['all', 'すべて'], ['today', '今日'], ['7', '7 日'], ['30', '30 日']] as const)" :key="v" class="fchip" type="button" :aria-pressed="range === v" @click="pickRange(v)">{{ l }}</button></div>
+        </fieldset>
+        <div class="pe-dates">
+          <label class="field">いつから<input v-model="from" type="date" @change="pickDate" /></label>
+          <label class="field">いつまで<input v-model="to" type="date" @change="pickDate" /></label>
+        </div>
+        <div v-if="gachas.length" class="pe-wide">
+          <p class="pe-lbl">ガチャ<span v-if="sel.length" class="num"> · {{ num(sel.length) }} 個を選択中</span></p>
+          <div class="pe-chips">
+            <button v-for="g in sel.slice(0, 5)" :key="g.id" class="fchip" type="button" aria-pressed="true" :aria-label="`${g.name} を外す`" @click="toggleSet(g.id)"><span class="pe-cut">{{ g.name }}</span><Icon name="x" size="sm" /></button>
+            <span v-if="sel.length > 5" class="small muted num">ほか {{ num(sel.length - 5) }} 個</span>
+            <details class="pe-pick">
+              <summary class="btn">{{ sel.length ? 'ガチャを選び直す' : 'ガチャを選ぶ' }}<Icon name="chevron" size="sm" class="pe-chev" /></summary>
+              <div class="pe-menu">
+                <input v-if="gachas.length > 8" v-model="gq" type="search" autocomplete="off" aria-label="ガチャを検索" :placeholder="scopeIds.length > 1 ? 'ガチャ名・イベント名で検索' : 'ガチャ名で検索'" />
+                <div class="pe-opts">
+                  <label v-for="g in gHits" :key="g.id" class="pe-opt"><input type="checkbox" :checked="setIds.includes(g.id)" @change="toggleSet(g.id)" /><span class="pe-main"><span class="pe-title">{{ g.name }}</span><span v-if="g.event" class="pe-sub">{{ g.event }}</span></span></label>
+                  <p v-if="!gHits.length" class="small muted">「{{ gq.trim() }}」に合うガチャはありません</p>
+                </div>
+                <button class="btn quiet" type="button" :disabled="!sel.length" @click="setIds = []"><Icon name="x" size="sm" />選択をすべて外す</button>
+              </div>
+            </details>
+          </div>
+        </div>
+        <label v-if="tagNames.length" class="field">等級<select v-model="tagMin"><option value="">すべての等級</option><option v-for="n in tagNames" :key="n" :value="n">{{ n }} 以上</option></select></label>
+        <fieldset class="pe-fit"><legend>状態<span v-if="view === 'sum'" class="small muted"> · 集計は有効のみ</span></legend>
+          <div class="pe-tabs"><button v-for="[v, l] in states" :key="v" class="fchip" type="button" :disabled="view === 'sum'" :aria-pressed="view === 'sum' ? v === 'live' : st === v" @click="st = v">{{ l }}</button></div>
+          <p v-if="view === 'sum'" class="pe-state-note">集計では取り消した抽選は数えません。</p>
+        </fieldset>
+        <label class="pe-check"><input v-model="noLose" type="checkbox" />ハズレを除く</label>
       </div>
-      <label v-if="tagNames.length" class="field">等級<select v-model="tagMin"><option value="">すべての等級</option><option v-for="n in tagNames" :key="n" :value="n">{{ n }} 以上</option></select></label>
-      <fieldset class="pe-fit"><legend>状態</legend>
-        <div class="pe-tabs"><button v-for="[v, l] in states" :key="v" class="fchip" type="button" :aria-pressed="st === v" @click="st = v">{{ l }}</button></div>
-      </fieldset>
-      <label class="pe-check"><input v-model="noLose" type="checkbox" />ハズレを除く</label>
     </section>
 
     <section ref="listEl" class="card" aria-label="抽選の一覧" tabindex="-1" :aria-busy="busy">
-      <div class="card-h pe-bar">
+      <div class="card-h pe-bar" :class="{ 'pe-bar-sub': view !== 'sum' && rows && rows.length }">
         <div class="pe-tabs" role="group" aria-label="まとめ方">
           <button v-for="[v, l, ic] in ([['draws', '抽選単位', 'history'], ['list', '景品単位', 'gift'], ['sum', '集計', 'chart']] as const)" :key="v" class="fchip" type="button" :aria-pressed="view === v" @click="view = v"><Icon :name="ic" size="sm" />{{ l }}</button>
         </div>
-        <span class="grow" />
-        <template v-if="nOn"><span class="pe-on num">絞り込み中 · {{ num(nOn) }} 件</span><button class="btn quiet" type="button" @click="clear"><Icon name="x" size="sm" />絞り込みを外す</button></template>
       </div>
       <p v-if="err" class="card-b err" role="alert"><Icon name="alert" size="sm" />{{ err }}</p>
 
@@ -243,7 +290,7 @@ const csv = (kind: 'listener' | 'rows') => downloadText(`${csvName.value}-${kind
         <div v-else-if="!rows.length" class="pe-empty"><Icon name="history" /><p class="small muted">{{ nOn ? 'この絞り込みに当てはまる抽選はありません。' : k === 'event' ? 'このイベントではまだ抽選していません。' : 'まだ抽選していません。' }}</p>
           <button v-if="nOn" class="btn" type="button" @click="clear">絞り込みを外す</button></div>
         <template v-else>
-          <div class="card-h"><p class="small muted num grow">{{ head }}</p></div>
+          <p class="pe-subhead num">{{ head }}</p>
           <ul class="pe-rows">
             <template v-for="g in days" :key="g.key">
               <li class="pe-grp"><span class="grow">{{ dayLabel(g.at) }}</span><span class="small muted num">{{ view === 'list' ? itemSum(g.rows) : daySum(g.rows) }}</span></li>
@@ -285,6 +332,11 @@ const csv = (kind: 'listener' | 'rows') => downloadText(`${csvName.value}-${kind
       </template>
 
       <template v-else>
+        <div v-if="st === 'voided'" class="pe-sum-notice" role="status">
+          <Icon name="alert" size="sm" />
+          <span class="grow">集計と CSV は有効な抽選のみを対象にします。状態「取り消しだけ」は反映されません。</span>
+          <button class="linkish" type="button" @click="view = 'draws'">抽選単位に戻る</button>
+        </div>
         <ul v-if="all == null" class="pe-rows" aria-hidden="true"><li v-for="i in 3" :key="i"><span class="pe-sk pe-w60" /></li></ul>
         <div v-else-if="!sumRows.length" class="pe-empty"><Icon name="chart" /><p class="small muted">数えられる景品がありません。取り消した抽選は数えません。</p>
           <button v-if="nOn" class="btn" type="button" @click="clear">絞り込みを外す</button></div>
@@ -317,7 +369,7 @@ const csv = (kind: 'listener' | 'rows') => downloadText(`${csvName.value}-${kind
               </li>
             </ul>
           </section>
-          <p class="hint">取り消した抽選は数えません。CSV には、今の絞り込みに当てはまる分が入ります。</p>
+          <p class="hint">集計と CSV には、今の絞り込みに当てはまる有効な抽選だけが入ります。取り消した抽選は数えません。</p>
         </div>
       </template>
     </section>
