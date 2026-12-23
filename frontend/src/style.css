@@ -36,7 +36,7 @@
 
   /* 字 */
   --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Noto Sans JP", "Yu Gothic UI", "Segoe UI", sans-serif;
-  --text-xs: 12px; --text-sm: 14px; --text-md: 16px; --text-lg: 18px; --text-xl: 24px; --text-2xl: 32px; --text-3xl: 40px;
+  --text-xs: 0.75rem; --text-sm: 0.875rem; --text-md: 1rem; --text-lg: 1.125rem; --text-xl: 1.5rem; --text-2xl: 2rem; --text-3xl: 2.5rem;
 
   /* 余白: 画面の大きさに比例して連続で変わる。上限が 8 の刻み（density 5 = 16〜64）、下限はスマホ横・320px 幅
      --fl-t は 画面の幅 0.35vw・高さ 0.65svh の和が 5px（320×568・844×390）で 0、11px（1440×900 あたり）で 1px */
@@ -212,7 +212,7 @@ a.item:active { background: var(--color-border); }
 /* 等級: 色だけに頼らず、形（点）と名前を必ず並べる */
 .chip { display: inline-flex; align-items: center; gap: var(--space-2); font-size: var(--text-sm); font-weight: 700; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .chip::before { content: ""; width: 10px; height: 10px; border-radius: 2px; background: var(--c, var(--color-muted-foreground)); }
-.badge { display: inline-flex; align-items: center; min-height: 22px; padding: 0 var(--space-2); border-radius: var(--radius-sm); background: var(--color-muted); color: var(--color-foreground); font-size: var(--text-xs); font-weight: 700; white-space: nowrap; }
+.badge { display: inline-flex; align-items: center; min-height: 1.375rem; padding: 0.125rem var(--space-2); border-radius: var(--radius-sm); background: var(--color-muted); color: var(--color-foreground); font-size: var(--text-xs); font-weight: 700; line-height: 1.25; white-space: nowrap; }
 .badge.accent { background: var(--color-primary); color: var(--color-on-primary); }
 
 /* 切り替え（ラジオ）: 選んだ物は塗り＋太字 */
@@ -492,7 +492,7 @@ details.fold > .body .row { flex-wrap: wrap; }
 /* 画面の見出し: 左に h1 とその下の 1 文（.ph-lead）、右に主な操作（.ph-acts）。狭い時は操作が下に回る */
 .ph { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--space-4); margin-bottom: var(--space-6); }
 .ph-t { display: grid; gap: var(--space-1); flex: 1 1 280px; min-width: 0; }
-.ph h1 { font-size: clamp(var(--text-xl), 2.4vw, var(--text-2xl)); line-height: 1.35; overflow-wrap: anywhere; }
+.ph h1 { font-size: clamp(var(--text-xl), calc(var(--text-xl) + 1.5vw), var(--text-2xl)); line-height: 1.35; overflow-wrap: anywhere; }
 .ph h1:focus { outline: none; }
 .ph-lead { color: var(--color-muted-foreground); text-wrap: pretty; overflow-wrap: anywhere; }
 .ph-acts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }

@@ -109,7 +109,7 @@ form.ac-acts { align-items: flex-end; }
 /* ===== Discord 連携 ===== */
 .ac-how { display: grid; gap: var(--space-3); margin: 0; padding: 0; list-style: none; }
 .ac-how li { display: flex; align-items: center; gap: var(--space-3); }
-.ac-step-n { display: inline-grid; place-items: center; flex: none; width: 28px; height: 28px; border-radius: 50%; background: var(--color-primary-soft); color: var(--color-primary-text); font-size: var(--text-sm); font-weight: 700; }
+.ac-step-n { display: inline-grid; place-items: center; flex: none; min-width: 1.75rem; min-height: 1.75rem; aspect-ratio: 1; padding: 0.125rem; border-radius: 50%; background: var(--color-primary-soft); color: var(--color-primary-text); font-size: var(--text-sm); font-weight: 700; line-height: 1; }
 .ac-cats { width: 100%; border-collapse: collapse; }
 .ac-cats th, .ac-cats td { padding: var(--space-2); text-align: left; border-bottom: 1px solid var(--color-border); font-weight: 400; }
 .ac-cats thead th { font-size: var(--text-sm); color: var(--color-muted-foreground); font-weight: 600; }
