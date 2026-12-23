@@ -5,6 +5,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Optional
 import secrets
 import jwt
+from fastapi.concurrency import run_in_threadpool
 from jwt.exceptions import InvalidTokenError
 from passlib.context import CryptContext
 from app.config import settings
@@ -39,6 +40,16 @@ def hash_password(password: str) -> str:
 def verify_password(plain_password: str, hashed_password: str) -> bool:
     """Verify a plain text password against a hashed password."""
     return pwd_context.verify(_truncate_password(plain_password), hashed_password)
+
+
+async def hash_password_async(password: str) -> str:
+    """Hash a plain text password in the default worker thread pool."""
+    return await run_in_threadpool(hash_password, password)
+
+
+async def verify_password_async(plain_password: str, hashed_password: str) -> bool:
+    """Verify a plain text password against a hashed password in the default worker thread pool."""
+    return await run_in_threadpool(verify_password, plain_password, hashed_password)
 
 
 def create_access_token(data: dict, expires_delta: Optional[timedelta] = None) -> str:
