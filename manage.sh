@@ -11,6 +11,7 @@ cd "$(dirname "$0")"
 # ---- 定数 ----
 COMPOSE_DEV="docker-compose.yml"
 COMPOSE_PROD="docker-compose.prod.yml"
+COMPOSE_ENV_PROD=".env.prod"
 ENV_DEV="backend/.env.dev"
 ENV_PROD="backend/.env"
 
@@ -109,6 +110,18 @@ else
 fi
 
 DC_CMD="$DC -f $COMPOSE_FILE"
+if [ "$ENV" = "prod" ]; then
+    if [ -f "$COMPOSE_ENV_PROD" ]; then
+        DC_CMD="$DC_CMD --env-file $COMPOSE_ENV_PROD"
+    elif [ -f ".env" ]; then
+        warn "⚠️  ${COMPOSE_ENV_PROD} が見つからないため .env を使用します。"
+        DC_CMD="$DC_CMD --env-file .env"
+    elif [ -z "${POSTGRES_PASSWORD:-}" ]; then
+        error "❌ 本番用環境変数ファイルが見つかりません: $COMPOSE_ENV_PROD"
+        error "   .env.prod.example を参考に .env.prod を作成し、POSTGRES_PASSWORD を設定してください。"
+        exit 1
+    fi
+fi
 
 # ---- 前提チェック ----
 check_docker() {
