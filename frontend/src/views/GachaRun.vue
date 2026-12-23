@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue'
 import Icon from '../components/Icon.vue'
+import LiveStatus from '../components/LiveStatus.vue'
 import Rarity from '../components/Rarity.vue'
 import { api, ApiError } from '../api/index.ts'
 import { costForRolls } from '../domain/pt.ts'
@@ -174,10 +175,12 @@ const time = (iso: string) => new Date(iso).toLocaleTimeString('ja-JP', { hour: 
 
 <template>
   <main id="main" class="page run has-action" tabindex="-1">
-    <div v-if="trial && g" class="trial-bar" role="status">
-      <strong>テストモード</strong><span class="small grow">抽選しても記録されません。</span>
-      <button class="btn" type="button" @click="trial = false">テストモードを終了</button>
-    </div>
+    <LiveStatus class="trial-bar" role="status">
+      <template v-if="trial && g">
+        <strong>テストモード</strong><span class="small grow">抽選しても記録されません。</span>
+        <button class="btn" type="button" @click="trial = false">テストモードを終了</button>
+      </template>
+    </LiveStatus>
     <header class="ph">
       <div class="ph-t">
         <RouterLink class="linkish up" :to="`/local/g/${id}`"><Icon name="back" size="sm" />ガチャの中身</RouterLink>

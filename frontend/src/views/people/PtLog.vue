@@ -4,6 +4,7 @@
 // 追加と消費（A-3）: pt は正の数で打ち、消費はマイナスで入る。残高より多い消費は 0 にする所まで記録し、足りない分を 1 行で出す
 import { computed, nextTick, ref, watch } from 'vue'
 import Icon from '../../components/Icon.vue'
+import LiveStatus from '../../components/LiveStatus.vue'
 import { api, type PtEntry } from '../../api/index.ts'
 import { errText, num, timeText } from '../../components/account/util.ts'
 import { fromLocalInput, localInput, ptInput, shortText } from '../../domain/ptEntries.ts'
@@ -96,7 +97,7 @@ function clear() { q.value = ''; kind.value = 'all' }
         </div>
       </form>
       <p id="pt-err" class="err pad" role="alert"><template v-if="error"><Icon name="alert" size="sm" />{{ error }}</template></p>
-      <p v-if="note" class="small muted num pad" role="status">{{ note }}</p>
+      <LiveStatus as="p" class="small muted num pad"><template v-if="note">{{ note }}</template></LiveStatus>
     </section>
 
     <section class="card" aria-label="pt の記録">

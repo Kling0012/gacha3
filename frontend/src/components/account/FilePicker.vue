@@ -79,7 +79,7 @@ async function createText() {
     <button v-if="rest > 0" class="btn quiet more" type="button" @click="limit += STEP">さらに表示<span class="num muted">残り {{ rest }} 件</span></button>
     <button v-if="multiple && shown.length" class="btn primary" type="button" :disabled="!sel.length" @click="addSelected">{{ sel.length ? `選んだ ${sel.length} 件を追加` : '選んで追加' }}</button>
     <div class="row wrap">
-      <label class="btn file" :aria-disabled="busy"><Icon name="upload" size="sm" />{{ busy ? '上げています…' : '新しいファイル' }}
+      <label class="btn file"><Icon name="upload" size="sm" />{{ busy ? '上げています…' : '新しいファイル' }}
         <input class="sr-only" type="file" :disabled="busy" @change="upload" /></label>
       <button class="btn quiet" type="button" :aria-expanded="textOpen" :aria-controls="`tx-${uid}`" @click="textOpen = !textOpen"><Icon name="text" size="sm" />テキスト・リンク</button>
     </div>

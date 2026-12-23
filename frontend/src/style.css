@@ -159,7 +159,7 @@ svg.i.xxl { width: var(--icon-xxl); height: var(--icon-xxl); }
   user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
 }
 .btn:active { background: var(--color-border); transform: scale(.97); }
-.btn[disabled], .btn[aria-disabled="true"] { opacity: .45; cursor: not-allowed; }
+.btn[disabled], .btn[aria-disabled="true"], .btn.file:has(input:disabled) { opacity: .45; cursor: not-allowed; }
 .btn.primary { background: var(--color-primary); border-color: var(--color-primary); color: var(--color-on-primary); }
 .btn.primary:active { background: color-mix(in srgb, var(--color-primary) 76%, black); }
 .btn.big { min-height: 56px; font-size: var(--text-lg); width: 100%; }

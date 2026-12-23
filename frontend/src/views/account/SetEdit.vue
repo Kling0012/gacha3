@@ -9,6 +9,7 @@ import RateExamples from '../../components/RateExamples.vue'
 import { weightsFor } from '../../domain/rateExamples.ts'
 import FilePicker from '../../components/account/FilePicker.vue'
 import LoadError from '../../components/account/LoadError.vue'
+import LoadingState from '../../components/LoadingState.vue'
 import MenuImage from '../../components/account/MenuImage.vue'
 import PrizeOverrides from '../../components/account/PrizeOverrides.vue'
 import { allFiles } from '../../domain/files.ts'
@@ -425,7 +426,7 @@ async function del() {
     </header>
 
     <LoadError v-if="loadErr" :error="loadErr" />
-    <div v-else-if="!g" class="stack" aria-busy="true" aria-label="読み込み中"><span class="sk h" /><span class="sk b" /></div>
+    <LoadingState v-else-if="!g" class="stack"><span class="sk h" /><span class="sk b" /></LoadingState>
 
     <div v-else class="ge-cols">
       <section class="card ge-pz" aria-labelledby="pz-h">

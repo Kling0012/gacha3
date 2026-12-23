@@ -4,6 +4,7 @@
 import { computed, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import Icon from '../Icon.vue'
+import LiveStatus from '../LiveStatus.vue'
 import { api, type GachaSet } from '../../api/index.ts'
 import { copySources } from '../../domain/createSheet.ts'
 import { createFromPreset, PRESETS, type PresetId } from '../../domain/presets.ts'
@@ -76,8 +77,8 @@ async function make() {
       </div>
       <template v-if="tab === 'copy'">
         <label class="field">元のガチャを探す<input v-model="q" type="search" autocomplete="off" /></label>
-        <p v-if="lists == null" class="small muted" aria-live="polite">読み込み中…</p>
-        <div v-else class="srcs" role="radiogroup" aria-label="元のガチャ">
+        <LiveStatus as="p" mode="polite" class="small muted"><template v-if="lists == null">読み込み中…</template></LiveStatus>
+        <div v-if="lists != null" class="srcs" role="radiogroup" aria-label="元のガチャ">
           <label v-for="x in sources" :key="x.id" class="check src"><input v-model="src" type="radio" name="cs-src" :value="x.id" />
             <span class="grow"><span class="title">{{ x.project ? `${x.project} / ${x.name}` : x.name }}</span><span class="sub">{{ x.project ? '別のイベント · ' : '' }}景品 {{ x.prizes }} · {{ modeLabel(x.draw_mode as never) }}</span></span></label>
           <p v-if="!sources.length" class="small muted">見つかりません</p>
