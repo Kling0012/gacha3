@@ -50,9 +50,10 @@ async function rename() {
   try { t.value = await api.renameTarget(props.pid, props.tid, newName.value); toast('名前を変更しました') } catch (e) { error.value = errText(e, '変更できませんでした') }
 }
 async function rotate() {
+  const all = t.value?.listener_id ? 'すべてのイベントをまとめたリンクは新しくなりません。そちらも送った場合は、メンバーのページで作り直します。' : ''
   if (!await confirm({
     title: 'リンクを再発行しますか？',
-    message: '前のリンクは使えなくなります。',
+    message: all ? `前のリンクは使えなくなります。${all}` : '前のリンクは使えなくなります。',
     confirmLabel: '再発行する',
     tone: 'danger',
   })) return
@@ -146,6 +147,10 @@ async function saveZip(range?: { gacha_set_id?: number }) {
             <button class="btn" type="button" @click="rotate"><Icon name="refresh" size="sm" />新しいリンクを発行</button>
           </div>
           <p class="hint">間違った人に送った場合は、新しいリンクを発行します。前のリンクは使えなくなり、当たった景品は新しいリンクで受け取れます。</p>
+          <div v-if="t?.listener_id" class="pe-act">
+            <p class="grow small muted">すべてのイベントをまとめたリンクは新しくなりません。そちらも送った場合は、メンバーのページで作り直します。</p>
+            <RouterLink class="btn" :to="`/listeners/${t.listener_id}`">メンバーのページを開く</RouterLink>
+          </div>
         </div>
       </section>
 
