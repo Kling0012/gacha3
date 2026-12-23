@@ -85,9 +85,16 @@ def validate_file_name_and_type(filename: Optional[str], content_type: Optional[
             )
 
 
-async def check_storage_quota(db: AsyncSession, user_id: int, file_size: int) -> None:
+async def check_storage_quota(
+    db: AsyncSession,
+    user_id: int,
+    file_size: int,
+    pending_bytes: Optional[int] = None,
+    exclude_upload_id: Optional[str] = None,
+) -> None:
     """
-    Raise 413 if adding file_size bytes would exceed the user's storage quota.
+    Raise 413 if adding file_size bytes (plus any pending chunked uploads)
+    would exceed the user's storage quota.
     Text entries (file_size=0) are not counted against the quota.
     """
     user_result = await db.execute(select(User).where(User.id == user_id))
@@ -103,8 +110,14 @@ async def check_storage_quota(db: AsyncSession, user_id: int, file_size: int) ->
                 File.file_type == 'file'
             )
         ) or 0
-        if current_usage + file_size > quota:
-            remaining = max(0, quota - current_usage)
+        if pending_bytes is None:
+            from app.services.chunked_upload import get_user_pending_upload_bytes
+            pending_bytes = get_user_pending_upload_bytes(
+                user_id, exclude_upload_id=exclude_upload_id
+            )
+        total_usage = current_usage + pending_bytes
+        if total_usage + file_size > quota:
+            remaining = max(0, quota - total_usage)
             raise HTTPException(
                 status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
                 detail=(
@@ -194,26 +207,26 @@ async def upload_file(
                     )
                 await f.write(chunk)
 
-        # Check storage quota for the user
-        await check_storage_quota(db, user_id, file_size)
+        # Check storage quota for the user and create DB record atomically with respect to chunked uploads
+        from app.services.chunked_upload import get_user_upload_lock
+        async with get_user_upload_lock(user_id):
+            await check_storage_quota(db, user_id, file_size)
+            file_record = await create_file_record(
+                db=db,
+                project_id=project_id,
+                filename=filename,
+                original_name=file.filename,
+                file_path=str(file_path),
+                file_size=file_size,
+                mime_type=file.content_type,
+                user_id=user_id,
+                stock_quantity=stock_quantity,
+                owner_id=owner_id,
+            )
     except HTTPException:
         # 拒否されたアップロードの中途ファイルは残さない
         file_path.unlink(missing_ok=True)
         raise
-
-    # Create database record
-    file_record = await create_file_record(
-        db=db,
-        project_id=project_id,
-        filename=filename,
-        original_name=file.filename,
-        file_path=str(file_path),
-        file_size=file_size,
-        mime_type=file.content_type,
-        user_id=user_id,
-        stock_quantity=stock_quantity,
-        owner_id=owner_id,
-    )
 
     return file_record
 
