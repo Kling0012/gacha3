@@ -309,6 +309,14 @@ export const http: Api = {
   updateFileCost: (pid, fid, cost_yen) => patch(`${fbase(pid)}/${fid}/cost`, { cost_yen }),
   setPtYenRate: (pt_yen_rate) => patch('/api/me/pt-yen-rate', { pt_yen_rate }),
   updateFileKind: (pid, fid, item_kind) => patch(`${fbase(pid)}/${fid}/kind`, { item_kind }),
+  updateFileTranscript: (pid, fid, transcript) => patch(`${fbase(pid)}/${fid}/transcript`, { transcript }),
+  uploadFileCaption: (pid, fid, file, caption_lang = 'ja') => {
+    const form = new FormData()
+    form.append('file', file)
+    if (caption_lang) form.append('caption_lang', caption_lang)
+    return req<FileItem>('PUT', `${fbase(pid)}/${fid}/caption`, undefined, { form })
+  },
+  deleteFileCaption: (pid, fid) => del<FileItem>(`${fbase(pid)}/${fid}/caption`),
   deleteFile: (pid, fid) => del(`${fbase(pid)}/${fid}`),
 
   // レアリティ（上から順）
@@ -431,6 +439,7 @@ export const http: Api = {
   downloadZip: (token, gacha_set_id) => blobOf(`/api/download/${encodeURIComponent(token)}${qs({ gacha_set_id })}`, 'gachabox.zip'),
   downloadFile: (token, fid) => blobOf(`/api/download/${encodeURIComponent(token)}/file/${fid}`, 'file'),
   mediaUrl: (token, fid) => `/api/download/${encodeURIComponent(token)}/file/${fid}`,
+  captionUrl: (token, fid) => `/api/download/${encodeURIComponent(token)}/file/${fid}/caption`,
   tagColors: (token) => colorCache.get(token) ?? {},
 
   // 公開一覧

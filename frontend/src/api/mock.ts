@@ -345,7 +345,7 @@ function dlFrom(t: DBTarget): DLPage {
       const tag = p.tag_id ? db.tags.find((x) => x.id === p.tag_id) : undefined
       const base = { id: f.id, original_name: f.original_name, won_at: d.created_at, gacha_set_name: s?.name ?? null, gacha_set_id: s?.id ?? null, tag_id: tag?.id ?? null, tag_name: tag?.name ?? null, is_common: false, added_at: null }
       if (f.file_type === 'text') texts.push({ ...base, text_content: f.text_content ?? '' })
-      else files.push({ ...base, file_size: f.file_size, mime_type: f.mime_type, item_kind: f.item_kind })
+      else files.push({ ...base, file_size: f.file_size, mime_type: f.mime_type, item_kind: f.item_kind, transcript: f.transcript ?? null, has_caption: !!f.has_caption, caption_lang: f.caption_lang ?? null })
     }
   }
   const cf: DLFile[] = [], ct: DLText[] = []
@@ -354,7 +354,7 @@ function dlFrom(t: DBTarget): DLPage {
     if (!f) continue
     const base = { id: f.id, original_name: f.original_name, won_at: null, gacha_set_name: null, gacha_set_id: null, tag_id: null, tag_name: null, is_common: true, added_at: c.added_at }
     if (f.file_type === 'text') ct.push({ ...base, text_content: f.text_content ?? '' })
-    else cf.push({ ...base, file_size: f.file_size, mime_type: f.mime_type, item_kind: f.item_kind })
+    else cf.push({ ...base, file_size: f.file_size, mime_type: f.mime_type, item_kind: f.item_kind, transcript: f.transcript ?? null, has_caption: !!f.has_caption, caption_lang: f.caption_lang ?? null })
   }
   const all = [...files, ...cf]
   return { target_name: t.name, is_archived: false, files, text_entries: texts, common_files: cf, common_text_entries: ct, total_files: all.length, total_size: all.reduce((a, f) => a + f.file_size, 0) }
@@ -713,6 +713,27 @@ export const api: Api = {
     const f = db.files.find((x) => x.id === fid && mineFile(x))
     if (!f) throw new ApiError(404, 'ファイルが見つかりません')
     f.item_kind = kind; save(); return f
+  },
+  async updateFileTranscript(pid, fid, transcript) {
+    await wait(); if (pid != null) owned(pid)
+    const f = db.files.find((x) => x.id === fid && mineFile(x))
+    if (!f) throw new ApiError(404, 'ファイルが見つかりません')
+    f.transcript = transcript?.trim() || null; save(); return f
+  },
+  async uploadFileCaption(pid, fid, file, caption_lang = 'ja') {
+    await wait(); if (pid != null) owned(pid)
+    const f = db.files.find((x) => x.id === fid && mineFile(x))
+    if (!f) throw new ApiError(404, 'ファイルが見つかりません')
+    if (!file.name.toLowerCase().endsWith('.vtt')) throw new ApiError(400, '字幕ファイルは .vtt 形式（WebVTT）のみアップロードできます')
+    const txt = (await file.text()).replace(/^\ufeff/, '')
+    if (!txt.startsWith('WEBVTT')) throw new ApiError(400, '有効な WebVTT ファイルではありません（先頭が WEBVTT で始まる必要があります）')
+    f.has_caption = true; f.caption_lang = caption_lang || 'ja'; save(); return f
+  },
+  async deleteFileCaption(pid, fid) {
+    await wait(); if (pid != null) owned(pid)
+    const f = db.files.find((x) => x.id === fid && mineFile(x))
+    if (!f) throw new ApiError(404, 'ファイルが見つかりません')
+    f.has_caption = false; f.caption_lang = null; save(); return f
   },
   async fileContent(fid) {
     await wait()
@@ -1253,6 +1274,9 @@ export const api: Api = {
   mediaUrl(_tok, fid) {
     const f = db.files.find((x) => x.id === fid)
     return f?.mime_type?.startsWith('audio/') ? silentWav() : 'data:video/mp4;base64,'
+  },
+  captionUrl(_tok, _fid) {
+    return 'data:text/vtt;charset=utf-8,' + encodeURIComponent('WEBVTT\n\n00:00:00.000 --> 00:00:02.000\nサンプル字幕です\n')
   },
   tagColors(tok) {
     const t = findTarget(tok)
