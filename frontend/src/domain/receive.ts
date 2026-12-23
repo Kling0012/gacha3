@@ -32,10 +32,23 @@ export function groupItems(p: DLPage): RecvGroup[] {
 
 export const isUrl = (s: string) => /^https?:\/\/\S+$/.test(s.trim())
 
-/** 再生の部品を出す行（音声・動画）。mime が先、種類は mime で分からない時の目安 */
-export function mediaOf(kind: RecvRow['kind'], mime: string | null): 'voice' | 'video' | null {
-  if (mime?.startsWith('audio/')) return 'voice'
-  if (mime?.startsWith('video/')) return 'video'
+const PREVIEWABLE_IMAGE_MIMES = new Set([
+  'image/png',
+  'image/jpeg',
+  'image/webp',
+  'image/gif',
+  'image/avif',
+  'image/bmp',
+])
+
+export type MediaKind = 'voice' | 'video' | 'image'
+
+/** 再生・表示の部品を出す行（音声・動画・画像）。mime が先、種類は mime で分からない時の目安 */
+export function mediaOf(kind: RecvRow['kind'], mime: string | null): MediaKind | null {
+  const m = mime?.split(';', 1)[0]?.trim().toLowerCase() ?? ''
+  if (m.startsWith('audio/')) return 'voice'
+  if (m.startsWith('video/')) return 'video'
+  if (PREVIEWABLE_IMAGE_MIMES.has(m)) return 'image'
   return kind === 'voice' || kind === 'video' ? kind : null
 }
 

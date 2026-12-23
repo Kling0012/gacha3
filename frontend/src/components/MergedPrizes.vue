@@ -6,7 +6,8 @@ import Icon from './Icon.vue'
 import Rarity from './Rarity.vue'
 import { api, ApiError, type MyLink } from '../api/index.ts'
 import { filterKind, kindFromMime, kindsOf, KIND_LABEL, type ItemKind } from '../domain/prizeKind.ts'
-import { fmtSize, isUrl, kindIcon, saveBlob } from '../domain/receive.ts'
+import { fmtSize, isUrl, kindIcon, mediaOf, saveBlob } from '../domain/receive.ts'
+import MediaPlayer from './MediaPlayer.vue'
 import { copyText, toast } from '../toast.ts'
 import { middleName } from '../domain/middle.ts'
 import { useActState } from '../composables/actState.ts'
@@ -21,6 +22,8 @@ interface Row { key: string; token: string; id: number; name: string; tag: strin
 const rows = ref<Row[] | null>(null)
 const failed = ref(0)
 const q = ref('')
+const playing = ref<string | null>(null)
+const media = (r: Row) => (r.text == null && !r.pending && !r.dead ? mediaOf(r.kind, r.mime) : null)
 
 const tokenOf = (u: string) => decodeURIComponent(new URL(u, location.origin).pathname.split('/dl/')[1] ?? '')
 // 無効になったリンクは、端末の記録に残した名前を並べる（開く・保存はできない）
@@ -30,7 +33,7 @@ const deadRows = (l: MyLink): Row[] => (l.device?.items ?? []).map((x, i): Row =
 let run = 0
 watch(() => reloadKey(props.links), async () => {
   const mine = ++run
-  rows.value = null; failed.value = 0
+  rows.value = null; failed.value = 0; playing.value = null
   const ok = props.links.filter((l) => (l.status === 'ok' && l.dl_url) || l.device)
   const pages = await Promise.allSettled(ok.map(async (l) => {
     if (l.device && l.status !== 'ok') return deadRows(l)
@@ -63,12 +66,13 @@ const shown = computed(() => {
   return (rows.value ?? []).filter((r) => (!cur.value || kindOf(r) === cur.value) && (!s || r.name.toLowerCase().includes(s) || r.from.toLowerCase().includes(s)))
 })
 // イベントごとにまとめる（並びは新しく当たった順のまま）
+const fileTokens = computed(() => new Set((rows.value ?? []).filter((r) => r.text == null && !r.pending && !r.dead).map((r) => r.token)))
 const evs = computed(() => {
-  const out: { token: string; ev: string; st: string; who: string; rows: Row[] }[] = []
+  const out: { token: string; ev: string; st: string; who: string; dead: boolean; hasFiles: boolean; rows: Row[] }[] = []
   for (const r of shown.value) {
     const x = out.find((y) => y.token === r.token)
     if (x) x.rows.push(r)
-    else out.push({ token: r.token, ev: r.ev, st: r.st, who: r.who, rows: [r] })
+    else out.push({ token: r.token, ev: r.ev, st: r.st, who: r.who, dead: !!r.dead, hasFiles: !r.dead && fileTokens.value.has(r.token), rows: [r] })
   }
   return out
 })
@@ -76,6 +80,9 @@ const { st, act } = useActState()
 async function copy(r: Row) { await act(r.key, async () => { if (await copyText(r.text ?? '')) return; toast('コピーできませんでした'); return false }) }
 async function save(r: Row) {
   try { await act(r.key, async () => saveBlob(await api.downloadFile(r.token, r.id))) } catch { toast('保存できませんでした') }
+}
+async function saveZip(token: string) {
+  try { await act(`z:${token}`, async () => saveBlob(await api.downloadZip(token))) } catch (e) { toast(e instanceof ApiError ? e.message : '保存できませんでした') }
 }
 const ringTry = ref<InstanceType<typeof RingTry>>()
 const tryOn = (r: Row) => ringTry.value?.open(r.name, () => api.downloadFile(r.token, r.id))
@@ -94,9 +101,18 @@ const tryOn = (r: Row) => ringTry.value?.open(r.name, () => api.downloadFile(r.t
     </fieldset>
     <!-- 同じイベントのリンクが並んでも領域の名前が重ならないよう、名前にメンバー名を含める -->
     <section v-for="e in evs" :key="e.token" class="card" :aria-labelledby="`ra-${e.token} ra-w-${e.token}`">
-      <div class="card-h"><h2 :id="`ra-${e.token}`" class="od-truncate">{{ e.ev }}</h2><span class="small muted od-nowrap">{{ e.st }}</span><span :id="`ra-w-${e.token}`" class="sr-only">{{ e.who }}</span><span v-if="e.rows[0].dead" class="tag">リンクが無効です</span></div>
+      <div class="card-h">
+        <h2 :id="`ra-${e.token}`" class="od-truncate">
+          <RouterLink v-if="!e.dead" class="ev-link" :to="`/dl/${encodeURIComponent(e.token)}`"><span class="od-truncate">{{ e.ev }}</span></RouterLink>
+          <template v-else>{{ e.ev }}</template>
+        </h2>
+        <span class="small muted od-nowrap">{{ e.st }}</span>
+        <span :id="`ra-w-${e.token}`" class="sr-only">{{ e.who }}</span>
+        <span v-if="e.dead" class="tag">リンクが無効です</span>
+        <button v-else-if="e.hasFiles" class="btn quiet gsave" type="button" :aria-label="`${e.ev} を保存`" :aria-busy="st[`z:${e.token}`] === 'busy'" @click="saveZip(e.token)"><span :key="st[`z:${e.token}`] ?? 'idle'" class="morph"><Icon :name="st[`z:${e.token}`] === 'done' ? 'check' : 'download'" size="sm" />{{ st[`z:${e.token}`] === 'busy' ? '保存中…' : st[`z:${e.token}`] === 'done' ? '保存済み' : '保存' }}</span></button>
+      </div>
       <ul class="rows">
-        <li v-for="r in e.rows" :key="r.key">
+        <li v-for="r in e.rows" :key="r.key" :class="{ playing: playing === r.key }">
           <Rarity v-if="r.tag" box class="row-rar" :name="r.tag" :color="r.color" />
           <span class="kind" aria-hidden="true"><Icon :name="r.pending ? 'gift' : r.text == null ? kindIcon(r.mime) : isUrl(r.text) ? 'link' : 'text'" size="sm" /></span>
           <span class="row-main">
@@ -105,10 +121,12 @@ const tryOn = (r: Row) => ringTry.value?.open(r.name, () => api.downloadFile(r.t
             <span v-else-if="r.size" class="row-sub num">{{ fmtSize(r.size) }}</span>
           </span>
           <span v-if="r.pending" class="tag">準備中</span>
-          <a v-if="r.text != null && isUrl(r.text)" class="btn sm" :href="r.text" target="_blank" rel="noopener" :aria-label="`${r.name} を開く`"><Icon name="external" size="sm" />開く</a>
+          <a v-if="r.text != null && isUrl(r.text)" class="btn sm" :href="r.text" target="_blank" rel="noopener" :aria-label="`${r.name} を開く`"><Icon name="external" size="sm" /><span class="lbl">開く</span></a>
           <button v-else-if="r.text != null" class="btn icon quiet" type="button" :aria-label="`${r.name} をコピー`" @click="copy(r)"><span :key="st[r.key] ?? 'idle'" class="morph"><Icon :name="st[r.key] === 'done' ? 'check' : 'copy'" /></span></button>
+          <button v-if="media(r)" class="btn sm play" type="button" :aria-label="playing === r.key ? `${r.name} を閉じる` : media(r) === 'image' ? `${r.name} を表示` : `${r.name} を再生`" :aria-expanded="playing === r.key" @click="playing = playing === r.key ? null : r.key"><Icon :name="playing === r.key ? 'x' : media(r) === 'image' ? 'eye' : 'play'" size="sm" /><span class="lbl">{{ playing === r.key ? '閉じる' : media(r) === 'image' ? '表示' : '再生' }}</span></button>
           <button v-if="r.text == null && !r.pending && !r.dead && isRing(r)" class="btn icon quiet" type="button" :aria-label="`${r.name} を試着`" @click="tryOn(r)"><Icon name="user" /></button>
           <button v-if="r.text == null && !r.pending && !r.dead" class="btn icon quiet" type="button" :aria-label="`${r.name} を保存`" :aria-busy="st[r.key] === 'busy'" @click="save(r)"><span :key="st[r.key] ?? 'idle'" class="morph"><Icon :name="st[r.key] === 'done' ? 'check' : 'download'" /></span></button>
+          <MediaPlayer v-if="playing === r.key && media(r)" :kind="media(r)!" :mime="r.mime" :label="r.name" :src="api.mediaUrl(r.token, r.id)" @save="save(r)" />
         </li>
       </ul>
     </section>
@@ -121,4 +139,15 @@ const tryOn = (r: Row) => ringTry.value?.open(r.name, () => api.downloadFile(r.t
 <style scoped>
 .sk-row { display: block; width: 100%; height: 20px; }
 .txt { overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.ev-link { display: inline-flex; align-items: center; min-height: 44px; max-width: 100%; color: inherit; text-decoration: none; }
+@media (hover: hover) and (pointer: fine) { .ev-link:hover { text-decoration: underline; } }
+.gsave { flex: none; }
+.rows li.playing { flex-wrap: wrap; }
+.play { flex: none; min-height: 44px; }
+@media (max-width: 767px) and (orientation: portrait) {
+  .rows li { gap: var(--space-2); }
+  .rows li a.btn, .rows li .btn { min-width: 48px; }
+  .rows li .btn.play { padding: 0; }
+  .play .lbl { display: none; }
+}
 </style>

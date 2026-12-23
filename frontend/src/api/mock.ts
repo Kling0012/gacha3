@@ -371,6 +371,12 @@ function silentWav(): string {
   v.setUint32(24, 8000, true); v.setUint32(28, 8000, true); v.setUint16(32, 1, true); v.setUint16(34, 8, true); tag(36, 'data'); v.setUint32(40, n, true)
   return `data:audio/wav;base64,${btoa(String.fromCharCode(...b))}`
 }
+function sampleImage(name?: string): string {
+  const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
+  const label = esc((name ?? 'image').slice(0, 24))
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="320" height="240" viewBox="0 0 320 240"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#fde2e8"/><stop offset="100%" stop-color="#f3e8ff"/></linearGradient></defs><rect width="320" height="240" rx="16" fill="url(#g)"/><circle cx="160" cy="96" r="44" fill="#ffffff" fill-opacity="0.88"/><path d="M160 66l9 18 20 3-14 14 3 20-18-9-18 9 3-20-14-14 20-3z" fill="#d91e46"/><text x="160" y="182" text-anchor="middle" font-family="sans-serif" font-size="16" font-weight="700" fill="#1c1917">${label}</text><text x="160" y="206" text-anchor="middle" font-family="sans-serif" font-size="12" fill="#78716c">SAMPLE PREVIEW</text></svg>`
+  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`
+}
 function noLink(): never { throw new ApiError(404, '無効なダウンロードリンクです') }
 // 期限の切れたログインなしのリンクは 410（#389）
 function liveLocal(tok: string): LocalReceive | undefined {
@@ -1239,10 +1245,12 @@ export const api: Api = {
     if (!f) noLink()
     return { blob: new Blob([`${f.original_name}\nデモ: 本物では景品のファイルそのもの\n`], { type: 'text/plain' }), filename: `${f.original_name}.txt` }
   },
-  // 模型の音声は短い無音の WAV。動画は中身が無いので「この形式はここでは再生できません」になる
+  // 模型の音声は短い無音の WAV、画像は見本 SVG。動画は中身が無いので「この形式はここでは再生できません」になる
   mediaUrl(_tok, fid) {
     const f = db.files.find((x) => x.id === fid)
-    return f?.mime_type?.startsWith('audio/') ? silentWav() : 'data:video/mp4;base64,'
+    if (f?.mime_type?.startsWith('audio/')) return silentWav()
+    if (f?.mime_type?.startsWith('image/')) return sampleImage(f.original_name)
+    return 'data:video/mp4;base64,'
   },
   tagColors(tok) {
     const t = findTarget(tok)
