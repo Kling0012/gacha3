@@ -31,7 +31,7 @@ from app.services.auth import (
     get_user_by_id,
     get_user_by_email
 )
-from app.utils.security import decode_access_token, decode_refresh_token, create_refresh_token, hash_password
+from app.utils.security import decode_access_token, decode_refresh_token, create_refresh_token, hash_password_async
 from app.services.email import send_password_reset_email, send_invitation_email
 from app.middleware.rate_limit import check_rate_limit
 
@@ -1063,7 +1063,7 @@ async def reset_password(
         )
 
     # Update password（再設定はパスワードを有効に戻す道でもある、2026-11-24）
-    user.password_hash = hash_password(data.new_password)
+    user.password_hash = await hash_password_async(data.new_password)
     user.password_disabled = False
     user.failed_login_attempts = 0
     user.locked_until = None
