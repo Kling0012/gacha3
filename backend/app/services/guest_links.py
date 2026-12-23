@@ -103,9 +103,10 @@ async def site_bytes(db: AsyncSession) -> int:
     return int(await db.scalar(select(func.coalesce(func.sum(Target.guest_bytes), 0)).where(Target.expires_at.isnot(None))))
 
 
-async def check_room(db: AsyncSession, owner_id: int, adding: int) -> None:
+async def check_room(db: AsyncSession, owner_id: Optional[int], adding: int) -> None:
     """端末ごとの上限を超えるなら 413、サイト全体のゲストの合計を超えるなら 503。"""
-    if await device_bytes(db, owner_id) + adding > settings.GUEST_DEVICE_BYTES:
+    current_device = await device_bytes(db, owner_id) if owner_id is not None else 0
+    if current_device + adding > settings.GUEST_DEVICE_BYTES:
         raise HTTPException(status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
                             detail="この端末で預けられる量の上限を超えました。ログインすると上限なしで残せます")
     if await site_bytes(db) + adding > settings.GUEST_SITE_BYTES:
