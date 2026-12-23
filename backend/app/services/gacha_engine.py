@@ -7,6 +7,7 @@ import asyncio
 import random
 import secrets
 import copy
+from collections import defaultdict
 from decimal import Decimal
 from datetime import datetime, timezone
 from sqlalchemy.exc import IntegrityError
@@ -27,6 +28,7 @@ from app.models.project import Project
 from app.services import roll_store
 from app.services.pt import cost_for_rolls
 from app.services.probability_service import (
+    ExhaustiblePrizeSampler,
     calculate_prize_probabilities,
     weighted_random_select,
     weighted_random_select_many,
@@ -1831,32 +1833,39 @@ async def roll_gacha(
     info = {}
     for p in all_prizes:
         info[p.id] = (p.is_lose, p.file_id, p.name, p.point_value or 0, p.lose_message, _tag_dict(p))
+    sampler: Optional[ExhaustiblePrizeSampler] = None
+    prize_ids_by_file_id: Dict[int, List[int]] = defaultdict(list)
+    if exhaustible:
+        sampler = ExhaustiblePrizeSampler(gacha_set, available_prizes, tags_dict)
+        for p in available_prizes:
+            if not p.is_lose and p.file_id is not None:
+                prize_ids_by_file_id[p.file_id].append(p.id)
+
     i = 0
     while i < total_count:
         if exhaustible:
-            current_available = [p for p in all_prizes if p.id not in won_prize_ids and _has_available_stock(p)]
+            if sampler is None or sampler.remaining_count <= 0:
+                break
+            picks = [sampler.sample()]
         else:
             current_available = [p for p in all_prizes if _has_available_stock(p)]
-        if not current_available:
-            break
-        if weight_mode:
-            # 重み 0 はふだんの抽選には出ない（天井で名指ししたときだけ）
-            current_available = [p for p in current_available if (p.weight or 0) > 0]
             if not current_available:
                 break
+            if weight_mode:
+                # 重み 0 はふだんの抽選には出ない（天井で名指ししたときだけ）
+                current_available = [p for p in current_available if (p.weight or 0) > 0]
+                if not current_available:
+                    break
 
-        probabilities = calculate_prize_probabilities(
-            gacha_set, all_prizes, tags_dict, [p.id for p in current_available]
-        )
-        if not weight_mode:
-            # 確率 0% もふだんの抽選には出ない。全部 0 の時に最後の景品に落とさない（#443）
-            current_available = [p for p in current_available if probabilities.get(p.id, 0) > 0]
-            if not current_available:
-                break
-        n = total_count - i
-        if exhaustible:
-            n = 1
-        else:
+            probabilities = calculate_prize_probabilities(
+                gacha_set, all_prizes, tags_dict, [p.id for p in current_available]
+            )
+            if not weight_mode:
+                # 確率 0% もふだんの抽選には出ない。全部 0 の時に最後の景品に落とさない（#443）
+                current_available = [p for p in current_available if probabilities.get(p.id, 0) > 0]
+                if not current_available:
+                    break
+            n = total_count - i
             finite = [
                 remaining_stock_by_file_id[p.file_id]
                 for p in current_available
@@ -1865,10 +1874,10 @@ async def roll_gacha(
             ]
             if finite:
                 n = min(n, min(finite))
-        picks = weighted_random_select_many(current_available, probabilities, n)
+            picks = weighted_random_select_many(current_available, probabilities, n)
 
-        for k_, selected_prize in enumerate(picks):
-            if k_ and k_ % _YIELD_EVERY == 0:
+        for selected_prize in picks:
+            if i and i % _YIELD_EVERY == 0:
                 await _yield_loop()  # 大きな連数でもイベントループを止めない（#165）
             roll_number = current_count + i + 1
             current_roll_is_free = is_free_draw or i >= count
@@ -1897,6 +1906,8 @@ async def roll_gacha(
 
             if exhaustible:
                 won_prize_ids.add(sid_)
+                if sampler is not None:
+                    sampler.remove(sid_)
 
             # Determine if this is a new prize for the target
             is_new = True
@@ -1935,6 +1946,10 @@ async def roll_gacha(
             elif file_id:
                 won_files.append(file_id)
             _consume_stock(selected_prize)
+            if exhaustible and sampler is not None and not is_lose and file_id is not None:
+                if remaining_stock_by_file_id.get(file_id) == 0:
+                    for linked_pid in prize_ids_by_file_id.pop(file_id, ()):
+                        sampler.remove(linked_pid)
             i += 1
 
     # 頼んだより少なく引けた時は、引けた数を返す。有料分が前、配ポスは後ろに並ぶ（端末の draw.ts と同じ、#537）
