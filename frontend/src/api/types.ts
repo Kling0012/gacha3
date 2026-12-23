@@ -65,8 +65,12 @@ export interface FileItem {
   /** 1 個あたりの発注原価（円）、null は入れていない（B-6） */ cost_yen?: number | null; created_at: Iso
 }
 export interface FileListSummary { total_files: number; uploaded_file_count: number; text_entry_count: number; total_bytes: number; unlimited_stock_count: number; out_of_stock_count: number }
-export interface FileList { items: FileItem[]; total: number; page: number; page_size: number; pages: number; summary: FileListSummary }
-export interface FileQuery { search?: string; file_type?: 'file' | 'text'; media?: 'image' | 'video' | 'audio'; stock_status?: 'all' | 'unlimited' | 'finite' | 'out_of_stock'; sort_by?: 'created_at' | 'original_name' | 'file_size' | 'stock_quantity'; sort_order?: 'asc' | 'desc'; page?: number; page_size?: number }
+export interface FileList { items: FileItem[]; total: number; page: number; page_size: number; pages: number; summary: FileListSummary | null }
+export interface FileQuery {
+  search?: string; file_type?: 'file' | 'text'; media?: 'image' | 'video' | 'audio'; stock_status?: 'all' | 'unlimited' | 'finite' | 'out_of_stock'
+  sort_by?: 'created_at' | 'original_name' | 'file_size' | 'stock_quantity'; sort_order?: 'asc' | 'desc'; page?: number; page_size?: number
+  exclude_ids?: number[] | string; include_summary?: boolean; include_text_content?: boolean
+}
 
 // ---- レアリティ（PrizeTagResponse）。sort_order は大きいほど上（既定 N=0…LR=5）
 /** レアリティ。gacha_set_id はそれを持つガチャ（ガチャごと、2026-11-27）。空はガチャに分ける前の残り */
@@ -77,9 +81,11 @@ export type ServerPityReward = { kind: 'tag_at_least'; tag_id: number } | { kind
 export interface ServerPityRule { type: 'per_draw' | 'every_n' | 'total_count' | 'total_pt'; n: number; quantity: number; reward: ServerPityReward; include_haipos?: boolean }
 /** 回す画面用: そのリスナーのこのガチャの全履歴から（#122） */
 export interface GachaProgress { target_id: number | null; rolls: number; pt_spent: number; owned_prize_ids: number[]; remaining: number | null }
+export interface PrizeFile { id: number; original_name: string; file_size: number; stock_quantity: number | null; mime_type: string | null }
 export interface GachaPrize {
   id: number; gacha_set_id: number; name: string; description: string | null; weight: number; is_lose: boolean; lose_message: string | null
   file_id: number | null; tag_id: number | null; created_at: Iso; calculated_probability: number | null
+  file?: PrizeFile | null
   /** 同じ等級の中で出やすくする（#381） */ is_pickup?: boolean
   /** コンプで渡す（#382）。無ければ渡す */ comp_eligible?: boolean
   /** 仮置き（ファイル未設定）。受け取りページでは名前と「準備中」 */ is_pending?: boolean

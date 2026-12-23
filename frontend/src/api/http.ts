@@ -53,7 +53,11 @@ const put = <T>(p: string, b: unknown) => req<T>('PUT', p, b)
 const del = <T = void>(p: string, b?: unknown) => req<T>('DELETE', p, b)
 const qs = (q: object) => {
   const s = new URLSearchParams()
-  for (const [k, v] of Object.entries(q)) if (v !== undefined && v !== null && v !== '') s.set(k, String(v))
+  for (const [k, v] of Object.entries(q)) {
+    if (v === undefined || v === null || v === '') continue
+    if (Array.isArray(v)) { if (v.length) s.set(k, v.join(',')) }
+    else s.set(k, String(v))
+  }
   const t = s.toString()
   return t ? `?${t}` : ''
 }
@@ -103,12 +107,22 @@ function ruleFromServer(r: BackRule, tags: PrizeTag[]): ServerPityRule {
 }
 
 export function setFromServer(s: Json, tags: PrizeTag[]): GachaSet {
-  const prizes = ((s.prizes as Json[]) ?? []).map((p) => ({
-    id: p.id, gacha_set_id: p.gacha_set_id, name: p.name, description: p.description ?? null, weight: p.weight, is_lose: p.is_lose,
-    lose_message: p.lose_message ?? null, file_id: p.file_id ?? null, tag_id: p.tag_id ?? null, created_at: p.created_at,
-    calculated_probability: p.calculated_probability ?? null, is_pending: p.is_pending === true,
-    is_pickup: p.is_pickup === true, comp_eligible: p.comp_eligible !== false,
-  })) as GachaPrize[]
+  const prizes = ((s.prizes as Json[]) ?? []).map((p) => {
+    const f = p.file as Json | null | undefined
+    return {
+      id: p.id, gacha_set_id: p.gacha_set_id, name: p.name, description: p.description ?? null, weight: p.weight, is_lose: p.is_lose,
+      lose_message: p.lose_message ?? null, file_id: p.file_id ?? null, tag_id: p.tag_id ?? null, created_at: p.created_at,
+      calculated_probability: p.calculated_probability ?? null, is_pending: p.is_pending === true,
+      is_pickup: p.is_pickup === true, comp_eligible: p.comp_eligible !== false,
+      file: f ? {
+        id: f.id as number,
+        original_name: f.original_name as string,
+        file_size: (f.file_size as number) ?? 0,
+        stock_quantity: (f.stock_quantity as number | null) ?? null,
+        mime_type: (f.mime_type as string | null) ?? null,
+      } : null,
+    }
+  }) as GachaPrize[]
   const draw = s.draw_mode === 'exhaustible' ? 'exhaustible_set' : s.draw_mode
   return {
     id: s.id as number, project_id: s.project_id as number, name: s.name as string, description: (s.description as string) ?? null,

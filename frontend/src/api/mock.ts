@@ -139,7 +139,15 @@ function setOut(s: DBSet): GachaSet {
   const duplicate_count = [...wonBy.values()].reduce((a, w) => a + dupOf(w), 0)
   const last = draws.reduce<string | null>((a, d) => (a && a > d.created_at ? a : d.created_at), null)
   const eff = pickupWeights(prizes.map((p) => ({ id: String(p.id), tag: p.tag_id == null ? null : String(p.tag_id), weight: p.weight, pickup: !!p.is_pickup && !p.is_lose, lose: p.is_lose })), s.pickup_rate ?? 200)
-  return { ...structuredClone(s), pickup_rate: s.pickup_rate ?? 200, discord_new_only: !!s.discord_new_only, pity_counts_free: !!s.pity_counts_free, sort_order: s.sort_order ?? 0, last_rolled_at: last, prizes: prizes.map((p) => ({ ...p, calculated_probability: total ? Math.round(((eff.get(String(p.id)) ?? 0) / total) * 10000) / 100 : 0 })), roll_count: rolls, duplicate_count, has_rolls: hasRolls(s.id), can_edit: !hasRolls(s.id) /* サーバーは not has_rolls（#543） */ }
+  const fileById = new Map(db.files.map((f) => [f.id, f]))
+  return { ...structuredClone(s), pickup_rate: s.pickup_rate ?? 200, discord_new_only: !!s.discord_new_only, pity_counts_free: !!s.pity_counts_free, sort_order: s.sort_order ?? 0, last_rolled_at: last, prizes: prizes.map((p) => {
+    const f = p.file_id != null ? fileById.get(p.file_id) : undefined
+    return {
+      ...p,
+      file: f ? { id: f.id, original_name: f.original_name, file_size: f.file_size, stock_quantity: f.stock_quantity, mime_type: f.mime_type } : null,
+      calculated_probability: total ? Math.round(((eff.get(String(p.id)) ?? 0) / total) * 10000) / 100 : 0,
+    }
+  }), roll_count: rolls, duplicate_count, has_rolls: hasRolls(s.id), can_edit: !hasRolls(s.id) /* サーバーは not has_rolls（#543） */ }
 }
 /** 景品の重み。サーバー（schemas/gacha.py）と同じく 0 以上の整数だけを受け付ける。0 = ふだんは出ない（#544） */
 function weightOf(v: number): number {
@@ -659,7 +667,14 @@ export const api: Api = {
     await wait(); if (pid != null) owned(pid)
     let items = db.files.filter(mineFile)
     const all = items
-    if (q.search) items = items.filter((f) => f.original_name.toLowerCase().includes(q.search!.toLowerCase()))
+    const excludeSet = new Set(
+      typeof q.exclude_ids === 'string'
+        ? q.exclude_ids.split(',').map((s) => Number(s.trim())).filter((n) => Number.isInteger(n) && n > 0)
+        : (q.exclude_ids ?? []),
+    )
+    if (excludeSet.size) items = items.filter((f) => !excludeSet.has(f.id))
+    const term = q.search?.trim().toLowerCase()
+    if (term) items = items.filter((f) => f.original_name.toLowerCase().includes(term) || (f.text_content ?? '').toLowerCase().includes(term))
     if (q.file_type) items = items.filter((f) => f.file_type === q.file_type)
     if (q.media) items = items.filter((f) => f.mime_type?.startsWith(`${q.media}/`))
     if (q.stock_status === 'unlimited') items = items.filter((f) => f.stock_quantity == null)
@@ -669,9 +684,13 @@ export const api: Api = {
     const v = (f: (typeof items)[number]) => (key === 'original_name' ? f.original_name : key === 'file_size' ? f.file_size : key === 'stock_quantity' ? (f.stock_quantity ?? Infinity) : f.created_at)
     items = [...items].sort((a, b) => { const x = v(a), y = v(b); return (x < y ? -1 : x > y ? 1 : 0) * dir || (b.id - a.id) })
     const page = q.page ?? 1, size = q.page_size ?? 50
-    const summary = { total_files: all.length, uploaded_file_count: all.filter((f) => f.file_type === 'file').length, text_entry_count: all.filter((f) => f.file_type === 'text').length,
-      total_bytes: all.reduce((a, f) => a + f.file_size, 0), unlimited_stock_count: all.filter((f) => f.stock_quantity == null).length, out_of_stock_count: all.filter((f) => f.stock_quantity === 0).length }
-    return { items: items.slice((page - 1) * size, page * size), total: items.length, page, page_size: size, pages: Math.ceil(items.length / size), summary }
+    const summary = q.include_summary === false
+      ? null
+      : { total_files: all.length, uploaded_file_count: all.filter((f) => f.file_type === 'file').length, text_entry_count: all.filter((f) => f.file_type === 'text').length,
+        total_bytes: all.reduce((a, f) => a + f.file_size, 0), unlimited_stock_count: all.filter((f) => f.stock_quantity == null).length, out_of_stock_count: all.filter((f) => f.stock_quantity === 0).length }
+    const sliced = items.slice((page - 1) * size, page * size)
+    const outItems = q.include_text_content === false ? sliced.map((f) => ({ ...f, text_content: null })) : sliced
+    return { items: outItems, total: items.length, page, page_size: size, pages: Math.ceil(items.length / size), summary }
   },
   async uploadFile(pid, file, stock_quantity = null, item_kind = null) {
     await wait(400); const u = me(); if (pid != null) owned(pid)

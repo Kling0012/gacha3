@@ -422,3 +422,103 @@ class TestFileEndpoints:
         )
 
         assert response.status_code == 403
+
+    @pytest.mark.asyncio
+    async def test_list_project_files_exclude_ids_and_picker_flags(
+        self,
+        client: AsyncClient,
+        db_session,
+        test_project: Project,
+        test_user: User,
+        test_user_token: str,
+    ):
+        """Test exclude_ids, include_summary=false, and include_text_content=false."""
+        f1 = await create_file_record(
+            db_session,
+            project_id=test_project.id,
+            uploaded_by=test_user.id,
+            original_name="First.png",
+            file_type="file",
+            file_size=128,
+        )
+        f2 = await create_file_record(
+            db_session,
+            project_id=test_project.id,
+            uploaded_by=test_user.id,
+            original_name="Secret Link",
+            file_type="text",
+            text_content="https://example.com/needle-token-123",
+        )
+        f3 = await create_file_record(
+            db_session,
+            project_id=test_project.id,
+            uploaded_by=test_user.id,
+            original_name="Third.png",
+            file_type="file",
+            file_size=256,
+        )
+        project_id = test_project.id
+        f1_id, f2_id, f3_id = f1.id, f2.id, f3.id
+        db_session.expire_all()
+
+        # exclude_ids filters rows and total; include_summary=false returns summary: null
+        response = await client.get(
+            f"/api/projects/{project_id}/files",
+            params={
+                "exclude_ids": f"{f1_id},{f3_id}",
+                "include_summary": "false",
+                "include_text_content": "false",
+            },
+            headers={"Authorization": f"Bearer {test_user_token}"},
+        )
+        assert response.status_code == 200
+        data = response.json()
+        assert data["total"] == 1
+        assert [item["id"] for item in data["items"]] == [f2_id]
+        assert data["summary"] is None
+        assert data["items"][0]["text_content"] is None
+
+        # include_text_content=false still matches search against File.text_content
+        db_session.expire_all()
+        search_resp = await client.get(
+            f"/api/projects/{project_id}/files",
+            params={
+                "search": "needle-token-123",
+                "include_summary": "false",
+                "include_text_content": "false",
+            },
+            headers={"Authorization": f"Bearer {test_user_token}"},
+        )
+        assert search_resp.status_code == 200
+        search_data = search_resp.json()
+        assert search_data["total"] == 1
+        assert search_data["items"][0]["id"] == f2_id
+        assert search_data["items"][0]["text_content"] is None
+        assert search_data["summary"] is None
+
+        # /api/files mirrors the same flags
+        db_session.expire_all()
+        lib_resp = await client.get(
+            "/api/files",
+            params={
+                "exclude_ids": str(f1_id),
+                "search": "needle-token-123",
+                "include_summary": "false",
+                "include_text_content": "false",
+            },
+            headers={"Authorization": f"Bearer {test_user_token}"},
+        )
+        assert lib_resp.status_code == 200
+        lib_data = lib_resp.json()
+        assert lib_data["total"] == 1
+        assert lib_data["items"][0]["id"] == f2_id
+        assert lib_data["items"][0]["text_content"] is None
+        assert lib_data["summary"] is None
+
+        # Invalid exclude_ids returns 422
+        bad_resp = await client.get(
+            f"/api/projects/{project_id}/files",
+            params={"exclude_ids": "1,abc"},
+            headers={"Authorization": f"Bearer {test_user_token}"},
+        )
+        assert bad_resp.status_code == 422

@@ -1,4 +1,3 @@
-import type { FileItem, FileList, FileQuery } from '../api/types.ts'
 import { PLANS, type Tier } from './plan.ts'
 
 /** 「ファイル景品のしくみ」の共有リンクの案内。容量を使わずに大きな景品を渡す方法を知らせる（モック 2026-11-28 の文）。 */
@@ -17,14 +16,4 @@ export function capName(tier: Tier): string {
   const p = PLANS.find((x) => x.tier === tier)
   if (!p) throw new Error(`知らないプラン: ${tier}`)
   return tier === 0 ? `${p.name}プラン` : p.name
-}
-
-/** 全ページを読む（サーバーの 1 回の上限は 200 件、#132）。 */
-export async function allFiles(list: (q: FileQuery) => Promise<FileList>, q: FileQuery = {}): Promise<FileItem[]> {
-  const out: FileItem[] = []
-  for (let page = 1; ; page++) {
-    const r = await list({ ...q, page, page_size: 200 })
-    out.push(...r.items)
-    if (page >= r.pages || !r.items.length) return out
-  }
 }

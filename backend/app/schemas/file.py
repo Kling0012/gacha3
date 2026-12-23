@@ -49,7 +49,7 @@ class FileListResponse(BaseModel):
     page: int
     page_size: int
     pages: int
-    summary: FileListSummary
+    summary: Optional[FileListSummary] = None
 
 
 class TextEntryCreate(BaseModel):
