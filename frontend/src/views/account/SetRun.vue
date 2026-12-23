@@ -7,7 +7,8 @@ import { afterRollError } from '../../domain/rollError.ts'
 import { BUSY_TEXT, withBusyRetry } from '../../domain/rollRetry.ts'
 import { ApiError } from '../../api/index.ts'
 import { computed, nextTick, ref, watch } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
+import { buildSetSwitchQuery, parseListenerParam, resolveInitialListener } from '../../domain/runHandoff.ts'
 import Icon from '../../components/Icon.vue'
 import Rarity from '../../components/Rarity.vue'
 import LoadError from '../../components/account/LoadError.vue'
@@ -32,6 +33,8 @@ import { errText, nextPitiesServer, num } from '../../components/account/util.ts
 import { balanceOn, ptInput, setBalanceOn, shortText } from '../../domain/ptEntries.ts'
 
 const props = defineProps<{ pid: number; sid: number }>()
+const route = useRoute()
+const router = useRouter()
 const g = ref<GachaSet | null>(null)
 const targets = ref<Target[]>([])
 // 直前に抽選した（このガチャ、取り消しも印つきで）と、このイベント全体の最近の抽選（参加者の札の並び）
@@ -56,6 +59,8 @@ const name = ref('')
 // 選んだ人: このイベントの参加なら target の id（数）、まだ参加していない人なら `l<人の id>`（D1）
 const targetId = ref<number | string | null>(null)
 const people = ref<Person[]>([])
+const targetsLoaded = ref(false)
+const appliedQueryListener = ref<number | null>(null)
 const projectNames = ref(new Map<number, string>())
 const mode = ref<Mode>('count')
 const count = ref<number | null>(null)
@@ -138,13 +143,13 @@ const shown = ref<Shown | null>(null)
 
 watch(() => props.sid, async () => {
   localStorage.setItem(`gacha3-last-run-${props.pid}`, String(props.sid))
-  g.value = null; loadErr.value = null; shown.value = null; last.value = null; error.value = ''
+  g.value = null; loadErr.value = null; shown.value = null; last.value = null; error.value = ''; targetsLoaded.value = false
   try {
     const [s, ts, tags] = await Promise.all([api.getSet(props.pid, props.sid), api.listTargets(props.pid), api.listTags(props.pid, props.sid)])
     api.listPeople().then((ps) => (people.value = ps)).catch(() => (people.value = []))
     api.myProjects().then((ps) => (projectNames.value = new Map(ps.map((p) => [p.id, p.name])))).catch(() => {})
     api.listSets(props.pid).then((ss) => (sets.value = ss.filter((x) => x.id === props.sid || (x.prizes.length && x.status !== 'distributed')))).catch(() => {})
-    g.value = s; targets.value = ts; tagList.value = tags; tagOrder.value = new Map(tags.map((t) => [t.id, t.sort_order]))
+    g.value = s; targets.value = ts; targetsLoaded.value = true; tagList.value = tags; tagOrder.value = new Map(tags.map((t) => [t.id, t.sort_order]))
     api.discordState().then((d) => {
       dstate.value = d
       // 名前の候補に Discord のメンバー（A-2）。Bot をつないだ人だけ。一覧はサーバーが 10 秒覚える
@@ -342,8 +347,29 @@ const price = computed(() => (g.value ? [g.value.pt_per_roll ? `1 回 ${num(g.va
 const chosenName = computed(() => target.value?.name ?? person.value?.name ?? '')
 const REVEAL = { normal: '標準', rich: '強め', off: 'なし' } as const
 function trialOff() { trial.value = false; toast('テストモードを終了しました。次の抽選から記録されます') }
-function pickSet(e: Event) { void router.push(`/p/${props.pid}/g/${(e.target as HTMLSelectElement).value}/run`) }
-const router = useRouter()
+watch(() => route.query.listener, (raw) => {
+  const qlid = parseListenerParam(raw)
+  if (qlid !== appliedQueryListener.value) appliedQueryListener.value = null
+})
+watch([() => route.query.listener, targetsLoaded, targets, people], () => {
+  const qlid = parseListenerParam(route.query.listener)
+  if (qlid == null || !targetsLoaded.value || appliedQueryListener.value === qlid) return
+  if (targetId.value != null || name.value.trim() !== '') {
+    appliedQueryListener.value = qlid
+    return
+  }
+  const match = resolveInitialListener(qlid, targets.value, people.value)
+  if (!match) return
+  targetId.value = match.id
+  name.value = match.name
+  appliedQueryListener.value = qlid
+}, { immediate: true })
+
+function pickSet(e: Event) {
+  const nextSid = (e.target as HTMLSelectElement).value
+  const query = buildSetSwitchQuery(route.query, lid.value, appliedQueryListener.value == null && targetId.value == null && name.value.trim() === '')
+  void router.push({ path: `/p/${props.pid}/g/${nextSid}/run`, query })
+}
 </script>
 
 <template>

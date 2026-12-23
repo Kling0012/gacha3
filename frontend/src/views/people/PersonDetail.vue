@@ -13,6 +13,7 @@ import PtLog from './PtLog.vue'
 import { api, type DrawSummary, type Person, type PersonDetail } from '../../api/index.ts'
 import { allPages, prizeTally } from '../../domain/historyDraws.ts'
 import { nameKey, searchNames } from '../../domain/names.ts'
+import { pickFallbackProjectId } from '../../domain/runHandoff.ts'
 import { dateText, errText, num } from '../../components/account/util.ts'
 import { copyText, toast } from '../../toast.ts'
 import { openPreview } from '../../composables/adsHint.ts'
@@ -69,10 +70,19 @@ const prizeGroups = computed(() => {
 const prizeTotal = computed(() => (prizes.value ?? []).reduce((a, e) => a + e.n, 0))
 async function copy(url: string | null | undefined, what: string) { toast(url && (await copyText(url)) ? `${what}をコピーしました` : 'コピーできませんでした') }
 async function recordPt() { tab.value = 'pt'; await ptLog.value?.focus() }
-function run() {
-  const pid = live.value?.lastPid ?? active.value[0]?.project_id
-  if (pid == null) { toast('まだどのイベントにも参加していません。イベントのガチャ実行画面でこの人を選ぶと参加者になります'); return }
-  void router.push(`/p/${pid}/run`)
+async function run() {
+  let pid: number | null = live.value?.lastPid ?? active.value[0]?.project_id ?? null
+  if (pid == null) {
+    try {
+      const last = Number(localStorage.getItem('gacha3-last-project'))
+      pid = pickFallbackProjectId(await api.myProjects(), Number.isSafeInteger(last) && last > 0 ? last : null)
+    } catch (e) {
+      toast(errText(e, 'イベントを読み込めませんでした'))
+      return
+    }
+  }
+  if (pid == null) { toast('開催中のイベントがありません。先にイベントを作成してください'); return }
+  void router.push({ path: `/p/${pid}/run`, query: { listener: String(props.lid) } })
 }
 
 // ---- 名前・まとめる・アーカイブ
