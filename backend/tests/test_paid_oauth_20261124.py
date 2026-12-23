@@ -16,7 +16,7 @@ PROFILES = {}
 def prov(monkeypatch):
     for k, v in {"GOOGLE_CLIENT_ID": "gid", "GOOGLE_CLIENT_SECRET": "gs", "X_CLIENT_ID": "xid", "X_CLIENT_SECRET": "xs",
                  "DISCORD_CLIENT_ID": "did", "DISCORD_CLIENT_SECRET": "ds", "DISCORD_LOGIN_ENABLED": True,
-                 "OAUTH_REDIRECT_BASE": "https://pon.example"}.items():
+                 "OAUTH_REDIRECT_BASE": "https://pon.example", "OPEN_REGISTRATION": True}.items():
         monkeypatch.setattr(settings, k, v)
     monkeypatch.setattr("app.middleware.rate_limit._get_redis", _none)
     calls = []

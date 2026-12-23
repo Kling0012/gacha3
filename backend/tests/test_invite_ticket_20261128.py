@@ -29,7 +29,7 @@ def billing_on(monkeypatch):
 @pytest.fixture
 def prov(monkeypatch, billing_on):
     for k, v in {"GOOGLE_CLIENT_ID": "gid", "GOOGLE_CLIENT_SECRET": "gs", "X_CLIENT_ID": "xid", "X_CLIENT_SECRET": "xs",
-                 "OAUTH_REDIRECT_BASE": "https://pon.example"}.items():
+                 "OAUTH_REDIRECT_BASE": "https://pon.example", "OPEN_REGISTRATION": True}.items():
         monkeypatch.setattr(settings, k, v)
     monkeypatch.setattr("app.middleware.rate_limit._get_redis", _none)
 
