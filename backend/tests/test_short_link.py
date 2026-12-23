@@ -98,3 +98,45 @@ async def test_person_detail_share_url(client, db_session, test_user, test_user_
 async def test_claim_receive_link_accepts_short_link(client, test_user_token, test_target):
     r = await client.post("/api/me/receive-links", json={"link": f"https://example.com/s/{test_target.short_code}"}, headers=_h(test_user_token))
     assert r.status_code in (200, 201), r.text
+
+
+async def test_receive_link_and_short_link_share_failure_lockout(client, test_other_user_token, test_target):
+    from app.config import settings
+
+    headers = _h(test_other_user_token)
+    half = settings.SHORT_LINK_FAIL_LIMIT // 2
+    rest = settings.SHORT_LINK_FAIL_LIMIT - half
+
+    for i in range(half):
+        r = await client.get(f"/api/s/sh{i:08d}")
+        assert r.status_code == 404
+
+    for i in range(rest):
+        r = await client.post(
+            "/api/me/receive-links",
+            json={"link": f"https://example.com/s/rc{i:08d}"},
+            headers=headers,
+        )
+        assert r.status_code == 404
+
+    # Both endpoints now observe the shared lockout for invalid lookups
+    r_short = await client.get("/api/s/zz99999999")
+    assert r_short.status_code == 429
+
+    r_claim = await client.post(
+        "/api/me/receive-links",
+        json={"link": "https://example.com/s/zz99999998"},
+        headers=headers,
+    )
+    assert r_claim.status_code == 429
+    assert r_claim.headers["Retry-After"] == str(settings.SHORT_LINK_BLOCK_SECONDS)
+
+    # Valid links still succeed from the blocked IP
+    assert (await client.get(f"/api/s/{test_target.short_code}")).status_code == 200
+    ok = await client.post(
+        "/api/me/receive-links",
+        json={"link": f"https://example.com/s/{test_target.short_code}"},
+        headers=headers,
+    )
+    assert ok.status_code == 201
+
