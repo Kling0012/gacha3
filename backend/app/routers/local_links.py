@@ -62,6 +62,18 @@ class ClaimRequest(BaseModel):
     device_key: str = Field(..., min_length=8, max_length=64, pattern=r"^[A-Za-z0-9_-]+$")
 
 
+def _as_utc(value: datetime) -> datetime:
+    """時差の無い時刻は UTC として扱い、並べる時と保存する時で同じ基準にする。"""
+    if value.tzinfo is None:
+        return value.replace(tzinfo=timezone.utc)
+    return value.astimezone(timezone.utc)
+
+
+def _sort_key(value: Optional[datetime]) -> datetime:
+    """時刻の無い引きは UTC の最小として先頭に置く（#439）。"""
+    return _as_utc(value) if value is not None else datetime.min.replace(tzinfo=timezone.utc)
+
+
 @router.post("/claim")
 async def claim_device_links(data: ClaimRequest, current_user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
     """ログインした人が、この端末でログイン前に出した受け取りリンクを自分のアカウントへ移す（#389）。移す物が無ければ 204。"""
@@ -159,12 +171,12 @@ async def publish_local_draws(data: LocalLinkRequest, request: Request, current_
         GachaDraw.gacha_set_id == gacha_set.id, GachaDraw.target_id == target.id, GachaDraw.local_id.isnot(None)))).all())
     roll_no = await roll_store.max_roll_number(db, gacha_set.id, target.id)
     added, won_files = 0, set()
-    for d in sorted(data.draws, key=lambda x: x.at or datetime.min):
+    for d in sorted(data.draws, key=lambda x: _sort_key(x.at)):
         if d.local_id in seen:
             continue
         seen.add(d.local_id)
         draw = GachaDraw(gacha_set_id=gacha_set.id, target_id=target.id, kind=d.kind, local_id=d.local_id,
-                         created_at=d.at if d.at is not None else datetime.now(timezone.utc))
+                         created_at=_as_utc(d.at) if d.at is not None else datetime.now(timezone.utc))
         db.add(draw)
         await db.flush()
         rolls = []
