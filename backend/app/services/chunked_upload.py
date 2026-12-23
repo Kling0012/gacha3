@@ -10,6 +10,7 @@ Cloudflare のプロキシ（Free プラン）は 1 リクエストのボディ�
   - data.part  : 組み立て中のファイル本体（チャンクを os.pwrite で書く）
   - chunks/{index} : 受信済みチャンクの印（空ファイル）
 """
+import asyncio
 import json
 import logging
 import os
@@ -18,7 +19,8 @@ import shutil
 import uuid
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import AsyncIterator, Dict, List, Optional
+from typing import AsyncIterator, Dict, List, Optional, Tuple
+from weakref import WeakKeyDictionary
 
 from fastapi import HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -46,6 +48,22 @@ DATA_FILE = "data.part"
 CHUNKS_DIR = "chunks"
 
 _SESSION_NOT_FOUND = "アップロードセッションが見つかりません"
+
+# ユーザーごとのセッション作成・確定を直列化するロック（イベントループごとに分離）
+_USER_UPLOAD_LOCKS: "WeakKeyDictionary[asyncio.AbstractEventLoop, Dict[int, asyncio.Lock]]" = (
+    WeakKeyDictionary()
+)
+
+
+def get_user_upload_lock(user_id: int) -> asyncio.Lock:
+    """現在のイベントループに紐づくユーザー単位のアップロードロックを返す。"""
+    loop = asyncio.get_running_loop()
+    locks = _USER_UPLOAD_LOCKS.setdefault(loop, {})
+    lock = locks.get(user_id)
+    if lock is None:
+        lock = asyncio.Lock()
+        locks[user_id] = lock
+    return lock
 
 
 def _sessions_root() -> Path:
@@ -110,6 +128,70 @@ def cleanup_expired_sessions() -> int:
     return removed
 
 
+def get_user_pending_upload_usage(
+    user_id: int,
+    exclude_upload_id: Optional[str] = None,
+) -> Tuple[int, int]:
+    """
+    指定ユーザーの有効（期限切れでない）な進行中セッション数と予約済み合計バイト数を返す。
+    走査中に見つけた期限切れセッションは合わせて削除する。
+    """
+    active_count = 0
+    pending_bytes = 0
+    root = _sessions_root()
+    if not root.is_dir():
+        return 0, 0
+
+    for entry in root.iterdir():
+        if not entry.is_dir():
+            continue
+        meta: Optional[Dict] = None
+        created_at: Optional[datetime] = None
+        try:
+            parsed = json.loads((entry / META_FILE).read_text(encoding="utf-8"))
+            if isinstance(parsed, dict):
+                meta = parsed
+                created_at = _parse_created_at(meta)
+        except (OSError, ValueError):
+            meta = None
+            created_at = None
+
+        if created_at is None:
+            try:
+                created_at = datetime.fromtimestamp(
+                    entry.stat().st_mtime, tz=timezone.utc
+                )
+            except OSError:
+                continue
+
+        if _is_expired(created_at):
+            shutil.rmtree(entry, ignore_errors=True)
+            continue
+
+        if meta is None or meta.get("user_id") != user_id:
+            continue
+        if exclude_upload_id is not None and entry.name == exclude_upload_id:
+            continue
+
+        active_count += 1
+        size = meta.get("size", 0)
+        if isinstance(size, int) and not isinstance(size, bool) and size > 0:
+            pending_bytes += size
+
+    return active_count, pending_bytes
+
+
+def get_user_pending_upload_bytes(
+    user_id: int,
+    exclude_upload_id: Optional[str] = None,
+) -> int:
+    """指定ユーザーの進行中チャンクアップロード予約バイト数合計を返す。"""
+    _, pending_bytes = get_user_pending_upload_usage(
+        user_id, exclude_upload_id=exclude_upload_id
+    )
+    return pending_bytes
+
+
 async def create_upload_session(
     db: AsyncSession,
     project_id: Optional[int],
@@ -137,35 +219,46 @@ async def create_upload_session(
             detail=f"ファイルサイズが大きすぎます（最大 {settings.MAX_FILE_SIZE // 1024 // 1024}MB）",
         )
 
-    # この時点で容量上限を超えるなら拒否する（complete でも再確認する）
-    await check_storage_quota(db, user_id, size)
+    async with get_user_upload_lock(user_id):
+        active_count, pending_bytes = get_user_pending_upload_usage(user_id)
+        if active_count >= settings.MAX_CONCURRENT_UPLOAD_SESSIONS_PER_USER:
+            raise HTTPException(
+                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                detail=(
+                    f"同時に進行できるアップロードセッション数の上限"
+                    f"（{settings.MAX_CONCURRENT_UPLOAD_SESSIONS_PER_USER}件）に達しています"
+                ),
+            )
 
-    chunk_size = settings.UPLOAD_CHUNK_BYTES
-    total_chunks = (size + chunk_size - 1) // chunk_size
+        # この時点で容量上限を超えるなら拒否する（complete でも再確認する）
+        await check_storage_quota(db, user_id, size, pending_bytes=pending_bytes)
 
-    upload_id = uuid.uuid4().hex
-    session_dir = _session_dir(upload_id)
-    session_dir.mkdir(parents=True, exist_ok=True)
-    (session_dir / CHUNKS_DIR).mkdir(exist_ok=True)
+        chunk_size = settings.UPLOAD_CHUNK_BYTES
+        total_chunks = (size + chunk_size - 1) // chunk_size
 
-    meta = {
-        "project_id": project_id,
-        "user_id": user_id,
-        "filename": filename,
-        "size": size,
-        "content_type": content_type,
-        "stock_quantity": stock_quantity,
-        "item_kind": item_kind,
-        "chunk_size": chunk_size,
-        "total_chunks": total_chunks,
-        "created_at": datetime.now(timezone.utc).isoformat(),
-    }
-    (session_dir / META_FILE).write_text(
-        json.dumps(meta, ensure_ascii=False), encoding="utf-8"
-    )
+        upload_id = uuid.uuid4().hex
+        session_dir = _session_dir(upload_id)
+        session_dir.mkdir(parents=True, exist_ok=True)
+        (session_dir / CHUNKS_DIR).mkdir(exist_ok=True)
 
-    # 書き込み先を先に用意する（チャンクは os.pwrite でこのファイルへ書く）
-    (session_dir / DATA_FILE).touch()
+        meta = {
+            "project_id": project_id,
+            "user_id": user_id,
+            "filename": filename,
+            "size": size,
+            "content_type": content_type,
+            "stock_quantity": stock_quantity,
+            "item_kind": item_kind,
+            "chunk_size": chunk_size,
+            "total_chunks": total_chunks,
+            "created_at": datetime.now(timezone.utc).isoformat(),
+        }
+        (session_dir / META_FILE).write_text(
+            json.dumps(meta, ensure_ascii=False), encoding="utf-8"
+        )
+
+        # 書き込み先を先に用意する（チャンクは os.pwrite でこのファイルへ書く）
+        (session_dir / DATA_FILE).touch()
 
     return {
         "upload_id": upload_id,
@@ -334,35 +427,41 @@ async def complete_upload(db: AsyncSession, meta: Dict) -> File:
             status_code=status.HTTP_403_FORBIDDEN,
             detail="この操作にはイベント管理者権限が必要です",
         )
-    await check_storage_quota(db, meta["user_id"], meta["size"])
-
-    # 同じボリューム内へ rename し、既存と同じ項目で File レコードを作る
-    dest_dir = get_upload_path(meta["project_id"]) if meta["project_id"] is not None else get_owner_upload_path(meta["user_id"])
-    dest_path = dest_dir / generate_filename(meta["filename"])
-    os.replace(data_path, dest_path)
-
-    try:
-        file_record = await create_file_record(
-            db=db,
-            project_id=meta["project_id"],
-            filename=dest_path.name,
-            original_name=meta["filename"],
-            file_path=str(dest_path),
-            file_size=meta["size"],
-            mime_type=meta["content_type"],
-            user_id=meta["user_id"],
-            stock_quantity=meta["stock_quantity"],
-            item_kind=meta.get("item_kind"),  # 配備の前に始まったセッションには無い
-            owner_id=meta["user_id"] if meta["project_id"] is None else None,
+    async with get_user_upload_lock(meta["user_id"]):
+        await check_storage_quota(
+            db,
+            meta["user_id"],
+            meta["size"],
+            exclude_upload_id=meta["upload_id"],
         )
-    except Exception:
-        # DB書き込みに失敗したらファイルをセッションへ戻す（戻せなければ削除）
-        try:
-            os.replace(dest_path, data_path)
-        except OSError:
-            dest_path.unlink(missing_ok=True)
-        raise
 
-    # 成功したらセッションを消す
-    shutil.rmtree(session_dir, ignore_errors=True)
-    return file_record
+        # 同じボリューム内へ rename し、既存と同じ項目で File レコードを作る
+        dest_dir = get_upload_path(meta["project_id"]) if meta["project_id"] is not None else get_owner_upload_path(meta["user_id"])
+        dest_path = dest_dir / generate_filename(meta["filename"])
+        os.replace(data_path, dest_path)
+
+        try:
+            file_record = await create_file_record(
+                db=db,
+                project_id=meta["project_id"],
+                filename=dest_path.name,
+                original_name=meta["filename"],
+                file_path=str(dest_path),
+                file_size=meta["size"],
+                mime_type=meta["content_type"],
+                user_id=meta["user_id"],
+                stock_quantity=meta["stock_quantity"],
+                item_kind=meta.get("item_kind"),  # 配備の前に始まったセッションには無い
+                owner_id=meta["user_id"] if meta["project_id"] is None else None,
+            )
+        except Exception:
+            # DB書き込みに失敗したらファイルをセッションへ戻す（戻せなければ削除）
+            try:
+                os.replace(dest_path, data_path)
+            except OSError:
+                dest_path.unlink(missing_ok=True)
+            raise
+
+        # 成功したらセッションを消す
+        shutil.rmtree(session_dir, ignore_errors=True)
+        return file_record
