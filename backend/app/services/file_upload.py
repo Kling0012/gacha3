@@ -2,6 +2,7 @@
 File service for file upload and management.
 """
 import logging
+import re
 import uuid
 import aiofiles
 from pathlib import Path
@@ -19,6 +20,9 @@ logger = logging.getLogger(__name__)
 
 # Chunk size for streaming uploads to disk (1MB).
 UPLOAD_CHUNK_SIZE = 1024 * 1024
+# Maximum size for uploaded WebVTT caption files (1MB).
+MAX_CAPTION_SIZE = 1024 * 1024
+_CAPTION_LANG_RE = re.compile(r"^[A-Za-z0-9-]{1,16}$")
 
 
 def in_library_of(project_id: int):
@@ -407,6 +411,19 @@ async def unlink_if_unshared(db: AsyncSession, path: str, exclude_ids: set) -> N
         pass  # Ignore file system errors
 
 
+async def unlink_caption_if_unshared(db: AsyncSession, path: Optional[str], exclude_ids: set) -> None:
+    """同じ字幕ファイル（caption_path）を指す File が他に無いときだけ消す。"""
+    if not path:
+        return
+    others = await db.scalar(select(func.count(File.id)).where(File.caption_path == path, File.id.notin_(exclude_ids or {0})))
+    if others:
+        return
+    try:
+        Path(path).unlink(missing_ok=True)
+    except Exception:
+        pass  # Ignore file system errors
+
+
 async def delete_file(
     db: AsyncSession,
     file_id: int,
@@ -425,6 +442,7 @@ async def delete_file(
 
     # Delete physical file（別イベントへのコピーで同じ実体を使っていれば残す）
     await unlink_if_unshared(db, file.file_path, exclude_ids={file.id})
+    await unlink_caption_if_unshared(db, file.caption_path, exclude_ids={file.id})
 
     # このファイルを共通ファイルとして参照するターゲットから外す。
     # 参照を残すと common_files 内のIDが孤児になり、DLページの共通ファイル欄から
@@ -522,6 +540,146 @@ async def update_file_cost(
     file.cost_yen = cost_yen
     await db.commit()
     await db.refresh(file)
+    return file
+
+
+def validate_vtt_bytes(filename: Optional[str], data: bytes) -> None:
+    """WebVTT 字幕ファイルの拡張子・サイズ・UTF-8・WEBVTT ヘッダを検証する。"""
+    if not filename:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="字幕ファイル名がありません",
+        )
+    ext = Path(filename).suffix.lstrip(".").lower()
+    if ext != "vtt":
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="字幕ファイルは .vtt 形式（WebVTT）のみアップロードできます",
+        )
+    if not data:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="字幕ファイルが空です",
+        )
+    if len(data) > MAX_CAPTION_SIZE:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="字幕ファイルは 1MB 以下にしてください",
+        )
+    try:
+        text = data.decode("utf-8")
+    except UnicodeDecodeError:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="字幕ファイルは UTF-8 で保存してください",
+        )
+    # Optional UTF-8 BOM is valid per WebVTT spec
+    if text.startswith("\ufeff"):
+        text = text[1:]
+    if not text.startswith("WEBVTT") or (len(text) > 6 and text[6] not in (" ", "\t", "\r", "\n")):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="有効な WebVTT ファイルではありません（先頭が WEBVTT で始まる必要があります）",
+        )
+
+
+async def update_file_transcript(
+    db: AsyncSession,
+    file_id: int,
+    project_id: Optional[int],
+    transcript: Optional[str],
+    owner_id: Optional[int] = None,
+) -> Optional[File]:
+    """音声・動画ファイルの文字起こしを更新する。空文字・NULL でクリア。"""
+    file = await get_file_by_id(db, file_id, project_id, owner_id)
+    if not file:
+        return None
+    if file.file_type != "file":
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="テキスト景品には文字起こしを設定できません",
+        )
+    cleaned = transcript.strip() if transcript else ""
+    file.transcript = cleaned or None
+    await db.commit()
+    await db.refresh(file)
+    return file
+
+
+async def upload_file_caption(
+    db: AsyncSession,
+    file_id: int,
+    project_id: Optional[int],
+    upload: UploadFile,
+    caption_lang: Optional[str] = None,
+    owner_id: Optional[int] = None,
+) -> Optional[File]:
+    """動画ファイルに WebVTT 字幕ファイルを添付・差し替えする。"""
+    file = await get_file_by_id(db, file_id, project_id, owner_id)
+    if not file:
+        return None
+    if file.file_type != "file":
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="テキスト景品には字幕を設定できません",
+        )
+
+    lang = (caption_lang or "ja").strip() or "ja"
+    if not _CAPTION_LANG_RE.match(lang):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="字幕の言語コードが不正です",
+        )
+
+    # Read up to MAX_CAPTION_SIZE + 1 bytes to avoid buffering oversized payloads
+    data = await upload.read(MAX_CAPTION_SIZE + 1)
+    validate_vtt_bytes(upload.filename, data)
+
+    if file.file_path:
+        upload_dir = Path(file.file_path).parent
+        upload_dir.mkdir(parents=True, exist_ok=True)
+    elif file.project_id is not None:
+        upload_dir = get_upload_path(file.project_id)
+    else:
+        upload_dir = get_owner_upload_path(file.owner_id)
+
+    new_path = upload_dir / f"{uuid.uuid4()}.vtt"
+    old_path = file.caption_path
+    try:
+        async with aiofiles.open(new_path, "wb") as f_out:
+            await f_out.write(data)
+        file.caption_path = str(new_path)
+        file.caption_lang = lang
+        await db.commit()
+        await db.refresh(file)
+    except Exception:
+        new_path.unlink(missing_ok=True)
+        await db.rollback()
+        raise
+
+    if old_path and old_path != str(new_path):
+        await unlink_caption_if_unshared(db, old_path, exclude_ids={file.id})
+
+    return file
+
+
+async def delete_file_caption(
+    db: AsyncSession,
+    file_id: int,
+    project_id: Optional[int],
+    owner_id: Optional[int] = None,
+) -> Optional[File]:
+    """ファイルに添付された WebVTT 字幕ファイルを削除する。"""
+    file = await get_file_by_id(db, file_id, project_id, owner_id)
+    if not file:
+        return None
+    old_path = file.caption_path
+    file.caption_path = None
+    file.caption_lang = None
+    await db.commit()
+    await db.refresh(file)
+    if old_path:
+        await unlink_caption_if_unshared(db, old_path, exclude_ids={file.id})
     return file
 
 

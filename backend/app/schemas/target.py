@@ -113,6 +113,9 @@ class TargetDLFileResponse(BaseModel):
     tag_color: Optional[str] = None
     is_common: bool = False  # True if this is a common file (not from gacha)
     added_at: Optional[datetime] = None  # When common file was added
+    transcript: Optional[str] = None
+    has_caption: bool = False
+    caption_lang: Optional[str] = None
 
 
 class TargetDLTextEntryResponse(BaseModel):

@@ -406,6 +406,9 @@ async def get_target_dl_page_data(
                 "tag_id": tag_id,
                 "tag_name": tag_name,
                 "tag_color": tag_color,
+                "transcript": f.transcript,
+                "has_caption": bool(f.caption_path),
+                "caption_lang": f.caption_lang,
             }
             if f.file_type == 'text':
                 text_entries.append(entry)
@@ -491,6 +494,9 @@ async def get_target_dl_page_data(
                 "tag_name": None,
                 "is_common": True,
                 "added_at": target.updated_at or target.created_at,  # When it was added
+                "transcript": f.transcript,
+                "has_caption": bool(f.caption_path),
+                "caption_lang": f.caption_lang,
             }
             if f.file_type == 'text':
                 common_text_entries.append(entry)

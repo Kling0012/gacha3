@@ -9,7 +9,7 @@ from app.models.user import User
 from app.routers.auth import get_current_user
 from app.schemas.file import (
     FileResponse, FileListResponse, FileListSummary, TextEntryCreate, FileStockUpdate, FileRename, FileKindUpdate, FileCostUpdate,
-    UploadEndpointResponse, ChunkedUploadCreate, ChunkedUploadSessionResponse,
+    FileTranscriptUpdate, UploadEndpointResponse, ChunkedUploadCreate, ChunkedUploadSessionResponse,
 )
 from app.services.file_upload import (
     upload_file,
@@ -19,6 +19,9 @@ from app.services.file_upload import (
     update_file_stock,
     update_file_kind,
     update_file_cost,
+    update_file_transcript,
+    upload_file_caption,
+    delete_file_caption,
     rename_file,
     get_file_by_id,
 )
@@ -379,6 +382,68 @@ async def update_project_file_cost(
     return FileResponse.model_validate(file_record)
 
 
+@router.patch("/projects/{project_id}/files/{file_id}/transcript", response_model=FileResponse)
+async def update_project_file_transcript(
+    project_id: int,
+    file_id: int,
+    data: FileTranscriptUpdate,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db)
+):
+    """音声・動画ファイルの文字起こしを更新する（Project Admin only）。"""
+    if not await is_project_owner(db, current_user.id, project_id):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="この操作にはイベント管理者権限が必要です"
+        )
+    file_record = await update_file_transcript(db=db, file_id=file_id, project_id=project_id, transcript=data.transcript)
+    if not file_record:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="ファイルが見つかりません")
+    return FileResponse.model_validate(file_record)
+
+
+@router.put("/projects/{project_id}/files/{file_id}/caption", response_model=FileResponse)
+async def upload_project_file_caption(
+    project_id: int,
+    file_id: int,
+    file: UploadFile = FastAPIFile(...),
+    caption_lang: str | None = Form(None),
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db)
+):
+    """動画ファイルに WebVTT 字幕をアップロードする（Project Admin only）。"""
+    if not await is_project_owner(db, current_user.id, project_id):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="この操作にはイベント管理者権限が必要です"
+        )
+    file_record = await upload_file_caption(
+        db=db, file_id=file_id, project_id=project_id, upload=file, caption_lang=caption_lang,
+    )
+    if not file_record:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="ファイルが見つかりません")
+    return FileResponse.model_validate(file_record)
+
+
+@router.delete("/projects/{project_id}/files/{file_id}/caption", response_model=FileResponse)
+async def delete_project_file_caption(
+    project_id: int,
+    file_id: int,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db)
+):
+    """動画ファイルの WebVTT 字幕を削除する（Project Admin only）。"""
+    if not await is_project_owner(db, current_user.id, project_id):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="この操作にはイベント管理者権限が必要です"
+        )
+    file_record = await delete_file_caption(db=db, file_id=file_id, project_id=project_id)
+    if not file_record:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="ファイルが見つかりません")
+    return FileResponse.model_validate(file_record)
+
+
 @router.delete("/projects/{project_id}/files/{file_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_project_file(
     project_id: int,
@@ -538,6 +603,49 @@ async def update_library_file_cost(
 ):
     file_record = await update_file_cost(db=db, file_id=file_id, project_id=None,
                                          cost_yen=data.cost_yen, owner_id=current_user.id)
+    if not file_record:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="ファイルが見つかりません")
+    return FileResponse.model_validate(file_record)
+
+
+@router.patch("/files/{file_id}/transcript", response_model=FileResponse)
+async def update_library_file_transcript(
+    file_id: int,
+    data: FileTranscriptUpdate,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db)
+):
+    file_record = await update_file_transcript(
+        db=db, file_id=file_id, project_id=None, transcript=data.transcript, owner_id=current_user.id,
+    )
+    if not file_record:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="ファイルが見つかりません")
+    return FileResponse.model_validate(file_record)
+
+
+@router.put("/files/{file_id}/caption", response_model=FileResponse)
+async def upload_library_file_caption(
+    file_id: int,
+    file: UploadFile = FastAPIFile(...),
+    caption_lang: str | None = Form(None),
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db)
+):
+    file_record = await upload_file_caption(
+        db=db, file_id=file_id, project_id=None, upload=file, caption_lang=caption_lang, owner_id=current_user.id,
+    )
+    if not file_record:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="ファイルが見つかりません")
+    return FileResponse.model_validate(file_record)
+
+
+@router.delete("/files/{file_id}/caption", response_model=FileResponse)
+async def delete_library_file_caption(
+    file_id: int,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db)
+):
+    file_record = await delete_file_caption(db=db, file_id=file_id, project_id=None, owner_id=current_user.id)
     if not file_record:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="ファイルが見つかりません")
     return FileResponse.model_validate(file_record)

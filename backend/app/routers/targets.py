@@ -374,6 +374,9 @@ async def get_target_dl_page(
             tag_color=f.get("tag_color"),
             is_common=f.get("is_common", False),
             added_at=f.get("added_at"),
+            transcript=f.get("transcript"),
+            has_caption=bool(f.get("has_caption", False)),
+            caption_lang=f.get("caption_lang"),
         )
         for f in data["files"]
     ]
@@ -410,6 +413,9 @@ async def get_target_dl_page(
             tag_color=f.get("tag_color"),
             is_common=True,
             added_at=f.get("added_at"),
+            transcript=f.get("transcript"),
+            has_caption=bool(f.get("has_caption", False)),
+            caption_lang=f.get("caption_lang"),
         )
         for f in data.get("common_files", [])
     ]

@@ -26,6 +26,9 @@ class FileResponse(BaseModel):
     stock_quantity: Optional[int] = None
     item_kind: Optional[str] = None
     cost_yen: Optional[int] = None
+    transcript: Optional[str] = None
+    has_caption: bool = False
+    caption_lang: Optional[str] = None
     created_at: datetime
 
     class Config:
@@ -72,6 +75,11 @@ class FileCostUpdate(BaseModel):
 class FileKindUpdate(BaseModel):
     """景品の種類を変える。NULL で未設定に戻す。"""
     item_kind: Optional[ItemKind] = None
+
+
+class FileTranscriptUpdate(BaseModel):
+    """音声・動画の文字起こしを更新する。NULL または空文字でクリア。"""
+    transcript: Optional[str] = Field(None, max_length=200_000)
 
 
 class FileRename(BaseModel):
