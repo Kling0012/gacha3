@@ -1,12 +1,13 @@
 <script setup lang="ts">
 // 公開イベントのページ（D8・D11）。ログイン不要。今の本番の /projects/:id と同じ物（説明・ガチャ・引いた記録）。
-import { computed, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import PubShell from '../components/PubShell.vue'
 import Icon from '../components/Icon.vue'
 import Rarity from '../components/Rarity.vue'
 import LoadError from '../components/account/LoadError.vue'
 import { api, type PublicHistory, type PublicPage } from '../api/index.ts'
 import { modeLabel, num, timeText } from '../components/account/util.ts'
+import { usePageTitle } from '../composables/pageTitle.ts'
 
 const props = defineProps<{ id: number }>()
 const page = ref<PublicPage | null>(null)
@@ -21,8 +22,10 @@ let histSeq = 0
 watch(() => props.id, async () => {
   const my = ++pageSeq
   page.value = null; loadErr.value = null
-  try { const p = await api.publicPage(props.id); if (my !== pageSeq) return; page.value = p; document.title = `${p.name} | ガチャボックス` } catch (e) { if (my === pageSeq) loadErr.value = e }
+  try { const p = await api.publicPage(props.id); if (my !== pageSeq) return; page.value = p } catch (e) { if (my === pageSeq) loadErr.value = e }
 }, { immediate: true })
+onBeforeUnmount(() => { pageSeq++; histSeq++ })
+usePageTitle(computed(() => (page.value ? page.value.name : '公開イベント')))
 watch([() => props.id, setId, pageNo], async ([pid, set, page], old) => {
   const my = ++histSeq
   // ガチャを変えたら 1 ページ目から読む（その回は古いページの要求を出さない。別の watcher にすると要求が 2 本出る）
