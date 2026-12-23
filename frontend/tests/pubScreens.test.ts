@@ -124,6 +124,15 @@ test('公開ページの CSS は styles/public.css の .pub の中だけに効�
   assert.deepEqual(loose, [])
 })
 
+test('受け取りページの上のバー: 狭い画面は重複する自分の景品へボタンを隠し、ログインは元の画面へ戻る', () => {
+  const src = read('components/RcvTop.vue')
+  const t = tpl('components/RcvTop.vue')
+  assert.match(src, /import \{ loginTo \} from '\.\.\/domain\/auth\.ts'/)
+  assert.match(t, /<RouterLink class="logo" to="\/me"/)
+  assert.match(t, /<RouterLink class="btn quiet hide-sm" to="\/me"/)
+  assert.match(t, /<RouterLink v-else class="btn" :to="loginTo\(route\.fullPath\)">ログイン<\/RouterLink>/)
+})
+
 // 受け取りページの「受け取る人」の名前は、件数の列に幅を取られて切れないように残りの幅を使う（2026-11-28 テスト版で 5 文字でも切れていた）
 test('受け取りページ: 受け取る人の名前の列は残りの幅、景品は件数だけ', () => {
   assert.match(read('styles/public.css'), /\.pub \.rcv-sum \{ display: grid; grid-template-columns: minmax\(0, 1fr\) auto;/)
