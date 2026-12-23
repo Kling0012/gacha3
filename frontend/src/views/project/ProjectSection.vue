@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // イベントの 1 ページ（設計案 6 章: 今の本番の 8 ページを 1 対 1 で持つ）。
 import { computed, ref, watch } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import Icon from '../../components/Icon.vue'
 import LoadError from '../../components/account/LoadError.vue'
 import SetsTab from '../../components/account/SetsTab.vue'
@@ -16,6 +16,7 @@ import { errText, num } from '../../components/account/util.ts'
 
 type Section = 'sets' | 'run' | 'targets' | 'history' | 'settings'
 const props = defineProps<{ pid: number; section: Section }>()
+const route = useRoute()
 const router = useRouter()
 const TITLES: Record<Section, string> = { sets: 'ガチャ', run: 'ガチャ実行', targets: '参加者', history: '履歴', settings: 'イベントの設定' }
 const title = computed(() => TITLES[props.section])
@@ -52,8 +53,8 @@ watch(() => [props.pid, props.section], async () => {
   try {
     const all = (await api.listSets(props.pid)).filter((s) => s.prizes.length && s.status !== 'distributed')
     const last = Number(localStorage.getItem(`gacha3-last-run-${props.pid}`))
-    if (last && all.some((s) => s.id === last)) { router.replace(`/p/${props.pid}/g/${last}/run`); return }
-    if (all.length === 1) { router.replace(`/p/${props.pid}/g/${all[0].id}/run`); return }
+    if (last && all.some((s) => s.id === last)) { router.replace({ path: `/p/${props.pid}/g/${last}/run`, query: route.query }); return }
+    if (all.length === 1) { router.replace({ path: `/p/${props.pid}/g/${all[0].id}/run`, query: route.query }); return }
     runSets.value = all
   } catch (e) { runSets.value = []; toast(errText(e, 'ガチャを読めませんでした')) }
 }, { immediate: true })
@@ -119,7 +120,7 @@ async function del() {
         <ul v-if="runSets == null" class="list" aria-busy="true" aria-label="読み込み中"><li class="item"><span class="sk" style="height: 20px; width: 50%" /></li></ul>
         <ul v-else-if="runSets.length" class="list card">
           <li v-for="s in runSets" :key="s.id">
-            <RouterLink class="item" :to="`/p/${pid}/g/${s.id}/run`"><span class="grow"><span class="title">{{ s.name }}</span><span class="sub num">景品 {{ num(s.prizes.length) }}<template v-if="s.pt_per_roll"> · 1回 {{ num(s.pt_per_roll) }}pt</template></span></span><Icon name="play" /></RouterLink>
+            <RouterLink class="item" :to="{ path: `/p/${pid}/g/${s.id}/run`, query: route.query }"><span class="grow"><span class="title">{{ s.name }}</span><span class="sub num">景品 {{ num(s.prizes.length) }}<template v-if="s.pt_per_roll"> · 1回 {{ num(s.pt_per_roll) }}pt</template></span></span><Icon name="play" /></RouterLink>
           </li>
         </ul>
         <div v-else class="card empty run-none"><Icon name="play" /><p class="ev-empty-t">有効なガチャがありません</p><p class="small muted">ガチャを作成して有効にすると、ここで抽選できます。</p><RouterLink class="btn primary" :to="`/p/${pid}/sets`">ガチャへ</RouterLink></div>
