@@ -28,13 +28,20 @@ export class RollError extends Error {}
 /**
  * 引いた記録から、そのリスナーのそのガチャの状態を出す。
  * 記録から消えた古い分の累計も入れる（#124-4。tally.ts）。
- * 天井の累計は paid（有料の連数。配ポスの無料分とコンプ・天井のおまけは入らない。#124）。
+ * 天井の累計は paid（有料の連数。配ポスの無料分とコンプ・天井のおまけは入らない。#124）。「無料の回も含める」ガチャは rolls（pityRolls、#705）。
  */
 export function listenerState(ws: Workspace, gachaId: string, listenerId: string) {
   const t = tallyOf(ws, gachaId, listenerId)
   const owned = new Set<string>()
   for (const k of Object.keys(t.prizes)) if (countOf(t.prizes, k) > 0) owned.add(k)
   return { rolls: t.rolls, paid: t.paid, pt: t.pt, haiposUsed: t.haipos > 0, owned }
+}
+
+/**
+ * 天井の累計（残り全部確定・回数天井・n 連ごと）。既定は有料の連数、ガチャが「無料の回も含める」なら配ポスの無料分も（サーバーの count_paid と同じ、#705）
+ */
+export function pityRolls(g: Gacha, st: { rolls: number; paid: number }): number {
+  return g.pity_counts_free ? st.rolls : st.paid
 }
 
 /**
@@ -71,13 +78,14 @@ function usage(ws: Workspace, g: Gacha, listenerId: string | null) {
 
 /** 次の天井までの残り（回す画面の 1 行）。累計で数える形だけ。 */
 export function nextPities(ws: Workspace, g: Gacha, listenerId: string | null): { label: string; left: number; unit: '連' | 'pt' }[] {
-  const st = listenerId ? listenerState(ws, g.local_id, listenerId) : { paid: 0, pt: 0 }
+  const st = listenerId ? listenerState(ws, g.local_id, listenerId) : { rolls: 0, paid: 0, pt: 0 }
+  const n = pityRolls(g, st)
   const out: { label: string; left: number; unit: '連' | 'pt' }[] = []
-  if (g.pity_count) { const left = g.pity_count - st.paid; if (left > 0) out.push({ label: '残り全部確定', left, unit: '連' }) }
+  if (g.pity_count) { const left = g.pity_count - n; if (left > 0) out.push({ label: '残り全部確定', left, unit: '連' }) }
   for (const r of g.pity_rules) {
     if (r.n < 1) continue
-    if (r.type === 'total_count' && st.paid < r.n) out.push({ label: '回数天井', left: r.n - st.paid, unit: '連' })
-    else if (r.type === 'every_n') out.push({ label: `${r.n}連ごと`, left: r.n - (st.paid % r.n), unit: '連' })
+    if (r.type === 'total_count' && n < r.n) out.push({ label: '回数天井', left: r.n - n, unit: '連' })
+    else if (r.type === 'every_n') out.push({ label: `${r.n}連ごと`, left: r.n - (n % r.n), unit: '連' })
     else if (r.type === 'total_pt' && st.pt < r.n) out.push({ label: 'pt 天井', left: r.n - st.pt, unit: 'pt' })
   }
   return out.sort((a, b) => a.left - b.left)
@@ -200,9 +208,10 @@ export function roll(ws: Workspace, g: Gacha, listenerId: string, req: RollReque
     else if (req.mode === 'count') spent = costForRolls(paid, ptSet.pt_per_roll, ptSet.bundles)
   }
 
-  // 天井の累計は有料の 1 回だけ（配ポスの無料分は入れない。確定枠で置き換えた有料の行は入る。#124）
-  const before = st.paid
-  const after = before + paid
+  // 天井の累計は有料の 1 回だけ（配ポスの無料分は入れない。確定枠で置き換えた有料の行は入る。#124）。
+  // ガチャが「無料の回も含める」なら、今回引けた配ポスの無料分も足す（サーバーの drawn_for_pity と同じ、#705）
+  const before = pityRolls(g, st)
+  const after = before + paid + (g.pity_counts_free ? haipos : 0)
   const ptBefore = st.pt
   const ptAfter = ptBefore + spent
   const added: DrawResult[] = []
