@@ -629,13 +629,13 @@ export const api: Api = {
       db.draws.push({ id: nid(), gacha_set_id: gacha_set_ids[d.gacha_local_id], target_id: target_ids[d.listener_local_id], kind: d.kind, pt_spent: d.pt_spent, paid_rolls: d.paid_rolls, haipos_rolls: d.haipos_rolls,
         created_at: d.at || now(), results: d.results.map((r) => ({ prize_id: r.prize_local_id ? ids[r.prize_local_id] : null, is_pity: r.is_pity, pity_rule_index: null })) })
     }
-    // 記録から消えた分の累計は開始値の 1 行に（サーバーの pt はコンプの pt を含む）
+    // 記録から消えた分の累計は開始値の 1 行に（pt は累計 pt の天井に使うので、コンプの pt は入れない。サーバーと同じ、#560）
     for (const [gid, byListener] of Object.entries(tallies)) {
       const sid = gacha_set_ids[gid], ids = prizeIdsOf[gid]
       for (const [lid, t] of Object.entries(byListener)) {
         const row = ((db.tallies ??= {})[sid] ??= {})[target_ids[lid]] ??= { paid_rolls: 0, pt_spent: 0, haipos_used: false, prizes: {} }
         row.paid_rolls += t.paid
-        row.pt_spent += t.pt + (t.comp_pt ?? 0)
+        row.pt_spent += t.pt
         row.haipos_used ||= t.haipos > 0
         for (const [plid, n] of Object.entries(t.prizes)) if (typeof n === 'number' && n > 0) row.prizes[ids[plid]] = (row.prizes[ids[plid]] ?? 0) + n
       }

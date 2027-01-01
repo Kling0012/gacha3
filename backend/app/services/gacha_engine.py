@@ -1963,7 +1963,7 @@ async def roll_gacha(
         # 今回の分はまだ書いていないので、DB の数はそのまま「前の分」
         cum_pt_before = 0
         if any(r.get("type") == "total_pt" for r in gacha_set.pity_rules):
-            cum_pt_before = await roll_store.sum_pt(db, *_mine) + (await roll_store.tally(db, gacha_set_id, target_id)).pt_spent
+            cum_pt_before = await roll_store.pity_pt(db, gacha_set_id, target_id)  # コンプの pt は数えない（#560）
         # 累計の連数はガチャ設定どおり（既定は有料の 1 回。「無料の回も含める」なら今回の配ポスの無料分も足す）
         bonus_number = current_count + actual_rolls
         for rule, roll_item in apply_pity_rules(
