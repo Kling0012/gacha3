@@ -58,6 +58,6 @@ async function logout() {
 </template>
 
 <style scoped>
-.acct-btn { min-width: 44px; max-width: 240px; }
+.acct-btn { min-width: var(--tap); max-width: 240px; justify-content: center; }
 .acct-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 </style>
