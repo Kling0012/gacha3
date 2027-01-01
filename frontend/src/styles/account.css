@@ -84,13 +84,14 @@ form.ac-acts { align-items: flex-end; }
 .ac-colors legend { grid-column: 1 / -1; }
 .ac-color { display: flex; align-items: center; gap: var(--space-2); min-height: 44px; font-size: var(--text-sm); font-weight: 500; cursor: pointer; }
 .ac-color input { flex: none; width: 40px; height: 32px; padding: 2px; border: 1px solid var(--color-input); border-radius: var(--radius-sm); background: var(--color-card); }
-.ac-thumbs { display: flex; flex-wrap: wrap; gap: var(--space-3); margin-bottom: var(--space-2); }
+.ac-thumbs { display: flex; flex-wrap: wrap; gap: var(--space-6); margin-bottom: var(--space-2); }
 .ac-thumb-w { position: relative; }
 .ac-thumb { position: relative; display: flex; align-items: center; justify-content: center; width: 72px; height: 54px; border: 2px solid var(--color-border); border-radius: var(--radius-md); background: center / cover no-repeat var(--color-muted); font-size: var(--text-xs); font-weight: 600; cursor: pointer; }
 .ac-thumb input { position: absolute; inset: 0; opacity: 0; margin: 0; cursor: pointer; }
 .ac-thumb:has(input:checked) { border-color: var(--color-primary); box-shadow: 0 0 0 2px var(--color-primary); }
 .ac-thumb:has(input:focus-visible) { outline: 3px solid var(--color-ring); outline-offset: 2px; }
 .ac-thumb-del { position: absolute; top: -10px; right: -10px; width: 28px; min-height: 28px; height: 28px; border-radius: 50%; background: var(--color-card); border: 1px solid var(--color-border); }
+.ac-thumb-del::before { content: ""; position: absolute; top: 50%; left: 50%; width: 44px; height: 44px; transform: translate(-50%, -50%); }
 .ac-up { position: relative; justify-self: start; }
 .ac-up.disabled { opacity: 0.5; }
 .ac-up:focus-within { outline: 3px solid var(--color-ring); outline-offset: 2px; }

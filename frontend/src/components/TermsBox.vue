@@ -20,7 +20,7 @@ defineProps<{ invalid?: boolean }>()
     </div></div>
     <div class="row between">
       <label class="check ck"><input v-model="agreed" type="checkbox" :aria-invalid="invalid" /><svg viewBox="0 0 22 22" aria-hidden="true"><rect class="bx" x="1" y="1" width="20" height="20" rx="5" /><path class="mk" d="M6 11.5l3.2 3.2L16 8" /></svg>同意する</label>
-      <RouterLink class="small" to="/terms" target="_blank">全文を開く</RouterLink>
+      <RouterLink class="linkish small" to="/terms" target="_blank">全文を開く</RouterLink>
     </div>
   </div>
 </template>

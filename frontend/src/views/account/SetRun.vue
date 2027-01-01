@@ -427,7 +427,10 @@ const router = useRouter()
       <details class="card fold" :open="trial">
         <summary><span class="grow">配信中の設定</span><span class="val">{{ trial ? 'テストモード' : '記録する' }} · 演出 {{ REVEAL[reveal] }}</span></summary>
         <div class="body">
-          <div class="run-switch"><input id="trial-sw" v-model="trial" type="checkbox" role="switch" aria-describedby="trial-h" /><label class="run-switch-t" for="trial-sw">テストモード</label><span id="trial-h" class="hint">オンの間は、抽選しても記録されません。配信前の確認に使います。</span></div>
+          <div class="run-switch-w">
+            <label class="run-switch"><input id="trial-sw" v-model="trial" type="checkbox" role="switch" aria-describedby="trial-h" /><span class="run-switch-t">テストモード</span></label>
+            <p id="trial-h" class="hint">オンの間は、抽選しても記録されません。配信前の確認に使います。</p>
+          </div>
           <label class="field">結果の演出<select v-model="reveal"><option value="normal">標準</option><option value="rich">強め</option><option value="off">なし</option></select></label>
           <WatchShare :pid="pid" />
         </div>

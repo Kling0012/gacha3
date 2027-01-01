@@ -178,12 +178,12 @@ async function setLink(e: Event) {
                       <tbody>
                         <tr v-for="c in chData.categories" :key="c.id">
                           <th scope="row"><span class="cn">{{ c.name }}</span><span class="num muted small" :class="{ full: c.count >= chData.per_category }">{{ c.count }} / {{ chData.per_category }}</span></th>
-                          <td class="c"><input v-model="vis" type="checkbox" :value="c.id" :aria-label="`${c.name} を送り先の一覧に表示`" /></td>
-                          <td class="c"><input v-model="cats" type="checkbox" :value="c.id" :aria-label="`${c.name} をチャンネルの作成先にする`" /></td>
+                          <td class="c"><label class="hit-cell"><input v-model="vis" type="checkbox" :value="c.id" :aria-label="`${c.name} を送り先の一覧に表示`" /></label></td>
+                          <td class="c"><label class="hit-cell"><input v-model="cats" type="checkbox" :value="c.id" :aria-label="`${c.name} をチャンネルの作成先にする`" /></label></td>
                         </tr>
                         <tr>
                           <th scope="row"><span class="cn muted">カテゴリなし</span></th>
-                          <td class="c"><input v-model="vis" type="checkbox" :value="NO_CATEGORY" aria-label="カテゴリなしのチャンネルを送り先の一覧に表示" /></td>
+                          <td class="c"><label class="hit-cell"><input v-model="vis" type="checkbox" :value="NO_CATEGORY" aria-label="カテゴリなしのチャンネルを送り先の一覧に表示" /></label></td>
                           <td class="c" />
                         </tr>
                       </tbody>
