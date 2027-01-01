@@ -51,8 +51,8 @@ async function run() {
     <form class="stack" novalidate @submit.prevent="run">
       <label class="field">ガチャを検索<input v-model="q" type="search" autocomplete="off" placeholder="ガチャ名・イベント名" /></label>
       <p v-if="items == null" class="small muted" aria-live="polite">読み込み中…</p>
-      <div v-else class="srcs" role="group" aria-label="取り込むガチャ">
-        <label v-for="x in hits" :key="x.gacha_set_id" class="check src"><input v-model="sel" type="checkbox" :value="x.gacha_set_id" @change="err = ''" />
+      <div v-else class="srcs" role="group" aria-label="取り込むガチャ" :aria-describedby="err ? 'is-err' : undefined">
+        <label v-for="x in hits" :key="x.gacha_set_id" class="check src"><input v-model="sel" type="checkbox" :value="x.gacha_set_id" :aria-invalid="!!err" :aria-describedby="err ? 'is-err' : undefined" @change="err = ''" />
           <span class="grow"><span class="title">{{ x.name }}</span><span class="sub num">{{ x.mode === 'move' ? '単体 · 移動' : `${x.project_name} · コピー` }}<template v-if="x.last_rolled_at"> · 最後に実行した日 {{ dateText(x.last_rolled_at) }}</template></span></span></label>
         <p v-if="!hits.length" class="small muted">{{ q.trim() ? `「${q.trim()}」に合うガチャはありません` : '取り込めるガチャがありません' }}</p>
       </div>
@@ -60,7 +60,7 @@ async function run() {
         <p v-if="picked.length" class="num">{{ num(picked.length) }} 個を選択中</p>
         <p v-if="added.length">等級「{{ added.join('・') }}」がこのイベントに無いので、取り込む場合に追加します。</p>
       </div>
-      <p class="err" role="alert"><template v-if="err"><Icon name="alert" size="sm" />{{ err }}</template></p>
+      <p id="is-err" class="err" role="alert"><template v-if="err"><Icon name="alert" size="sm" />{{ err }}</template></p>
       <button class="btn primary block" type="submit" :disabled="busy">取り込む</button>
     </form>
   </dialog>

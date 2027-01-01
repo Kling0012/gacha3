@@ -158,10 +158,12 @@ async function save() {
           <fieldset ref="box" class="pf-links">
             <legend>リンク</legend>
             <div v-for="(_, i) in links" :key="i" class="pf-link">
-              <input v-model="links[i]" type="url" maxlength="500" inputmode="url" placeholder="https://" :aria-label="`リンク ${i + 1}`" :aria-invalid="!!linkError && !!links[i].trim() && (!isHttpUrl(links[i]) || isTooLongUrl(links[i]))" />
+              <input v-model="links[i]" type="url" maxlength="500" inputmode="url" placeholder="https://" :aria-label="`リンク ${i + 1}`"
+                :aria-invalid="!!linkError && !!links[i].trim() && (!isHttpUrl(links[i]) || isTooLongUrl(links[i]))"
+                :aria-describedby="linkError && !!links[i].trim() && (!isHttpUrl(links[i]) || isTooLongUrl(links[i])) ? 'pf-link-err' : undefined" />
               <button class="btn icon quiet" type="button" :aria-label="`リンク ${i + 1} を削除`" @click="removeLink(i)"><Icon name="trash" /></button>
             </div>
-            <p v-if="linkError" class="small pf-err" role="alert">{{ linkError }}</p>
+            <p id="pf-link-err" class="small pf-err" role="alert"><template v-if="linkError">{{ linkError }}</template></p>
             <button v-if="links.length < MAX_LINKS" class="btn start" type="button" @click="addLink"><Icon name="plus" size="sm" />リンクを追加</button>
           </fieldset>
           <button class="btn primary start" type="submit" :disabled="busy || uploading">保存</button>
@@ -187,4 +189,5 @@ async function save() {
 .pf-link input { flex: 1 1 0; min-width: 0; }
 .pf-link .btn { flex: none; }
 .pf-err { margin: 0; color: var(--color-destructive); }
+.pf-err:empty { display: none; }
 </style>

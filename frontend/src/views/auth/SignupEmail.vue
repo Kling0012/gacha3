@@ -47,9 +47,10 @@ async function verify() {
         <p class="small muted">{{ note }}</p>
         <div class="field">
           <label for="se-email">メールアドレス<span class="req">必須</span></label>
-          <input id="se-email" v-model="email" name="email" type="email" inputmode="email" autocomplete="email" spellcheck="false" required />
+          <input id="se-email" v-model="email" name="email" type="email" inputmode="email" autocomplete="email" spellcheck="false" required
+            :aria-invalid="!!err" :aria-describedby="err ? 'se-email-err' : undefined" />
         </div>
-        <p v-if="err" class="err" role="alert"><Icon name="alert" size="sm" />{{ err }}</p>
+        <p id="se-email-err" class="err" role="alert"><template v-if="err"><Icon name="alert" size="sm" />{{ err }}</template></p>
         <button class="btn primary big block" type="submit" :disabled="busy || !email || !pending">確認コードを送信</button>
       </div>
     </form>
@@ -59,12 +60,13 @@ async function verify() {
         <p class="small"><strong>{{ email }}</strong> に 6 桁の確認コードを送りました。</p>
         <div class="field">
           <label for="se-code">確認コード<span class="req">必須</span></label>
-          <input id="se-code" v-model="code" class="num" name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" required />
+          <input id="se-code" v-model="code" class="num" name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" required
+            :aria-invalid="!!err && (!needTerms || agreed)" :aria-describedby="err && (!needTerms || agreed) ? 'se-code-err' : undefined" />
         </div>
-        <TermsBox v-if="needTerms" v-model="agreed" :invalid="!!err && !agreed" />
-        <p v-if="err" class="err" role="alert"><Icon name="alert" size="sm" />{{ err }}</p>
+        <TermsBox v-if="needTerms" v-model="agreed" :invalid="!!err && !agreed" :described-by="err && !agreed ? 'se-code-err' : undefined" />
+        <p id="se-code-err" class="err" role="alert"><template v-if="err"><Icon name="alert" size="sm" />{{ err }}</template></p>
         <button class="btn primary big block" type="submit" :disabled="busy || code.length < 6">アカウント作成</button>
-        <button class="linkish" type="button" @click="sent = false; code = ''">メールアドレスを修正</button>
+        <button class="linkish" type="button" @click="sent = false; code = ''; err = ''">メールアドレスを修正</button>
       </div>
     </form>
   </PubShell>

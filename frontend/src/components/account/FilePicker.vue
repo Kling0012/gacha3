@@ -84,11 +84,15 @@ async function createText() {
       <button class="btn quiet" type="button" :aria-expanded="textOpen" :aria-controls="`tx-${uid}`" @click="textOpen = !textOpen"><Icon name="text" size="sm" />テキスト・リンク</button>
     </div>
     <form v-if="textOpen" :id="`tx-${uid}`" class="stack tx" novalidate @submit.prevent="createText">
-      <label class="field">名前<input v-model="tLabel" maxlength="80" autocomplete="off" /></label>
-      <label class="field">中身<input v-model="tContent" maxlength="2000" autocomplete="off" placeholder="URL か文章" /></label>
+      <label class="field">名前<input v-model="tLabel" maxlength="80" autocomplete="off"
+        :aria-invalid="!!error && (!tLabel.trim() || !!tContent.trim())"
+        :aria-describedby="error && (!tLabel.trim() || !!tContent.trim()) ? `fp-err-${uid}` : undefined" /></label>
+      <label class="field">中身<input v-model="tContent" maxlength="2000" autocomplete="off" placeholder="URL か文章"
+        :aria-invalid="!!error && (!tContent.trim() || !!tLabel.trim())"
+        :aria-describedby="error && (!tContent.trim() || !!tLabel.trim()) ? `fp-err-${uid}` : undefined" /></label>
       <button class="btn" type="submit" :disabled="busy">作って選ぶ</button>
     </form>
-    <p class="err" role="alert"><template v-if="error"><Icon name="alert" size="sm" />{{ error }}</template></p>
+    <p :id="`fp-err-${uid}`" class="err" role="alert"><template v-if="error"><Icon name="alert" size="sm" />{{ error }}</template></p>
   </div>
 </template>
 
