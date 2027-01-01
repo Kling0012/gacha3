@@ -289,7 +289,8 @@ function doRoll(pid: number, sid: number, body: RollBody, write: boolean): RollR
       is_pity: r.is_pity, pity_rule_index: r.pity_rule_index ?? null, tag: tag ? { id: tag.id, name: tag.name, color: tag.color } : null }
   })
   let draw_id: number | null = null
-  if (write) {
+  // 結果が 0 個の引き（渡す物が無いコンプ）は記録しない（サーバーと同じ、#612）
+  if (write && results.length) {
     const d = toDraw(o, g.local_id, ll(t.id), 'x')
     draw_id = nid()
     db.draws.push({ id: draw_id, gacha_set_id: s.id, target_id: t.id, kind: d.kind, pt_spent: d.pt_spent, paid_rolls: d.paid_rolls, haipos_rolls: d.haipos_rolls, created_at: d.at,
@@ -629,13 +630,13 @@ export const api: Api = {
       db.draws.push({ id: nid(), gacha_set_id: gacha_set_ids[d.gacha_local_id], target_id: target_ids[d.listener_local_id], kind: d.kind, pt_spent: d.pt_spent, paid_rolls: d.paid_rolls, haipos_rolls: d.haipos_rolls,
         created_at: d.at || now(), results: d.results.map((r) => ({ prize_id: r.prize_local_id ? ids[r.prize_local_id] : null, is_pity: r.is_pity, pity_rule_index: null })) })
     }
-    // 記録から消えた分の累計は開始値の 1 行に（サーバーの pt はコンプの pt を含む）
+    // 記録から消えた分の累計は開始値の 1 行に（pt は累計 pt の天井に使うので、コンプの pt は入れない。サーバーと同じ、#560）
     for (const [gid, byListener] of Object.entries(tallies)) {
       const sid = gacha_set_ids[gid], ids = prizeIdsOf[gid]
       for (const [lid, t] of Object.entries(byListener)) {
         const row = ((db.tallies ??= {})[sid] ??= {})[target_ids[lid]] ??= { paid_rolls: 0, pt_spent: 0, haipos_used: false, prizes: {} }
         row.paid_rolls += t.paid
-        row.pt_spent += t.pt + (t.comp_pt ?? 0)
+        row.pt_spent += t.pt
         row.haipos_used ||= t.haipos > 0
         for (const [plid, n] of Object.entries(t.prizes)) if (typeof n === 'number' && n > 0) row.prizes[ids[plid]] = (row.prizes[ids[plid]] ?? 0) + n
       }
@@ -768,6 +769,9 @@ export const api: Api = {
     const t = db.tags.find((x) => x.id === tid && x.project_id === pid)
     if (!t) throw new ApiError(404, 'タグが見つかりません')
     if (body.name != null && body.name !== t.name) tagNameFree(pid, t.gacha_set_id, body.name, t.id)
+    // サーバーと同じ: 引いたガチャのレアリティは並びを変えられない（天井の「〜以上」は保存した時の一覧で数えるため、#614）
+    const drawn = (t.gacha_set_id != null && hasRolls(t.gacha_set_id)) || db.prizes.some((p) => p.tag_id === t.id && hasRolls(p.gacha_set_id))
+    if (body.sort_order != null && body.sort_order !== t.sort_order && drawn) throw new ApiError(400, '既にガチャ実行履歴があるため、レアリティの並びは変更できません。複製して調整してください')
     Object.assign(t, body); save(); return t
   },
   async deleteTag(pid, tid) {

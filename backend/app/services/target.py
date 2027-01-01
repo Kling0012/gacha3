@@ -160,14 +160,7 @@ async def archive_target(
     # (old DL URL stops working; "invalidated_" prefix was causing VARCHAR(64) overflow)
     target.rotate_dl_token()  # 短い別名も一緒に変わる
 
-    # 人（D1）: 他のイベントに有効な参加が残っていなければ、人もアーカイブ（名前が空き、検索に出なくなる）
-    if target.listener_id:
-        from app.models.listener import Listener
-        await db.flush()
-        left = await db.scalar(select(func.count(Target.id)).where(Target.listener_id == target.listener_id, Target.is_archived == False))  # noqa: E712
-        lis = await db.get(Listener, target.listener_id)
-        if lis is not None and not left:
-            lis.is_archived, lis.archived_at = True, target.archived_at
+    # 人（D1）はアーカイブしない。最後の参加を外しても人と pt の残高は残り、同じ名前で足し直すと同じ人になる（#518）
 
     await db.commit()
     await db.refresh(target)
