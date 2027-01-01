@@ -1,6 +1,6 @@
 <script setup lang="ts">
 // イベントの 1 ページ（設計案 6 章: 今の本番の 8 ページを 1 対 1 で持つ）。
-import { computed, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import Icon from '../../components/Icon.vue'
 import LoadError from '../../components/account/LoadError.vue'
@@ -10,22 +10,29 @@ import HistoryTab from '../../components/account/HistoryTab.vue'
 import DiscordFeed from '../../components/account/DiscordFeed.vue'
 import WatchShare from '../../components/account/WatchShare.vue'
 import { api, type GachaSet, type Project } from '../../api/index.ts'
+import { PROJECT_SECTION_TITLES, usePageTitle, type ProjectSection } from '../../composables/pageTitle.ts'
 import { features } from '../../store/features.ts'
 import { toast } from '../../toast.ts'
 import { errText, num } from '../../components/account/util.ts'
 
-type Section = 'sets' | 'run' | 'targets' | 'history' | 'settings'
-const props = defineProps<{ pid: number; section: Section }>()
+const props = defineProps<{ pid: number; section: ProjectSection }>()
 const router = useRouter()
-const TITLES: Record<Section, string> = { sets: 'ガチャ', run: 'ガチャ実行', targets: '参加者', history: '履歴', settings: 'イベントの設定' }
-const title = computed(() => TITLES[props.section])
+const title = computed(() => PROJECT_SECTION_TITLES[props.section])
 
 const project = ref<Project | null>(null)
 const loadErr = ref<unknown>(null)
-watch(() => props.pid, async () => {
+let seq = 0
+watch(() => props.pid, async (pid) => {
+  const my = ++seq
   project.value = null; loadErr.value = null
-  try { project.value = await api.getProject(props.pid); newName.value = project.value.name } catch (e) { loadErr.value = e }
+  try {
+    const p = await api.getProject(pid)
+    if (my !== seq) return
+    project.value = p; newName.value = p.name
+  } catch (e) { if (my === seq) loadErr.value = e }
 }, { immediate: true })
+onBeforeUnmount(() => { seq++ })
+usePageTitle(computed(() => (project.value ? `${title.value} – ${project.value.name}` : title.value)))
 
 // アーカイブ（#352、画面ではモック 2026-11-28 に合わせて「終了」）: 一覧の「開催中」から外すだけ。回す・記録・受け取りリンクはそのまま。すぐ戻せるので確認は挟まない
 async function setArchived(v: boolean) {

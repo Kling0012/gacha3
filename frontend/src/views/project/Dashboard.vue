@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // ダッシュボード（設計案 6 章、新しいデザインのモック 2026-11-28 の viewDash）:
 // 数の要約・次の手順・進め方・最近の抽選・ガチャ。今までの「対応が必要」・くわしい数・pt の円換算も残す
-import { computed, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import Icon from '../../components/Icon.vue'
 import LoadError from '../../components/account/LoadError.vue'
 import { api, type Dashboard, type DrawRow, type GachaSet, type Project } from '../../api/index.ts'
@@ -10,6 +10,7 @@ import { dashTodos } from '../../domain/dashTodos.ts'
 import { dashSteps, nextStep } from '../../domain/dashNext.ts'
 import { user } from '../../store/session.ts'
 import { copyText, toast } from '../../toast.ts'
+import { usePageTitle } from '../../composables/pageTitle.ts'
 
 const props = defineProps<{ pid: number }>()
 const project = ref<Project | null>(null)
@@ -35,6 +36,8 @@ watch(() => props.pid, async (pid) => {
     if (my === seq) { project.value = p; d.value = v }
   } catch (e) { if (my === seq) loadErr.value = e }
 }, { immediate: true })
+onBeforeUnmount(() => { seq++ })
+usePageTitle(computed(() => (project.value ? `ダッシュボード – ${project.value.name}` : 'ダッシュボード')))
 
 // 対応が必要な物（数字から作る。0 件なら欄ごと出さない）
 const todos = computed(() => (d.value ? dashTodos(props.pid, d.value) : []))

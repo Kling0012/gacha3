@@ -2,7 +2,7 @@
 // 参加者の詳細（D1・D2）。新しいデザインのモック（members.js の viewMember、2026-11-28）の形:
 // 見出し（pt を記録・この人で実行）・数字の要約 4 枚・切り替え（イベントごと・抽選の記録・pt の動き・当たった景品）・受け取りリンク・Discord の送り先・アーカイブ。
 // モックに無い「名前の変更と統合」は畳んだカードに置く。削除の API は無いので、モックの「削除」の所はアーカイブ
-import { computed, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useHorizontalScroll } from '../../composables/horizontalScroll.ts'
 import { useRouter } from 'vue-router'
 import Icon from '../../components/Icon.vue'
@@ -16,6 +16,7 @@ import { nameKey, searchNames } from '../../domain/names.ts'
 import { dateText, errText, num } from '../../components/account/util.ts'
 import { copyText, toast } from '../../toast.ts'
 import { openPreview } from '../../composables/adsHint.ts'
+import { usePageTitle } from '../../composables/pageTitle.ts'
 
 const props = defineProps<{ lid: number }>()
 const router = useRouter()
@@ -38,9 +39,18 @@ const live = ref<{ summary: DrawSummary; last: string | null; lastPid: number | 
 async function loadLive() {
   try { const r = await api.allHistoryDraws({ listener_id: props.lid, state: 'live', page_size: 1 }); live.value = { summary: r.summary, last: r.items[0]?.at ?? null, lastPid: r.items[0]?.project_id ?? null } } catch { live.value = null }
 }
+let seq = 0
 async function load() {
-  try { p.value = await api.getPerson(props.lid); newName.value = p.value.name } catch (e) { loadErr.value = e }
+  const my = ++seq
+  const lid = props.lid
+  try {
+    const res = await api.getPerson(lid)
+    if (my !== seq) return
+    p.value = res; newName.value = res.name
+  } catch (e) { if (my === seq) loadErr.value = e }
 }
+onBeforeUnmount(() => { seq++ })
+usePageTitle(computed(() => (p.value ? `${p.value.name} さん` : 'メンバー詳細')))
 // 当たった景品: 開いた時に、取り消しとハズレを除いた抽選を全部読んで数える
 const prizes = ref<ReturnType<typeof prizeTally> | null>(null)
 const prizeErr = ref('')
