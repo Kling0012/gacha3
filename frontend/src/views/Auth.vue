@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import TermsBox from '../components/TermsBox.vue'
+import FormError from '../components/FormError.vue'
 import { computed, ref, watch } from 'vue'
+import { useFormError } from '../composables/formError.ts'
 import { useRoute, useRouter } from 'vue-router'
 import PubShell from '../components/PubShell.vue'
 import Icon from '../components/Icon.vue'
@@ -27,11 +29,15 @@ const next = computed(() => nextQ.value ?? (features.value.billing ? homeOf(mode
 const email = ref(typeof route.query.email === 'string' ? route.query.email : '')
 const password = ref('')
 const username = ref('')
-const error = ref(oauthMessage(route.query.oauth))
+const formErr = useFormError()
+const importErr = useFormError()
+const initOauth = oauthMessage(route.query.oauth)
+if (initOauth) formErr.set(initOauth, [])
 const busy = ref(false)
 const showPw = ref(false)
 const step = ref<'form' | 'import'>('form')
 const agreed = ref(false)
+watch([email, password, agreed, () => props.mode], () => { if (formErr.message.value) formErr.clear() })
 // 招待コード（BILLING_ENABLED の設置だけ）。/signup?invite=コード で開いて入った状態。打ち間違いでも作成は止めない
 const inviteCode = ref(typeof route.query.invite === 'string' ? route.query.invite : '')
 // ログイン済みの人が招待リンクを開いた時: 作成ではなく、プランのページの入力欄にコードを入れて開く（作成後も入力できる）
@@ -43,8 +49,8 @@ watch([user, () => features.value.billing], () => {
 
 async function submit() {
   submitted = true
-  error.value = ''
-  if (props.mode === 'signup' && !agreed.value) { error.value = TERMS_REQUIRED; return }
+  formErr.clear()
+  if (props.mode === 'signup' && !agreed.value) { formErr.set(TERMS_REQUIRED, ['terms']); return }
   busy.value = true
   try {
     user.value = props.mode === 'signup'
@@ -62,21 +68,22 @@ async function submit() {
     if (props.mode === 'signup' && ready.value && ws.gachas.length > 0 && !route.query.next) step.value = 'import'
     else router.replace(next.value)
   } catch (e) {
-    error.value = e instanceof ApiError ? e.message : '通信できませんでした'
+    formErr.set(e instanceof ApiError ? e.message : '通信できませんでした', ['email', 'password'])
   } finally {
     busy.value = false
   }
 }
 
 async function passkey() {
-  error.value = ''
+  formErr.clear()
   busy.value = true
   try { user.value = await loginWithPasskey(); router.replace(next.value) }
-  catch (e) { if (!cancelled(e)) error.value = e instanceof ApiError ? e.message : 'パスキーでログインできませんでした' }
+  catch (e) { if (!cancelled(e)) formErr.set(e instanceof ApiError ? e.message : 'パスキーでログインできませんでした', []) }
   finally { busy.value = false }
 }
 
 async function doImport() {
+  importErr.clear()
   busy.value = true
   try {
     const r = await api.importLocal(snapshot())
@@ -84,7 +91,7 @@ async function doImport() {
     toast(`${Object.keys(r.gacha_set_ids).length} 個のガチャを取り込みました`)
     router.replace(`/p/${r.project_id}`)
   } catch (e) {
-    error.value = e instanceof ApiError ? e.message : '取り込めませんでした'
+    importErr.set(e instanceof ApiError ? e.message : '取り込めませんでした', [])
   } finally {
     busy.value = false
   }
@@ -100,7 +107,7 @@ async function doImport() {
         <p v-if="mode === 'login' && nextQ" class="small muted">この画面を表示するには、ログインしてください。</p>
         <div class="field">
           <label for="au-email">メールアドレス<span class="req">必須</span></label>
-          <input id="au-email" v-model="email" name="email" type="email" inputmode="email" autocomplete="email" spellcheck="false" required />
+          <input id="au-email" v-model="email" name="email" type="email" inputmode="email" autocomplete="email" spellcheck="false" required v-bind="formErr.fieldAttrs('email')" />
         </div>
         <div v-if="mode === 'signup' && features.billing" class="field">
           <label for="au-invite">招待コード</label>
@@ -117,17 +124,17 @@ async function doImport() {
           <span class="pw">
             <input id="au-pass" v-model="password" name="password" :type="showPw ? 'text' : 'password'" minlength="8" maxlength="100" required
               :autocomplete="mode === 'signup' ? 'new-password' : 'current-password'"
-              :aria-describedby="mode === 'signup' ? 'pw-rule' : undefined" />
+              v-bind="formErr.fieldAttrs('password', mode === 'signup' ? 'pw-rule' : undefined)" />
             <button class="btn icon" type="button" :aria-label="showPw ? 'パスワードを隠す' : 'パスワードを表示'" :aria-pressed="showPw" @click="showPw = !showPw"><Icon :name="showPw ? 'eyeOff' : 'eye'" /></button>
           </span>
           <span v-if="mode === 'signup'" id="pw-rule" class="hint">8 文字以上</span>
         </div>
-        <TermsBox v-if="mode === 'signup'" v-model="agreed" :invalid="!!error && !agreed" />
-        <p v-if="error" class="err" role="alert"><Icon name="alert" size="sm" />{{ error }}</p>
+        <TermsBox v-if="mode === 'signup'" v-model="agreed" :invalid="formErr.isInvalid('terms')" :described-by="formErr.describedBy('terms')" />
+        <FormError :error-id="formErr.errorId" :message="formErr.message.value" />
         <button class="btn primary big block" type="submit" :disabled="busy" :aria-busy="busy">{{ mode === 'signup' ? 'アカウント作成' : 'ログイン' }}</button>
         <button v-if="mode === 'login' && features.passkey" class="btn block" type="button" :disabled="busy" @click="passkey"><Icon name="lock" size="sm" />パスキーでログイン</button>
         <OAuthButtons :invite="mode === 'signup' && features.billing ? inviteCode : undefined" :next="typeof route.query.next === 'string' ? route.query.next : undefined"
-          :signup="mode === 'signup'" :agreed="agreed" @need-agree="error = TERMS_REQUIRED" />
+          :signup="mode === 'signup'" :agreed="agreed" @need-agree="formErr.set(TERMS_REQUIRED, ['terms'])" />
         <template v-if="mode === 'login'">
           <RouterLink class="linkish" :to="{ path: '/forgot', query: email ? { email } : {} }">パスワードを忘れた</RouterLink>
           <div class="auth-alt">
@@ -152,7 +159,7 @@ async function doImport() {
           <li v-for="g in ws.gachas" :key="g.local_id"><span class="row-main"><span class="row-title">{{ g.name }}</span><span class="row-sub num">景品 {{ g.prizes.length }}</span></span></li>
         </ul>
         <p class="small muted">引いた記録は取り込まれません。</p>
-        <p v-if="error" class="err" role="alert"><Icon name="alert" size="sm" />{{ error }}</p>
+        <FormError :error-id="importErr.errorId" :message="importErr.message.value" />
         <button class="btn primary big block" type="button" :disabled="busy" @click="doImport">取り込む</button>
         <RouterLink class="btn block" to="/p" replace>あとで</RouterLink>
       </div>

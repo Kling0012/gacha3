@@ -4,12 +4,14 @@
 import { computed, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import Icon from '../Icon.vue'
+import FormError from '../FormError.vue'
 import { api, type GachaSet } from '../../api/index.ts'
 import { copySources } from '../../domain/createSheet.ts'
 import { createFromPreset, PRESETS, type PresetId } from '../../domain/presets.ts'
 import { toast } from '../../toast.ts'
 import { errText, modeLabel } from './util.ts'
 import { useSheet } from '../../composables/sheet.ts'
+import { useFormError } from '../../composables/formError.ts'
 
 const props = defineProps<{ pid: number }>()
 const router = useRouter()
@@ -23,31 +25,32 @@ const lists = ref<{ project_id: number; project: string; sets: GachaSet[] }[] | 
 const q = ref('')
 const src = ref<number | null>(null)
 const busy = ref(false)
-const err = ref('')
+const formErr = useFormError()
 const MODES: GachaSet['draw_mode'][] = ['repeatable', 'exhaustible_target', 'exhaustible_set']
 const sources = computed(() => copySources(props.pid, lists.value ?? [], q.value))
 const picked = computed(() => sources.value.find((x) => x.id === src.value) ?? (lists.value ?? []).flatMap((l) => l.sets).find((x) => x.id === src.value) ?? null)
 
 watch(preset, (p) => { const x = PRESETS.find((t) => t.id === p); if (x) { name.value = x.name; mode.value = 'repeatable' } })
 watch(src, () => { const p = picked.value; if (p) { name.value = p.name; mode.value = p.draw_mode as GachaSet['draw_mode'] } })
+watch([preset, src, name], () => { if (formErr.message.value) formErr.clear() })
 watch(tab, async (t) => {
-  err.value = ''
+  formErr.clear()
   if (t !== 'copy') { name.value = ''; mode.value = 'repeatable'; src.value = null }
   if (t !== 'preset') preset.value = null
   if (t === 'copy' && lists.value == null) {
     try {
       const ps = await api.myProjects()
       lists.value = await Promise.all(ps.map(async (p) => ({ project_id: p.id, project: p.name, sets: await api.listSets(p.id).catch(() => []) })))
-    } catch (e) { lists.value = []; err.value = errText(e, 'ガチャを読めませんでした') }
+    } catch (e) { lists.value = []; formErr.set(errText(e, 'ガチャを読めませんでした'), ['src']) }
   }
 })
-function open() { name.value = ''; mode.value = 'repeatable'; src.value = null; preset.value = null; q.value = ''; err.value = ''; tab.value = 'new'; sh.open() }
+function open() { name.value = ''; mode.value = 'repeatable'; src.value = null; preset.value = null; q.value = ''; formErr.clear(); tab.value = 'new'; sh.open() }
 defineExpose({ open })
 
 async function make() {
-  err.value = ''
-  if (tab.value === 'copy' && !src.value) { err.value = 'コピー元を選んでください'; return }
-  if (tab.value === 'preset' && !preset.value) { err.value = 'プリセットを選んでください'; return }
+  formErr.clear()
+  if (tab.value === 'copy' && !src.value) { formErr.set('コピー元を選んでください', ['src']); return }
+  if (tab.value === 'preset' && !preset.value) { formErr.set('プリセットを選んでください', ['preset']); return }
   busy.value = true
   try {
     const n = name.value.trim()
@@ -57,7 +60,9 @@ async function make() {
         ? await createFromPreset(api, props.pid, preset.value!, { name: n, draw_mode: mode.value })
         : await api.copySet(props.pid, src.value!, { name: n || undefined, draw_mode: mode.value })
     sh.close(); toast(`「${s.name}」を作りました`); router.push(`/p/${props.pid}/g/${s.id}`)
-  } catch (e) { err.value = errText(e, '作れませんでした') } finally { busy.value = false }
+  } catch (e) {
+    formErr.set(errText(e, '作れませんでした'), tab.value === 'preset' ? ['preset', 'name'] : tab.value === 'copy' ? ['src', 'name'] : ['name'])
+  } finally { busy.value = false }
 }
 </script>
 
@@ -70,22 +75,22 @@ async function make() {
         <label><input v-model="tab" type="radio" name="cs-tab" value="preset" />プリセット</label>
         <label><input v-model="tab" type="radio" name="cs-tab" value="copy" />コピーする</label>
       </fieldset>
-      <div v-if="tab === 'preset'" class="presets" role="radiogroup" aria-label="プリセット">
+      <div v-if="tab === 'preset'" class="presets" role="radiogroup" aria-label="プリセット" v-bind="formErr.fieldAttrs('preset')">
         <label v-for="t in PRESETS" :key="t.id" class="preset" :class="{ on: preset === t.id }"><input v-model="preset" class="sr-only" type="radio" name="cs-preset" :value="t.id" />
           <span class="title">{{ t.label }}</span><span class="sub num">{{ t.price }}</span><span class="sub num">景品 {{ t.prizes }}</span></label>
       </div>
       <template v-if="tab === 'copy'">
         <label class="field">元のガチャを探す<input v-model="q" type="search" autocomplete="off" /></label>
         <p v-if="lists == null" class="small muted" aria-live="polite">読み込み中…</p>
-        <div v-else class="srcs" role="radiogroup" aria-label="元のガチャ">
+        <div v-else class="srcs" role="radiogroup" aria-label="元のガチャ" v-bind="formErr.fieldAttrs('src')">
           <label v-for="x in sources" :key="x.id" class="check src"><input v-model="src" type="radio" name="cs-src" :value="x.id" />
             <span class="grow"><span class="title">{{ x.project ? `${x.project} / ${x.name}` : x.name }}</span><span class="sub">{{ x.project ? '別のイベント · ' : '' }}景品 {{ x.prizes }} · {{ modeLabel(x.draw_mode as never) }}</span></span></label>
           <p v-if="!sources.length" class="small muted">見つかりません</p>
         </div>
       </template>
-      <label class="field">名前<input v-model="name" maxlength="255" autocomplete="off" :placeholder="tab === 'new' ? '新しいガチャ' : ''" /></label>
+      <label class="field">名前<input v-model="name" maxlength="255" autocomplete="off" :placeholder="tab === 'new' ? '新しいガチャ' : ''" v-bind="formErr.fieldAttrs('name')" /></label>
       <label class="field">引き方<select v-model="mode"><option v-for="m in MODES" :key="m" :value="m">{{ modeLabel(m) }}</option></select></label>
-      <p class="err" role="alert"><template v-if="err"><Icon name="alert" size="sm" />{{ err }}</template></p>
+      <FormError :error-id="formErr.errorId" :message="formErr.message.value" />
       <button class="btn primary block" type="submit" :disabled="busy">{{ tab === 'copy' ? 'コピーして作る' : '作る' }}</button>
     </form>
   </dialog>

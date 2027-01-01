@@ -2,6 +2,8 @@
 // イベントの景品ファイルから 1 つ選ぶ（その場で上げる・テキストを作るもここ）。景品の添付と、リスナーへの個別の景品で使う。
 import { computed, onMounted, ref, watch } from 'vue'
 import Icon from '../Icon.vue'
+import FormError from '../FormError.vue'
+import { useFormError } from '../../composables/formError.ts'
 import { allFiles } from '../../domain/files.ts'
 import { toggle } from '../../domain/pickMany.ts'
 import { pickerView } from '../../domain/prizeImport.ts'
@@ -17,15 +19,16 @@ function addSelected() { const fs = (files.value ?? []).filter((f) => sel.value.
 const files = ref<FileItem[] | null>(null)
 const q = ref('')
 const busy = ref(false)
-const error = ref('')
+const formErr = useFormError()
 const textOpen = ref(false)
 const tLabel = ref('')
 const tContent = ref('')
 watch(q, () => { limit.value = STEP })
+watch([tLabel, tContent, textOpen], () => { if (formErr.message.value) formErr.clear() })
 const uid = Math.random().toString(36).slice(2, 8)
 
 onMounted(async () => {
-  try { files.value = await allFiles((q) => api.listFiles(props.pid, q)) } catch (e) { error.value = errText(e, 'ファイルを読めませんでした'); files.value = [] }
+  try { files.value = await allFiles((q) => api.listFiles(props.pid, q)) } catch (e) { formErr.set(errText(e, 'ファイルを読めませんでした'), []); files.value = [] }
 })
 // 一覧は切り捨てない。探すのは全件から、出すのは 50 件ずつ（2026-11-27、30 件で切って古い景品が出なかった）
 const STEP = 50
@@ -40,13 +43,17 @@ async function upload(e: Event) {
   const input = e.target as HTMLInputElement
   const f = input.files?.[0]
   if (!f) return
-  busy.value = true; error.value = ''
-  try { emit('pick', await api.uploadFile(props.pid, f)) } catch (err) { error.value = errText(err, '上げられませんでした') } finally { busy.value = false; input.value = '' }
+  busy.value = true; formErr.clear()
+  try { emit('pick', await api.uploadFile(props.pid, f)) } catch (err) { formErr.set(errText(err, '上げられませんでした'), []) } finally { busy.value = false; input.value = '' }
 }
 async function createText() {
-  if (!tLabel.value.trim() || !tContent.value.trim()) { error.value = '名前と中身を入れてください'; return }
-  busy.value = true; error.value = ''
-  try { emit('pick', await api.createTextFile(props.pid, { label: tLabel.value, content: tContent.value })) } catch (err) { error.value = errText(err, '作れませんでした') } finally { busy.value = false }
+  formErr.clear()
+  const missing: string[] = []
+  if (!tLabel.value.trim()) missing.push('label')
+  if (!tContent.value.trim()) missing.push('content')
+  if (missing.length) { formErr.set('名前と中身を入れてください', missing); return }
+  busy.value = true
+  try { emit('pick', await api.createTextFile(props.pid, { label: tLabel.value, content: tContent.value })) } catch (err) { formErr.set(errText(err, '作れませんでした'), ['label', 'content']) } finally { busy.value = false }
 }
 </script>
 
@@ -84,11 +91,11 @@ async function createText() {
       <button class="btn quiet" type="button" :aria-expanded="textOpen" :aria-controls="`tx-${uid}`" @click="textOpen = !textOpen"><Icon name="text" size="sm" />テキスト・リンク</button>
     </div>
     <form v-if="textOpen" :id="`tx-${uid}`" class="stack tx" novalidate @submit.prevent="createText">
-      <label class="field">名前<input v-model="tLabel" maxlength="80" autocomplete="off" /></label>
-      <label class="field">中身<input v-model="tContent" maxlength="2000" autocomplete="off" placeholder="URL か文章" /></label>
+      <label class="field">名前<input v-model="tLabel" maxlength="80" autocomplete="off" v-bind="formErr.fieldAttrs('label')" /></label>
+      <label class="field">中身<input v-model="tContent" maxlength="2000" autocomplete="off" placeholder="URL か文章" v-bind="formErr.fieldAttrs('content')" /></label>
       <button class="btn" type="submit" :disabled="busy">作って選ぶ</button>
     </form>
-    <p class="err" role="alert"><template v-if="error"><Icon name="alert" size="sm" />{{ error }}</template></p>
+    <FormError :error-id="formErr.errorId" :message="formErr.message.value" />
   </div>
 </template>
 

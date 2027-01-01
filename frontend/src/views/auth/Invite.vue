@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import TermsBox from '../../components/TermsBox.vue'
+import FormError from '../../components/FormError.vue'
 import { ref, watch } from 'vue'
+import { useFormError } from '../../composables/formError.ts'
 import { useRoute, useRouter } from 'vue-router'
 import PubShell from '../../components/PubShell.vue'
 import Icon from '../../components/Icon.vue'
@@ -17,7 +19,7 @@ const email = ref('')
 const username = ref('')
 const password = ref('')
 const showPw = ref(false)
-const error = ref('')
+const formErr = useFormError()
 const busy = ref(false)
 
 watch(() => route.query.token, async () => {
@@ -33,18 +35,19 @@ watch(() => route.query.token, async () => {
 }, { immediate: true })
 
 const agreed = ref(false)
+watch([email, password, agreed], () => { if (formErr.message.value) formErr.clear() })
 async function submit() {
-  error.value = ''
-  if (!inv.value?.has_email && !/^\S+@\S+$/.test(email.value.trim())) { error.value = 'メールアドレスを入れてください'; return }
-  if (password.value.length < 8) { error.value = 'パスワードは 8 文字以上です'; return }
-  if (!agreed.value) { error.value = '利用規約とプライバシーポリシーに同意してください'; return }
+  formErr.clear()
+  if (!inv.value?.has_email && !/^\S+@\S+$/.test(email.value.trim())) { formErr.set('メールアドレスを入れてください', ['email']); return }
+  if (password.value.length < 8) { formErr.set('パスワードは 8 文字以上です', ['password']); return }
+  if (!agreed.value) { formErr.set('利用規約とプライバシーポリシーに同意してください', ['terms']); return }
   busy.value = true
   try {
     user.value = await api.inviteRegister({ token: token(), password: password.value, email: inv.value?.has_email ? undefined : email.value.trim(), username: username.value || undefined, agree_terms: true })
     toast('登録しました')
     router.replace('/p')
   } catch (e) {
-    error.value = e instanceof ApiError ? e.message : '通信できませんでした'
+    formErr.set(e instanceof ApiError ? e.message : '通信できませんでした', inv.value?.has_email ? ['password'] : ['email', 'password'])
   } finally {
     busy.value = false
   }
@@ -81,7 +84,7 @@ async function submit() {
         </div>
         <div v-else class="field">
           <label for="iv-email">メールアドレス<span class="req">必須</span></label>
-          <input id="iv-email" v-model="email" name="email" type="email" inputmode="email" autocomplete="email" spellcheck="false" required />
+          <input id="iv-email" v-model="email" name="email" type="email" inputmode="email" autocomplete="email" spellcheck="false" required v-bind="formErr.fieldAttrs('email')" />
         </div>
         <div class="field">
           <label for="iv-name">ユーザー名</label>
@@ -91,13 +94,13 @@ async function submit() {
         <div class="field">
           <label for="iv-pass">パスワード<span class="req">必須</span></label>
           <span class="pw">
-            <input id="iv-pass" v-model="password" name="password" :type="showPw ? 'text' : 'password'" minlength="8" maxlength="100" required autocomplete="new-password" aria-describedby="pw-rule" />
+            <input id="iv-pass" v-model="password" name="password" :type="showPw ? 'text' : 'password'" minlength="8" maxlength="100" required autocomplete="new-password" v-bind="formErr.fieldAttrs('password', 'pw-rule')" />
             <button class="btn icon" type="button" :aria-label="showPw ? 'パスワードを隠す' : 'パスワードを表示'" :aria-pressed="showPw" @click="showPw = !showPw"><Icon :name="showPw ? 'eyeOff' : 'eye'" /></button>
           </span>
           <span id="pw-rule" class="hint">8 文字以上</span>
         </div>
-        <TermsBox v-model="agreed" :invalid="!!error && !agreed" />
-        <p v-if="error" class="err" role="alert"><Icon name="alert" size="sm" />{{ error }}</p>
+        <TermsBox v-model="agreed" :invalid="formErr.isInvalid('terms')" :described-by="formErr.describedBy('terms')" />
+        <FormError :error-id="formErr.errorId" :message="formErr.message.value" />
         <button class="btn primary big block" type="submit" :disabled="busy">アカウント作成</button>
       </div>
     </form>
