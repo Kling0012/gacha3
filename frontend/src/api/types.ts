@@ -98,6 +98,16 @@ export interface GachaSet {
   discord_new_only: boolean // Discord の個人チャンネルには新しく取った景品だけ送る（#385）
   sort_order: number; last_rolled_at: Iso | null // 配信者が決めた並び（#356）と最後に回した時
 }
+/** 一覧の軽量版（GET /api/projects/{pid}/gacha-sets?view=summary） */
+export interface GachaSetSummary {
+  id: number; project_id: number; name: string; status: GachaSet['status']; draw_mode: DrawMode
+  pt_per_roll: number | null; sort_order: number; created_at: Iso; roll_count: number; last_rolled_at: Iso | null
+  prize_count: number; win_prize_count: number
+}
+/** コピー元のガチャ一覧（GET /api/projects/{pid}/gacha-sets/copy-sources） */
+export interface CopySource {
+  id: number; name: string; project_id: number; project_name: string; draw_mode: DrawMode; prize_count: number
+}
 /** 取り込める既存のガチャ（#356）。単体のガチャは move（記録ごと移す）、ほかのイベントのガチャは copy */
 export interface ImportSource {
   gacha_set_id: number; name: string; status: GachaSet['status']; mode: 'move' | 'copy'; project_id: number; project_name: string | null
@@ -295,6 +305,8 @@ export interface Api {
 
   // ガチャ
   /** GET /api/projects/{pid}/gacha-sets */ listSets(pid: number): Promise<GachaSet[]>
+  /** GET /api/projects/{pid}/gacha-sets?include_distributed=true&view=summary */ listSetSummaries(pid: number): Promise<GachaSetSummary[]>
+  /** GET /api/projects/{pid}/gacha-sets/copy-sources */ listCopySources(pid: number): Promise<CopySource[]>
   /** GET /api/projects/{pid}/gacha-sets/{sid} */ getSet(pid: number, sid: number): Promise<GachaSet>
   /** POST /api/projects/{pid}/gacha-sets（tags を渡さなければ、いちばん新しいガチャのレアリティを写す） */ createSet(pid: number, body: { name: string; draw_mode?: DrawMode; tags?: { name: string; color?: string | null; sort_order: number }[] } & GachaSetPatch): Promise<GachaSet>
   /** PATCH /api/projects/{pid}/gacha-sets/{sid} */ updateSet(pid: number, sid: number, body: GachaSetPatch): Promise<GachaSet>

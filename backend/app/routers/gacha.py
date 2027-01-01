@@ -9,7 +9,7 @@ from app.services import watch
 from sqlalchemy import case, func, select, update
 from datetime import datetime, timezone
 from sqlalchemy.ext.asyncio import AsyncSession
-from typing import List, Optional
+from typing import List, Optional, Union
 from sqlalchemy.orm import selectinload
 
 from app.database import get_db
@@ -21,6 +21,9 @@ from app.schemas.gacha import (
     GachaSetUpdate,
     GachaSetResponse,
     GachaSetListResponse,
+    GachaSetSummaryResponse,
+    GachaSetSummaryListResponse,
+    GachaSetCopySourceListResponse,
     GachaSetBulkRequest,
     GachaSetImportRequest,
     GachaSetOrderRequest,
@@ -273,13 +276,14 @@ async def create_new_gacha_set(
     )
 
 
-@router.get("/projects/{project_id}/gacha-sets", response_model=GachaSetListResponse)
+@router.get("/projects/{project_id}/gacha-sets", response_model=Union[GachaSetSummaryListResponse, GachaSetListResponse])
 async def list_gacha_sets(
     project_id: int,
     include_distributed: bool = FastAPIQuery(False, description="終えたガチャも返す（D9）"),
     q: Optional[str] = FastAPIQuery(None),
     status_filter: str = FastAPIQuery("all", alias="status", pattern="^(all|active|draft)$"),
     sort: str = FastAPIQuery("order", pattern="^(order|last_rolled|created|name)$", description="order = 配信者が決めた並び（#356）"),
+    view: str = FastAPIQuery("full", pattern="^(full|summary)$"),
     page: Optional[int] = FastAPIQuery(None, ge=1),
     page_size: int = FastAPIQuery(50, ge=1, le=100),
     current_user: User = Depends(get_current_user),
@@ -303,7 +307,84 @@ async def list_gacha_sets(
     if q and q.strip():
         filters.append(GachaSet.name.ilike(f"%{q.strip()}%"))
 
+    status_counts_rows = (await db.execute(
+        select(GachaSet.status, func.count(GachaSet.id)).where(*filters).group_by(GachaSet.status)
+    )).all()
+    status_counts = {row[0]: int(row[1]) for row in status_counts_rows}
+    total = sum(status_counts.values())
+
     roll_stats = roll_store.set_stats()
+
+    def _apply_sort(stmt):
+        if sort == "order":
+            return stmt.order_by(GachaSet.sort_order.asc(), GachaSet.id.asc())
+        if page is None and not include_distributed and sort == "created" and q is None and status_filter == "all":
+            return stmt.order_by(GachaSet.id.asc())
+        if sort == "last_rolled":
+            return stmt.order_by(
+                roll_stats.c.last_rolled_at.desc().nulls_last(),
+                GachaSet.created_at.desc(),
+                GachaSet.id.desc(),
+            )
+        if sort == "name":
+            return stmt.order_by(func.lower(GachaSet.name).asc(), GachaSet.id.asc())
+        return stmt.order_by(GachaSet.created_at.desc(), GachaSet.id.desc())
+
+    if view == "summary":
+        prize_stats = (
+            select(
+                GachaPrize.gacha_set_id.label("gacha_set_id"),
+                func.count(GachaPrize.id).label("prize_count"),
+                func.coalesce(
+                    func.sum(case((GachaPrize.is_lose == False, 1), else_=0)),  # noqa: E712
+                    0,
+                ).label("win_prize_count"),
+            )
+            .group_by(GachaPrize.gacha_set_id)
+            .subquery()
+        )
+        filtered = _apply_sort(
+            select(
+                GachaSet.id,
+                GachaSet.project_id,
+                GachaSet.name,
+                GachaSet.status,
+                GachaSet.draw_mode,
+                GachaSet.pt_per_roll,
+                GachaSet.sort_order,
+                GachaSet.created_at,
+                func.coalesce(roll_stats.c.roll_count, 0).label("roll_count"),
+                roll_stats.c.last_rolled_at,
+                func.coalesce(prize_stats.c.prize_count, 0).label("prize_count"),
+                func.coalesce(prize_stats.c.win_prize_count, 0).label("win_prize_count"),
+            )
+            .outerjoin(roll_stats, roll_stats.c.gacha_set_id == GachaSet.id)
+            .outerjoin(prize_stats, prize_stats.c.gacha_set_id == GachaSet.id)
+            .where(*filters)
+        )
+        if page is not None:
+            rows = (await db.execute(filtered.offset((page - 1) * page_size).limit(page_size))).all()
+        else:
+            rows = (await db.execute(filtered)).all()
+        summary_items = [
+            GachaSetSummaryResponse(
+                id=row.id,
+                project_id=row.project_id,
+                name=row.name,
+                status=row.status,
+                draw_mode=row.draw_mode,
+                pt_per_roll=row.pt_per_roll,
+                sort_order=row.sort_order or 0,
+                created_at=row.created_at,
+                roll_count=int(row.roll_count or 0),
+                last_rolled_at=row.last_rolled_at,
+                prize_count=int(row.prize_count or 0),
+                win_prize_count=int(row.win_prize_count or 0),
+            )
+            for row in rows
+        ]
+        return GachaSetSummaryListResponse(items=summary_items, total=total, status_counts=status_counts)
+
     # 被り = リスナーごとの（当たり − 景品の種類）の合計。COUNT(DISTINCT (a, b)) は SQLite で通らないので 2 段で数える
     dup_lines = roll_store.lines(name="dup_lines", cols=("gacha_set_id", "target_id", "gacha_prize_id"))
     per_listener = (
@@ -321,33 +402,13 @@ async def list_gacha_sets(
         .group_by(per_listener.c.gacha_set_id)
         .subquery()
     )
-    filtered = (
+    filtered = _apply_sort(
         select(GachaSet, func.coalesce(roll_stats.c.roll_count, 0).label("roll_count"), roll_stats.c.last_rolled_at,
                func.coalesce(dup_stats.c.duplicate_count, 0).label("duplicate_count"))
         .outerjoin(roll_stats, roll_stats.c.gacha_set_id == GachaSet.id)
         .outerjoin(dup_stats, dup_stats.c.gacha_set_id == GachaSet.id)
         .where(*filters)
     )
-    status_counts_rows = (await db.execute(
-        select(GachaSet.status, func.count(GachaSet.id)).where(*filters).group_by(GachaSet.status)
-    )).all()
-    status_counts = {row[0]: int(row[1]) for row in status_counts_rows}
-    total = sum(status_counts.values())
-
-    if sort == "order":
-        filtered = filtered.order_by(GachaSet.sort_order.asc(), GachaSet.id.asc())
-    elif page is None and not include_distributed and sort == "created" and q is None and status_filter == "all":
-        filtered = filtered.order_by(GachaSet.id.asc())
-    elif sort == "last_rolled":
-        filtered = filtered.order_by(
-            roll_stats.c.last_rolled_at.desc().nulls_last(),
-            GachaSet.created_at.desc(),
-            GachaSet.id.desc(),
-        )
-    elif sort == "name":
-        filtered = filtered.order_by(func.lower(GachaSet.name).asc(), GachaSet.id.asc())
-    else:
-        filtered = filtered.order_by(GachaSet.created_at.desc(), GachaSet.id.desc())
 
     if page is not None:
         rows = (await db.execute(filtered.offset((page - 1) * page_size).limit(page_size))).all()
@@ -452,6 +513,16 @@ async def gacha_import_sources(
 ):
     dest = await gacha_import.owned_event(db, current_user.id, project_id)
     return {"items": await gacha_import.import_sources(db, current_user.id, dest)}
+
+
+@router.get("/projects/{project_id}/gacha-sets/copy-sources", response_model=GachaSetCopySourceListResponse)
+async def gacha_copy_sources(
+    project_id: int,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    dest = await gacha_import.owned_event(db, current_user.id, project_id)
+    return {"items": await gacha_import.copy_sources(db, current_user.id, dest)}
 
 
 @router.post("/projects/{project_id}/gacha-sets/import")

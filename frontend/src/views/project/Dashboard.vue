@@ -4,7 +4,7 @@
 import { computed, ref, watch } from 'vue'
 import Icon from '../../components/Icon.vue'
 import LoadError from '../../components/account/LoadError.vue'
-import { api, type Dashboard, type DrawRow, type GachaSet, type Project } from '../../api/index.ts'
+import { api, type Dashboard, type DrawRow, type GachaSetSummary, type Project } from '../../api/index.ts'
 import { errText, fmtBytes, num, statusLabel, timeText } from '../../components/account/util.ts'
 import { dashTodos } from '../../domain/dashTodos.ts'
 import { dashSteps, nextStep } from '../../domain/dashNext.ts'
@@ -16,7 +16,7 @@ const project = ref<Project | null>(null)
 const d = ref<Dashboard | null>(null)
 const loadErr = ref<unknown>(null)
 // ガチャの一覧と最近の抽選は別に読む（読めなければその欄に理由を出す）
-const sets = ref<GachaSet[] | null>(null)
+const sets = ref<GachaSetSummary[] | null>(null)
 const setsErr = ref('')
 const recent = ref<DrawRow[] | null>(null)
 const recentErr = ref('')
@@ -28,7 +28,7 @@ watch(() => props.pid, async (pid) => {
   project.value = null; d.value = null; loadErr.value = null
   sets.value = null; setsErr.value = ''; recent.value = null; recentErr.value = ''; links.value = new Map()
   void api.listTargets(pid).then((ts) => { if (my === seq) links.value = new Map(ts.flatMap((t) => { const u = t.share_url ?? t.dl_url; return u ? [[t.id, u] as [number, string]] : [] })) }, () => {})
-  void api.listSets(pid).then((v) => { if (my === seq) sets.value = v }, (e) => { if (my === seq) setsErr.value = errText(e, 'ガチャを読み込めませんでした') })
+  void api.listSetSummaries(pid).then((v) => { if (my === seq) sets.value = v }, (e) => { if (my === seq) setsErr.value = errText(e, 'ガチャを読み込めませんでした') })
   void api.historyDraws(pid, { page: 1, page_size: 4 }).then((v) => { if (my === seq) recent.value = v.items }, (e) => { if (my === seq) recentErr.value = errText(e, '抽選を読み込めませんでした') })
   try {
     const [p, v] = await Promise.all([api.getProject(pid), api.dashboard(pid)])
@@ -40,7 +40,7 @@ watch(() => props.pid, async (pid) => {
 const todos = computed(() => (d.value ? dashTodos(props.pid, d.value) : []))
 const setCount = computed(() => (d.value ? Object.values(d.value.sets).reduce((a, n) => a + n, 0) : 0))
 // 当たりの景品の数（ハズレは数えない）
-const prizeCount = computed(() => sets.value?.reduce((a, s) => a + s.prizes.filter((z) => !z.is_lose).length, 0) ?? null)
+const prizeCount = computed(() => sets.value?.reduce((a, s) => a + s.win_prize_count, 0) ?? null)
 const next = computed(() => (d.value && sets.value && recent.value ? nextStep(props.pid, sets.value, d.value, recent.value[0] ?? null, timeText) : null))
 const steps = computed(() => (d.value && sets.value ? dashSteps(sets.value, d.value) : null))
 const firstTodo = computed(() => steps.value?.findIndex((s) => !s.done) ?? -1)
@@ -143,7 +143,7 @@ async function saveRate() {
           <ul class="list">
             <li v-for="s in shownSets" :key="s.id">
               <RouterLink class="item" :to="`/p/${pid}/g/${s.id}`">
-                <span class="grow"><span class="title">{{ s.name }}</span><span class="sub num">景品 {{ num(s.prizes.filter((z) => !z.is_lose).length) }} 件 · 抽選 {{ num(s.roll_count) }} 回</span></span>
+                <span class="grow"><span class="title">{{ s.name }}</span><span class="sub num">景品 {{ num(s.win_prize_count) }} 件 · 抽選 {{ num(s.roll_count) }} 回</span></span>
                 <span class="ev-tag" :class="{ ok: s.status === 'active' }">{{ statusLabel(s.status) }}</span><Icon name="chevron" class="chev" />
               </RouterLink>
             </li>

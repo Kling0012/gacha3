@@ -85,6 +85,46 @@ async def import_sources(db: AsyncSession, user_id: int, dest: Project) -> List[
     } for sid, name, st, pid, pname, solo, last, n in rows]
 
 
+async def copy_sources(db: AsyncSession, user_id: int, dest: Project) -> List[dict]:
+    """コピー元のガチャ一覧（自分の非単体イベントすべて）。このイベントを先に、ほかはイベント作成日の新しい順・手動並び順。"""
+    prize_counts = (
+        select(
+            GachaPrize.gacha_set_id.label("gacha_set_id"),
+            func.count(GachaPrize.id).label("prize_count"),
+        )
+        .group_by(GachaPrize.gacha_set_id)
+        .subquery()
+    )
+    rows = (await db.execute(
+        select(
+            GachaSet.id,
+            GachaSet.name,
+            GachaSet.project_id,
+            Project.name.label("project_name"),
+            GachaSet.draw_mode,
+            func.coalesce(prize_counts.c.prize_count, 0).label("prize_count"),
+        )
+        .join(Project, Project.id == GachaSet.project_id)
+        .outerjoin(prize_counts, prize_counts.c.gacha_set_id == GachaSet.id)
+        .where(Project.created_by == user_id, Project.is_solo == False)  # noqa: E712
+        .order_by(
+            case((GachaSet.project_id == dest.id, 0), else_=1),
+            Project.created_at.desc(),
+            Project.id.desc(),
+            GachaSet.sort_order.asc(),
+            GachaSet.id.asc(),
+        )
+    )).all()
+    return [{
+        "id": sid,
+        "name": name,
+        "project_id": pid,
+        "project_name": pname,
+        "draw_mode": draw_mode,
+        "prize_count": int(prize_count or 0),
+    } for sid, name, pid, pname, draw_mode, prize_count in rows]
+
+
 async def _move(db: AsyncSession, gs: GachaSet, dest_id: int) -> None:
     """検証済みの単体のガチャ gs を dest_id のイベントへ移す。ガチャ・メンバーの id は変えない。"""
     solo = gs.project_id

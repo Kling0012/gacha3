@@ -11,7 +11,7 @@ import { useRouter } from 'vue-router'
 import Icon from '../../components/Icon.vue'
 import Rarity from '../../components/Rarity.vue'
 import LoadError from '../../components/account/LoadError.vue'
-import { api, type DrawRow, type GachaProgress, type GachaSet, type RollBody, type RollItem, type RollResponse, type Target, type Person } from '../../api/index.ts'
+import { api, type DrawRow, type GachaProgress, type GachaSet, type GachaSetSummary, type RollBody, type RollItem, type RollResponse, type Target, type Person } from '../../api/index.ts'
 import { costForRolls } from '../../domain/pt.ts'
 import { ptToRolls } from '../../domain/ptCalc.ts'
 import { itemsFromDetail, resultRows, rollCount } from '../../domain/rollItems.ts'
@@ -38,7 +38,7 @@ const targets = ref<Target[]>([])
 const recent = ref<DrawRow[]>([])
 const eventDraws = ref<DrawRow[]>([])
 // 右上のガチャの選択: このイベントの有効なガチャ（ProjectSection の入口と同じ条件）
-const sets = ref<GachaSet[]>([])
+const sets = ref<GachaSetSummary[]>([])
 const tagOrder = ref(new Map<number, number>())
 const tagList = ref<PrizeTag[]>([])
 const loadErr = ref<unknown>(null)
@@ -143,7 +143,7 @@ watch(() => props.sid, async () => {
     const [s, ts, tags] = await Promise.all([api.getSet(props.pid, props.sid), api.listTargets(props.pid), api.listTags(props.pid, props.sid)])
     api.listPeople().then((ps) => (people.value = ps)).catch(() => (people.value = []))
     api.myProjects().then((ps) => (projectNames.value = new Map(ps.map((p) => [p.id, p.name])))).catch(() => {})
-    api.listSets(props.pid).then((ss) => (sets.value = ss.filter((x) => x.id === props.sid || (x.prizes.length && x.status !== 'distributed')))).catch(() => {})
+    api.listSetSummaries(props.pid).then((ss) => (sets.value = ss.filter((x) => x.id === props.sid || (x.prize_count > 0 && x.status !== 'distributed')))).catch(() => {})
     g.value = s; targets.value = ts; tagList.value = tags; tagOrder.value = new Map(tags.map((t) => [t.id, t.sort_order]))
     api.discordState().then((d) => {
       dstate.value = d

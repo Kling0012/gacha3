@@ -7,7 +7,7 @@ import Icon from '../Icon.vue'
 import Rarity from '../Rarity.vue'
 import DrawOpen from './DrawOpen.vue'
 import DrawSheet from './DrawSheet.vue'
-import { api, type GachaSet, type GlobalDrawRow, type DrawSummary, type HistoryQuery, type PrizeTag } from '../../api/index.ts'
+import { api, type GachaSetSummary, type GlobalDrawRow, type DrawSummary, type HistoryQuery, type PrizeTag } from '../../api/index.ts'
 import { allPages, byDay, canSaveDraw, dayLabel, drawsToRows, loadView, rangeStart, rollsText, saveView, type HistoryView } from '../../domain/historyDraws.ts'
 import { downloadText, historyCsv, summarize, toCsv } from '../../domain/summary.ts'
 import { copyText, toast } from '../../toast.ts'
@@ -38,12 +38,12 @@ const STATES = [['all', 'すべて'], ['live', '有効だけ'], ['voided', '取�
 const states = k === 'event' ? STATES.slice(0, 2) : STATES
 
 // ガチャと等級の選択肢: 絞り込んだイベント（無ければ範囲の全部のイベント）のガチャ
-const meta = ref(new Map<number, { sets: GachaSet[]; tags: PrizeTag[] }>())
+const meta = ref(new Map<number, { sets: GachaSetSummary[]; tags: PrizeTag[] }>())
 const scopeIds = computed(() => (k === 'event' ? [props.pid!] : ev.value ? [Number(ev.value)] : (props.events ?? []).map((e) => e.id)))
 watch(scopeIds, async (ids) => {
   for (const id of ids.filter((x) => !meta.value.has(x))) {
     // 名前と等級が出ないだけなので、読めなくても一覧は出す
-    try { const [sets, tags] = await Promise.all([api.listSets(id), api.listTags(id)]); meta.value = new Map(meta.value).set(id, { sets, tags }) } catch { /* 選択肢が出ないだけ */ }
+    try { const [sets, tags] = await Promise.all([api.listSetSummaries(id), api.listTags(id)]); meta.value = new Map(meta.value).set(id, { sets, tags }) } catch { /* 選択肢が出ないだけ */ }
   }
 }, { immediate: true })
 const evName = (id: number | null) => (id == null ? '' : props.events?.find((e) => e.id === id)?.name ?? '')

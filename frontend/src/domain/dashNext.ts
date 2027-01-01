@@ -1,14 +1,14 @@
 // ダッシュボードの「次の手順」と「進め方」（新しいデザインのモック 2026-11-28 の viewDash）。
 // 今ある数字（ダッシュボード・ガチャの一覧・最後の抽選）だけから作る。サーバーに無いことは書かない
-import type { Dashboard, DrawRow, GachaSet } from '../api/index.ts'
+import type { Dashboard, DrawRow, GachaSetSummary } from '../api/index.ts'
 
 export type NextStep = { icon: string; title: string; text: string; btn: string; to: string }
 export type Step = { title: string; text: string; done: boolean }
-type Sets = Pick<GachaSet, 'id' | 'name' | 'status' | 'prizes'>[]
+type Sets = Pick<GachaSetSummary, 'id' | 'name' | 'status' | 'win_prize_count'>[]
 type Nums = Pick<Dashboard, 'listeners' | 'rolls_total' | 'unopened'>
 type Last = Pick<DrawRow, 'target_name' | 'rolls' | 'at' | 'gacha_set_id'> | null
 
-const hasWin = (s: Sets[number]) => s.prizes.some((z) => !z.is_lose)
+const hasWin = (s: Sets[number]) => s.win_prize_count > 0
 
 export function nextStep(pid: number, sets: Sets, d: Nums, last: Last, time: (iso: string) => string): NextStep {
   const open = sets.filter((s) => s.status === 'active')

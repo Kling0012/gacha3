@@ -4,7 +4,7 @@
 import { computed, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import Icon from '../Icon.vue'
-import { api, type GachaSet } from '../../api/index.ts'
+import { api, type CopySource, type GachaSet } from '../../api/index.ts'
 import { copySources } from '../../domain/createSheet.ts'
 import { createFromPreset, PRESETS, type PresetId } from '../../domain/presets.ts'
 import { toast } from '../../toast.ts'
@@ -19,14 +19,14 @@ const tab = ref<'new' | 'preset' | 'copy'>('new')
 const preset = ref<PresetId | null>(null)
 const name = ref('')
 const mode = ref<GachaSet['draw_mode']>('repeatable')
-const lists = ref<{ project_id: number; project: string; sets: GachaSet[] }[] | null>(null)
+const lists = ref<CopySource[] | null>(null)
 const q = ref('')
 const src = ref<number | null>(null)
 const busy = ref(false)
 const err = ref('')
 const MODES: GachaSet['draw_mode'][] = ['repeatable', 'exhaustible_target', 'exhaustible_set']
 const sources = computed(() => copySources(props.pid, lists.value ?? [], q.value))
-const picked = computed(() => sources.value.find((x) => x.id === src.value) ?? (lists.value ?? []).flatMap((l) => l.sets).find((x) => x.id === src.value) ?? null)
+const picked = computed(() => sources.value.find((x) => x.id === src.value) ?? (lists.value ?? []).find((x) => x.id === src.value) ?? null)
 
 watch(preset, (p) => { const x = PRESETS.find((t) => t.id === p); if (x) { name.value = x.name; mode.value = 'repeatable' } })
 watch(src, () => { const p = picked.value; if (p) { name.value = p.name; mode.value = p.draw_mode as GachaSet['draw_mode'] } })
@@ -36,8 +36,7 @@ watch(tab, async (t) => {
   if (t !== 'preset') preset.value = null
   if (t === 'copy' && lists.value == null) {
     try {
-      const ps = await api.myProjects()
-      lists.value = await Promise.all(ps.map(async (p) => ({ project_id: p.id, project: p.name, sets: await api.listSets(p.id).catch(() => []) })))
+      lists.value = await api.listCopySources(props.pid)
     } catch (e) { lists.value = []; err.value = errText(e, 'ガチャを読めませんでした') }
   }
 })
