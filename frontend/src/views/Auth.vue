@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import TermsBox from '../components/TermsBox.vue'
-import { computed, ref, watch } from 'vue'
+import FormField from '../components/FormField.vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import PubShell from '../components/PubShell.vue'
 import Icon from '../components/Icon.vue'
@@ -16,6 +17,7 @@ import { cancelled, loginWithPasskey } from '../domain/passkey.ts'
 import { homeOf, modeOf, viewerEntry } from '../domain/mode.ts'
 import OAuthButtons from '../components/OAuthButtons.vue'
 import { oauthMessage, TERMS_REQUIRED } from '../domain/oauth.ts'
+import { useFieldValidation } from '../composables/formValidation.ts'
 
 const props = defineProps<{ mode: 'signup' | 'login' }>()
 const route = useRoute()
@@ -24,6 +26,8 @@ const nextQ = computed(() => (typeof route.query.next === 'string' && route.quer
 // 行き先の指定が無ければ、最後に使った方の最初の画面（参加者は受け取った景品）
 const next = computed(() => nextQ.value ?? (features.value.billing ? homeOf(modeOf(user.value)) : '/p'))
 
+const formEl = ref<HTMLFormElement>()
+const v = useFieldValidation<'email' | 'password' | 'agreed'>(formEl)
 const email = ref(typeof route.query.email === 'string' ? route.query.email : '')
 const password = ref('')
 const username = ref('')
@@ -36,20 +40,40 @@ const agreed = ref(false)
 const inviteCode = ref(typeof route.query.invite === 'string' ? route.query.invite : '')
 // ログイン済みの人が招待リンクを開いた時: 作成ではなく、プランのページの入力欄にコードを入れて開く（作成後も入力できる）
 let submitted = false
+watch(() => props.mode, () => { v.clearAll(); error.value = '' })
 watch([user, () => features.value.billing], () => {
   if (props.mode === 'signup' && !submitted && user.value && features.value.billing && inviteCode.value.trim())
     router.replace({ path: '/plan', query: { invite: normalizeCode(inviteCode.value) } })
 }, { immediate: true })
 
+function onNeedAgree() {
+  v.setError('agreed', TERMS_REQUIRED)
+  void nextTick(() => v.focusFirstInvalid())
+}
+
 async function submit() {
   submitted = true
   error.value = ''
-  if (props.mode === 'signup' && !agreed.value) { error.value = TERMS_REQUIRED; return }
+  const ok = v.validate({
+    email: () => {
+      const s = email.value.trim()
+      if (!s) return 'メールアドレスを入力してください'
+      if (!/^\S+@\S+$/.test(s)) return 'メールアドレスの形式が正しくありません'
+      return null
+    },
+    password: () => {
+      if (!password.value) return 'パスワードを入力してください'
+      if (props.mode === 'signup' && password.value.length < 8) return 'パスワードは 8 文字以上です'
+      return null
+    },
+    agreed: props.mode === 'signup' ? () => (!agreed.value ? TERMS_REQUIRED : null) : undefined,
+  })
+  if (!ok) return
   busy.value = true
   try {
     user.value = props.mode === 'signup'
-      ? await api.register({ email: email.value, password: password.value, username: username.value || undefined, agree_terms: true })
-      : await api.login({ email: email.value, password: password.value })
+      ? await api.register({ email: email.value.trim(), password: password.value, username: username.value || undefined, agree_terms: true })
+      : await api.login({ email: email.value.trim(), password: password.value })
     // 受け取りリンク・受け取った景品から来た人は参加者として開く（見せ方だけ）
     if (user.value && features.value.billing && viewerEntry(nextQ.value) && modeOf(user.value) !== 'viewer') {
       try { await paid.setMode('viewer'); user.value = { ...user.value, last_mode: 'viewer' } } catch { /* 見せ方だけなので止めない */ }
@@ -93,41 +117,45 @@ async function doImport() {
 
 <template>
   <PubShell narrow>
-    <form v-if="step === 'form'" class="card auth-card" novalidate @submit.prevent="submit">
+    <form v-if="step === 'form'" ref="formEl" class="card auth-card" novalidate @submit.prevent="submit">
       <div class="card-b">
         <RouterLink v-if="mode === 'signup'" class="linkish up" to="/"><Icon name="back" size="sm" />トップへ</RouterLink>
         <h1>{{ mode === 'signup' ? 'アカウント作成' : 'ログイン' }}</h1>
         <p v-if="mode === 'login' && nextQ" class="small muted">この画面を表示するには、ログインしてください。</p>
-        <div class="field">
-          <label for="au-email">メールアドレス<span class="req">必須</span></label>
-          <input id="au-email" v-model="email" name="email" type="email" inputmode="email" autocomplete="email" spellcheck="false" required />
-        </div>
-        <div v-if="mode === 'signup' && features.billing" class="field">
-          <label for="au-invite">招待コード</label>
-          <input id="au-invite" v-model="inviteCode" class="num" name="invite" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="12" placeholder="K7PM-Q4XA" aria-describedby="au-invite-h" />
-          <span id="au-invite-h" class="hint">招待コードがない場合は、空欄のまま作成できます。</span>
-        </div>
-        <div v-if="mode === 'signup'" class="field">
-          <label for="au-name">ユーザー名</label>
-          <input id="au-name" v-model="username" name="username" autocomplete="nickname" maxlength="40" aria-describedby="au-name-h" />
-          <span id="au-name-h" class="hint">参加者には表示されません。後で変更できます。</span>
-        </div>
-        <div class="field">
-          <label for="au-pass">パスワード<span class="req">必須</span></label>
-          <span class="pw">
-            <input id="au-pass" v-model="password" name="password" :type="showPw ? 'text' : 'password'" minlength="8" maxlength="100" required
-              :autocomplete="mode === 'signup' ? 'new-password' : 'current-password'"
-              :aria-describedby="mode === 'signup' ? 'pw-rule' : undefined" />
-            <button class="btn icon" type="button" :aria-label="showPw ? 'パスワードを隠す' : 'パスワードを表示'" :aria-pressed="showPw" @click="showPw = !showPw"><Icon :name="showPw ? 'eyeOff' : 'eye'" /></button>
-          </span>
-          <span v-if="mode === 'signup'" id="pw-rule" class="hint">8 文字以上</span>
-        </div>
-        <TermsBox v-if="mode === 'signup'" v-model="agreed" :invalid="!!error && !agreed" />
+        <FormField id="au-email" label="メールアドレス" required :error="v.errors.email">
+          <template #default="{ id, describedBy, invalid }">
+            <input :id="id" v-model="email" name="email" type="email" inputmode="email" autocomplete="email" spellcheck="false" required
+              :aria-invalid="invalid" :aria-describedby="describedBy" @input="v.clear('email')" />
+          </template>
+        </FormField>
+        <FormField v-if="mode === 'signup' && features.billing" id="au-invite" label="招待コード" hint-id="au-invite-h" hint="招待コードがない場合は、空欄のまま作成できます。">
+          <template #default="{ id, describedBy }">
+            <input :id="id" v-model="inviteCode" class="num" name="invite" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="12" placeholder="K7PM-Q4XA" :aria-describedby="describedBy" />
+          </template>
+        </FormField>
+        <FormField v-if="mode === 'signup'" id="au-name" label="ユーザー名" hint-id="au-name-h" hint="参加者には表示されません。後で変更できます。">
+          <template #default="{ id, describedBy }">
+            <input :id="id" v-model="username" name="username" autocomplete="nickname" maxlength="40" :aria-describedby="describedBy" />
+          </template>
+        </FormField>
+        <FormField id="au-pass" label="パスワード" required :error="v.errors.password"
+          :hint-id="mode === 'signup' ? 'pw-rule' : undefined"
+          :hint="mode === 'signup' ? '8 文字以上' : undefined">
+          <template #default="{ id, describedBy, invalid }">
+            <span class="pw">
+              <input :id="id" v-model="password" name="password" :type="showPw ? 'text' : 'password'" minlength="8" maxlength="100" required
+                :autocomplete="mode === 'signup' ? 'new-password' : 'current-password'"
+                :aria-invalid="invalid" :aria-describedby="describedBy" @input="v.clear('password')" />
+              <button class="btn icon" type="button" :aria-label="showPw ? 'パスワードを隠す' : 'パスワードを表示'" :aria-pressed="showPw" @click="showPw = !showPw"><Icon :name="showPw ? 'eyeOff' : 'eye'" /></button>
+            </span>
+          </template>
+        </FormField>
+        <TermsBox v-if="mode === 'signup'" v-model="agreed" :error="v.errors.agreed" error-id="au-terms-err" @update:model-value="v.clear('agreed')" />
         <p v-if="error" class="err" role="alert"><Icon name="alert" size="sm" />{{ error }}</p>
         <button class="btn primary big block" type="submit" :disabled="busy" :aria-busy="busy">{{ mode === 'signup' ? 'アカウント作成' : 'ログイン' }}</button>
         <button v-if="mode === 'login' && features.passkey" class="btn block" type="button" :disabled="busy" @click="passkey"><Icon name="lock" size="sm" />パスキーでログイン</button>
         <OAuthButtons :invite="mode === 'signup' && features.billing ? inviteCode : undefined" :next="typeof route.query.next === 'string' ? route.query.next : undefined"
-          :signup="mode === 'signup'" :agreed="agreed" @need-agree="error = TERMS_REQUIRED" />
+          :signup="mode === 'signup'" :agreed="agreed" @need-agree="onNeedAgree" />
         <template v-if="mode === 'login'">
           <RouterLink class="linkish" :to="{ path: '/forgot', query: email ? { email } : {} }">パスワードを忘れた</RouterLink>
           <div class="auth-alt">

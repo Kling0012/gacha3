@@ -64,21 +64,46 @@ export function scheduleInput(f: ScheduleForm): ScheduleIn {
   }
 }
 
-/** 送る前に画面で止める物。断る理由か null */
-export function validateSchedule(b: ScheduleIn): string | null {
+export type ScheduleField = 'title' | 'date' | 'weekdays' | 'starts_on' | 'ends_on' | 'start_time' | 'end_time'
+export type ScheduleFieldErrors = Partial<Record<ScheduleField, string>>
+
+/** 送る前に画面で止める物。欄ごとの断る理由を返す */
+export function validateScheduleFields(b: ScheduleIn): ScheduleFieldErrors {
+  const errs: ScheduleFieldErrors = {}
   const title = [...b.title.trim()].length
-  if (!title) return '題名を入力してください'
-  if (title > 100) return '題名は 100 文字以内にしてください'
-  if (b.kind === 'once' && !b.date) return '日付を選んでください'
+  if (!title) errs.title = '題名を入力してください'
+  else if (title > 100) errs.title = '題名は 100 文字以内にしてください'
+  if (b.kind === 'once' && !b.date) errs.date = '日付を選んでください'
   if (b.kind === 'weekly') {
-    if (!b.weekdays.length) return '曜日を選んでください'
-    if (!b.starts_on) return '開始日を選んでください'
-    if (b.ends_on && b.ends_on < b.starts_on) return '終了日は開始日以降にしてください'
-    // 回が 1 つも無い予定は画面に出ず、直すことも消すこともできない。開始日からの 7 日を見る（5 桁以上の年は日付にできないのでサーバーが断る）
-    if (b.ends_on && b.starts_on.length === 10 && !weekDates(b.starts_on).some((d) => d <= b.ends_on! && b.weekdays.includes(weekdayOf(d)))) {
-      return '終了日までに選んだ曜日がありません'
+    if (!b.weekdays.length) errs.weekdays = '曜日を選んでください'
+    if (!b.starts_on) errs.starts_on = '開始日を選んでください'
+    if (b.ends_on && b.starts_on && b.ends_on < b.starts_on) {
+      errs.ends_on = '終了日は開始日以降にしてください'
+    } else if (
+      b.ends_on &&
+      b.starts_on &&
+      b.starts_on.length === 10 &&
+      b.weekdays.length > 0 &&
+      // 回が 1 つも無い予定は画面に出ず、直すことも消すこともできない。開始日からの 7 日を見る（5 桁以上の年は日付にできないのでサーバーが断る）
+      !weekDates(b.starts_on).some((d) => d <= b.ends_on! && b.weekdays.includes(weekdayOf(d)))
+    ) {
+      errs.ends_on = '終了日までに選んだ曜日がありません'
     }
   }
   const time = /^([01]\d|2[0-3]):[0-5]\d$/
-  return time.test(b.start_time) && time.test(b.end_time) ? null : '開始時刻と終了時刻を入力してください'
+  if (!time.test(b.start_time)) errs.start_time = '開始時刻を入力してください'
+  if (!time.test(b.end_time)) errs.end_time = '終了時刻を入力してください'
+  return errs
+}
+
+/** 送る前に画面で止める物。断る理由か null */
+export function validateSchedule(b: ScheduleIn): string | null {
+  const errs = validateScheduleFields(b)
+  if (errs.title) return errs.title
+  if (errs.date) return errs.date
+  if (errs.weekdays) return errs.weekdays
+  if (errs.starts_on) return errs.starts_on
+  if (errs.ends_on) return errs.ends_on
+  if (errs.start_time || errs.end_time) return '開始時刻と終了時刻を入力してください'
+  return null
 }
