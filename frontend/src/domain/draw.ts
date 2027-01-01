@@ -174,7 +174,8 @@ export function roll(ws: Workspace, g: Gacha, listenerId: string, req: RollReque
       take(p)
       results.push({ prize_local_id: p.local_id, is_pity: false })
     }
-    return { kind: 'comp', pt_spent: ptSet.comp_pt, pt_leftover: null, paid_rolls: 0, haipos_rolls: 0, results, stock_out_prize_names: out, undrawn: { paid: 0, haipos: 0 } }
+    // 渡す物が 0 個のコンプは断らないが、pt も使わない（サーバーと同じ、#612）
+    return { kind: 'comp', pt_spent: results.length ? ptSet.comp_pt : 0, pt_leftover: null, paid_rolls: 0, haipos_rolls: 0, results, stock_out_prize_names: out, undrawn: { paid: 0, haipos: 0 } }
   }
 
   const results: DrawResult[] = []
