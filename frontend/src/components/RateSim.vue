@@ -3,7 +3,7 @@
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import Rarity from './Rarity.vue'
 import { prizeRates } from '../domain/draw.ts'
-import { atLeastOne, simulate, type Sim } from '../domain/rateSim.ts'
+import { atLeastOne, simInputKey, simulate, type Sim } from '../domain/rateSim.ts'
 import { sortTags } from '../domain/tags.ts'
 import type { Gacha, Tag } from '../domain/types.ts'
 
@@ -34,19 +34,34 @@ const pct = (x: number) => { const v = x * 100; return v > 0 && v < 0.01 ? '<0.0
 
 // 1 万回。連数が大きい時は引く数の合計を 200 万までにして重くしない
 const trials = computed(() => Math.max(100, Math.min(10000, Math.floor(2_000_000 / n.value))))
+const detailsOpen = ref(false)
+const simKey = computed(() => simInputKey(props.gacha, props.tags, n.value))
 let run = 0
 let timer: ReturnType<typeof setTimeout> | undefined
-function restart() {
+let lastSimKey = ''
+function restart(key: string, delay: number) {
   const id = ++run
   sim.value = null
   clearTimeout(timer)
   timer = setTimeout(async () => {
     const g = JSON.parse(JSON.stringify(props.gacha)) as Gacha
     const s = await simulate(g, JSON.parse(JSON.stringify(props.tags)) as Tag[], n.value, trials.value, { stop: () => id !== run })
-    if (s) sim.value = s
-  }, 300)
+    if (s && id === run) {
+      sim.value = s
+      lastSimKey = key
+    }
+  }, delay)
 }
-watch([n, () => props.gacha, () => props.tags], restart, { deep: true, immediate: true })
+watch([detailsOpen, simKey], ([open, key], [wasOpen]) => {
+  if (!open) {
+    run++
+    clearTimeout(timer)
+    if (key !== lastSimKey) sim.value = null
+    return
+  }
+  if (sim.value && key === lastSimKey) return
+  restart(key, wasOpen ? 300 : 0)
+})
 onBeforeUnmount(() => { run++; clearTimeout(timer) })
 
 function setN(v: string | number) {
@@ -83,7 +98,7 @@ const realHit = (key: string) => (sim.value ? pct((sim.value.hit.get(key) ?? 0) 
         </li>
       </ul>
       <p v-else class="small muted">等級の付いた景品を追加すると、ここに確率が表示されます。</p>
-      <details class="rs-more">
+      <details class="rs-more" @toggle="detailsOpen = ($event.target as HTMLDetailsElement).open">
         <summary>景品ごとの詳細</summary>
         <div class="tablewrap" tabindex="0" role="region" aria-label="排出率の目安の表">
           <table class="tbl">

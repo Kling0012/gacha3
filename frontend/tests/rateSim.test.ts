@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { atLeastOne, baseRates, fromServerSet, simulate, simulateChunk } from '../src/domain/rateSim.ts'
+import { atLeastOne, baseRates, fromServerSet, simInputKey, simulate, simulateChunk } from '../src/domain/rateSim.ts'
 import { prizeRates } from '../src/domain/draw.ts'
 import { emptyWorkspace, fromTemplate } from '../src/domain/templates.ts'
 import type { Gacha } from '../src/domain/types.ts'
@@ -83,4 +83,78 @@ test('サーバーのガチャ: 固定確率は重みを 1 回の確率にする
   assert.equal(gacha.pity_count, 30)
   assert.deepEqual(gacha.pity_rules[0].reward, { kind: 'tag_at_least', tag_local_id: 't1' })
   assert.equal(t[0].color, '#64748b')
+})
+
+test('simInputKey: 見た目だけの変更では同じキーになり、試算に効く項目の変更では変わる', () => {
+  const baseGacha = fromTemplate('digital')
+  const baseTags = emptyWorkspace().tags
+  const base = simInputKey(baseGacha, baseTags, 10)
+
+  // 見た目だけの変更はキーを変えない
+  const cosmeticGacha = structuredClone(baseGacha)
+  const cosmeticTags = structuredClone(baseTags)
+  cosmeticGacha.name = '別の名前'
+  cosmeticGacha.prizes[0].name = '別名の景品'
+  cosmeticGacha.prizes[0].lose_message = 'はずれ文'
+  cosmeticGacha.prizes[0].comp_eligible = false
+  cosmeticGacha.pt.comp_pt = 9999
+  cosmeticGacha.pt.haipos_free_rolls = 5
+  cosmeticTags[0].name = 'UR+'
+  cosmeticTags[0].color = '#000000'
+  cosmeticTags[0].probability = 99
+  assert.equal(simInputKey(cosmeticGacha, cosmeticTags, 10), base)
+
+  // 試算に効く項目の変更はすべてキーを変える
+  assert.notEqual(simInputKey(baseGacha, baseTags, 11), base, 'n')
+
+  const gDrawMode = structuredClone(baseGacha)
+  gDrawMode.draw_mode = 'exhaustible_target'
+  assert.notEqual(simInputKey(gDrawMode, baseTags, 10), base, 'draw_mode')
+
+  const gPityCount = structuredClone(baseGacha)
+  gPityCount.pity_count = 50
+  assert.notEqual(simInputKey(gPityCount, baseTags, 10), base, 'pity_count')
+
+  const gPityRules = structuredClone(baseGacha)
+  gPityRules.pity_rules.push({ type: 'total_pt', n: 3000, quantity: 1, reward: { kind: 'tag_at_least', tag_local_id: 't-ssr' } })
+  assert.notEqual(simInputKey(gPityRules, baseTags, 10), base, 'pity_rules')
+
+  const gPtPerRoll = structuredClone(baseGacha)
+  gPtPerRoll.pt.pt_per_roll = 500
+  assert.notEqual(simInputKey(gPtPerRoll, baseTags, 10), base, 'pt_per_roll')
+
+  const gBundles = structuredClone(baseGacha)
+  gBundles.pt.bundles.push({ rolls: 50, pt: 12000 })
+  assert.notEqual(simInputKey(gBundles, baseTags, 10), base, 'bundles')
+
+  const gWeight = structuredClone(baseGacha)
+  gWeight.prizes[0].weight += 1
+  assert.notEqual(simInputKey(gWeight, baseTags, 10), base, 'prize.weight')
+
+  const gTagId = structuredClone(baseGacha)
+  gTagId.prizes[0].tag_local_id = 't-r'
+  assert.notEqual(simInputKey(gTagId, baseTags, 10), base, 'prize.tag_local_id')
+
+  const gIsLose = structuredClone(baseGacha)
+  gIsLose.prizes[0].is_lose = !gIsLose.prizes[0].is_lose
+  assert.notEqual(simInputKey(gIsLose, baseTags, 10), base, 'prize.is_lose')
+
+  const gStockQty = structuredClone(baseGacha)
+  gStockQty.prizes[0].stock_quantity = 3
+  assert.notEqual(simInputKey(gStockQty, baseTags, 10), base, 'prize.stock_quantity')
+
+  const gStockKey = structuredClone(baseGacha)
+  gStockKey.prizes[0].stock_key = 'f-1'
+  assert.notEqual(simInputKey(gStockKey, baseTags, 10), base, 'prize.stock_key')
+
+  const tSortOrder = structuredClone(baseTags)
+  tSortOrder[0].sort_order += 10
+  assert.notEqual(simInputKey(baseGacha, tSortOrder, 10), base, 'tag.sort_order')
+})
+
+test('RateSim.vue: 詳細が開いた時だけ simInputKey ベースで試算し deep watch を使わない', () => {
+  const src = readFileSync(new URL('../src/components/RateSim.vue', import.meta.url), 'utf8')
+  assert.match(src, /\bsimInputKey\b/)
+  assert.match(src, /<details[^>]*class="rs-more"[^>]*@toggle=/)
+  assert.doesNotMatch(src, /deep:\s*true/)
 })
