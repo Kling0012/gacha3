@@ -33,12 +33,14 @@ async function loadPage() {
 watch(() => props.tid, async () => {
   t.value = null; page.value = null; loadErr.value = null; picking.value = false
   try {
-    const found = (await api.listTargets(props.pid)).find((x) => x.id === props.tid)
+    const found = (await api.listTargets(props.pid, true)).find((x) => x.id === props.tid)
     if (!found) throw Object.assign(new Error('参加者が見つかりません'), { status: 404 })
     t.value = found; newName.value = found.name
-    await loadPage()
+    if (!found.is_archived) await loadPage()
   } catch (e) { loadErr.value = e }
 }, { immediate: true })
+
+const displayName = computed(() => (t.value ? (t.value.is_archived ? t.value.archived_name ?? t.value.name : t.value.name) : ''))
 
 const shareUrl = computed(() => t.value?.share_url ?? t.value?.dl_url ?? null)
 async function copy() { toast(shareUrl.value && (await copyText(shareUrl.value)) ? '受け取りリンクをコピーしました' : 'コピーできませんでした') }
@@ -109,7 +111,7 @@ async function saveZip(range?: { gacha_set_id?: number }) {
     <header class="ph">
       <div class="ph-t">
         <RouterLink class="linkish pe-up" :to="back"><Icon name="back" size="sm" />参加者</RouterLink>
-        <h1>{{ t ? `${t.name} さん` : '参加者' }}</h1>
+        <h1>{{ t ? `${displayName} さん` : '参加者' }}</h1>
         <p class="ph-lead small">このイベントでの景品と受け取りリンクです。</p>
       </div>
       <div v-if="t?.listener_id" class="ph-acts"><RouterLink class="btn" :to="`/listeners/${t.listener_id}`"><Icon name="users" size="sm" />すべてのイベントの記録</RouterLink></div>
@@ -119,14 +121,19 @@ async function saveZip(range?: { gacha_set_id?: number }) {
     <div v-else-if="!t" class="pe-stack" aria-busy="true" aria-label="読み込み中"><span class="pe-sk pe-sk-a" /><span class="pe-sk pe-sk-b" /></div>
 
     <div v-else class="pe-stack">
+      <p v-if="t.is_archived" class="free-note pe-note"><Icon name="archive" size="sm" /><span class="grow">アーカイブした参加者です。受け取りリンクは停止中で、記録は変更できません。</span></p>
+
       <section class="pe-stats two" aria-label="数字の要約、このイベント">
         <div class="card pe-stat"><span class="pe-stat-l">受け取る景品</span><span class="pe-stat-n">{{ num(t.prize_count) }}<small>件</small></span></div>
         <div class="card pe-stat"><span class="pe-stat-l">使った pt</span><span class="pe-stat-n">{{ num(t.total_pt_spent) }}<small>pt</small></span></div>
       </section>
 
       <section class="card" aria-labelledby="lk-h">
-        <div class="card-h"><h2 id="lk-h">受け取りリンク</h2><span class="pe-tag ok">使える</span></div>
-        <div class="card-b pe-stack-md">
+        <div class="card-h"><h2 id="lk-h">受け取りリンク</h2><span class="pe-tag" :class="t.is_archived ? 'bad' : 'ok'">{{ t.is_archived ? 'リンク停止中' : '使える' }}</span></div>
+        <div v-if="t.is_archived" class="card-b pe-stack-md">
+          <p class="small muted">この参加者はアーカイブされているため、受け取りリンクは停止しています。</p>
+        </div>
+        <div v-else class="card-b pe-stack-md">
           <p class="small pe-url">{{ shareUrl }}</p>
           <div class="pe-act">
             <button class="btn primary" type="button" @click="copy"><Icon name="link" size="sm" />リンクをコピー</button>
@@ -141,9 +148,9 @@ async function saveZip(range?: { gacha_set_id?: number }) {
         </div>
       </section>
 
-      <section class="card" aria-labelledby="won-h" :aria-busy="page == null">
-        <div class="card-h"><h2 id="won-h">当たった景品</h2><span v-if="page" class="pe-count">{{ num(won.reduce((a, g) => a + g.items.length, 0)) }} 件</span>
-          <details v-if="canZip" ref="zipOpen" class="pe-pick">
+      <section class="card" aria-labelledby="won-h" :aria-busy="!t.is_archived && page == null">
+        <div class="card-h"><h2 id="won-h">当たった景品</h2><span v-if="!t.is_archived && page" class="pe-count">{{ num(won.reduce((a, g) => a + g.items.length, 0)) }} 件</span>
+          <details v-if="!t.is_archived && canZip" ref="zipOpen" class="pe-pick">
             <summary class="btn"><Icon name="download" size="sm" />まとめて保存<Icon name="chevron" size="sm" class="pe-chev" /></summary>
             <div class="pe-menu pe-menu-r">
               <div class="pe-opts">
@@ -153,7 +160,8 @@ async function saveZip(range?: { gacha_set_id?: number }) {
             </div>
           </details>
         </div>
-        <ul v-if="page == null" class="pe-rows" aria-hidden="true"><li v-for="i in 3" :key="i"><span class="pe-sk pe-w60" /></li></ul>
+        <div v-if="t.is_archived" class="card-b"><p class="small muted">アーカイブした参加者の景品一覧は表示できません。</p></div>
+        <ul v-else-if="page == null" class="pe-rows" aria-hidden="true"><li v-for="i in 3" :key="i"><span class="pe-sk pe-w60" /></li></ul>
         <div v-else-if="!won.length" class="pe-empty"><Icon name="gift" /><p class="small muted">まだ当たった景品はありません。</p></div>
         <ul v-else class="pe-rows">
           <template v-for="g in won" :key="g.set">
@@ -167,7 +175,7 @@ async function saveZip(range?: { gacha_set_id?: number }) {
         </ul>
       </section>
 
-      <section class="card" aria-labelledby="cm-h">
+      <section v-if="!t.is_archived" class="card" aria-labelledby="cm-h">
         <div class="card-h"><h2 id="cm-h">個別の景品</h2><span class="pe-count">{{ num(common.length) }} 件</span></div>
         <ul v-if="common.length" class="pe-rows">
           <li v-for="c in common" :key="c.id">
@@ -188,7 +196,7 @@ async function saveZip(range?: { gacha_set_id?: number }) {
         </div>
       </section>
 
-      <details class="card pe-fold">
+      <details v-if="!t.is_archived" class="card pe-fold">
         <summary class="card-h"><h2>名前の変更</h2><Icon name="chevron" size="sm" class="pe-chev" /></summary>
         <div class="card-b pe-stack-md">
           <form class="pe-addrow" novalidate @submit.prevent="rename">
@@ -199,7 +207,7 @@ async function saveZip(range?: { gacha_set_id?: number }) {
         </div>
       </details>
 
-      <section class="card" aria-labelledby="mx-h">
+      <section v-if="!t.is_archived" class="card" aria-labelledby="mx-h">
         <div class="card-h"><h2 id="mx-h">参加者をアーカイブ</h2></div>
         <div class="card-b pe-act">
           <p class="grow small muted">このイベントの参加者から外します。受け取りリンクは使えなくなります。</p>

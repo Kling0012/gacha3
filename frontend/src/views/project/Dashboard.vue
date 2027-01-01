@@ -127,6 +127,7 @@ async function saveRate() {
                 <span class="title"><RouterLink v-if="r.target_name" class="ev-who" :to="`/p/${pid}/t/${r.target_id}`">{{ r.target_name }} さん</RouterLink></span>
                 <span class="sub num">{{ r.gacha_set_name }} · {{ r.rolls }}連 · 当たり {{ wins(r) }} · {{ timeText(r.at) }}</span>
               </span>
+              <span v-if="r.target_archived" class="ev-tag">アーカイブ</span>
               <span v-if="r.voided" class="ev-tag">取り消し</span><span v-else class="num small ev-nowrap">{{ num(r.pt) }}pt</span>
               <button v-if="!r.voided && links.get(r.target_id)" type="button" class="btn icon quiet" :aria-label="`${r.target_name ?? '参加者'} さんの受け取りリンクをコピー`" @click="copyLink(r)"><Icon name="link" /></button>
             </li>
