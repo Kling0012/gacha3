@@ -360,6 +360,8 @@ class GachaPityGrant(Base):
     status = Column(String(20), default="pending", nullable=False, server_default="pending")
     # この権利を作った引き（gacha_draws.id）。前からの行は NULL。引きを消す経路が多いので外部キーにはしない
     draw_id = Column(Integer, nullable=True, index=True)
+    # 選んだ景品を渡した引き（kind="pity"）。取り消すと権利を交換待ちに戻す（#573）。前からの行は NULL
+    granted_draw_id = Column(Integer, nullable=True, index=True)
     granted_at = Column(DateTime(timezone=True), nullable=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=True)
 
