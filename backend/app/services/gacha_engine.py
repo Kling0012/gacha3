@@ -1325,13 +1325,15 @@ def apply_pity_rules(
             def ok(r):
                 return (r.get("tag") or {}).get("id") in tags or r.get("prize_id") in pids
 
-            window = [i for i, r in enumerate(results) if not r.get("is_pity")][:drawn]
+            # 数える回は前から drawn 個（前の確定枠で置き換えた回も入れ、その景品も数える。端末の draw.ts と同じ、#603・#611）。
+            # 配ポスの無料分は有料分の後ろに並ぶので、配ポスを連数に入れない確定枠は配ポスの回を置き換えない
+            window = range(min(drawn, len(results)))
             have = sum(1 for i in window if ok(results[i]))
             for i in reversed(window):
                 if have >= need:
                     break
-                if ok(results[i]):
-                    continue
+                if ok(results[i]) or results[i].get("is_pity"):
+                    continue  # 前の確定枠で入れた景品は置き換えない（#603）
                 p = take(rule)
                 if p is None:
                     break
