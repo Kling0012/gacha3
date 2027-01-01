@@ -2,16 +2,20 @@
 Project router for project management.
 Simplified: Owner-based access control.
 """
-from fastapi import APIRouter, Depends, HTTPException, status, Query
+from fastapi import APIRouter, Depends, HTTPException, Request, status, Query
+from fastapi.encoders import jsonable_encoder
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, and_, or_, func
 from sqlalchemy.orm import selectinload
 from typing import Optional, List, Literal
+import json
 import math
 from datetime import datetime
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationError
 
+from app.config import settings
 from app.database import get_db
+from app.middleware import rate_limit
 from app.models.user import User
 from app.models.project import Project
 from app.models.gacha import GachaSet, GachaRoll, GachaPrize
@@ -328,11 +332,56 @@ class ProjectImportBody(BaseModel):
 
 @router.post("/import", status_code=status.HTTP_201_CREATED)
 async def import_project_document(
-    body: ProjectImportBody,
+    request: Request,
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
     """書き出したファイルを新しいイベントとして取り込む。景品は自分の景品ライブラリを指すだけ。"""
+    await rate_limit.check_rate_limit(
+        request,
+        settings.IMPORT_RATE_LIMIT_PER_MINUTE,
+        "project_import",
+        ident=str(current_user.id),
+    )
+
+    max_bytes = settings.IMPORT_MAX_BODY_BYTES
+    content_length = request.headers.get("content-length")
+    if content_length is not None:
+        try:
+            if int(content_length) > max_bytes:
+                raise HTTPException(
+                    status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+                    detail="取り込みファイルのサイズが大きすぎます",
+                )
+        except ValueError:
+            pass
+
+    buf = bytearray()
+    async for chunk in request.stream():
+        if not chunk:
+            continue
+        if len(buf) + len(chunk) > max_bytes:
+            raise HTTPException(
+                status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+                detail="取り込みファイルのサイズが大きすぎます",
+            )
+        buf.extend(chunk)
+
+    try:
+        raw = json.loads(buf)
+    except (UnicodeDecodeError, json.JSONDecodeError):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="JSON の形が正しくありません",
+        )
+    try:
+        body = ProjectImportBody.model_validate(raw)
+    except ValidationError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=jsonable_encoder(exc.errors()),
+        )
+
     from app.services.project_io import import_project
     return await import_project(db, current_user.id, body.document, body.include_participants, body.include_records)
 

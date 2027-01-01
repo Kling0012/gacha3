@@ -58,6 +58,17 @@ class Settings(BaseSettings):
     IMPORT_MAX_GACHAS: int = 50
     IMPORT_MAX_PRIZES: int = 500
     IMPORT_MAX_LISTENERS: int = 500
+    IMPORT_MAX_BODY_BYTES: int = 10 * 1024 * 1024  # 10MB
+    IMPORT_MAX_TAGS: int = 500
+    IMPORT_MAX_TOTAL_CLONED_TAGS: int = 1000
+    IMPORT_MAX_DRAWS: int = 5000
+    IMPORT_MAX_ROLLS: int = 50000
+    IMPORT_MAX_PITY_GRANTS: int = 5000
+    IMPORT_MAX_DEFERRED_PITY_GRANTS: int = 5000
+    IMPORT_MAX_BONUS_USES: int = 5000
+    IMPORT_MAX_TARGET_TALLIES: int = 5000
+    IMPORT_MAX_DISTRIBUTIONS: int = 5000
+    IMPORT_RATE_LIMIT_PER_MINUTE: int = 10
 
     # Redis (for rate limiting)
     REDIS_URL: str = "redis://localhost:6379/0"

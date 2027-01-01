@@ -12,6 +12,7 @@ from sqlalchemy import select
 
 from app.database import Base, get_db
 from app.main import app
+from app.middleware.rate_limit import _fallback_store
 from app.models.user import User
 from app.models.project import Project, ProjectStatus
 from app.models.target import Target
@@ -66,6 +67,14 @@ async def db_session(test_engine) -> AsyncGenerator[AsyncSession, None]:
 
     async with async_session() as session:
         yield session
+
+
+@pytest.fixture(autouse=True)
+def _clear_rate_limit_store():
+    """Reset in-memory rate limit counters between tests so tests do not leak 429s."""
+    _fallback_store.clear()
+    yield
+    _fallback_store.clear()
 
 
 @pytest.fixture(scope="function")
