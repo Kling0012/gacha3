@@ -349,6 +349,8 @@ async def change_user_password(
         )
 
     user.password_hash = hash_password(data.new_password)
+    # 前の access/refresh token を使えなくする（#426）
+    user.token_version = (getattr(user, "token_version", 0) or 0) + 1
     await db.commit()
 
     return {"message": "パスワードを変更しました"}

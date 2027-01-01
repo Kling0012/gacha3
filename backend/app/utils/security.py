@@ -63,6 +63,9 @@ def create_access_token(data: dict, expires_delta: Optional[timedelta] = None) -
     else:
         expire = datetime.now(timezone.utc) + timedelta(minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES)
 
+    # トークンの版（#426）。呼び出し元が指定しなければ 0（最初の版）。
+    # 修正前に発行されたトークンはこの請求を持たないので、検証側で拒否される。
+    to_encode.setdefault("ver", 0)
     to_encode.update({"exp": expire, "type": "access"})
     encoded_jwt = jwt.encode(
         to_encode,
@@ -73,12 +76,13 @@ def create_access_token(data: dict, expires_delta: Optional[timedelta] = None) -
     return encoded_jwt
 
 
-def create_refresh_token(user_id: int) -> str:
+def create_refresh_token(user_id: int, token_version: int = 0) -> str:
     """
     Create a long-lived refresh token.
 
     Args:
         user_id: The user's ID
+        token_version: The user's token version（#426）
 
     Returns:
         Encoded JWT refresh token string
@@ -88,6 +92,8 @@ def create_refresh_token(user_id: int) -> str:
         "sub": str(user_id),
         "exp": expire,
         "type": "refresh",
+        # トークンの版（#426）。ユーザーの現在の版と一致しなければ使えない
+        "ver": token_version,
         # Add a random jti (JWT ID) to allow token revocation in the future
         "jti": secrets.token_hex(16),
     }

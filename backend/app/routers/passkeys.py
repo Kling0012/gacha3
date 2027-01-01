@@ -156,13 +156,18 @@ async def delete_passkey(pid: int, user: User = Depends(get_current_user), db: A
 
 
 @router.delete("/password")
-async def disable_password(user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+async def disable_password(response: Response, user: User = Depends(get_current_user),
+                           db: AsyncSession = Depends(get_db)):
     """パスワードを無効にする（パスキーがある時だけ）。メールの再設定で有効に戻る。"""
     _need()
     if not await _creds(db, user.id):
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="パスキーを追加してから無効にしてください")
     user.password_disabled = True
+    # 前の access/refresh token を使えなくする（#426）。この画面の人は新しい版でログインしたままにする
+    user.token_version = (getattr(user, "token_version", 0) or 0) + 1
     await db.commit()
+    set_auth_cookie(response, generate_auth_token(user))
+    set_refresh_cookie(response, create_refresh_token(user.id, getattr(user, "token_version", 0)))
     return await security_state(db, user)
 
 
@@ -218,5 +223,5 @@ async def login_verify(request: Request, response: Response, data: LoginVerify, 
     await db.refresh(user)
     access = generate_auth_token(user)
     set_auth_cookie(response, access)
-    set_refresh_cookie(response, create_refresh_token(user.id))
+    set_refresh_cookie(response, create_refresh_token(user.id, getattr(user, "token_version", 0)))
     return AuthResponse(access_token=access, token_type="bearer", user=UserResponse.model_validate(user))
