@@ -502,6 +502,10 @@ async def transfer(db: AsyncSession, pid: int, ref: str, user_id: int, to_target
         have = sum(1 for r in rolls if r["gacha_prize_id"] == prize_id)
         if n < 1 or n > have:
             _bad(f"移せる個数は 1〜{have} です")
+        if n == len(rolls):
+            # 中身の無い回を残さない（個数直しで 0 個にする時と同じ、#582・#700）
+            _bad("この回の景品が 0 個になるので、景品を選んで移すことはできません。"
+                 "回ごと移すときは「移す物」で「この回の全部」を、要らないときは「取り消す」を使ってください。")
         await _exhaust_check(db, gs, to.id, prize_id, draw)
         kept, dropped = _drop_from_back(rolls, prize_id, n)
         await _rewrite(db, draw, kept)
