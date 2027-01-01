@@ -451,6 +451,13 @@ const router = useRouter()
       </div>
       <div v-if="!shown" class="empty"><Icon name="gift" /><p class="small muted">参加者と連数を選んで抽選すると、ここに結果が表示されます。</p></div>
       <div v-else class="card-b run-b">
+        <!-- 渡す物が無かったコンプ（結果 0 個・pt 0・記録なし、#612）は、その旨だけを出す。一覧と共有の操作は出さない（#709） -->
+        <template v-if="!shown.res.items.length">
+          <p class="run-who"><strong>{{ shown.res.target_name }} さん</strong></p>
+          <p class="small">渡せる景品がなかったため、何も渡していません。pt は使っていません。</p>
+          <p v-if="shown.res.stock_out_prize_names.length" class="small muted">在庫切れ: {{ shown.res.stock_out_prize_names.join('、') }}</p>
+        </template>
+        <template v-else>
         <p class="run-who"><strong>{{ shown.res.target_name }} さん</strong><span class="small muted num">{{ rollsOf(shown) }}{{ shown.comp ? '個' : '連' }}<template v-if="shown.res.pt_spent"> · {{ num(shown.res.pt_spent) }}pt</template><template v-if="shown.res.balance_used"> · 残高から {{ num(shown.res.balance_used) }}</template> · 当たり {{ winNames.length }} 件</span></p>
         <ul :key="shown.at" class="list run-list" :class="{ still: still || reveal === 'off', rich: reveal === 'rich' }">
           <li v-for="(x, i) in grouped" :key="x.key" class="item res reveal" :class="[{ lose: x.lose, shine: !x.lose && x.sort === top }, reveal === 'rich' ? `t${revealTier(i, x.sort, x.lose, winSorts)}` : '']" :style="{ ...revealVars(i), '--c': x.tag?.color ?? undefined }">
@@ -476,6 +483,7 @@ const router = useRouter()
             <button class="btn quiet" type="button" :disabled="carding" @click="saveCard"><Icon name="image" size="sm" />画像で共有</button>
             <button v-if="features.billing" class="btn quiet" type="button" :disabled="posting" @click="postX">X に投稿</button>
           </div>
+        </template>
         </template>
         <ResultFix v-if="!shown.trial && shown.res.draw_id" :key="shown.at" :pid="pid" :draw-ref="`d${shown.res.draw_id}`" :prizes="g.prizes" :items="shown.res.items" :voided="!!shown.voided" :name="shown.res.target_name" @changed="onFixed" />
       </div>
