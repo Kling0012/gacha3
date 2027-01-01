@@ -23,24 +23,24 @@ export function navCurrent(i: Pick<NavItem, 'to' | 'match'>, path: string): 'pag
 export function globalNav(viewer = false): NavItem[] {
   const out: NavItem[] = [
     { to: '/p', label: 'イベント', icon: 'box', match: (p) => p === '/p' || /^\/p\/\d+(\/|$)/.test(p) },
-    { to: '/listeners', label: '参加者', icon: 'users', match: (p) => p === '/listeners' || p.startsWith('/listeners/') },
+    { to: '/listeners', label: '全メンバー', icon: 'users', match: (p) => p === '/listeners' || p.startsWith('/listeners/') },
     { to: '/files', label: 'ファイル', icon: 'folder', match: (p) => p === '/files' },
     // 全部のイベントの履歴。イベントの中の履歴（/p/:pid/history）はイベントの方
-    { to: '/history', label: '履歴', icon: 'history', match: (p) => p === '/history' },
+    { to: '/history', label: '全履歴', icon: 'history', match: (p) => p === '/history' },
   ]
   if (!viewer) out.push({ to: '/schedule', label: '配信予定', icon: 'calendar', match: (p) => p === '/schedule' })
   return out
 }
 
-/** イベントの中のメニュー。ガチャの中身（/g/:sid）はガチャ、その実行（/g/:sid/run）はガチャ実行、参加者の詳しい所（/t/:tid）は参加者 */
+/** イベントの中のメニュー。ガチャの中身（/g/:sid）はガチャ、その実行（/g/:sid/run）はガチャ実行、参加者の詳しい所（/t/:tid）はイベント参加者 */
 export function eventNav(pid: number): NavItem[] {
   const b = `/p/${pid}`
   return [
     { to: b, label: 'ダッシュボード', tab: 'ホーム', icon: 'dash', match: (p) => p === b },
     { to: `${b}/sets`, label: 'ガチャ', icon: 'gift', match: (p) => p === `${b}/sets` || (p.startsWith(`${b}/g/`) && !p.endsWith('/run')) },
     { to: `${b}/run`, label: 'ガチャ実行', icon: 'play', match: (p) => p === `${b}/run` || (p.startsWith(`${b}/g/`) && p.endsWith('/run')) },
-    { to: `${b}/targets`, label: '参加者', icon: 'users', match: (p) => p === `${b}/targets` || p.startsWith(`${b}/t/`) },
-    { to: `${b}/history`, label: '履歴', icon: 'history', match: (p) => p === `${b}/history` },
+    { to: `${b}/targets`, label: 'イベント参加者', icon: 'users', match: (p) => p === `${b}/targets` || p.startsWith(`${b}/t/`) },
+    { to: `${b}/history`, label: 'イベント履歴', icon: 'history', match: (p) => p === `${b}/history` },
     { to: `${b}/settings`, label: '設定', icon: 'sliders', match: (p) => p === `${b}/settings` },
   ]
 }

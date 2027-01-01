@@ -37,8 +37,9 @@ test('お知らせのボタンは見た目の高さを変えずに 44px', () => 
   assert.match(rule('style.css', '.toast-btn:focus-visible'), /outline-offset: -4px/)
 })
 
-test('上のバーのロゴ・使い方・戻る・アカウントは幅も 44px 以上', () => {
+test('上のバーのロゴ・メニューボタン・使い方・戻る・アカウントは幅も 44px 以上', () => {
   assert.match(rule('style.css', '.logo'), /min-width: 44px/)
+  assert.match(rule('style.css', '.gnav-menu-btn'), /min-width: 44px/)
   assert.match(rule('style.css', '.top-q'), /min-width: 44px/)
   // 公開ページの帯は .wrap > * の min-width: 0 より強い選択子で指定する
   assert.match(rule('styles/public.css', '.pub-top .wrap > .logo, .pub-top .wrap > .btn'), /min-width: 44px/)
