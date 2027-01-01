@@ -1584,10 +1584,9 @@ async def gacha_progress(
     rolls = pt = 0
     owned: list = []
     if target_id is not None:
-        base = (lambda L: L.c.gacha_set_id == gacha_set_id, lambda L: L.c.target_id == target_id)
         rolls = await roll_store.count_paid(db, gacha_set_id, target_id)  # 記録＋取り込みの開始値（#228）
         start = await roll_store.tally(db, gacha_set_id, target_id)
-        pt = await roll_store.sum_pt(db, *base) + start.pt_spent
+        pt = await roll_store.pity_pt(db, gacha_set_id, target_id)  # 累計 pt の天井と同じ数え方。コンプの pt は数えない（#560）
         L = roll_store.lines()
         owned = sorted(set((await db.execute(
             select(L.c.gacha_prize_id).join(GachaPrize, L.c.gacha_prize_id == GachaPrize.id)
