@@ -31,7 +31,7 @@ from app.services.auth import (
     get_user_by_id,
     get_user_by_email
 )
-from app.utils.security import decode_access_token, decode_refresh_token, create_refresh_token, hash_password
+from app.utils.security import decode_access_token, decode_upload_token, decode_refresh_token, create_refresh_token, hash_password
 from app.services.email import send_password_reset_email, send_invitation_email
 from app.middleware.rate_limit import check_rate_limit
 
@@ -112,31 +112,11 @@ def clear_auth_cookie(response: Response) -> None:
     )
 
 
-async def get_current_user(
-    request: Request,
-    db: AsyncSession = Depends(get_db)
+async def _resolve_user_from_payload(
+    payload: Optional[dict],
+    db: AsyncSession,
 ) -> User:
-    """
-    Dependency to get the current authenticated user from JWT token.
-    Supports both cookie and bearer token authentication.
-    """
-    # Try cookie first
-    token = request.cookies.get(COOKIE_NAME)
-
-    # Fall back to bearer token
-    if not token:
-        credentials = await HTTPBearer(auto_error=False)(request)
-        if credentials:
-            token = credentials.credentials
-
-    if not token:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="認証が必要です",
-        )
-
-    payload = decode_access_token(token)
-
+    """Resolve and validate the User referenced by a decoded JWT payload."""
     if payload is None:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
@@ -169,6 +149,58 @@ async def get_current_user(
         )
 
     return user
+
+
+async def get_current_user(
+    request: Request,
+    db: AsyncSession = Depends(get_db)
+) -> User:
+    """
+    Dependency to get the current authenticated user from JWT token.
+    Supports both cookie and bearer token authentication (access tokens only).
+    """
+    # Try cookie first
+    token = request.cookies.get(COOKIE_NAME)
+
+    # Fall back to bearer token
+    if not token:
+        credentials = await HTTPBearer(auto_error=False)(request)
+        if credentials:
+            token = credentials.credentials
+
+    if not token:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="認証が必要です",
+        )
+
+    payload = decode_access_token(token)
+    return await _resolve_user_from_payload(payload, db)
+
+
+async def get_current_upload_user(
+    request: Request,
+    db: AsyncSession = Depends(get_db)
+) -> User:
+    """
+    Dependency for file upload routes.
+    Accepts the standard HttpOnly access_token cookie or a Bearer token of
+    type "access" or "upload".
+    """
+    cookie_token = request.cookies.get(COOKIE_NAME)
+    if cookie_token:
+        payload = decode_access_token(cookie_token)
+    else:
+        credentials = await HTTPBearer(auto_error=False)(request)
+        if not credentials:
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="認証が必要です",
+            )
+        token = credentials.credentials
+        payload = decode_access_token(token) or decode_upload_token(token)
+
+    return await _resolve_user_from_payload(payload, db)
 
 
 async def get_current_user_optional(

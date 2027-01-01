@@ -74,6 +74,7 @@ class Settings(BaseSettings):
     # token so clients upload there directly, bypassing the CF 100MB proxy
     # limit. Empty = clients upload same-origin as before.
     UPLOAD_BASE_URL: str = ""
+    UPLOAD_TOKEN_EXPIRE_MINUTES: int = 15  # Short-lived upload-only JWT for direct upload host
     # Chunked upload (server-side reassembly): files are sent in chunks of
     # UPLOAD_CHUNK_BYTES so each request stays under the CF 100MB body limit.
     # Sessions older than UPLOAD_SESSION_TTL_SECONDS are discarded.
