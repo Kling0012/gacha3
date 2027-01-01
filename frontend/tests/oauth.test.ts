@@ -4,6 +4,7 @@ import { OAUTH_MESSAGE, oauthMessage, oauthStartHref, pendingEmailNote, TERMS_RE
 
 test('戻った理由の文言', () => {
   assert.match(oauthMessage('exists'), /ログインしてから/)
+  assert.match(oauthMessage('closed'), /新規登録は受け付けていません/)
   assert.equal(oauthMessage('nope'), '')
   assert.equal(oauthMessage(undefined), '')
   assert.ok(!Object.values(OAUTH_MESSAGE).some((s) => /[（(]/.test(s)))

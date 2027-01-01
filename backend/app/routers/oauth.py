@@ -59,6 +59,7 @@ def _login(resp: Response, user: User) -> None:
 
 
 TERMS_REQUIRED = "利用規約とプライバシーポリシーに同意してください"
+REGISTRATION_CLOSED = "新規登録は受け付けていません"
 
 
 def _no_password() -> str:
@@ -69,6 +70,8 @@ def _no_password() -> str:
 async def _create(db: AsyncSession, email: str, verified: bool, name: Optional[str], p: str, subject: str,
                   invite: Optional[str], *, agreed: bool) -> tuple[User, list]:
     """アカウントを作る。招待コードがあれば登録し、確認済みのメールならその場で付いたチケットの id を返す。"""
+    if not settings.OPEN_REGISTRATION:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=REGISTRATION_CLOSED)
     if not agreed:  # 同意なしでは作らない（#306）。呼ぶ側で確かめているはずの最後の守り
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=TERMS_REQUIRED)
     now = datetime.now(timezone.utc)
@@ -143,6 +146,10 @@ async def callback(p: str, request: Request, code: Optional[str] = None, state: 
         resp = _go(await _existing_next(db, u, st.get("i"), st["n"]))
         _login(resp, u)
         return resp
+    if prof.email and prof.email_verified and await get_user_by_email(db, prof.email):
+        return _go("/login?oauth=exists")
+    if not settings.OPEN_REGISTRATION:
+        return _go("/login?oauth=closed")
     if not prof.email or not prof.email_verified:
         # X でメールが返らない人（q-x-noemail=A）: アカウントはまだ作らない
         # 提供元でメールの確認が済んでいない人も同じ。そのメールのアカウントを作らず、確認コードで確かめる（#425）
@@ -150,8 +157,6 @@ async def callback(p: str, request: Request, code: Optional[str] = None, state: 
         pend = await onetime.put("oauth-pending", {"p": p, "s": prof.subject, "name": prof.name, "i": st.get("i"), "n": st["n"], "a": agreed}, ttl=1800)
         why = "&why=unverified" if prof.email else ""
         return _go(f"/signup/email?pending={quote(pend)}" + ("&agreed=1" if agreed else "") + why)
-    if await get_user_by_email(db, prof.email):
-        return _go("/login?oauth=exists")
     if not st.get("a"):
         # 同意せずに来た人: まだ作らない。同意の画面で同意したら作る（#306）
         pend = await onetime.put("oauth-terms", {"p": p, "s": prof.subject, "email": prof.email, "v": bool(prof.email_verified),
@@ -202,6 +207,8 @@ def _code_hash(code: str) -> str:
 @router.post("/oauth/pending/email")
 async def pending_email(request: Request, data: PendingEmail, db: AsyncSession = Depends(get_db)):
     await check_rate_limit(request, 3, "verify_email_send")
+    if not settings.OPEN_REGISTRATION:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=REGISTRATION_CLOSED)
     pend = await onetime.take("oauth-pending", data.pending)
     if not pend:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="確認の期限が切れました。もう一度ログインしてください")
@@ -217,6 +224,8 @@ async def pending_email(request: Request, data: PendingEmail, db: AsyncSession =
 @router.post("/oauth/pending/verify", response_model=PendingAuthResponse)
 async def pending_verify(request: Request, response: Response, data: PendingVerify, db: AsyncSession = Depends(get_db)):
     await check_rate_limit(request, 5, "verify_email")
+    if not settings.OPEN_REGISTRATION:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=REGISTRATION_CLOSED)
     pend = await onetime.take("oauth-pending", data.pending)
     if not pend or "email" not in pend:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="確認の期限が切れました。もう一度ログインしてください")
@@ -244,6 +253,8 @@ async def pending_verify(request: Request, response: Response, data: PendingVeri
 async def pending_terms(request: Request, response: Response, data: PendingTerms, db: AsyncSession = Depends(get_db)):
     """外部ログインから同意せずに戻った人のアカウント作成（#306）。同意が無ければ作らず、鍵も残す。"""
     await check_rate_limit(request, settings.LOGIN_RATE_LIMIT_PER_MINUTE, "oauth_terms")
+    if not settings.OPEN_REGISTRATION:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=REGISTRATION_CLOSED)
     if not data.agree_terms:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=TERMS_REQUIRED)
     pend = await onetime.take("oauth-terms", data.pending)
