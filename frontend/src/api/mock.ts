@@ -5,7 +5,7 @@ import { TEMPLATE_MAX } from '../domain/discordMessage.ts'
 import { groupDraws, mergeDraws } from '../domain/historyDraws.ts'
 import { importRecords } from '../domain/tally.ts'
 import type { Draw, Gacha, PityRule, Prize, Tag, Workspace } from '../domain/types.ts'
-import { exhaustibleLeft, listenerState, roll as rollLocal, RollError, toDraw, type RollRequest } from '../domain/draw.ts'
+import { exhaustibleLeft, listenerState, pityRolls, roll as rollLocal, RollError, toDraw, type RollRequest } from '../domain/draw.ts'
 import { nameKey, sameName } from '../domain/names.ts'
 import { LOSE_TAG_ID, tagsForServer } from '../domain/tags.ts'
 import {
@@ -235,7 +235,7 @@ function toLocal(s: DBSet): { ws: Workspace; g: Gacha } {
   }))
   const pity_rules: PityRule[] = s.pity_rules.map((r) => ({ type: r.type, n: r.n, quantity: r.quantity, include_haipos: !!r.include_haipos,
     reward: r.reward.kind === 'tag_at_least' ? { kind: 'tag_at_least', tag_local_id: tl(r.reward.tag_id) } : r.reward.kind === 'prize' ? { kind: 'prize', prize_local_id: pl(r.reward.prize_id) } : { kind: 'choice' } }))
-  const g: Gacha = { local_id: `g${s.id}`, name: s.name, draw_mode: s.draw_mode, probability_mode: s.probability_mode, pity_count: s.pity_enabled ? s.pity_count : null, pity_rules,
+  const g: Gacha = { local_id: `g${s.id}`, name: s.name, draw_mode: s.draw_mode, probability_mode: s.probability_mode, pity_count: s.pity_enabled ? s.pity_count : null, pity_rules, pity_counts_free: !!s.pity_counts_free,
     pt: { pt_per_roll: s.pt_per_roll, bundles: s.bundles, comp_pt: s.comp_pt, haipos_free_rolls: s.haipos_free_rolls }, prizes }
   const draws: Draw[] = db.draws.filter((d) => d.gacha_set_id === s.id).map((d) => ({ local_id: `d${d.id}`, gacha_local_id: g.local_id, listener_local_id: ll(d.target_id), kind: d.kind, pt_spent: d.pt_spent, paid_rolls: d.paid_rolls, haipos_rolls: d.haipos_rolls, at: d.created_at,
     results: d.results.map((r) => ({ prize_local_id: r.prize_id ? pl(r.prize_id) : null, is_pity: r.is_pity, pity_rule_index: r.pity_rule_index ?? undefined })) }))
@@ -274,11 +274,13 @@ function doRoll(pid: number, sid: number, body: RollBody, write: boolean): RollR
     throw e
   }
   // 端末は引ける分だけ引くが、サーバーは残りより多く頼んだら 400 で断る。ここはサーバーの真似なので断る。
-  // 例外は「残り全部確定」がこの回で届く時だけ（有料の頼んだ数を残りまでにして数える。サーバーの roll_gacha の pity_triggered と同じ、#587）
+  // 例外は「残り全部確定」がこの回で届く時だけ（有料の頼んだ数を残りまでにして数える。サーバーの roll_gacha の pity_triggered と同じ、#587）。
+  // 「無料の回も含める」ガチャは配ポスの無料分も頼んだ数に入れる（サーバーの paid_planned、#705）
   if (left != null && req.mode !== 'comp') {
     const asked = { paid: o.paid_rolls + o.undrawn.paid, haipos: o.haipos_rolls + o.undrawn.haipos }
-    const paidBefore = listenerState(ws, g.local_id, ll(t.id)).paid
-    const pityTriggered = !!g.pity_count && paidBefore < g.pity_count && g.pity_count <= paidBefore + Math.min(asked.paid, left)
+    const paidBefore = pityRolls(g, listenerState(ws, g.local_id, ll(t.id)))
+    const planned = asked.paid + (g.pity_counts_free ? asked.haipos : 0)
+    const pityTriggered = !!g.pity_count && paidBefore < g.pity_count && g.pity_count <= paidBefore + Math.min(planned, left)
     if (!pityTriggered && asked.paid + asked.haipos > left) throw new ApiError(400, `${scope}の残り抽選可能回数は ${left} 回です`)
   }
   const before = db.draws.filter((d) => d.gacha_set_id === s.id && d.target_id === t.id).reduce((a, d) => a + d.results.length, 0)
@@ -906,7 +908,8 @@ export const api: Api = {
     const s = setOf(pid, sid)
     const { ws, g } = toLocal(s)
     const st = tid != null ? listenerState(ws, g.local_id, ll(tid)) : null
-    return { target_id: tid, rolls: st?.paid ?? 0, pt_spent: st?.pt ?? 0, owned_prize_ids: st ? [...st.owned].map((x) => Number(x.slice(1))) : [],
+    // rolls は天井と同じ数え方（サーバーの count_paid、#705）
+    return { target_id: tid, rolls: st ? pityRolls(g, st) : 0, pt_spent: st?.pt ?? 0, owned_prize_ids: st ? [...st.owned].map((x) => Number(x.slice(1))) : [],
       remaining: tid != null || s.draw_mode === 'exhaustible_set' ? exhaustibleLeft(ws, g, tid != null ? ll(tid) : null) : null }
   },
   async testRoll(pid, sid, body) { await wait(160); return doRoll(pid, sid, body, false) },
