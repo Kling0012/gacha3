@@ -148,7 +148,7 @@ async function createText() {
     </div>
     <div class="ph-acts">
       <button class="btn" type="button" :aria-expanded="textOpen" aria-controls="fl-text" @click="textOpen = !textOpen"><Icon name="text" size="sm" />テキスト・リンクを追加</button>
-      <label class="btn file primary" :aria-disabled="!!uploading">
+      <label class="btn file primary">
         <Icon name="upload" size="sm" /><span aria-live="polite">{{ uploading ? `アップロード中 ${uploading.done}/${uploading.total}` : 'アップロード' }}</span>
         <input class="sr-only" type="file" multiple :disabled="!!uploading" @change="upload" />
       </label>
@@ -243,7 +243,7 @@ async function createText() {
       <Icon name="folder" />
       <p class="fg-st">ファイルがまだありません</p>
       <p class="small muted">最初の 1 つをアップロードすると、ガチャの景品に選べるようになります。</p>
-      <label class="btn file primary" :aria-disabled="!!uploading">
+      <label class="btn file primary">
         <Icon name="upload" size="sm" />最初のファイルをアップロード
         <input class="sr-only" type="file" multiple :disabled="!!uploading" @change="upload" />
       </label>

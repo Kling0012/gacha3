@@ -11,6 +11,8 @@ import { useRouter } from 'vue-router'
 import Icon from '../../components/Icon.vue'
 import Rarity from '../../components/Rarity.vue'
 import LoadError from '../../components/account/LoadError.vue'
+import LiveStatus from '../../components/LiveStatus.vue'
+import LoadingState from '../../components/LoadingState.vue'
 import { api, type DrawRow, type GachaProgress, type GachaSet, type RollBody, type RollItem, type RollResponse, type Target, type Person } from '../../api/index.ts'
 import { costForRolls } from '../../domain/pt.ts'
 import { ptToRolls } from '../../domain/ptCalc.ts'
@@ -348,10 +350,12 @@ const router = useRouter()
 
 <template>
   <main id="main" class="page run has-action" tabindex="-1">
-    <div v-if="trial && g" class="trial-bar" role="status">
-      <strong>テストモード</strong><span class="small grow">抽選しても記録されず、受け取りリンクも作られません。</span>
-      <button class="btn" type="button" @click="trialOff">テストモードを終了</button>
-    </div>
+    <LiveStatus class="trial-bar" role="status">
+      <template v-if="trial && g">
+        <strong>テストモード</strong><span class="small grow">抽選しても記録されず、受け取りリンクも作られません。</span>
+        <button class="btn" type="button" @click="trialOff">テストモードを終了</button>
+      </template>
+    </LiveStatus>
     <header class="ph">
       <div class="ph-t">
         <RouterLink class="linkish up" :to="`/p/${pid}/g/${sid}`"><Icon name="back" size="sm" />ガチャの中身</RouterLink>
@@ -363,7 +367,7 @@ const router = useRouter()
     </header>
 
     <LoadError v-if="loadErr" :error="loadErr" />
-    <div v-else-if="!g" class="run-stack" aria-busy="true" aria-label="読み込み中"><span class="sk a" /><span class="sk b" /></div>
+    <LoadingState v-else-if="!g" class="run-stack"><span class="sk a" /><span class="sk b" /></LoadingState>
     <div v-else-if="!g.prizes.length" class="card empty"><Icon name="gift" /><p>景品がありません</p><RouterLink class="btn primary" :to="`/p/${pid}/g/${sid}`">景品を追加</RouterLink></div>
     <div v-else-if="g.status === 'distributed'" class="card empty"><Icon name="box" /><p>このガチャは終了しました</p><RouterLink class="btn" :to="`/p/${pid}/g/${sid}`">ガチャの中身へ</RouterLink></div>
 

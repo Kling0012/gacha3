@@ -5,6 +5,7 @@
 // Bot の無いサイトでは準備中とだけ出す。チャンネルの作成・削除はここでは持たない（作成は参加者を追加する場面）。
 import { computed, onMounted, ref, watch } from 'vue'
 import Icon from '../../components/Icon.vue'
+import LiveStatus from '../../components/LiveStatus.vue'
 import PlanHint from '../../components/PlanHint.vue'
 import { discordHint } from '../../domain/planHint.ts'
 import { features } from '../../store/features.ts'
@@ -142,7 +143,7 @@ async function setLink(e: Event) {
           <section class="card" aria-labelledby="sv-h">
             <div class="card-h">
               <h2 id="sv-h">サーバー</h2>
-              <span v-if="st.bot" class="badge" :class="st.bot.online ? 'ok' : 'bad'" role="status">{{ st.bot.online ? `${st.bot.user ?? 'Bot'} が接続中` : 'Bot が停止しています' }}</span>
+              <LiveStatus as="span" class="badge" :class="st.bot ? (st.bot.online ? 'ok' : 'bad') : undefined"><template v-if="st.bot">{{ st.bot.online ? `${st.bot.user ?? 'Bot'} が接続中` : 'Bot が停止しています' }}</template></LiveStatus>
               <span v-if="slots != null && guilds.length" class="badge num" :class="{ hot: onCount >= slots }">有効 {{ st.reselect ? activeGuilds.length : onCount }} / {{ slots }}</span>
             </div>
             <p v-if="st.reselect" class="err ac-note" role="alert"><Icon name="alert" size="sm" />有効化できるサーバーの数が変わりました。送信するサーバーを選び直してください。選び直すまでは先に連携した {{ slots }} 件へ送信します。</p>

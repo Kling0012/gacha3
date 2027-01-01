@@ -5,6 +5,7 @@
 import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import Icon from '../../components/Icon.vue'
+import LiveStatus from '../../components/LiveStatus.vue'
 import SettingsTabs from '../../components/SettingsTabs.vue'
 import { useTickets } from '../../components/account/tickets.ts'
 import { ApiError, api } from '../../api/index.ts'
@@ -80,13 +81,13 @@ onMounted(async () => {
       </header>
       <p v-if="loadErr" class="err" role="alert"><Icon name="alert" size="sm" />{{ loadErr }}</p>
       <div class="acct-stack">
-        <section v-if="justGranted" class="card ac-granted" role="status" aria-labelledby="h-gr">
-          <div class="card-b ac-acts">
+        <LiveStatus as="section" class="card ac-granted" :aria-labelledby="justGranted ? 'h-gr' : undefined">
+          <div v-if="justGranted" class="card-b ac-acts">
             <p id="h-gr" class="grow"><strong>招待特典のチケットを受け取り済み</strong></p>
             <button class="btn primary" type="button" :disabled="busy" @click="use(justGranted)">今すぐ使用</button>
             <button class="btn" type="button" @click="justGranted = null">あとで</button>
           </div>
-        </section>
+        </LiveStatus>
 
         <section v-if="unused.length || pending" class="card ac-ticket" aria-labelledby="h-ticket">
           <div class="card-b ac-ticket-in">

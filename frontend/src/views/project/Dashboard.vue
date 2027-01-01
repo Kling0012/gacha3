@@ -4,6 +4,7 @@
 import { computed, ref, watch } from 'vue'
 import Icon from '../../components/Icon.vue'
 import LoadError from '../../components/account/LoadError.vue'
+import LoadingState from '../../components/LoadingState.vue'
 import { api, type Dashboard, type DrawRow, type GachaSet, type Project } from '../../api/index.ts'
 import { errText, fmtBytes, num, statusLabel, timeText } from '../../components/account/util.ts'
 import { dashTodos } from '../../domain/dashTodos.ts'
@@ -77,11 +78,11 @@ async function saveRate() {
       <div class="ph-acts"><RouterLink class="btn primary" :to="`/p/${pid}/run`"><Icon name="play" size="sm" />ガチャを回す</RouterLink></div>
     </div>
     <LoadError v-if="loadErr" :error="loadErr" />
-    <div v-else-if="!d" class="sk" style="height: 160px" aria-busy="true"><span class="sr-only">読み込み中</span></div>
+    <LoadingState v-else-if="!d" class="sk" style="height: 160px" />
     <div v-else class="ev-dash">
       <section class="ev-stats" aria-label="数字の要約">
         <RouterLink class="card ev-stat" :to="`/p/${pid}/targets`"><span class="ev-stat-top"><span class="ev-stat-l">参加者</span><span class="ev-stat-ic"><Icon name="users" /></span></span><span class="ev-stat-n num">{{ num(d.listeners) }}<small>人</small></span></RouterLink>
-        <RouterLink class="card ev-stat" :to="`/p/${pid}/sets`"><span class="ev-stat-top"><span class="ev-stat-l">景品</span><span class="ev-stat-ic"><Icon name="gift" /></span></span><span class="ev-stat-n num"><template v-if="prizeCount != null">{{ num(prizeCount) }}<small>件</small></template><span v-else class="sk ev-stat-sk" aria-label="読み込み中" /></span></RouterLink>
+        <RouterLink class="card ev-stat" :to="`/p/${pid}/sets`"><span class="ev-stat-top"><span class="ev-stat-l">景品</span><span class="ev-stat-ic"><Icon name="gift" /></span></span><span class="ev-stat-n num"><template v-if="prizeCount != null">{{ num(prizeCount) }}<small>件</small></template><LoadingState v-else as="span" class="sk ev-stat-sk" /></span></RouterLink>
         <RouterLink class="card ev-stat" :to="`/p/${pid}/sets`"><span class="ev-stat-top"><span class="ev-stat-l">ガチャ</span><span class="ev-stat-ic"><Icon name="box" /></span></span><span class="ev-stat-n num">{{ num(setCount) }}<small>個</small></span></RouterLink>
         <RouterLink class="card ev-stat" :to="`/p/${pid}/history`"><span class="ev-stat-top"><span class="ev-stat-l">抽選回数</span><span class="ev-stat-ic"><Icon name="play" /></span></span><span class="ev-stat-n num">{{ num(d.rolls_total) }}<small>回</small></span></RouterLink>
       </section>
