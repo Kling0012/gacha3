@@ -225,22 +225,25 @@ async def _prize_in_set(db: AsyncSession, gs: GachaSet, prize_id: int) -> GachaP
 async def _unlink_grants(db: AsyncSession, draw: GachaDraw) -> dict:
     """取り消す引きが作った配ポスの使用を消し、まだ使っていない天井の権利を voided にする（#445）。
     この引きで渡した「好きな物と交換」の権利は交換待ちに戻す（選び直せる、#573）。
-    この引きで渡した在庫切れの持ち越しは「まだ渡していない」に戻す（また渡せる、#604）。"""
+    この引きで渡した在庫切れの持ち越しは「まだ渡していない」に戻す（また渡せる、#604）。
+    ただし権利を作った引きがもう取り消してあれば、戻さずに「取り消し」にする（作った引きを戻すと交換待ちに戻る、#699）。"""
     haipos = (await db.execute(delete(DistributionBonusUse).where(DistributionBonusUse.draw_id == draw.id))).rowcount or 0
     choice = (await db.execute(update(GachaPityGrant).where(
         GachaPityGrant.draw_id == draw.id, GachaPityGrant.status == "pending").values(status="voided"))).rowcount or 0
     deferred = (await db.execute(update(DeferredPityGrant).where(
         DeferredPityGrant.draw_id == draw.id, DeferredPityGrant.status == "pending").values(status="voided"))).rowcount or 0
-    reopened_choice = list((await db.scalars(select(GachaPityGrant.id).where(
-        GachaPityGrant.granted_draw_id == draw.id, GachaPityGrant.status == "granted"))).all())
-    if reopened_choice:
-        await db.execute(update(GachaPityGrant).where(GachaPityGrant.id.in_(reopened_choice)).values(
-            status="pending", granted_at=None, granted_draw_id=None))
-    reopened_deferred = list((await db.scalars(select(DeferredPityGrant.id).where(
-        DeferredPityGrant.granted_draw_id == draw.id, DeferredPityGrant.status == "granted"))).all())
-    if reopened_deferred:
-        await db.execute(update(DeferredPityGrant).where(DeferredPityGrant.id.in_(reopened_deferred)).values(
-            status="pending", granted_at=None, granted_draw_id=None))
+    reopened = {}
+    for grant in (GachaPityGrant, DeferredPityGrant):
+        creator_voided = select(GachaDraw.id).where(GachaDraw.id == grant.draw_id, GachaDraw.voided_at.isnot(None)).exists()
+        rows = (await db.execute(select(grant.id, creator_voided).where(
+            grant.granted_draw_id == draw.id, grant.status == "granted"))).all()
+        for gone in (False, True):
+            ids = [gid for gid, v in rows if bool(v) == gone]
+            if ids:
+                await db.execute(update(grant).where(grant.id.in_(ids)).values(
+                    status="voided" if gone else "pending", granted_at=None, granted_draw_id=None))
+        reopened[grant] = [gid for gid, _ in rows]
+    reopened_choice, reopened_deferred = reopened[GachaPityGrant], reopened[DeferredPityGrant]
     return {"haipos": haipos > 0, "choice_grants": choice, "deferred_grants": deferred,
             "reopened_choice_grants": reopened_choice, "reopened_deferred_grants": reopened_deferred}
 
@@ -293,8 +296,9 @@ def _one_time_pities(gs: GachaSet) -> List[Tuple[str, str, int]]:
 
 
 async def _one_time_pity_conflict(db: AsyncSession, gs: GachaSet, draw: GachaDraw) -> Optional[str]:
-    """戻す引きが 1 回きりの天井を出していて、取り消した後に同じ天井を別の引きがもう一度出しているなら、その天井の名前（#570）。
-    引いた時の累計は、その時に取り消していなかった引き（取り消しの印がその時より後か、無い物）と取り込みの開始値で数える。"""
+    """戻す引きが 1 回きりの天井を出していて、同じ天井を今取り消していない別の引きも出しているなら、その天井の名前（#570）。
+    引いた時の累計は、その時に取り消していなかった引きと取り込みの開始値で数える。その時に取り消していたかは
+    取り消し・戻すの記録から決める（先に戻した引きも、その間に引いた引きから見れば取り消してあった、#697）。"""
     thresholds = _one_time_pities(gs)
     if not thresholds or draw.voided_at is None:
         return None
@@ -306,7 +310,9 @@ async def _one_time_pity_conflict(db: AsyncSession, gs: GachaSet, draw: GachaDra
     at = case((L.c.draw_id.is_(None), L.c.rolled_at), else_=None)
     rows = (await db.execute(
         select(L.c.draw_id, at, func.coalesce(func.sum(case((counted, L.c.n), else_=0)), 0),
-               func.coalesce(func.sum(L.c.pt_spent), 0), func.max(case((L.c.is_pity == True, 1), else_=0)))  # noqa: E712
+               # 累計 pt はコンプの pt を数えない（引く時の roll_store.pity_pt と同じ、#560・#698）
+               func.coalesce(func.sum(case((L.c.is_comp == False, L.c.pt_spent), else_=0)), 0),  # noqa: E712
+               func.max(case((L.c.is_pity == True, 1), else_=0)))  # noqa: E712
         .where(L.c.gacha_set_id == gs.id, L.c.target_id == draw.target_id).group_by(L.c.draw_id, at))).all()
     draw_ids = [r[0] for r in rows if r[0] is not None]
     meta = {d.id: d for d in (await db.scalars(select(GachaDraw).where(GachaDraw.id.in_(draw_ids)))).all()} if draw_ids else {}
@@ -323,29 +329,53 @@ async def _one_time_pity_conflict(db: AsyncSession, gs: GachaSet, draw: GachaDra
         d = meta.get(did)
         entries.append(dict(
             id=did, key=(aware(d.created_at if d is not None else legacy_at), 1 if did is not None else 0, did or 0),
-            voided_at=aware(d.voided_at) if d is not None and d.voided_at is not None else None, n=int(n), pt=int(pt),
+            voided_now=d is not None and d.voided_at is not None, n=int(n), pt=int(pt),
             gave=bool(pity) or did in granted))
     start = await roll_store.tally(db, gs.id, draw.target_id)
+    spans = await _void_spans(db, list(meta.values()), aware)
 
     def before(e) -> dict:
         t = e["key"][0]
-        act = [o for o in entries if o["key"] < e["key"] and (o["voided_at"] is None or o["voided_at"] > t)]
+        act = [o for o in entries if o["key"] < e["key"]
+               and not any(a <= t and (b is None or t < b) for a, b in spans.get(o["id"], []))]
         return {"n": start.paid_rolls + sum(o["n"] for o in act), "pt": start.pt_spent + sum(o["pt"] for o in act)}
 
     mine = next((e for e in entries if e["id"] == draw.id), None)
     if mine is None or not mine["gave"]:
         return None
-    voided_at = aware(draw.voided_at)
-    later = [e for e in entries if e["id"] != draw.id and e["voided_at"] is None and e["gave"] and e["key"][0] > voided_at]
+    others = [e for e in entries if e["id"] != draw.id and not e["voided_now"] and e["gave"]]
     b = before(mine)
     for label, unit, n in thresholds:
         if not b[unit] < n <= b[unit] + mine[unit]:
             continue
-        for e in later:
+        for e in others:
             eb = before(e)
             if eb[unit] < n <= eb[unit] + e[unit]:
                 return label
     return None
+
+
+async def _void_spans(db: AsyncSession, draws: List[GachaDraw], aware) -> Dict[int, List[Tuple[datetime, Optional[datetime]]]]:
+    """引きごとの取り消してあった間 [取り消した時, 戻した時)（#697）。戻した後の間は取り消し・戻すの記録から、
+    今取り消してある間は引きの印（voided_at）から。時刻は記録に残した時刻（無い古い記録は記録の作った時刻）。"""
+    if not draws:
+        return {}
+    logs = (await db.execute(select(GachaDrawLog.draw_id, GachaDrawLog.action, GachaDrawLog.detail, GachaDrawLog.created_at)
+                             .where(GachaDrawLog.draw_id.in_([d.id for d in draws]),
+                                    GachaDrawLog.action.in_(("void", "restore"))).order_by(GachaDrawLog.id))).all()
+    spans: Dict[int, List[Tuple[datetime, Optional[datetime]]]] = {}
+    opened: Dict[int, datetime] = {}
+    for did, action, detail, created_at in logs:
+        at = (detail or {}).get("at")
+        t = aware(datetime.fromisoformat(at) if at else created_at)
+        if action == "void":
+            opened[did] = t
+        elif did in opened:
+            spans.setdefault(did, []).append((opened.pop(did), t))
+    for d in draws:
+        if d.voided_at is not None:
+            spans.setdefault(d.id, []).append((aware(d.voided_at), None))
+    return spans
 
 
 async def _reopened_deferred_grants(db: AsyncSession, detail: dict) -> List[DeferredPityGrant]:
@@ -369,7 +399,8 @@ async def void(db: AsyncSession, pid: int, ref: str, user_id: int) -> GachaDraw:
     draw.voided_at = datetime.now(timezone.utc)
     draw.voided_by = user_id
     unlinked = await _unlink_grants(db, draw)
-    await _log(db, pid, user_id, "void", draw, {"rolls": len(rolls), "pt": draw.pt_total or 0, **unlinked})
+    await _log(db, pid, user_id, "void", draw, {"rolls": len(rolls), "pt": draw.pt_total or 0, **unlinked,
+                                                "at": draw.voided_at.isoformat()})
     await db.flush()
     await _resync_distribution(db, pid, draw.target_id)
     return draw
@@ -398,7 +429,7 @@ async def restore(db: AsyncSession, pid: int, ref: str, user_id: int) -> GachaDr
     draw.voided_at = None
     draw.voided_by = None
     await _relink_grants(db, draw, haipos, reopened)
-    await _log(db, pid, user_id, "restore", draw, {"rolls": len(rolls)})
+    await _log(db, pid, user_id, "restore", draw, {"rolls": len(rolls), "at": datetime.now(timezone.utc).isoformat()})
     await db.flush()
     await _resync_distribution(db, pid, draw.target_id)
     return draw
@@ -471,6 +502,10 @@ async def transfer(db: AsyncSession, pid: int, ref: str, user_id: int, to_target
         have = sum(1 for r in rolls if r["gacha_prize_id"] == prize_id)
         if n < 1 or n > have:
             _bad(f"移せる個数は 1〜{have} です")
+        if n == len(rolls):
+            # 中身の無い回を残さない（個数直しで 0 個にする時と同じ、#582・#700）
+            _bad("この回の景品が 0 個になるので、景品を選んで移すことはできません。"
+                 "回ごと移すときは「移す物」で「この回の全部」を、要らないときは「取り消す」を使ってください。")
         await _exhaust_check(db, gs, to.id, prize_id, draw)
         kept, dropped = _drop_from_back(rolls, prize_id, n)
         await _rewrite(db, draw, kept)
