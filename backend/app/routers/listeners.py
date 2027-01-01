@@ -291,11 +291,16 @@ def _at(v: Optional[datetime]) -> datetime:
     return at if at.tzinfo else at.replace(tzinfo=timezone.utc)
 
 
-async def _apply(db: AsyncSession, e: ListenerPtEntry, data: PtEntryBody) -> int:
-    """記録に入れる。消費（負）は残高を 0 にする所までに抑え、足りない分を返す（止めない、利用者 21:39）。"""
+async def _apply(db: AsyncSession, e: ListenerPtEntry, data: PtEntryBody, *, keep_pt: bool = False) -> int:
+    """記録に入れる。消費（負）は残高を 0 にする所までに抑え、足りない分を返す（止めない、利用者 21:39）。
+    keep_pt は取り消した回の自動の消費の行: pt は変えられず、残高までに抑える決まりも当てない（#608）。"""
     short = 0
     pt = data.pt
-    if pt < 0:
+    if keep_pt:
+        if pt != e.pt:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST,
+                                detail="取り消した回の自動の消費なので、pt は変えられません。メモだけ直せます。")
+    elif pt < 0:
         cap = max(await pt_balance.balance(db, e.listener_id, exclude_entry=e.id), 0)
         short, pt = max(-pt - cap, 0), -min(-pt, cap)
     e.occurred_at = _at(data.occurred_at)
@@ -337,11 +342,13 @@ async def add_pt_entry(lid: int, data: PtEntryBody, user: User = Depends(get_cur
 @router.put("/listeners/{lid}/pt-entries/{eid}")
 async def edit_pt_entry(lid: int, eid: int, data: PtEntryBody, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
     e = await _my_entry(db, await _mine(db, user, lid), eid)
-    short = await _apply(db, e, data)
+    voided = e.draw_id is not None and bool(await db.scalar(
+        select(GachaDraw.voided_at.isnot(None)).where(GachaDraw.id == e.draw_id)))
+    short = await _apply(db, e, data, keep_pt=voided)
     if e.pt == 0:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="残高が 0 pt なので消費できません")
     await db.commit()
-    return {**_entry(e), "short": short}
+    return {**_entry(e, voided), "short": short}
 
 
 @router.delete("/listeners/{lid}/pt-entries/{eid}", status_code=status.HTTP_204_NO_CONTENT)

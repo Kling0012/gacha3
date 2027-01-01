@@ -14,7 +14,7 @@ from datetime import datetime, timezone
 from typing import Dict, List, Optional, Tuple
 
 from fastapi import HTTPException, status
-from sqlalchemy import and_, delete, or_, select, update
+from sqlalchemy import and_, case, delete, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.distribution import Distribution, DistributionBonusUse
@@ -249,6 +249,78 @@ async def _voided_haipos(db: AsyncSession, draw: GachaDraw) -> bool:
     return bool((detail or {}).get("haipos"))
 
 
+def _one_time_pities(gs: GachaSet) -> List[Tuple[str, str, int]]:
+    """1 回きりの天井: (名前, 数え方 "n"（連数）か "pt", しきい値)。残り全部確定・累計◯連・累計◯pt。"""
+    if not gs.pity_enabled:
+        return []
+    out = []
+    if gs.pity_count:
+        out.append(("残り全部確定", "n", int(gs.pity_count)))
+    for rule in gs.pity_rules or []:
+        if rule.get("type") == "total_count" and (rule.get("total_count") or rule.get("n")):
+            n = int(rule.get("total_count") or rule.get("n"))
+            out.append((f"累計 {n} 連", "n", n))
+        elif rule.get("type") == "total_pt" and rule.get("n"):
+            out.append((f"累計 {int(rule['n'])} pt", "pt", int(rule["n"])))
+    return out
+
+
+async def _one_time_pity_conflict(db: AsyncSession, gs: GachaSet, draw: GachaDraw) -> Optional[str]:
+    """戻す引きが 1 回きりの天井を出していて、取り消した後に同じ天井を別の引きがもう一度出しているなら、その天井の名前（#570）。
+    引いた時の累計は、その時に取り消していなかった引き（取り消しの印がその時より後か、無い物）と取り込みの開始値で数える。"""
+    thresholds = _one_time_pities(gs)
+    if not thresholds or draw.voided_at is None:
+        return None
+    L = roll_store.lines(include_voided=True, cols=("gacha_set_id", "target_id", "draw_id", "rolled_at", "paid",
+                                                    "is_pity", "is_free_draw", "is_comp", "in_cum", "pt_spent"))
+    counted = L.c.paid == True  # noqa: E712（count_paid と同じ数え方）
+    if gs.pity_counts_free:
+        counted = or_(counted, and_(L.c.is_free_draw == True, L.c.is_comp == False, L.c.in_cum == True))  # noqa: E712
+    at = case((L.c.draw_id.is_(None), L.c.rolled_at), else_=None)
+    rows = (await db.execute(
+        select(L.c.draw_id, at, func.coalesce(func.sum(case((counted, L.c.n), else_=0)), 0),
+               func.coalesce(func.sum(L.c.pt_spent), 0), func.max(case((L.c.is_pity == True, 1), else_=0)))  # noqa: E712
+        .where(L.c.gacha_set_id == gs.id, L.c.target_id == draw.target_id).group_by(L.c.draw_id, at))).all()
+    draw_ids = [r[0] for r in rows if r[0] is not None]
+    meta = {d.id: d for d in (await db.scalars(select(GachaDraw).where(GachaDraw.id.in_(draw_ids)))).all()} if draw_ids else {}
+    granted = set()
+    for grant in (GachaPityGrant, DeferredPityGrant):
+        if draw_ids:
+            granted |= set((await db.scalars(select(grant.draw_id).where(grant.draw_id.in_(draw_ids)))).all())
+    far = datetime.min.replace(tzinfo=timezone.utc)
+
+    def aware(dt):
+        return far if dt is None else (dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc))
+    entries = []
+    for did, legacy_at, n, pt, pity in rows:
+        d = meta.get(did)
+        entries.append(dict(
+            id=did, key=(aware(d.created_at if d is not None else legacy_at), 1 if did is not None else 0, did or 0),
+            voided_at=aware(d.voided_at) if d is not None and d.voided_at is not None else None, n=int(n), pt=int(pt),
+            gave=bool(pity) or did in granted))
+    start = await roll_store.tally(db, gs.id, draw.target_id)
+
+    def before(e) -> dict:
+        t = e["key"][0]
+        act = [o for o in entries if o["key"] < e["key"] and (o["voided_at"] is None or o["voided_at"] > t)]
+        return {"n": start.paid_rolls + sum(o["n"] for o in act), "pt": start.pt_spent + sum(o["pt"] for o in act)}
+
+    mine = next((e for e in entries if e["id"] == draw.id), None)
+    if mine is None or not mine["gave"]:
+        return None
+    voided_at = aware(draw.voided_at)
+    later = [e for e in entries if e["id"] != draw.id and e["voided_at"] is None and e["gave"] and e["key"][0] > voided_at]
+    b = before(mine)
+    for label, unit, n in thresholds:
+        if not b[unit] < n <= b[unit] + mine[unit]:
+            continue
+        for e in later:
+            eb = before(e)
+            if eb[unit] < n <= eb[unit] + e[unit]:
+                return label
+    return None
+
+
 # ---- 操作 ----
 
 async def void(db: AsyncSession, pid: int, ref: str, user_id: int) -> GachaDraw:
@@ -275,6 +347,9 @@ async def restore(db: AsyncSession, pid: int, ref: str, user_id: int) -> GachaDr
     if gs.is_exhaustible:
         for p in set(r.gacha_prize_id for r in rolls):
             await _exhaust_check(db, gs, draw.target_id, p, draw)
+    label = await _one_time_pity_conflict(db, gs, draw)
+    if label is not None:
+        _bad(f"取り消した後にこの人が 1 回きりの天井「{label}」をもう一度受け取っているので戻せません", status.HTTP_409_CONFLICT)
     haipos = await _voided_haipos(db, draw)
     if haipos and await db.scalar(select(DistributionBonusUse.id).where(
             DistributionBonusUse.gacha_set_id == draw.gacha_set_id, DistributionBonusUse.target_id == draw.target_id)):
@@ -291,7 +366,8 @@ async def restore(db: AsyncSession, pid: int, ref: str, user_id: int) -> GachaDr
 
 
 async def adjust(db: AsyncSession, pid: int, ref: str, user_id: int, prize_id: int, count: int) -> GachaDraw:
-    """景品の個数を count にする（減らすときは後ろから、増やすときは後ろに足す。足した分は値段 0・天井でない）。"""
+    """景品の個数を count にする（減らすときは後ろから、増やすときは後ろに足す。足した分は値段 0・天井でない）。
+    回の景品が 0 個になる直し方は断る（記録ごと取り消してもらう、#582）。"""
     if count < 0:
         _bad("個数は 0 以上にしてください")
     draw, roll, gs = await resolve(db, pid, ref)
@@ -304,6 +380,9 @@ async def adjust(db: AsyncSession, pid: int, ref: str, user_id: int, prize_id: i
     if count == have:
         return draw
     if count < have:
+        if len(rolls) - (have - count) == 0:
+            # 中身の無い回を残さない（メンバーを指したまま「引いていない」扱いになる、#582）
+            _bad("この回の景品が 0 個になるので直せません。記録ごと取り消すときは「取り消す」を使ってください。")
         rolls, _ = _drop_from_back(rolls, prize_id, have - count)
         await _stock(db, Counter({prize_id: have - count}), +1)
     else:

@@ -99,7 +99,9 @@ async def export_project(db: AsyncSession, project: Project, include_participant
         draws = (await db.scalars(select(GachaDraw).where(GachaDraw.gacha_set_id.in_(ids)).order_by(GachaDraw.id))).all()
         # 書き出しの形は前と同じ 1 連 1 行（新しい形の引きは広げる、2026-11-22）
         from app.services import roll_store
-        rolls = await roll_store.rolls_for(db, gacha_set_ids=ids, order="id")
+        # 取り消した回も中身ごと出す（#607）。直した古い 1 連 1 行（gacha_rolls の印つき）は中身が新しい形の行にあるので出さない
+        rolls = [r for r in await roll_store.rolls_for(db, gacha_set_ids=ids, order="id", include_voided=True)
+                 if r.draw_index is not None or not r.voided]
         grants = (await db.scalars(select(GachaPityGrant).where(GachaPityGrant.gacha_set_id.in_(ids)).order_by(GachaPityGrant.id))).all()
         deferred = (await db.scalars(select(DeferredPityGrant).where(DeferredPityGrant.gacha_set_id.in_(ids)).order_by(DeferredPityGrant.id))).all()
         bonus = (await db.scalars(select(DistributionBonusUse).where(DistributionBonusUse.gacha_set_id.in_(ids)).order_by(DistributionBonusUse.id))).all()
@@ -110,7 +112,8 @@ async def export_project(db: AsyncSession, project: Project, include_participant
         draw_ids = {d.id for d in draws}
         link = lambda x: str(x.draw_id) if x.draw_id in draw_ids else None
         doc["records"] = {
-            "draws": [{"id": str(d.id), "gacha_id": str(d.gacha_set_id), "participant_id": str(d.target_id), "kind": d.kind, "at": _iso(d.created_at)} for d in draws],
+            "draws": [{"id": str(d.id), "gacha_id": str(d.gacha_set_id), "participant_id": str(d.target_id), "kind": d.kind, "at": _iso(d.created_at),
+                       "voided_at": _iso(d.voided_at)} for d in draws],
             "rolls": [{"gacha_id": str(r.gacha_set_id), "participant_id": str(r.target_id), "prize_id": str(r.gacha_prize_id), "roll_number": r.roll_number,
                        "is_pity": r.is_pity, "is_free_draw": r.is_free_draw, "is_comp": r.is_comp, "is_swap": r.is_swap, "pt_spent": r.pt_spent,
                        "draw_id": str(r.draw_id) if r.draw_id is not None else None, "at": _iso(r.rolled_at)} for r in rolls],
@@ -298,8 +301,9 @@ async def import_project(db: AsyncSession, user_id: int, doc: dict, include_part
     if include_records:
         dmap = {}
         for d in records.get("draws", []):
+            # 取り消した回は取り消した回のまま入れる（#607）。voided_at の無い前のファイルは今まで通り
             nd = GachaDraw(gacha_set_id=set_map[str(d["gacha_id"])], target_id=part_map[str(d["participant_id"])], kind=d.get("kind"),
-                           created_at=_dt(d["at"]) if d.get("at") else datetime.now(timezone.utc))
+                           created_at=_dt(d["at"]) if d.get("at") else datetime.now(timezone.utc), voided_at=_dt(d.get("voided_at")))
             db.add(nd)
             await db.flush()
             dmap[str(d["id"])] = nd.id
