@@ -776,3 +776,149 @@ async def test_get_project_with_invalid_id_format(
 
     assert response.status_code in [400, 404, 422]
 
+
+# ============== Batched Public Project Counts Tests ==============
+
+@pytest.mark.asyncio
+async def test_list_projects_counts_across_owners_zero_and_empty_pages(
+    client: AsyncClient,
+    db_session: AsyncSession,
+    test_user: User,
+    test_other_user: User,
+):
+    """Verify GET /api/projects returns exact active target_count and gacha_set_count
+    across multiple owners, zero-count projects, and empty pages."""
+    p_owner1 = await create_project(
+        db=db_session,
+        name="Owner1 Public",
+        owner_user_id=test_user.id,
+        is_public=True,
+        allow_search=True,
+    )
+    p_owner2 = await create_project(
+        db=db_session,
+        name="Owner2 Public",
+        owner_user_id=test_other_user.id,
+        is_public=True,
+        allow_search=True,
+    )
+    p_zero = await create_project(
+        db=db_session,
+        name="Zero Counts Public",
+        owner_user_id=test_user.id,
+        is_public=True,
+        allow_search=True,
+    )
+
+    db_session.add_all([
+        Target(project_id=p_owner1.id, name="t1", dl_token="pub-t1", is_archived=False),
+        Target(project_id=p_owner1.id, name="t2", dl_token="pub-t2", is_archived=False),
+        Target(project_id=p_owner1.id, name="t3-arch", dl_token="pub-t3", is_archived=True),
+        GachaSet(project_id=p_owner1.id, name="g1"),
+        Target(project_id=p_owner2.id, name="t4", dl_token="pub-t4", is_archived=False),
+        GachaSet(project_id=p_owner2.id, name="g2"),
+        GachaSet(project_id=p_owner2.id, name="g3"),
+        # Only an archived target on p_zero — active target_count must still be 0
+        Target(project_id=p_zero.id, name="t5-arch", dl_token="pub-t5", is_archived=True),
+    ])
+    await db_session.commit()
+
+    response = await client.get("/api/projects", params={"page_size": 20})
+    assert response.status_code == 200
+    data = response.json()
+    assert data["total"] == 3
+    by_id = {item["id"]: item for item in data["items"]}
+
+    assert by_id[p_owner1.id]["target_count"] == 2
+    assert by_id[p_owner1.id]["gacha_set_count"] == 1
+    assert by_id[p_owner1.id]["is_owner"] is False
+
+    assert by_id[p_owner2.id]["target_count"] == 1
+    assert by_id[p_owner2.id]["gacha_set_count"] == 2
+    assert by_id[p_owner2.id]["is_owner"] is False
+
+    assert by_id[p_zero.id]["target_count"] == 0
+    assert by_id[p_zero.id]["gacha_set_count"] == 0
+    assert by_id[p_zero.id]["is_owner"] is False
+
+    # Empty page via unmatched search
+    empty_search = await client.get("/api/projects", params={"search": "no-such-project-xyz"})
+    assert empty_search.status_code == 200
+    empty_search_data = empty_search.json()
+    assert empty_search_data["items"] == []
+    assert empty_search_data["total"] == 0
+    assert empty_search_data["pages"] == 0
+
+    # Empty page via out-of-range page number
+    empty_page = await client.get("/api/projects", params={"page": 99, "page_size": 20})
+    assert empty_page.status_code == 200
+    empty_page_data = empty_page.json()
+    assert empty_page_data["items"] == []
+    assert empty_page_data["total"] == 3
+
+
+@pytest.mark.asyncio
+async def test_list_projects_constant_query_count(
+    client: AsyncClient,
+    db_session: AsyncSession,
+    test_engine,
+    test_user: User,
+    test_other_user: User,
+):
+    """Regression test: GET /api/projects executes constant SQL queries (<=4 for non-empty, <=2 for empty)."""
+    from sqlalchemy import event
+
+    projects = [
+        Project(
+            name=f"Public Batch Project {i:02d}",
+            description=f"Batch test {i}",
+            is_public=True,
+            allow_search=True,
+            created_by=test_user.id if i % 2 == 0 else test_other_user.id,
+            status=ProjectStatus.ACTIVE.value,
+        )
+        for i in range(20)
+    ]
+    db_session.add_all(projects)
+    await db_session.flush()
+
+    # Attach targets (including archived) and gacha sets to a subset of projects
+    db_session.add_all([
+        Target(project_id=projects[0].id, name="a1", dl_token="q-a1", is_archived=False),
+        Target(project_id=projects[0].id, name="a2", dl_token="q-a2", is_archived=True),
+        GachaSet(project_id=projects[0].id, name="qg1"),
+        GachaSet(project_id=projects[1].id, name="qg2"),
+    ])
+    await db_session.commit()
+
+    statements: list[str] = []
+
+    def _count_queries(conn, cursor, statement, parameters, context, executemany):
+        statements.append(statement)
+
+    event.listen(test_engine.sync_engine, "before_cursor_execute", _count_queries)
+    try:
+        # page_size=1 -> at most 4 SQL statements
+        statements.clear()
+        res_1 = await client.get("/api/projects", params={"page_size": 1})
+        assert res_1.status_code == 200
+        assert len(res_1.json()["items"]) == 1
+        assert len(statements) <= 4, f"Expected <= 4 queries for page_size=1, got {len(statements)}"
+
+        # page_size=20 -> still at most 4 SQL statements (constant scaling)
+        statements.clear()
+        res_20 = await client.get("/api/projects", params={"page_size": 20})
+        assert res_20.status_code == 200
+        assert len(res_20.json()["items"]) == 20
+        assert len(statements) <= 4, f"Expected <= 4 queries for page_size=20, got {len(statements)}"
+
+        # Empty page -> at most 2 SQL statements (no empty IN () count queries)
+        statements.clear()
+        res_empty = await client.get("/api/projects", params={"search": "unmatched-query-string"})
+        assert res_empty.status_code == 200
+        assert res_empty.json()["items"] == []
+        assert len(statements) <= 2, f"Expected <= 2 queries for empty page, got {len(statements)}"
+    finally:
+        event.remove(test_engine.sync_engine, "before_cursor_execute", _count_queries)
+
+

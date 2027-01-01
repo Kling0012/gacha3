@@ -106,10 +106,11 @@ async def list_projects(
         search=search
     )
 
-    # Get counts for each project
+    # Batch target and gacha set counts for the current page
+    counts = await project_counts(db, None, [p.id for p in projects])
     items = []
     for project in projects:
-        counts = await get_project_with_counts(db, project.id)
+        c = counts.get(project.id, {})
         items.append(ProjectResponse(
             id=project.id,
             name=project.name,
@@ -120,8 +121,8 @@ async def list_projects(
             created_by=project.created_by,
             status=project.status,
             created_at=project.created_at,
-            target_count=counts["target_count"] if counts else 0,
-            gacha_set_count=counts["gacha_set_count"] if counts else 0,
+            target_count=c.get("target_count", 0),
+            gacha_set_count=c.get("gacha_set_count", 0),
             is_owner=False
         ))
 

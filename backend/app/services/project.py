@@ -677,7 +677,7 @@ async def list_my_projects(
     return list((await db.scalars(stmt)).all()), total
 
 
-async def project_counts(db: AsyncSession, user_id: int, project_ids: List[int]) -> dict:
+async def project_counts(db: AsyncSession, user_id: Optional[int], project_ids: List[int]) -> dict:
     """一覧の件数をまとめて取る（#352、1 件ずつ数えない）。景品ライブラリは配信者の物なので全部同じ数。"""
     if not project_ids:
         return {}
@@ -689,7 +689,11 @@ async def project_counts(db: AsyncSession, user_id: int, project_ids: List[int])
         select(GachaSet.project_id, func.count(GachaSet.id))
         .where(GachaSet.project_id.in_(project_ids))
         .group_by(GachaSet.project_id))).all())
-    fc = int(await db.scalar(select(func.count(File.id)).where(File.owner_id == user_id)) or 0)
+    fc = (
+        int(await db.scalar(select(func.count(File.id)).where(File.owner_id == user_id)) or 0)
+        if user_id is not None
+        else 0
+    )
     return {pid: {"target_count": int(tc.get(pid, 0)), "gacha_set_count": int(gc.get(pid, 0)), "file_count": fc}
             for pid in project_ids}
 
