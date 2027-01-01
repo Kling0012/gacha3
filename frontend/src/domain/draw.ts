@@ -256,12 +256,17 @@ export function roll(ws: Workspace, g: Gacha, listenerId: string, req: RollReque
   })
 
   // 既存の天井（サーバーの pity_count）: 累計が初めて n 連に届いた回に、まだ持っていない当たりを全部 1 個ずつ。
+  // 持っているかは景品とファイル（stock_key）の両方で見る。持っているファイル・この回に渡したファイルの景品は渡さない
+  // （サーバーの _collect_pity_prizes と同じ、#707。端末の景品は stock_key が無いので景品だけで見る）
   if (g.pity_count != null && g.pity_count >= 1 && before < g.pity_count && after >= g.pity_count) {
     const have = new Set([...st.owned, ...results.map((r) => r.prize_local_id), ...added.map((r) => r.prize_local_id)])
+    const keyOf = new Map(g.prizes.map((p) => [p.local_id, p.stock_key ?? null]))
+    const haveKeys = new Set([...have].map((id) => (id == null ? null : keyOf.get(id) ?? null)).filter((k) => k != null))
     for (const p of g.prizes) {
-      if (p.is_lose || have.has(p.local_id) || !available(p)) continue
+      if (p.is_lose || have.has(p.local_id) || (p.stock_key != null && haveKeys.has(p.stock_key)) || !available(p)) continue
       take(p)
       added.push({ prize_local_id: p.local_id, is_pity: true, pity_rule_index: -1 })
+      if (p.stock_key != null) haveKeys.add(p.stock_key)
     }
   }
 
