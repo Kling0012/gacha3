@@ -32,7 +32,14 @@ class File(Base):
     # 景品の種類（アイコンリング・壁紙・ヘッダーなど）。上げた時に画面が縦横比から推定し、配信者が直せる。NULL = 未設定
     item_kind = Column(String(20), nullable=True)
     cost_yen = Column(Integer, nullable=True)  # 1 個あたりの発注原価（円）。NULL = 入れていない（B-6）
+    transcript = Column(Text, nullable=True)  # 音声・動画の文字起こしテキスト（WCAG 2.2 SC 1.2.1）
+    caption_path = Column(String(500), nullable=True)  # 動画の WebVTT 字幕ファイルパス（WCAG 2.2 SC 1.2.2）
+    caption_lang = Column(String(16), nullable=True, default="ja")  # 字幕の言語コード（既定: ja）
     created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+    @property
+    def has_caption(self) -> bool:
+        return bool(self.caption_path)
 
     # Relationships
     project = relationship("Project", back_populates="files", lazy="raise")

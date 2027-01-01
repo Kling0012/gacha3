@@ -62,7 +62,11 @@ export interface FileItem {
   id: number; project_id: number | null; owner_id?: number | null; filename: string; original_name: string; file_size: number; mime_type: string | null
   uploaded_by: number; file_type: 'file' | 'text'; text_content: string | null; stock_quantity: number | null
   /** 景品の種類。上げた時に縦横比から推定、null は未設定 */ item_kind?: ItemKind | null
-  /** 1 個あたりの発注原価（円）、null は入れていない（B-6） */ cost_yen?: number | null; created_at: Iso
+  /** 1 個あたりの発注原価（円）、null は入れていない（B-6） */ cost_yen?: number | null
+  /** 音声・動画の文字起こし（WCAG 2.2 SC 1.2.1） */ transcript?: string | null
+  /** 動画に WebVTT 字幕が添付されているか（WCAG 2.2 SC 1.2.2） */ has_caption?: boolean
+  /** 字幕の言語コード（既定: ja） */ caption_lang?: string | null
+  created_at: Iso
 }
 export interface FileListSummary { total_files: number; uploaded_file_count: number; text_entry_count: number; total_bytes: number; unlimited_stock_count: number; out_of_stock_count: number }
 export interface FileList { items: FileItem[]; total: number; page: number; page_size: number; pages: number; summary: FileListSummary }
@@ -211,7 +215,7 @@ export interface GlobalDrawPage { items: GlobalDrawRow[]; total: number; page: n
 export interface GlobalHistoryQuery extends Omit<HistoryQuery, 'draw_key'> { project_id?: number; listener_id?: number; state?: 'all' | 'live' | 'voided' }
 
 // ---- 受け取り（GET /api/dl/{token} の TargetDLPageResponse、GET /api/download/{token}/info・gacha-history）
-export interface DLFile { id: number; original_name: string; file_size: number; mime_type: string | null; item_kind?: ItemKind | null; won_at: Iso | null; gacha_set_name: string | null; gacha_set_id: number | null; tag_id: number | null; tag_name: string | null; is_common: boolean; added_at: Iso | null }
+export interface DLFile { id: number; original_name: string; file_size: number; mime_type: string | null; item_kind?: ItemKind | null; won_at: Iso | null; gacha_set_name: string | null; gacha_set_id: number | null; tag_id: number | null; tag_name: string | null; is_common: boolean; added_at: Iso | null; transcript?: string | null; has_caption?: boolean; caption_lang?: string | null }
 export interface DLText { id: number; original_name: string; text_content: string; won_at: Iso | null; gacha_set_name: string | null; gacha_set_id: number | null; tag_id: number | null; tag_name: string | null; is_common: boolean; added_at: Iso | null }
 export interface DLRate { gacha_set_id: number; tags: { name: string; color: string | null; percent: number }[]; prizes: { name: string; tag_name: string | null; tag_color: string | null; is_lose: boolean; is_pickup?: boolean; percent: number }[] }
 /** 仮置きの景品（ファイル未設定）。名前と「準備中」だけを出す */
@@ -284,6 +288,9 @@ export interface Api {
   /** PATCH …/files/{fid}/cost */ updateFileCost(pid: number | null, fid: number, cost_yen: number | null): Promise<FileItem>
   /** PATCH /api/me/pt-yen-rate（1pt の円、配信者ごと） */ setPtYenRate(pt_yen_rate: number | null): Promise<{ pt_yen_rate: number | null }>
   /** PATCH …/files/{fid}/kind */ updateFileKind(pid: number | null, fid: number, item_kind: ItemKind | null): Promise<FileItem>
+  /** PATCH …/files/{fid}/transcript */ updateFileTranscript(pid: number | null, fid: number, transcript: string | null): Promise<FileItem>
+  /** PUT …/files/{fid}/caption */ uploadFileCaption(pid: number | null, fid: number, file: File, caption_lang?: string): Promise<FileItem>
+  /** DELETE …/files/{fid}/caption */ deleteFileCaption(pid: number | null, fid: number): Promise<FileItem>
   /** DELETE …/files/{fid} */ deleteFile(pid: number | null, fid: number): Promise<void>
   /** GET /api/files/{fid}/content（自分のライブラリの中身。お品書きの画像に使う） */ fileContent(fid: number): Promise<Blob>
 
@@ -392,6 +399,7 @@ export interface Api {
   /** GET /api/download/{token}?gacha_set_id= （ZIP） */ downloadZip(token: string, gacha_set_id?: number): Promise<{ blob: Blob; filename: string }>
   /** GET /api/download/{token}/file/{fid} */ downloadFile(token: string, fid: number): Promise<{ blob: Blob; filename: string }>
   /** 同じ道の URL。audio・video の src に使い、Range で少しずつ読む（#386） */ mediaUrl(token: string, fid: number): string
+  /** 同じオリジンの WebVTT 字幕 URL。video の track src に使う */ captionUrl(token: string, fid: number): string
   /** 等級の色（受け取りの応答に無いので、本物は tag_name に色を足すか固定の表）。 */ tagColors(token: string): DLTagColor
 
   // 好きな物と交換（GET …/pity-grants?status=pending・POST …/pity-grants/{gid}/choose）

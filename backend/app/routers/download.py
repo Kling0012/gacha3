@@ -239,3 +239,42 @@ async def download_single_file(
             "Content-Disposition": f"attachment; filename*=UTF-8''{encoded_filename}",
         }
     )
+
+
+@router.get("/{dl_token}/file/{file_id}/caption")
+async def download_file_caption(
+    dl_token: str,
+    file_id: int,
+    request: Request,
+    db: AsyncSession = Depends(get_db)
+):
+    """
+    Serve the WebVTT caption track for a file belonging to a target's download token.
+    Public endpoint verified by dl_token ownership and rate limiting.
+    """
+    from fastapi.responses import FileResponse
+
+    await check_rate_limit(request, settings.DOWNLOAD_RATE_LIMIT_PER_MINUTE, "download")
+
+    target = await get_target_by_dl_token(db, dl_token)
+    if not target or target.is_archived:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="無効なダウンロードリンクです"
+        )
+
+    files = await get_files_for_target(db, target.id)
+    file_obj = next((f for f in files if f.id == file_id), None)
+
+    if not file_obj or not file_obj.caption_path or not os.path.exists(file_obj.caption_path):
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="字幕ファイルが見つかりません"
+        )
+
+    caption_path = file_obj.caption_path
+    await db.close()
+    return FileResponse(
+        path=caption_path,
+        media_type="text/vtt; charset=utf-8",
+    )

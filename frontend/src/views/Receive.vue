@@ -258,7 +258,7 @@ const hint = useAdsHint(() => `/dl/${props.token}`, () => !!info.value && !archi
                   <button v-if="media(r)" class="btn sm play" type="button" :aria-label="playing === r.key ? `${r.name} を閉じる` : `${r.name} を再生`" :aria-expanded="playing === r.key" @click="playing = playing === r.key ? null : r.key"><Icon :name="playing === r.key ? 'x' : 'play'" size="sm" /><span class="lbl">{{ playing === r.key ? '閉じる' : '再生' }}</span></button>
                   <button v-if="r.text == null && !r.pending && isRing(r)" class="btn icon quiet" type="button" :aria-label="`${r.name} を試着`" @click="tryOn(r)"><Icon name="user" /></button>
                   <button v-if="r.text == null && !r.pending" class="btn icon quiet" type="button" :aria-label="`${r.name} を保存`" :aria-busy="st[r.key] === 'busy'" @click="save(r.key, () => api.downloadFile(token, r.id))"><span :key="st[r.key] ?? 'idle'" class="morph"><Icon :name="st[r.key] === 'done' ? 'check' : 'download'" /></span></button>
-                  <MediaPlayer v-if="playing === r.key" :kind="media(r)!" :mime="r.mime" :label="r.name" :src="api.mediaUrl(token, r.id)" @save="save(r.key, () => api.downloadFile(token, r.id))" />
+                  <MediaPlayer v-if="playing === r.key" :kind="media(r)!" :mime="r.mime" :label="r.name" :src="api.mediaUrl(token, r.id)" :caption-url="r.has_caption ? api.captionUrl(token, r.id) : null" :caption-lang="r.caption_lang" :transcript="r.transcript" @save="save(r.key, () => api.downloadFile(token, r.id))" />
                 </li>
               </ul>
             </details>

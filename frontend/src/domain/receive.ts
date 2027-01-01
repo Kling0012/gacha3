@@ -3,11 +3,11 @@ import type { DLFile, DLPage, DLPending, DLText } from '../api/types.ts'
 
 import type { ItemKind } from './prizeKind.ts'
 
-export interface RecvRow { key: string; id: number; name: string; tag: string | null; size: number | null; mime: string | null; kind?: ItemKind | null; text: string | null; pending?: boolean }
+export interface RecvRow { key: string; id: number; name: string; tag: string | null; size: number | null; mime: string | null; kind?: ItemKind | null; text: string | null; pending?: boolean; transcript?: string | null; has_caption?: boolean; caption_lang?: string | null }
 export interface RecvGroup { key: string; set_id: number | null; name: string; at: string | null; rows: RecvRow[] }
 
 // キーに等級も入れる。同じファイルを別の等級で当てた行が、再生や保存の状態を共有しないように
-const fileRow = (g: string, f: DLFile): RecvRow => ({ key: `${g}:f${f.id}:${f.tag_id ?? ''}`, id: f.id, name: f.original_name, tag: f.tag_name, size: f.file_size, mime: f.mime_type, kind: f.item_kind, text: null })
+const fileRow = (g: string, f: DLFile): RecvRow => ({ key: `${g}:f${f.id}:${f.tag_id ?? ''}`, id: f.id, name: f.original_name, tag: f.tag_name, size: f.file_size, mime: f.mime_type, kind: f.item_kind, text: null, transcript: f.transcript ?? null, has_caption: !!f.has_caption, caption_lang: f.caption_lang ?? null })
 const textRow = (g: string, t: DLText): RecvRow => ({ key: `${g}:t${t.id}`, id: t.id, name: t.original_name, tag: t.tag_name, size: null, mime: null, text: t.text_content })
 const pendingRow = (g: string, t: DLPending): RecvRow => ({ key: `${g}:p${t.id}`, id: t.id, name: t.original_name, tag: t.tag_name, size: null, mime: null, text: null, pending: true })
 

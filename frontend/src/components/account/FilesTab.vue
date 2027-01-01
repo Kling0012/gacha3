@@ -15,6 +15,7 @@ import { SHARE_LINK_NOTE, capName, guideOpenAt } from '../../domain/files.ts'
 import { usagePct } from '../../domain/listing.ts'
 import { bytesLabel } from '../../domain/plan.ts'
 import { KIND_LABEL, KINDS as ITEM_KINDS, kindOfFile, type ItemKind } from '../../domain/prizeKind.ts'
+import { mediaOf } from '../../domain/receive.ts'
 
 // 景品ファイルは配信者全体の景品ライブラリ（2026-11-22）。pid が無ければ全体の口から
 const props = defineProps<{ pid?: number | null }>()
@@ -41,6 +42,8 @@ const open = ref<number | null>(null)
 const editName = ref('')
 const editStock = ref('')
 const editCost = ref('')
+const editTranscript = ref('')
+const captionBusy = ref(false)
 const rowErr = ref('')
 const uploading = ref<{ done: number; total: number } | null>(null)
 const textOpen = ref(false)
@@ -84,7 +87,7 @@ const kindCount = (v: '' | 'file' | 'text') => (!summary.value ? 0 : v === 'file
 function toggle(f: FileItem) {
   rowErr.value = ''
   if (open.value === f.id) { open.value = null; return }
-  open.value = f.id; editName.value = f.original_name; editStock.value = f.stock_quantity == null ? '' : String(f.stock_quantity); editCost.value = f.cost_yen == null ? '' : String(f.cost_yen)
+  open.value = f.id; editName.value = f.original_name; editStock.value = f.stock_quantity == null ? '' : String(f.stock_quantity); editCost.value = f.cost_yen == null ? '' : String(f.cost_yen); editTranscript.value = f.transcript ?? ''
 }
 function replace(f: FileItem) { files.value = (files.value ?? []).map((x) => (x.id === f.id ? f : x)) }
 async function rename(f: FileItem) {
@@ -107,6 +110,45 @@ async function setKind(f: FileItem, v: string) {
   rowErr.value = ''
   const k = (v || null) as ItemKind | null
   try { replace(await api.updateFileKind(props.pid ?? null, f.id, k)); toast(k ? `種類を${KIND_LABEL[k]}にしました` : '種類を未設定にしました') } catch (e) { rowErr.value = errText(e, '変えられませんでした') }
+}
+const mediaKind = (f: FileItem) => (f.file_type === 'file' ? mediaOf(f.item_kind, f.mime_type) : null)
+async function saveTranscript(f: FileItem) {
+  rowErr.value = ''
+  const v = editTranscript.value.trim() || null
+  try {
+    const updated = await api.updateFileTranscript(props.pid ?? null, f.id, v)
+    replace(updated)
+    editTranscript.value = updated.transcript ?? ''
+    toast(v ? '文字起こしを保存しました' : '文字起こしを削除しました')
+  } catch (e) { rowErr.value = errText(e, '文字起こしを保存できませんでした') }
+}
+async function uploadCaption(f: FileItem, e: Event) {
+  const input = e.target as HTMLInputElement
+  const file = input.files?.[0]
+  if (!file) return
+  rowErr.value = ''
+  captionBusy.value = true
+  try {
+    replace(await api.uploadFileCaption(props.pid ?? null, f.id, file))
+    toast('字幕（.vtt）をアップロードしました')
+  } catch (err) {
+    rowErr.value = errText(err, '字幕をアップロードできませんでした')
+  } finally {
+    captionBusy.value = false
+    input.value = ''
+  }
+}
+async function removeCaption(f: FileItem) {
+  rowErr.value = ''
+  captionBusy.value = true
+  try {
+    replace(await api.deleteFileCaption(props.pid ?? null, f.id))
+    toast('字幕を削除しました')
+  } catch (err) {
+    rowErr.value = errText(err, '字幕を削除できませんでした')
+  } finally {
+    captionBusy.value = false
+  }
 }
 const MEDIA: Record<string, string> = { image: '画像', video: '動画', audio: '音声' }
 const typeText = (f: FileItem) => (f.item_kind ? KIND_LABEL[f.item_kind] : MEDIA[f.mime_type?.split('/')[0] ?? ''] ?? 'その他')
@@ -235,7 +277,24 @@ async function createText() {
             <button class="btn" type="submit">保存</button>
           </form>
           <label v-if="f.file_type === 'file'" class="field">種類<select :value="f.item_kind ?? ''" @change="setKind(f, ($event.target as HTMLSelectElement).value)"><option value="">未設定</option><option v-for="k in ITEM_KINDS" :key="k" :value="k">{{ KIND_LABEL[k] }}</option></select></label>
-          <p class="err" role="alert"><template v-if="rowErr"><Icon name="alert" size="sm" />{{ rowErr }}</template></p>
+          <form v-if="mediaKind(f)" class="ops-wide stack" novalidate @submit.prevent="saveTranscript(f)">
+            <label class="field">文字起こし（任意）<textarea v-model="editTranscript" rows="4" placeholder="セリフや音声の内容を入力（受け取りページで表示されます）" /></label>
+            <div class="row">
+              <button class="btn" type="submit">文字起こしを保存</button>
+              <span class="xs muted">空にして保存すると削除されます</span>
+            </div>
+          </form>
+          <div v-if="mediaKind(f) === 'video'" class="ops-wide caption-box">
+            <span class="small">字幕（WebVTT / .vtt）: <strong>{{ f.has_caption ? `設定済み（${f.caption_lang || 'ja'}）` : '未設定' }}</strong></span>
+            <div class="row">
+              <label class="btn file" :aria-disabled="captionBusy">
+                <Icon name="upload" size="sm" /><span>{{ captionBusy ? '処理中…' : f.has_caption ? '字幕を差し替え' : '字幕 (.vtt) をアップロード' }}</span>
+                <input class="sr-only" type="file" accept=".vtt,text/vtt" :disabled="captionBusy" @change="uploadCaption(f, $event)" />
+              </label>
+              <button v-if="f.has_caption" class="btn quiet danger" type="button" :disabled="captionBusy" @click="removeCaption(f)"><Icon name="trash" size="sm" />字幕を削除</button>
+            </div>
+          </div>
+          <p class="err ops-wide" role="alert"><template v-if="rowErr"><Icon name="alert" size="sm" />{{ rowErr }}</template></p>
         </div>
       </li>
     </ul>
@@ -309,7 +368,9 @@ async function createText() {
 .ft-sub a { display: inline-flex; align-items: center; gap: 2px; }
 .ft-acts { display: flex; flex-wrap: wrap; gap: var(--space-1); margin-left: calc(-1 * var(--space-3)); }
 .ops { display: grid; gap: var(--space-3); padding-top: var(--space-3); border-top: 1px solid var(--color-border); }
-@media (min-width: 768px) { .ops { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: end; } }
+@media (min-width: 768px) { .ops { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: end; } .ops-wide { grid-column: 1 / -1; } }
+.ops-wide textarea { width: 100%; resize: vertical; }
+.caption-box { display: grid; gap: var(--space-2); padding-top: var(--space-2); border-top: 1px dashed var(--color-border); }
 .end { align-items: flex-end; }
 .sk { display: block; }
 .ftile .l1 { height: 14px; width: 70%; }
