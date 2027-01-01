@@ -1044,6 +1044,7 @@ async def process_deferred_pity_grants(
         db, lambda L: L.c.gacha_set_id == gacha_set_id, lambda L: L.c.target_id == target_id)
     next_roll_number = int(current_count) + 1
     grant_rolls: List[dict] = []
+    delivered: List[DeferredPityGrant] = []
     granted_file_ids: List[int] = []
     now = datetime.now(timezone.utc)
 
@@ -1074,6 +1075,7 @@ async def process_deferred_pity_grants(
         next_roll_number += 1
         grant.status = "granted"
         grant.granted_at = now
+        delivered.append(grant)
         if file is not None and file.stock_quantity is not None:
             file.stock_quantity -= 1
         if prize.file_id is not None:
@@ -1082,7 +1084,9 @@ async def process_deferred_pity_grants(
         owned_prize_ids.add(prize.id)
 
     pending_count = sum(grant.status == "pending" for grant in grants)
-    await roll_store.write_draw(db, gacha_set_id=gacha_set_id, target_id=target_id, kind="pity", rolls=grant_rolls)
+    draw = await roll_store.write_draw(db, gacha_set_id=gacha_set_id, target_id=target_id, kind="pity", rolls=grant_rolls)
+    for grant in delivered:
+        grant.granted_draw_id = draw.id  # この引きを取り消したら持ち越しを pending に戻す（#604）
     await db.commit()
     return {
         "granted_count": len(grants) - pending_count,
