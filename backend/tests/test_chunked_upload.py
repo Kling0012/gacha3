@@ -2,6 +2,7 @@
 Tests for the chunked upload API (POST /files/uploads, PUT /uploads/{id}/chunks/{index},
 GET /uploads/{id}, POST /uploads/{id}/complete, DELETE /uploads/{id}).
 """
+import asyncio
 import json
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -397,3 +398,285 @@ class TestChunkedUpload:
         assert not _session_dir(old_id).exists()
         resp = await client.get(f"/api/uploads/{old_id}", headers=_auth(test_user_token))
         assert resp.status_code == 404
+
+    @pytest.mark.asyncio
+    async def test_pending_sessions_count_toward_quota_project_and_library(
+        self, client, db_session, test_project, test_user, test_user_token, monkeypatch
+    ):
+        """Pending sessions reserve quota across library and project endpoints."""
+        monkeypatch.setattr(settings, "DEFAULT_STORAGE_QUOTA_BYTES", 100_000)
+        monkeypatch.setattr(settings, "UPLOAD_CHUNK_BYTES", 65_536)
+        test_user.storage_quota_bytes = 100_000
+        await db_session.commit()
+
+        # Control: single session > quota returns 413
+        resp = await client.post(
+            "/api/files/uploads",
+            json={"filename": "oversize.txt", "size": 120_000, "content_type": "text/plain"},
+            headers=_auth(test_user_token),
+        )
+        assert resp.status_code == 413
+
+        # First 60,000-byte pending session succeeds
+        resp1 = await client.post(
+            "/api/files/uploads",
+            json={"filename": "marker-1.txt", "size": 60_000, "content_type": "text/plain"},
+            headers=_auth(test_user_token),
+        )
+        assert resp1.status_code == 201
+        upload_id_1 = resp1.json()["upload_id"]
+        put_resp = await _put_chunk(client, test_user_token, upload_id_1, 0, b"A" * 60_000)
+        assert put_resp.status_code == 204
+
+        # Second 60,000-byte session would total 120,000 > 100,000 -> 413 on both endpoints
+        resp2 = await client.post(
+            "/api/files/uploads",
+            json={"filename": "marker-2.txt", "size": 60_000, "content_type": "text/plain"},
+            headers=_auth(test_user_token),
+        )
+        assert resp2.status_code == 413
+
+        resp3 = await _start(
+            client,
+            test_user_token,
+            test_project.id,
+            filename="marker-3.txt",
+            size=60_000,
+            content_type="text/plain",
+        )
+        assert resp3.status_code == 413
+
+        # A 40,000-byte session fits exactly within remaining quota (60,000 + 40,000 == 100,000)
+        resp4 = await client.post(
+            "/api/files/uploads",
+            json={"filename": "marker-4.txt", "size": 40_000, "content_type": "text/plain"},
+            headers=_auth(test_user_token),
+        )
+        assert resp4.status_code == 201
+        put_resp4 = await _put_chunk(
+            client, test_user_token, resp4.json()["upload_id"], 0, b"B" * 40_000
+        )
+        assert put_resp4.status_code == 204
+
+        # Total bytes on disk across all .sessions/*/data.part stays within quota
+        sessions_root = Path(settings.UPLOAD_DIR) / ".sessions"
+        total_disk = sum(p.stat().st_size for p in sessions_root.glob("*/data.part"))
+        assert total_disk == 100_000
+
+    @pytest.mark.asyncio
+    async def test_single_shot_upload_accounts_for_pending_chunked_bytes(
+        self, client, db_session, test_project, test_user, test_user_token, monkeypatch
+    ):
+        """Single-shot upload enforces committed + pending_bytes + file_size <= quota."""
+        monkeypatch.setattr(settings, "DEFAULT_STORAGE_QUOTA_BYTES", 100_000)
+        test_user.storage_quota_bytes = 100_000
+        await db_session.commit()
+
+        resp = await _start(
+            client,
+            test_user_token,
+            test_project.id,
+            filename="pending.txt",
+            size=60_000,
+            content_type="text/plain",
+        )
+        assert resp.status_code == 201
+
+        # 60,000 pending + 50,000 single-shot > 100,000 -> 413
+        resp_over = await client.post(
+            f"/api/projects/{test_project.id}/files/upload",
+            files={"file": ("over.txt", b"x" * 50_000, "text/plain")},
+            headers=_auth(test_user_token),
+        )
+        assert resp_over.status_code == 413
+
+        # 60,000 pending + 40,000 single-shot == 100,000 -> 201
+        resp_ok = await client.post(
+            f"/api/projects/{test_project.id}/files/upload",
+            files={"file": ("ok.txt", b"x" * 40_000, "text/plain")},
+            headers=_auth(test_user_token),
+        )
+        assert resp_ok.status_code == 201
+
+    @pytest.mark.asyncio
+    async def test_concurrent_session_cap_returns_429_and_frees_on_abort_and_complete(
+        self, client, test_project, test_user_token, monkeypatch
+    ):
+        """Exceeding MAX_CONCURRENT_UPLOAD_SESSIONS_PER_USER returns 429; abort/complete frees slots."""
+        monkeypatch.setattr(settings, "MAX_CONCURRENT_UPLOAD_SESSIONS_PER_USER", 3)
+
+        upload_ids = []
+        for i in range(3):
+            resp = await _start(
+                client, test_user_token, test_project.id, filename=f"f{i}.pdf", size=100
+            )
+            assert resp.status_code == 201
+            upload_ids.append(resp.json()["upload_id"])
+
+        # 4th active session is rejected with 429
+        resp_cap = await _start(
+            client, test_user_token, test_project.id, filename="f3.pdf", size=100
+        )
+        assert resp_cap.status_code == 429
+
+        # Aborting one session frees a slot
+        del_resp = await client.delete(
+            f"/api/uploads/{upload_ids[0]}", headers=_auth(test_user_token)
+        )
+        assert del_resp.status_code == 204
+
+        resp_after_abort = await _start(
+            client, test_user_token, test_project.id, filename="f4.pdf", size=100
+        )
+        assert resp_after_abort.status_code == 201
+        new_id = resp_after_abort.json()["upload_id"]
+
+        # Completing one session also frees a slot
+        put_resp = await _put_chunk(client, test_user_token, new_id, 0, b"a" * 100)
+        assert put_resp.status_code == 204
+        complete_resp = await client.post(
+            f"/api/uploads/{new_id}/complete", headers=_auth(test_user_token)
+        )
+        assert complete_resp.status_code == 201
+
+        resp_after_complete = await _start(
+            client, test_user_token, test_project.id, filename="f5.pdf", size=100
+        )
+        assert resp_after_complete.status_code == 201
+
+    @pytest.mark.asyncio
+    async def test_unlimited_quota_user_still_capped_by_concurrent_session_limit(
+        self, client, db_session, test_project, test_user, test_user_token, monkeypatch
+    ):
+        """Users with storage_quota_bytes = None (unlimited) still hit the per-user session cap."""
+        monkeypatch.setattr(settings, "MAX_CONCURRENT_UPLOAD_SESSIONS_PER_USER", 2)
+        test_user.storage_quota_bytes = None
+        await db_session.commit()
+
+        for i in range(2):
+            resp = await _start(
+                client, test_user_token, test_project.id, filename=f"u{i}.pdf", size=100
+            )
+            assert resp.status_code == 201
+
+        resp = await _start(
+            client, test_user_token, test_project.id, filename="u2.pdf", size=100
+        )
+        assert resp.status_code == 429
+
+    @pytest.mark.asyncio
+    async def test_abort_frees_reserved_quota(
+        self, client, db_session, test_project, test_user, test_user_token, monkeypatch
+    ):
+        """Aborting a pending session releases its reserved quota bytes."""
+        monkeypatch.setattr(settings, "DEFAULT_STORAGE_QUOTA_BYTES", 100_000)
+        test_user.storage_quota_bytes = 100_000
+        await db_session.commit()
+
+        resp1 = await _start(
+            client, test_user_token, test_project.id, filename="a.txt", size=60_000, content_type="text/plain"
+        )
+        assert resp1.status_code == 201
+        upload_id = resp1.json()["upload_id"]
+
+        resp2 = await _start(
+            client, test_user_token, test_project.id, filename="b.txt", size=60_000, content_type="text/plain"
+        )
+        assert resp2.status_code == 413
+
+        del_resp = await client.delete(
+            f"/api/uploads/{upload_id}", headers=_auth(test_user_token)
+        )
+        assert del_resp.status_code == 204
+
+        resp3 = await _start(
+            client, test_user_token, test_project.id, filename="c.txt", size=60_000, content_type="text/plain"
+        )
+        assert resp3.status_code == 201
+
+    @pytest.mark.asyncio
+    async def test_complete_at_exact_quota_does_not_double_count_self(
+        self, client, db_session, test_project, test_user, test_user_token, monkeypatch
+    ):
+        """Completing a session whose size equals the remaining quota succeeds without double-counting."""
+        monkeypatch.setattr(settings, "DEFAULT_STORAGE_QUOTA_BYTES", len(DATA))
+        test_user.storage_quota_bytes = len(DATA)
+        await db_session.commit()
+
+        resp = await _start(client, test_user_token, test_project.id, size=len(DATA))
+        assert resp.status_code == 201
+        upload_id = resp.json()["upload_id"]
+
+        for index in (0, 1, 2):
+            chunk = DATA[index * CHUNK_SIZE:(index + 1) * CHUNK_SIZE]
+            put_resp = await _put_chunk(client, test_user_token, upload_id, index, chunk)
+            assert put_resp.status_code == 204
+
+        complete_resp = await client.post(
+            f"/api/uploads/{upload_id}/complete", headers=_auth(test_user_token)
+        )
+        assert complete_resp.status_code == 201
+        assert complete_resp.json()["file_size"] == len(DATA)
+
+    @pytest.mark.asyncio
+    async def test_other_user_sessions_do_not_consume_quota_or_slots(
+        self, client, db_session, test_project, test_user, test_user_token, test_other_user_token, monkeypatch
+    ):
+        """Pending sessions of another user do not count against this user's quota or cap."""
+        monkeypatch.setattr(settings, "DEFAULT_STORAGE_QUOTA_BYTES", 100_000)
+        monkeypatch.setattr(settings, "MAX_CONCURRENT_UPLOAD_SESSIONS_PER_USER", 1)
+        test_user.storage_quota_bytes = 100_000
+        await db_session.commit()
+
+        other_resp = await client.post(
+            "/api/files/uploads",
+            json={"filename": "other.txt", "size": 60_000, "content_type": "text/plain"},
+            headers=_auth(test_other_user_token),
+        )
+        assert other_resp.status_code == 201
+
+        user_resp = await _start(
+            client, test_user_token, test_project.id, filename="mine.txt", size=60_000, content_type="text/plain"
+        )
+        assert user_resp.status_code == 201
+
+    @pytest.mark.asyncio
+    async def test_concurrent_session_creation_respects_quota_and_cap(
+        self, client, db_session, test_user, test_user_token, monkeypatch
+    ):
+        """Parallel session creation requests cannot race past quota or concurrency limits."""
+        monkeypatch.setattr(settings, "DEFAULT_STORAGE_QUOTA_BYTES", 100_000)
+        monkeypatch.setattr(settings, "MAX_CONCURRENT_UPLOAD_SESSIONS_PER_USER", 5)
+        test_user.storage_quota_bytes = 100_000
+        await db_session.commit()
+
+        responses = await asyncio.gather(
+            *(
+                client.post(
+                    "/api/files/uploads",
+                    json={"filename": f"race-{i}.txt", "size": 60_000, "content_type": "text/plain"},
+                    headers=_auth(test_user_token),
+                )
+                for i in range(4)
+            )
+        )
+        statuses = sorted(r.status_code for r in responses)
+        assert statuses == [201, 413, 413, 413]
+
+        # Clean up the created session and test concurrency cap race
+        created_id = next(r.json()["upload_id"] for r in responses if r.status_code == 201)
+        await client.delete(f"/api/uploads/{created_id}", headers=_auth(test_user_token))
+
+        monkeypatch.setattr(settings, "MAX_CONCURRENT_UPLOAD_SESSIONS_PER_USER", 2)
+        cap_responses = await asyncio.gather(
+            *(
+                client.post(
+                    "/api/files/uploads",
+                    json={"filename": f"cap-{i}.txt", "size": 100, "content_type": "text/plain"},
+                    headers=_auth(test_user_token),
+                )
+                for i in range(5)
+            )
+        )
+        cap_statuses = sorted(r.status_code for r in cap_responses)
+        assert cap_statuses == [201, 201, 429, 429, 429]
