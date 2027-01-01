@@ -57,6 +57,8 @@ export interface Gacha {
   probability_mode: ProbabilityMode
   pity_count: number | null
   pity_rules: PityRule[]
+  /** 天井の累計に配ポスの無料分も数える（デモのサーバーのガチャの設定、#705）。無ければ有料の回だけ（端末のガチャ） */
+  pity_counts_free?: boolean
   pt: PtSettings
   prizes: Prize[]
 }
