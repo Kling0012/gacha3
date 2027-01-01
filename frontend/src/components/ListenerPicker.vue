@@ -56,7 +56,7 @@ function onEnter() { if (!current.value && matches.value.length === 1) pick(matc
       <template v-for="g in shownGroups" :key="g.label">
         <p class="small muted lp-lbl">{{ g.label }}</p>
         <div class="pchips" role="group" :aria-label="g.label">
-          <button v-for="x in g.items" :key="x.id" class="pchip" type="button" :aria-pressed="selected === x.id" @click="pick(x)"><Icon v-if="selected === x.id" name="check" size="sm" /><span class="pchip-t">{{ x.name }}</span></button>
+          <button v-for="x in g.items" :key="x.id" class="pchip" type="button" :aria-pressed="selected === x.id" @click="pick(x)"><Icon v-if="selected === x.id" name="check" size="sm" /><span class="pchip-t">{{ x.name }}</span><span v-if="x.sub" class="pchip-s">{{ x.sub }}</span></button>
         </div>
       </template>
       <p v-if="groups && items.length" class="small muted lp-lbl">{{ rest > 0 ? `他の ${rest} 人は、上の欄に名前を入力すると表示されます。全 ${items.length} 人です。` : `全 ${items.length} 人です。上の欄に名前を入力すると検索できます。` }}</p>

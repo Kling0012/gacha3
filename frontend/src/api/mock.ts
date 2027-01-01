@@ -209,7 +209,7 @@ function targetOut(t: DBTarget): Target {
   const ds = db.draws.filter((d) => d.target_id === t.id)
   const won = ds.flatMap((d) => d.results).map((r) => db.prizes.find((p) => p.id === r.prize_id)).filter((p) => p && !p.is_lose)
   const { common: _c, ...rest } = t
-  return { ...rest, dl_url: t.is_archived ? null : dlUrl(t.dl_token), prize_count: won.length,
+  return { ...rest, listener_id: t.id, dl_url: t.is_archived ? null : dlUrl(t.dl_token), prize_count: won.length,
     file_count: new Set([...won.map((p) => fileFor(t.id, p!)).filter(Boolean), ...t.common.map((c) => c.file_id)]).size,
     total_pt_spent: ds.reduce((a, d) => a + d.pt_spent, 0), discord_channel_id: db.discord?.ch[t.id] ?? null }
 }
