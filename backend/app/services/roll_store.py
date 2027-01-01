@@ -158,6 +158,15 @@ async def sum_pt(db: AsyncSession, *conds) -> int:
     return int(await db.scalar(select(func.coalesce(func.sum(L.c.pt_spent), 0)).where(*where)) or 0)
 
 
+async def pity_pt(db: AsyncSession, gacha_set_id: int, target_id: Optional[int]) -> int:
+    """累計 pt の天井（total_pt）と回す画面の pt（記録＋取り込みの開始値）。コンプの引きの pt は数えない
+    （端末の tally.ts・draw.ts と同じ、#560）。コンプの pt は使った pt として記録には残る。"""
+    # コンプの行は必ず is_comp の印を持つ（in_cum は kind が NULL の古い引きも外すので使わない）
+    recorded = await sum_pt(db, lambda L: L.c.gacha_set_id == gacha_set_id, lambda L: L.c.target_id == target_id,
+                            lambda L: L.c.is_comp == False)  # noqa: E712
+    return recorded + (await tally(db, gacha_set_id, target_id)).pt_spent
+
+
 async def draw_totals(db: AsyncSession, *conds) -> tuple[int, int]:
     """（引いた回数, 連数）。1 回の引きの数え方は履歴の 1 回 1 行（#274）と同じ: 引きの行がある物は引きごと、
     引きの無い古い 1 連 1 行は同じガチャ・メンバー・時刻の束を 1 回とする。"""

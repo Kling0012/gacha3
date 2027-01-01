@@ -216,7 +216,7 @@ class LocalProjectImportTally(BaseModel):
     """記録から消えた分の累計（#228）。端末の他の欄（rolls など）は受け流す。"""
     paid: int = Field(0, ge=0)
     pt: int = Field(0, ge=0)  # 端末の pt（コンプの pt を含まない）
-    comp_pt: int = Field(0, ge=0)  # コンプの pt。サーバーの pt はこれを足した値
+    comp_pt: int = Field(0, ge=0)  # コンプの pt。累計 pt の天井には数えない（#560）
     haipos: int = Field(0, ge=0)
     prizes: Dict[str, int] = Field(default_factory=dict)
 
