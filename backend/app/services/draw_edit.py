@@ -307,7 +307,9 @@ async def _one_time_pity_conflict(db: AsyncSession, gs: GachaSet, draw: GachaDra
     at = case((L.c.draw_id.is_(None), L.c.rolled_at), else_=None)
     rows = (await db.execute(
         select(L.c.draw_id, at, func.coalesce(func.sum(case((counted, L.c.n), else_=0)), 0),
-               func.coalesce(func.sum(L.c.pt_spent), 0), func.max(case((L.c.is_pity == True, 1), else_=0)))  # noqa: E712
+               # 累計 pt はコンプの pt を数えない（引く時の roll_store.pity_pt と同じ、#560・#698）
+               func.coalesce(func.sum(case((L.c.is_comp == False, L.c.pt_spent), else_=0)), 0),  # noqa: E712
+               func.max(case((L.c.is_pity == True, 1), else_=0)))  # noqa: E712
         .where(L.c.gacha_set_id == gs.id, L.c.target_id == draw.target_id).group_by(L.c.draw_id, at))).all()
     draw_ids = [r[0] for r in rows if r[0] is not None]
     meta = {d.id: d for d in (await db.scalars(select(GachaDraw).where(GachaDraw.id.in_(draw_ids)))).all()} if draw_ids else {}
