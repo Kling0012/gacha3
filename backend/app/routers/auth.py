@@ -1,7 +1,7 @@
 """
 Authentication router for user registration, login, and profile.
 """
-from fastapi import APIRouter, Depends, HTTPException, status, Response, Request
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, status, Response, Request
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, update
@@ -10,6 +10,7 @@ from typing import Optional, List
 from datetime import datetime, timezone, timedelta
 from pydantic import BaseModel, EmailStr, ConfigDict, Field
 import hmac
+import logging
 import secrets
 
 from app.config import settings
@@ -38,6 +39,17 @@ from app.middleware.rate_limit import check_rate_limit
 
 router = APIRouter()
 security = HTTPBearer()
+logger = logging.getLogger(__name__)
+
+
+def _send_password_reset_email_task(to: str, reset_code: str, expires_minutes: int) -> None:
+    """Send password reset email in a background thread and log failures."""
+    if not send_password_reset_email(
+        to=to,
+        reset_code=reset_code,
+        expires_minutes=expires_minutes,
+    ):
+        logger.error(f"Failed to send password reset email to {to}")
 
 # Cookie settings
 COOKIE_NAME = "access_token"
@@ -610,12 +622,14 @@ async def delete_user_invitation(
 
 @router.post("/admin/invitations", response_model=InvitationResponse, status_code=status.HTTP_201_CREATED)
 async def create_admin_invitation(
+    request: Request,
     data: AdminInvitationCreate,
-    current_user: User = Depends(get_current_super_admin),
-    db: AsyncSession = Depends(get_db)
+    background_tasks: BackgroundTasks,
+    db: AsyncSession = Depends(get_db, scope="function")
 ):
     """Super admin creates an invitation with a chosen site_role. The creator is the
     logged-in super admin, so each invitation tracks who issued it."""
+    current_user = await get_current_super_admin(await get_current_user(request, db))
     if data.site_role not in ("normal", "super_admin"):
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -647,7 +661,8 @@ async def create_admin_invitation(
     # URL-only 招待（invite_email なし）はメール送信をスキップ
     expires_str = expires_at.strftime("%Y年%m月%d日 %H:%M")
     if data.invite_email:
-        send_invitation_email(
+        background_tasks.add_task(
+            send_invitation_email,
             to=str(data.invite_email),
             invite_url=invite_url,
             site_role=data.site_role,
@@ -930,7 +945,8 @@ class ResetPasswordRequest(BaseModel):
 @router.post("/forgot-password")
 async def forgot_password(
     data: ForgotPasswordRequest,
-    db: AsyncSession = Depends(get_db)
+    background_tasks: BackgroundTasks,
+    db: AsyncSession = Depends(get_db, scope="function")
 ):
     """
     Request a password reset code.
@@ -960,16 +976,13 @@ async def forgot_password(
         db.add(reset_token)
         await db.commit()
 
-        # Send email
-        import logging
-        logger = logging.getLogger(__name__)
-        email_sent = send_password_reset_email(
+        # Send email in background threadpool after response & DB session close
+        background_tasks.add_task(
+            _send_password_reset_email_task,
             to=user.email,
             reset_code=reset_token.token,
-            expires_minutes=PASSWORD_RESET_EXPIRE_MINUTES
+            expires_minutes=PASSWORD_RESET_EXPIRE_MINUTES,
         )
-        if not email_sent:
-            logger.error(f"Failed to send password reset email to {user.email}")
 
     # Always return success to prevent email enumeration
     return {
