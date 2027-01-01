@@ -28,13 +28,20 @@ export class RollError extends Error {}
 /**
  * 引いた記録から、そのリスナーのそのガチャの状態を出す。
  * 記録から消えた古い分の累計も入れる（#124-4。tally.ts）。
- * 天井の累計は paid（有料の連数。配ポスの無料分とコンプ・天井のおまけは入らない。#124）。
+ * 天井の累計は paid（有料の連数。配ポスの無料分とコンプ・天井のおまけは入らない。#124）。「無料の回も含める」ガチャは rolls（pityRolls、#705）。
  */
 export function listenerState(ws: Workspace, gachaId: string, listenerId: string) {
   const t = tallyOf(ws, gachaId, listenerId)
   const owned = new Set<string>()
   for (const k of Object.keys(t.prizes)) if (countOf(t.prizes, k) > 0) owned.add(k)
   return { rolls: t.rolls, paid: t.paid, pt: t.pt, haiposUsed: t.haipos > 0, owned }
+}
+
+/**
+ * 天井の累計（残り全部確定・回数天井・n 連ごと）。既定は有料の連数、ガチャが「無料の回も含める」なら配ポスの無料分も（サーバーの count_paid と同じ、#705）
+ */
+export function pityRolls(g: Gacha, st: { rolls: number; paid: number }): number {
+  return g.pity_counts_free ? st.rolls : st.paid
 }
 
 /**
@@ -71,13 +78,14 @@ function usage(ws: Workspace, g: Gacha, listenerId: string | null) {
 
 /** 次の天井までの残り（回す画面の 1 行）。累計で数える形だけ。 */
 export function nextPities(ws: Workspace, g: Gacha, listenerId: string | null): { label: string; left: number; unit: '連' | 'pt' }[] {
-  const st = listenerId ? listenerState(ws, g.local_id, listenerId) : { paid: 0, pt: 0 }
+  const st = listenerId ? listenerState(ws, g.local_id, listenerId) : { rolls: 0, paid: 0, pt: 0 }
+  const n = pityRolls(g, st)
   const out: { label: string; left: number; unit: '連' | 'pt' }[] = []
-  if (g.pity_count) { const left = g.pity_count - st.paid; if (left > 0) out.push({ label: '残り全部確定', left, unit: '連' }) }
+  if (g.pity_count) { const left = g.pity_count - n; if (left > 0) out.push({ label: '残り全部確定', left, unit: '連' }) }
   for (const r of g.pity_rules) {
     if (r.n < 1) continue
-    if (r.type === 'total_count' && st.paid < r.n) out.push({ label: '回数天井', left: r.n - st.paid, unit: '連' })
-    else if (r.type === 'every_n') out.push({ label: `${r.n}連ごと`, left: r.n - (st.paid % r.n), unit: '連' })
+    if (r.type === 'total_count' && n < r.n) out.push({ label: '回数天井', left: r.n - n, unit: '連' })
+    else if (r.type === 'every_n') out.push({ label: `${r.n}連ごと`, left: r.n - (n % r.n), unit: '連' })
     else if (r.type === 'total_pt' && st.pt < r.n) out.push({ label: 'pt 天井', left: r.n - st.pt, unit: 'pt' })
   }
   return out.sort((a, b) => a.left - b.left)
@@ -174,7 +182,8 @@ export function roll(ws: Workspace, g: Gacha, listenerId: string, req: RollReque
       take(p)
       results.push({ prize_local_id: p.local_id, is_pity: false })
     }
-    return { kind: 'comp', pt_spent: ptSet.comp_pt, pt_leftover: null, paid_rolls: 0, haipos_rolls: 0, results, stock_out_prize_names: out, undrawn: { paid: 0, haipos: 0 } }
+    // 渡す物が 0 個のコンプは断らないが、pt も使わない（サーバーと同じ、#612）
+    return { kind: 'comp', pt_spent: results.length ? ptSet.comp_pt : 0, pt_leftover: null, paid_rolls: 0, haipos_rolls: 0, results, stock_out_prize_names: out, undrawn: { paid: 0, haipos: 0 } }
   }
 
   const results: DrawResult[] = []
@@ -199,17 +208,22 @@ export function roll(ws: Workspace, g: Gacha, listenerId: string, req: RollReque
     else if (req.mode === 'count') spent = costForRolls(paid, ptSet.pt_per_roll, ptSet.bundles)
   }
 
-  // 天井の累計は有料の 1 回だけ（配ポスの無料分は入れない。確定枠で置き換えた有料の行は入る。#124）
-  const before = st.paid
-  const after = before + paid
+  // 天井の累計は有料の 1 回だけ（配ポスの無料分は入れない。確定枠で置き換えた有料の行は入る。#124）。
+  // ガチャが「無料の回も含める」なら、今回引けた配ポスの無料分も足す（サーバーの drawn_for_pity と同じ、#705）
+  const before = pityRolls(g, st)
+  const after = before + paid + (g.pity_counts_free ? haipos : 0)
   const ptBefore = st.pt
   const ptAfter = ptBefore + spent
   const added: DrawResult[] = []
   const grant = (idx: number, reward: PityReward, qty: number) => {
     for (let k = 0; k < qty; k++) {
+      // 好きな物と交換: 景品は配信者があとで選ぶ（サーバーの pending の権利と同じ）
+      if (reward.kind === 'choice') { added.push({ prize_local_id: null, is_pity: true, pity_rule_index: idx }); continue }
       const p = pickWeighted(rewardCandidates(g, ws.tags, reward, available), rng)
-      if (p) { take(p); added.push({ prize_local_id: p.local_id, is_pity: true, pity_rule_index: idx }) }
-      else added.push({ prize_local_id: null, is_pity: true, pity_rule_index: idx }) // 交換・持ち越し
+      // 渡せる景品が残っていない時は、サーバーと同じく何も足さない（#583）
+      if (!p) break
+      take(p)
+      added.push({ prize_local_id: p.local_id, is_pity: true, pity_rule_index: idx })
     }
   }
   g.pity_rules.forEach((rule, idx) => {
@@ -223,6 +237,7 @@ export function roll(ws: Workspace, g: Gacha, listenerId: string, req: RollReque
       for (let j = drawn - 1; j >= 0 && have < rule.quantity; j--) {
         const r = results[j]
         if (r.prize_local_id && ok.has(r.prize_local_id)) continue
+        if (r.is_pity) continue // 前の確定枠で入れた景品は置き換えない（サーバーと同じ、#603）
         const p = pickWeighted(rewardCandidates(g, ws.tags, rule.reward, available), rng)
         if (!p) break
         if (r.prize_local_id) pending[r.prize_local_id] = Math.max(0, countOf(pending, r.prize_local_id) - 1)
@@ -241,12 +256,17 @@ export function roll(ws: Workspace, g: Gacha, listenerId: string, req: RollReque
   })
 
   // 既存の天井（サーバーの pity_count）: 累計が初めて n 連に届いた回に、まだ持っていない当たりを全部 1 個ずつ。
+  // 持っているかは景品とファイル（stock_key）の両方で見る。持っているファイル・この回に渡したファイルの景品は渡さない
+  // （サーバーの _collect_pity_prizes と同じ、#707。端末の景品は stock_key が無いので景品だけで見る）
   if (g.pity_count != null && g.pity_count >= 1 && before < g.pity_count && after >= g.pity_count) {
     const have = new Set([...st.owned, ...results.map((r) => r.prize_local_id), ...added.map((r) => r.prize_local_id)])
+    const keyOf = new Map(g.prizes.map((p) => [p.local_id, p.stock_key ?? null]))
+    const haveKeys = new Set([...have].map((id) => (id == null ? null : keyOf.get(id) ?? null)).filter((k) => k != null))
     for (const p of g.prizes) {
-      if (p.is_lose || have.has(p.local_id) || !available(p)) continue
+      if (p.is_lose || have.has(p.local_id) || (p.stock_key != null && haveKeys.has(p.stock_key)) || !available(p)) continue
       take(p)
       added.push({ prize_local_id: p.local_id, is_pity: true, pity_rule_index: -1 })
+      if (p.stock_key != null) haveKeys.add(p.stock_key)
     }
   }
 
