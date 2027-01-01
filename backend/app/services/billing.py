@@ -68,7 +68,7 @@ async def _request(method: str, path: str, data: Optional[dict] = None) -> tuple
                             headers={
                                 "Content-Type": "application/x-www-form-urlencoded",
                                 "Stripe-Version": settings.STRIPE_API_VERSION,
-                                **({"Idempotency-Key": uuid.uuid4().hex} if method == "POST" else {}),
+                                **({"Idempotency-Key": _request_idempotency_key.get() or uuid.uuid4().hex} if method == "POST" else {}),
                             },
                             auth=(settings.STRIPE_SECRET_KEY, ""))
         try:
@@ -292,7 +292,14 @@ async def portal_url(db: AsyncSession, user: User) -> str:
     return (await call("POST", "/billing_portal/sessions", {"customer": row.customer_id, "return_url": f"{base}/plan"}))["url"]
 
 
-async def extend(db: AsyncSession, user: User, days: int) -> bool:
+async def extend(
+    db: AsyncSession,
+    user: User,
+    days: int,
+    *,
+    idempotency_key: Optional[str] = None,
+    commit: bool = True,
+) -> bool:
     """チケット: 500 のサブスクの次の請求日を days 日後ろへ（trial_end、proration なし）。"""
     if not configured():
         return False
@@ -300,11 +307,16 @@ async def extend(db: AsyncSession, user: User, days: int) -> bool:
     if row is None or row.tier != 500 or row.status not in LIVE or not row.current_period_end or not row.subscription_id:
         return False
     end = row.current_period_end if row.current_period_end.tzinfo else row.current_period_end.replace(tzinfo=timezone.utc)
+    key_token = _request_idempotency_key.set(idempotency_key) if idempotency_key else None
     try:
         sub = await call("POST", f"/subscriptions/{row.subscription_id}", {
             "trial_end": int((end + timedelta(days=days)).timestamp()), "proration_behavior": "none"})
     except StripeError:
         return False
+    finally:
+        if key_token is not None:
+            _request_idempotency_key.reset(key_token)
     await sync(db, sub, user.id)
-    await db.commit()
+    if commit:
+        await db.commit()
     return True
