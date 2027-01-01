@@ -45,6 +45,30 @@
       "rules": [{ "type": "every_n", "n": 4, "quantity": 1, "prize": "C" }],
       "steps": [{ "count": 3, "haipos": true }, { "count": 1 }, { "count": 4 }],
       "expect": [{ "fired": [], "all": false }, { "fired": [0], "all": false }, { "fired": [0], "all": false }]
+    },
+    {
+      "name": "確定枠が 2 つ: 後の確定枠は前の確定枠で入れた景品も数える（#611）",
+      "rng": [0], "pity_count": null, "haipos": null,
+      "prizes": [{ "id": "A", "weight": 1000 }, { "id": "B", "weight": 1 }],
+      "rules": [{ "type": "per_draw", "n": 3, "quantity": 1, "prize": "B" }, { "type": "per_draw", "n": 3, "quantity": 1, "prize": "B" }],
+      "steps": [{ "count": 3 }],
+      "expect": [{ "fired": [0], "all": false }]
+    },
+    {
+      "name": "確定枠が 2 つ: 後の確定枠は前の確定枠の分を数えて足りない分だけ足す（#603）",
+      "rng": [0], "pity_count": null, "haipos": null,
+      "prizes": [{ "id": "A", "weight": 1000 }, { "id": "B", "weight": 1 }],
+      "rules": [{ "type": "per_draw", "n": 3, "quantity": 1, "prize": "B" }, { "type": "per_draw", "n": 3, "quantity": 2, "prize": "B" }],
+      "steps": [{ "count": 3 }],
+      "expect": [{ "fired": [0, 1], "all": false }]
+    },
+    {
+      "name": "確定枠が 2 つ: 後の確定枠は前の確定枠で入れた景品を置き換えない（#603）",
+      "rng": [0], "pity_count": null, "haipos": null,
+      "prizes": [{ "id": "A", "weight": 1000 }, { "id": "B", "weight": 1 }, { "id": "C", "weight": 1 }],
+      "rules": [{ "type": "per_draw", "n": 3, "quantity": 1, "prize": "B" }, { "type": "per_draw", "n": 3, "quantity": 1, "prize": "C" }],
+      "steps": [{ "count": 3 }],
+      "expect": [{ "fired": [0, 1], "all": false }]
     }
   ]
 }
