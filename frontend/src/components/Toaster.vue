@@ -1,7 +1,8 @@
 <script setup lang="ts">
 // 積むトースト（8918 の skill 版、#135）: 左右 16px の間・最大 356px。同じ下の辺から出入りし、重ねて置く。
 // マウスが乗る・フォーカスが入ると広げて時間を止める。下へ払うと消える（短くても速ければ）。裏のタブでは止まる（toast.ts）
-import { computed, nextTick, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
+import Icon from './Icon.vue'
 import { toasts, toastState, pauseAll, resumeAll, dismiss, runToastAction } from '../toast.ts'
 import { dismissBySwipe, resist, stackLayout } from '../domain/toasts.ts'
 
@@ -17,6 +18,14 @@ function style(i: number, id: number) {
 }
 function enter() { toastState.paused = true; pauseAll() }
 function leave() { toastState.paused = false; resumeAll() }
+function onDocKey(e: KeyboardEvent) {
+  if (e.key !== 'Escape' || e.defaultPrevented) return
+  if (document.querySelector('dialog[open]')) return
+  const top = toasts.find((t) => t.action != null)
+  if (top) dismiss(top.id)
+}
+document.addEventListener('keydown', onDocKey)
+onBeforeUnmount(() => document.removeEventListener('keydown', onDocKey))
 function down(e: PointerEvent, id: number) {
   if ((e.target as HTMLElement).closest('button') || drag.value) return
   ;(e.currentTarget as HTMLElement).setPointerCapture(e.pointerId)
@@ -36,9 +45,11 @@ function up(e: PointerEvent) {
   <section class="toaster" :class="{ lift }" aria-label="お知らせ" @pointerenter="enter" @pointerleave="leave" @focusin="enter" @focusout="leave">
     <TransitionGroup name="toast">
       <div v-for="(t, i) in toasts" :key="t.id" :ref="(e) => { if (e) els[t.id] = e as HTMLElement }" class="toast" :style="style(i, t.id)"
+        @keydown.esc.stop="t.action && dismiss(t.id)"
         @pointerdown="down($event, t.id)" @pointermove="move" @pointerup="up" @pointercancel="up">
-        <span class="tx" aria-hidden="true">{{ t.text }}</span>
-        <button v-if="t.action" class="toast-btn" type="button" @click="runToastAction(t.id)">{{ t.action.label }}</button>
+        <span :id="`toast-tx-${t.id}`" class="tx">{{ t.text }}</span>
+        <button v-if="t.action" class="toast-btn" type="button" :aria-describedby="`toast-tx-${t.id}`" @click="runToastAction(t.id)">{{ t.action.label }}</button>
+        <button v-if="t.action" class="toast-close" type="button" aria-label="閉じる" :aria-describedby="`toast-tx-${t.id}`" @click="dismiss(t.id)"><Icon name="x" size="sm" /></button>
       </div>
     </TransitionGroup>
   </section>

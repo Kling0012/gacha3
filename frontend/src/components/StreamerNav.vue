@@ -39,10 +39,7 @@ const strip = useHorizontalScroll<HTMLElement>(computed(() => route.fullPath))
         <RouterLink v-for="i in gnav" :key="i.to" class="gnav-b" :to="i.to" :aria-current="cur(i)"><Icon :name="i.icon" size="sm" />{{ i.label }}</RouterLink>
       </nav>
       <span class="fill" />
-      <template v-if="pid != null">
-        <label class="sr-only" for="ev-switch">イベントを切り替える</label>
-        <EventSelect id="ev-switch" class="evsw" :pid="pid" :groups="groups" />
-      </template>
+      <EventSelect v-if="pid != null" id="ev-switch" class="evsw" :pid="pid" :groups="groups" />
       <RouterLink class="btn quiet top-q" to="/guide" aria-label="使い方"><Icon name="help" size="sm" /><span class="top-q-t">使い方</span></RouterLink>
       <AccountMenu />
     </div>

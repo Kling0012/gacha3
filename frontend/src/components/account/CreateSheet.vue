@@ -56,7 +56,7 @@ async function make() {
       : tab.value === 'preset'
         ? await createFromPreset(api, props.pid, preset.value!, { name: n, draw_mode: mode.value })
         : await api.copySet(props.pid, src.value!, { name: n || undefined, draw_mode: mode.value })
-    sh.close(); toast(`「${s.name}」を作りました`); router.push(`/p/${props.pid}/g/${s.id}`)
+    sh.close({ immediate: true }); toast(`「${s.name}」を作りました`); router.push(`/p/${props.pid}/g/${s.id}`)
   } catch (e) { err.value = errText(e, '作れませんでした') } finally { busy.value = false }
 }
 </script>

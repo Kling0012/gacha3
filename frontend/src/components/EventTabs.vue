@@ -19,7 +19,7 @@ const moreOn = computed(() => more.value.some((i) => i.match(route.path)))
 
 const sheet = ref<HTMLDialogElement>()
 const s = useSheet(sheet)
-watch(() => route.fullPath, () => s.close())
+watch(() => route.fullPath, () => s.close({ immediate: true }))
 </script>
 
 <template>
@@ -30,9 +30,10 @@ watch(() => route.fullPath, () => s.close())
 
   <dialog ref="sheet" class="sheet" aria-labelledby="more-h" @cancel="s.onCancel">
     <div class="sheet-grab" v-on="s.grab"><span class="sheet-grip" aria-hidden="true" /><div class="sheet-head"><h2 id="more-h">{{ name || 'メニュー' }}</h2><button class="btn icon quiet" type="button" aria-label="閉じる" @click="s.close()"><Icon name="x" /></button></div></div>
-    <label class="field">イベント
-      <EventSelect :pid="pid" :groups="groups" />
-    </label>
+    <div class="field">
+      <span aria-hidden="true">イベント</span>
+      <EventSelect :pid="pid" :groups="groups" label="イベント" />
+    </div>
     <div class="list">
       <RouterLink v-for="i in more" :key="i.to" class="item" :to="i.to" :aria-current="cur(i)"><Icon :name="i.icon" /><span class="grow">{{ i.label }}</span><Icon name="chevron" /></RouterLink>
     </div>
