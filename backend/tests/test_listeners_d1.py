@@ -50,11 +50,11 @@ async def test_archive_frees_name_and_rename_follows_person(client, test_user_to
     await client.delete(f"/api/projects/{p1}/targets/{a['id']}", headers=h)
     again = await client.post(f"/api/projects/{p1}/targets", json={"name": "あおい"}, headers=h)
     assert again.status_code == 201 and again.json()["listener_id"] == a["listener_id"] and again.json()["id"] != a["id"]
-    # 最後の参加をアーカイブすると人もアーカイブされ、名前が空く（新しい人になる）
+    # 最後の参加をアーカイブしても人は残る（#518）。同じ名前で足すと、その人がまた参加する
     await client.delete(f"/api/projects/{p1}/targets/{again.json()['id']}", headers=h)
     await client.delete(f"/api/projects/{p2}/targets/{b['id']}", headers=h)
-    fresh = await client.post(f"/api/projects/{p1}/targets", json={"name": "あおい"}, headers=h)
-    assert fresh.status_code == 201 and fresh.json()["listener_id"] != a["listener_id"]
+    back = await client.post(f"/api/projects/{p1}/targets", json={"name": "あおい"}, headers=h)
+    assert back.status_code == 201 and back.json()["listener_id"] == a["listener_id"]
 
 
 async def test_import_uses_shared_listener_by_name(client, test_user_token, db_session):

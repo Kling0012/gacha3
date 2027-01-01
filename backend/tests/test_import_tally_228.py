@@ -41,7 +41,7 @@ def _rows():
 
 
 async def test_import_with_tallies_counts_from_start(client, db_session, test_user_token, monkeypatch):
-    """(a) 取り込んだ後の数えが表の expect と同じ（pt はサーバーの定義 pt_server）。"""
+    """(a) 取り込んだ後の数えが表の expect と同じ（pt はコンプの pt を入れない端末の pt、#560）。"""
     h = H(test_user_token)
     out = await _import(client, h, FX["body"])
     pid, m = out["project_id"], out["id_mappings"]
@@ -50,7 +50,7 @@ async def test_import_with_tallies_counts_from_start(client, db_session, test_us
         r = await client.get(f"/api/projects/{pid}/gacha-sets/{m['gachas'][g]}/progress", params={"target_id": m["listeners"][l]}, headers=h)
         assert r.status_code == 200, r.text
         p = r.json()
-        got = {"paid": p["rolls"], "pt_server": p["pt_spent"], "owned": sorted(back[i] for i in p["owned_prize_ids"]), "exhaustible_left": p["remaining"]}
+        got = {"paid": p["rolls"], "pt": p["pt_spent"], "owned": sorted(back[i] for i in p["owned_prize_ids"]), "exhaustible_left": p["remaining"]}
         assert got == {k: want[k] for k in got}, f"{g} {l}"
 
     for local, left in FX["expect"]["stock_left"].items():
@@ -78,8 +78,8 @@ async def test_old_body_counts_only_records(client, db_session, test_user_token)
     pid, m = out["project_id"], out["id_mappings"]
     g1, l1 = m["gachas"]["g1"], m["listeners"]["l1"]
     p = (await client.get(f"/api/projects/{pid}/gacha-sets/{g1}/progress", params={"target_id": l1}, headers=h)).json()
-    # 記録の d3（1 連）・d1（5 連、確定枠は印が無いので数えない）だけ。pt はコンプを含む記録だけ
-    assert p["rolls"] == 5 and p["pt_spent"] == 1100
+    # 記録の d3（1 連）・d1（5 連、確定枠は印が無いので数えない）だけ。pt は記録だけで、コンプの pt は数えない（#560）
+    assert p["rolls"] == 5 and p["pt_spent"] == 600
     g2 = m["gachas"]["g2"]
     p = (await client.get(f"/api/projects/{pid}/gacha-sets/{g2}/progress", params={"target_id": l1}, headers=h)).json()
     assert p == {"target_id": l1, "rolls": 0, "pt_spent": 0, "owned_prize_ids": [], "remaining": 3}
