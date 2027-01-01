@@ -223,6 +223,7 @@ export function roll(ws: Workspace, g: Gacha, listenerId: string, req: RollReque
       for (let j = drawn - 1; j >= 0 && have < rule.quantity; j--) {
         const r = results[j]
         if (r.prize_local_id && ok.has(r.prize_local_id)) continue
+        if (r.is_pity) continue // 前の確定枠で入れた景品は置き換えない（サーバーと同じ、#603）
         const p = pickWeighted(rewardCandidates(g, ws.tags, rule.reward, available), rng)
         if (!p) break
         if (r.prize_local_id) pending[r.prize_local_id] = Math.max(0, countOf(pending, r.prize_local_id) - 1)
