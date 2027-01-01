@@ -167,7 +167,9 @@ async def test_saving_does_not_mark_member_as_received(client, db_session, test_
     await db_session.commit()
 
     assert (await _zip(client, test_user_token, test_project, test_target)).status_code == 200
-    await db_session.refresh(dist)
+    # download_member_prizes closes the injected session before streaming, detaching `dist`
+    dist = await db_session.get(Distribution, dist.id)
+    assert dist is not None
     assert dist.is_downloaded is False
 
 

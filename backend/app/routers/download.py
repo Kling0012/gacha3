@@ -58,6 +58,8 @@ async def download_target_files(
     filename = result["filename"]
 
     encoded_filename = urllib.parse.quote(filename)
+    # 依存の後始末は本文を送り終えた後なので、ストリーミング開始前に接続を返す
+    await db.close()
     return StreamingResponse(
         zip_stream,
         media_type="application/zip",

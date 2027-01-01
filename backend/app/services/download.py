@@ -190,6 +190,13 @@ async def prepare_target_download(
     if not files:
         return None
 
+    # DB セッションを閉じた後にストリーミングするため、必要な属性だけ先に取り出しておく
+    from types import SimpleNamespace
+    zip_entries = [
+        SimpleNamespace(original_name=f.original_name, file_path=f.file_path)
+        for f in files
+    ]
+
     # Generate filename with target name
     if gacha_set_id is not None:
         filename = f"{target.name}_set{gacha_set_id}_prizes.zip"
@@ -202,7 +209,7 @@ async def prepare_target_download(
         await mark_distribution_downloaded(db, distribution)
 
     return {
-        "zip_stream": generate_zip_stream(files),
+        "zip_stream": generate_zip_stream(zip_entries),
         "filename": filename,
         "target": target
     }
