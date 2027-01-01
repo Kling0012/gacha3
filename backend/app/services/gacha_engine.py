@@ -1730,7 +1730,8 @@ async def roll_gacha(
             "remaining_rolls": remaining_rolls,
             "exhausted": exhausted,
             "is_pity": False,
-            "pt_spent": gacha_set.completion_pt,
+            # 渡す景品が無いコンプは何も書かないので、pt も使っていない（#612）
+            "pt_spent": gacha_set.completion_pt if comp_prizes else 0,
             "draw_id": comp_draw_id,
             "stock_out_prize_names": _get_stock_out_prize_names(),
             "all_prizes_out_of_stock": _are_all_winning_prizes_out_of_stock(),
