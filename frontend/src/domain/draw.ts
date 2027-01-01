@@ -208,9 +208,13 @@ export function roll(ws: Workspace, g: Gacha, listenerId: string, req: RollReque
   const added: DrawResult[] = []
   const grant = (idx: number, reward: PityReward, qty: number) => {
     for (let k = 0; k < qty; k++) {
+      // 好きな物と交換: 景品は配信者があとで選ぶ（サーバーの pending の権利と同じ）
+      if (reward.kind === 'choice') { added.push({ prize_local_id: null, is_pity: true, pity_rule_index: idx }); continue }
       const p = pickWeighted(rewardCandidates(g, ws.tags, reward, available), rng)
-      if (p) { take(p); added.push({ prize_local_id: p.local_id, is_pity: true, pity_rule_index: idx }) }
-      else added.push({ prize_local_id: null, is_pity: true, pity_rule_index: idx }) // 交換・持ち越し
+      // 渡せる景品が残っていない時は、サーバーと同じく何も足さない（#583）
+      if (!p) break
+      take(p)
+      added.push({ prize_local_id: p.local_id, is_pity: true, pity_rule_index: idx })
     }
   }
   g.pity_rules.forEach((rule, idx) => {
