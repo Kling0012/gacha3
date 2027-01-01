@@ -291,7 +291,8 @@ async def restore(db: AsyncSession, pid: int, ref: str, user_id: int) -> GachaDr
 
 
 async def adjust(db: AsyncSession, pid: int, ref: str, user_id: int, prize_id: int, count: int) -> GachaDraw:
-    """景品の個数を count にする（減らすときは後ろから、増やすときは後ろに足す。足した分は値段 0・天井でない）。"""
+    """景品の個数を count にする（減らすときは後ろから、増やすときは後ろに足す。足した分は値段 0・天井でない）。
+    回の景品が 0 個になる直し方は断る（記録ごと取り消してもらう、#582）。"""
     if count < 0:
         _bad("個数は 0 以上にしてください")
     draw, roll, gs = await resolve(db, pid, ref)
@@ -304,6 +305,9 @@ async def adjust(db: AsyncSession, pid: int, ref: str, user_id: int, prize_id: i
     if count == have:
         return draw
     if count < have:
+        if len(rolls) - (have - count) == 0:
+            # 中身の無い回を残さない（メンバーを指したまま「引いていない」扱いになる、#582）
+            _bad("この回の景品が 0 個になるので直せません。記録ごと取り消すときは「取り消す」を使ってください。")
         rolls, _ = _drop_from_back(rolls, prize_id, have - count)
         await _stock(db, Counter({prize_id: have - count}), +1)
     else:
