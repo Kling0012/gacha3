@@ -10,6 +10,7 @@ from app.models.receive_link import ViewerReceiveLink
 from app.models.target import Target
 from app.models.user import User
 from app.schemas.receive_link import ReceiveLinkResponse
+from app.services.guest_links import expired
 
 
 async def claim_receive_link(
@@ -29,8 +30,7 @@ async def claim_receive_link(
 
     target_info = await db.execute(
         select(
-            Target.id,
-            Target.name,
+            Target,
             Project.name,
             User.username,
         )
@@ -39,10 +39,11 @@ async def claim_receive_link(
         .where(Target.dl_token == token, Target.is_archived.is_(False))
     )
     row = target_info.first()
-    if row is None:
+    if row is None or expired(row[0]):
         return None, False
 
-    target_id, target_name, project_name, streamer_name = row
+    target, project_name, streamer_name = row
+    target_id, target_name = target.id, target.name
     existing = await db.execute(
         select(ViewerReceiveLink).where(
             ViewerReceiveLink.user_id == user_id,
