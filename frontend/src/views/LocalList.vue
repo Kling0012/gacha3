@@ -126,8 +126,8 @@ function price(g: (typeof ws.gachas)[number]) {
 .lg-row > .row-link { min-width: 0; }
 .run { flex: none; }
 .templates { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: var(--space-2); }
-.tpl { display: grid; gap: var(--space-1); align-content: start; min-height: 96px; padding: var(--space-3) var(--space-4); text-align: left; border: 1px solid var(--color-border); border-radius: var(--radius-md); background: var(--color-card); color: var(--color-foreground); font: inherit; transition: background-color var(--dur-press) linear, border-color var(--dur-press) linear; }
-@media (hover: hover) and (pointer: fine) { .tpl:hover { border-color: var(--color-input); background: var(--color-muted); } }
+.tpl { display: grid; gap: var(--space-1); align-content: start; min-height: 96px; padding: var(--space-3) var(--space-4); text-align: left; border: 1px solid var(--color-input); border-radius: var(--radius-md); background: var(--color-card); color: var(--color-foreground); font: inherit; transition: background-color var(--dur-press) linear, border-color var(--dur-press) linear; }
+@media (hover: hover) and (pointer: fine) { .tpl:hover { border-color: var(--color-foreground); background: var(--color-muted); } }
 .tpl:active { background: var(--color-muted); }
 .tpl-i { color: var(--color-primary-text); margin-bottom: var(--space-1); }
 .tpl-t { font-weight: 700; }
