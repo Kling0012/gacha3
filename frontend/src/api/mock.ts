@@ -3,9 +3,9 @@
 // 見本: demo@example.com / password1234（イベント・ガチャ・リスナー・履歴入り）、受け取り /#/dl/demo、招待 /#/invite?token=demo、再設定の認証コード 123456。
 import { TEMPLATE_MAX } from '../domain/discordMessage.ts'
 import { groupDraws, mergeDraws } from '../domain/historyDraws.ts'
-import { importRecords } from '../domain/tally.ts'
+import { countOf, importRecords, tallyOf } from '../domain/tally.ts'
 import type { Draw, Gacha, PityRule, Prize, Tag, Workspace } from '../domain/types.ts'
-import { exhaustibleLeft, listenerState, roll as rollLocal, RollError, toDraw, type RollRequest } from '../domain/draw.ts'
+import { exhaustibleLeft, listenerState, pityRolls, roll as rollLocal, RollError, toDraw, type RollRequest } from '../domain/draw.ts'
 import { nameKey, sameName } from '../domain/names.ts'
 import { LOSE_TAG_ID, tagsForServer } from '../domain/tags.ts'
 import {
@@ -22,6 +22,8 @@ interface DBTarget { id: number; project_id: number; name: string; dl_token: str
 /** 取り込みの開始値（サーバーの GachaTargetTally、#228）。記録から消えた分。prizes は景品 id → 出た数 */
 interface DBTally { paid_rolls: number; pt_spent: number; haipos_used: boolean; prizes: Record<string, number> }
 interface DBOverride { id: number; prize_id: number; target_id: number; file_id: number }
+/** 好きな物と交換の権利（サーバーの GachaPityGrant、#706）。景品は選んだ時に決まる */
+interface DBGrant { id: number; gacha_set_id: number; target_id: number; status: 'pending' | 'granted'; gacha_prize_id: number | null; created_at: string; granted_at: string | null }
 // sort_order が無い古い保存は 0 として id 順に並ぶ
 type DBSet = Omit<GachaSet, 'prizes' | 'roll_count' | 'duplicate_count' | 'has_rolls' | 'can_edit' | 'sort_order' | 'last_rolled_at'> & { sort_order?: number }
 interface LocalReceive { listener_local_id: string; opened_at: string | null; expires_at?: string | null; project_name: string; streamer_name: string | null; target_name: string; items: { id: number; name: string; tag: string | null; color: string | null; set: string; set_id: number; at: string; lose: boolean; pity: boolean }[] }
@@ -38,6 +40,8 @@ interface DB {
   watch?: Record<number, { on: boolean; code: string }>
   /** メンバーごとのファイル（#383） */
   overrides?: DBOverride[]
+  /** 好きな物と交換の交換待ちと、選んで済んだ権利（#706） */
+  grants?: DBGrant[]
   /** 取り込みの開始値: ガチャ id → メンバー id → 累計（#562） */
   tallies?: Record<string, Record<string, DBTally>>
   // デモの Discord（偽のサーバー。本物の Discord には何も送らない）。ch はリスナー（デモでは target）→ チャンネル
@@ -235,7 +239,7 @@ function toLocal(s: DBSet): { ws: Workspace; g: Gacha } {
   }))
   const pity_rules: PityRule[] = s.pity_rules.map((r) => ({ type: r.type, n: r.n, quantity: r.quantity, include_haipos: !!r.include_haipos,
     reward: r.reward.kind === 'tag_at_least' ? { kind: 'tag_at_least', tag_local_id: tl(r.reward.tag_id) } : r.reward.kind === 'prize' ? { kind: 'prize', prize_local_id: pl(r.reward.prize_id) } : { kind: 'choice' } }))
-  const g: Gacha = { local_id: `g${s.id}`, name: s.name, draw_mode: s.draw_mode, probability_mode: s.probability_mode, pity_count: s.pity_enabled ? s.pity_count : null, pity_rules,
+  const g: Gacha = { local_id: `g${s.id}`, name: s.name, draw_mode: s.draw_mode, probability_mode: s.probability_mode, pity_count: s.pity_enabled ? s.pity_count : null, pity_rules, pity_counts_free: !!s.pity_counts_free,
     pt: { pt_per_roll: s.pt_per_roll, bundles: s.bundles, comp_pt: s.comp_pt, haipos_free_rolls: s.haipos_free_rolls }, prizes }
   const draws: Draw[] = db.draws.filter((d) => d.gacha_set_id === s.id).map((d) => ({ local_id: `d${d.id}`, gacha_local_id: g.local_id, listener_local_id: ll(d.target_id), kind: d.kind, pt_spent: d.pt_spent, paid_rolls: d.paid_rolls, haipos_rolls: d.haipos_rolls, at: d.created_at,
     results: d.results.map((r) => ({ prize_local_id: r.prize_id ? pl(r.prize_id) : null, is_pity: r.is_pity, pity_rule_index: r.pity_rule_index ?? undefined })) }))
@@ -274,15 +278,20 @@ function doRoll(pid: number, sid: number, body: RollBody, write: boolean): RollR
     throw e
   }
   // 端末は引ける分だけ引くが、サーバーは残りより多く頼んだら 400 で断る。ここはサーバーの真似なので断る。
-  // 例外は「残り全部確定」がこの回で届く時だけ（有料の頼んだ数を残りまでにして数える。サーバーの roll_gacha の pity_triggered と同じ、#587）
+  // 例外は「残り全部確定」がこの回で届く時だけ（有料の頼んだ数を残りまでにして数える。サーバーの roll_gacha の pity_triggered と同じ、#587）。
+  // 「無料の回も含める」ガチャは配ポスの無料分も頼んだ数に入れる（サーバーの paid_planned、#705）
   if (left != null && req.mode !== 'comp') {
     const asked = { paid: o.paid_rolls + o.undrawn.paid, haipos: o.haipos_rolls + o.undrawn.haipos }
-    const paidBefore = listenerState(ws, g.local_id, ll(t.id)).paid
-    const pityTriggered = !!g.pity_count && paidBefore < g.pity_count && g.pity_count <= paidBefore + Math.min(asked.paid, left)
+    const paidBefore = pityRolls(g, listenerState(ws, g.local_id, ll(t.id)))
+    const planned = asked.paid + (g.pity_counts_free ? asked.haipos : 0)
+    const pityTriggered = !!g.pity_count && paidBefore < g.pity_count && g.pity_count <= paidBefore + Math.min(planned, left)
     if (!pityTriggered && asked.paid + asked.haipos > left) throw new ApiError(400, `${scope}の残り抽選可能回数は ${left} 回です`)
   }
   const before = db.draws.filter((d) => d.gacha_set_id === s.id && d.target_id === t.id).reduce((a, d) => a + d.results.length, 0)
-  const results = o.results.map((r, i) => {
+  // 好きな物と交換の天井（景品の無い行）は結果にも記録にも入れず、交換待ちとして持つ（サーバーの create_choice_pity_grant と同じ、#706）
+  const drawn = o.results.filter((r) => r.prize_local_id != null)
+  const choices = o.results.length - drawn.length
+  const results = drawn.map((r, i) => {
     const p = r.prize_local_id ? db.prizes.find((x) => pl(x.id) === r.prize_local_id) : undefined
     const tag = p?.tag_id ? db.tags.find((x) => x.id === p.tag_id) : undefined
     return { roll_number: before + i + 1, prize_id: p?.id ?? null, prize_name: p?.name ?? '好きな物と交換', is_lose: !!p?.is_lose, file_id: p?.file_id ?? null, lose_message: p?.lose_message ?? null,
@@ -299,6 +308,10 @@ function doRoll(pid: number, sid: number, body: RollBody, write: boolean): RollR
     for (const r of results) {
       const f = r.is_lose || r.file_id == null ? undefined : db.files.find((x) => x.id === r.file_id)
       if (f && f.stock_quantity != null) f.stock_quantity = Math.max(0, f.stock_quantity - 1)
+    }
+    // 当たりが 1 つも無いガチャでは選べる物が無いので、交換の権利は作らない（サーバーと同じ、#572）
+    if (db.prizes.some((p) => p.gacha_set_id === s.id && !p.is_lose)) {
+      for (let k = 0; k < choices; k++) (db.grants ??= []).push({ id: nid(), gacha_set_id: s.id, target_id: t.id, status: 'pending', gacha_prize_id: null, created_at: d.at, granted_at: null })
     }
     if (s.status === 'draft') s.status = 'active'
     save()
@@ -574,6 +587,7 @@ export const api: Api = {
     db.prizes = db.prizes.filter((p) => !sids.has(p.gacha_set_id)); db.sets = db.sets.filter((s) => !sids.has(s.id))
     db.draws = db.draws.filter((d) => !sids.has(d.gacha_set_id)); db.targets = db.targets.filter((t) => t.project_id !== pid)
     if (db.tallies) for (const sid of sids) delete db.tallies[sid]
+    db.grants = db.grants?.filter((g) => !sids.has(g.gacha_set_id))
     save()
   },
   async exportProject() { await wait(); throw new ApiError(501, 'デモでは書き出せません') },
@@ -627,8 +641,13 @@ export const api: Api = {
     const ordered = draws.map((d, i) => ({ d, i })).sort((a, b) => Date.parse(a.d.at) - Date.parse(b.d.at) || b.i - a.i)
     for (const { d } of ordered) {
       const ids = prizeIdsOf[d.gacha_local_id]
-      db.draws.push({ id: nid(), gacha_set_id: gacha_set_ids[d.gacha_local_id], target_id: target_ids[d.listener_local_id], kind: d.kind, pt_spent: d.pt_spent, paid_rolls: d.paid_rolls, haipos_rolls: d.haipos_rolls,
-        created_at: d.at || now(), results: d.results.map((r) => ({ prize_id: r.prize_local_id ? ids[r.prize_local_id] : null, is_pity: r.is_pity, pity_rule_index: null })) })
+      const sid = gacha_set_ids[d.gacha_local_id], tid = target_ids[d.listener_local_id], created_at = d.at || now()
+      // 好きな物と交換の権利（景品の無い天井の行）は記録に入れず、交換待ちにする。当たりの無いガチャでは作らない（サーバーの import_local_project と同じ、#706）
+      const win = ws.gachas.some((g) => g.local_id === d.gacha_local_id && g.prizes.some((x) => !x.is_lose))
+      for (const r of d.results) if (r.prize_local_id == null && r.is_pity && win) (db.grants ??= []).push({ id: nid(), gacha_set_id: sid, target_id: tid, status: 'pending', gacha_prize_id: null, created_at, granted_at: null })
+      const given = d.results.filter((r) => r.prize_local_id != null)
+      if (given.length) db.draws.push({ id: nid(), gacha_set_id: sid, target_id: tid, kind: d.kind, pt_spent: d.pt_spent, paid_rolls: d.paid_rolls, haipos_rolls: d.haipos_rolls,
+        created_at, results: given.map((r) => ({ prize_id: ids[r.prize_local_id!], is_pity: r.is_pity, pity_rule_index: null })) })
     }
     // 記録から消えた分の累計は開始値の 1 行に（pt は累計 pt の天井に使うので、コンプの pt は入れない。サーバーと同じ、#560）
     for (const [gid, byListener] of Object.entries(tallies)) {
@@ -853,6 +872,7 @@ export const api: Api = {
     db.overrides = db.overrides?.filter((x) => !db.prizes.some((p) => p.id === x.prize_id && p.gacha_set_id === sid))
     db.sets = db.sets.filter((s) => s.id !== sid); db.prizes = db.prizes.filter((p) => p.gacha_set_id !== sid); db.tags = db.tags.filter((t) => t.gacha_set_id !== sid); db.draws = db.draws.filter((d) => d.gacha_set_id !== sid)
     if (db.tallies) delete db.tallies[sid]
+    db.grants = db.grants?.filter((g) => g.gacha_set_id !== sid)
     save()
   },
   async addPrize(pid, sid, body) {
@@ -906,7 +926,8 @@ export const api: Api = {
     const s = setOf(pid, sid)
     const { ws, g } = toLocal(s)
     const st = tid != null ? listenerState(ws, g.local_id, ll(tid)) : null
-    return { target_id: tid, rolls: st?.paid ?? 0, pt_spent: st?.pt ?? 0, owned_prize_ids: st ? [...st.owned].map((x) => Number(x.slice(1))) : [],
+    // rolls は天井と同じ数え方（サーバーの count_paid、#705）
+    return { target_id: tid, rolls: st ? pityRolls(g, st) : 0, pt_spent: st?.pt ?? 0, owned_prize_ids: st ? [...st.owned].map((x) => Number(x.slice(1))) : [],
       remaining: tid != null || s.draw_mode === 'exhaustible_set' ? exhaustibleLeft(ws, g, tid != null ? ll(tid) : null) : null }
   },
   async testRoll(pid, sid, body) { await wait(160); return doRoll(pid, sid, body, false) },
@@ -1300,8 +1321,34 @@ export const api: Api = {
   async publicProjects() { await wait(); return [] },
   async publicPage() { await wait(); throw new ApiError(404, '公開されたイベントが見つかりません') },
   async publicHistory() { await wait(); throw new ApiError(404, '公開されたイベントが見つかりません') },
-  async pityGrants() { await wait(); return [] },
-  async choosePityGrant() { await wait() },
+  // 好きな物と交換（サーバーの list_gacha_pity_grants の status=pending・choose_pity_grant と同じ、#706）
+  async pityGrants(pid, sid) {
+    await wait(); const s = setOf(pid, sid)
+    return (db.grants ?? []).filter((g) => g.gacha_set_id === s.id && g.status === 'pending').sort((a, b) => a.id - b.id)
+      .map((g) => ({ id: g.id, gacha_set_id: g.gacha_set_id, target_id: g.target_id, status: g.status, created_at: g.created_at }))
+  },
+  async choosePityGrant(pid, sid, gid, prize_id) {
+    await wait(); const s = setOf(pid, sid)
+    const g = (db.grants ?? []).find((x) => x.id === gid && x.gacha_set_id === s.id)
+    if (!g) throw new ApiError(404, '天井付与が見つかりません')
+    if (g.status !== 'pending') throw new ApiError(409, 'この天井付与は既に決定済みです')
+    const p = db.prizes.find((x) => x.id === prize_id && x.gacha_set_id === s.id)
+    const f = p?.file_id != null ? db.files.find((x) => x.id === p.file_id) : undefined
+    if (!p || p.is_lose || (p.file_id != null && !f)) throw new ApiError(422, '選択できない景品です')
+    // 引切はふだんの抽選と同じく、もう出た景品は渡さない（全体はほかの人の分も、メンバーごとはその人の分、#535）
+    if (s.draw_mode !== 'repeatable') {
+      const { ws, g: lg } = toLocal(s)
+      if (countOf(tallyOf(ws, lg.local_id, s.draw_mode === 'exhaustible_set' ? null : ll(g.target_id)).prizes, pl(p.id)) > 0) throw new ApiError(409, '引切型なので、この景品はもう出ています')
+    }
+    if (f && f.stock_quantity != null && f.stock_quantity <= 0) throw new ApiError(422, '景品の在庫がありません')
+    if (f && f.stock_quantity != null) f.stock_quantity -= 1
+    // 選んだ景品は天井の 1 行の引きとして記録する（受け取りページ・履歴はここから出る）。
+    // サーバーの kind="pity" の引きと同じく、有料・配ポスの連数も pt も 0 なので天井の累計には数えない
+    const at = now()
+    db.draws.push({ id: nid(), gacha_set_id: s.id, target_id: g.target_id, kind: 'count', pt_spent: 0, paid_rolls: 0, haipos_rolls: 0, created_at: at, results: [{ prize_id: p.id, is_pity: true, pity_rule_index: null }] })
+    g.status = 'granted'; g.gacha_prize_id = p.id; g.granted_at = at
+    save()
+  },
   async myInvitations() { await wait(); me(); return [] },
   async createInvitation() { await wait(); me(); return { invite_url: `${location.origin}${location.pathname}#/invite?token=demo` } },
   async deleteInvitation() { await wait() },
