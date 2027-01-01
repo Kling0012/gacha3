@@ -2,7 +2,7 @@
 // プランのページ（docs/design/mock の viewPlan）: チケット・現在のプラン・プラン一覧。
 // BILLING_ENABLED の設置だけ（メニューから出る）。申し込み・変更・お支払いの管理は Stripe の鍵がある設置だけ（features.checkout）。
 // 招待コード・メールアドレスの確認は「招待とチケット」（Invite.vue）。チケットの使用はここにも置く（案内の「プラン」の「チケットを使用」）
-import { computed, onMounted, ref } from 'vue'
+import { computed, nextTick, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import Icon from '../../components/Icon.vue'
 import SettingsTabs from '../../components/SettingsTabs.vue'
@@ -26,7 +26,11 @@ const dlg = ref<HTMLDialogElement>()
 const subTier = computed(() => (sub.value && sub.value.status ? sub.value.tier : 0))
 const nextBill = computed(() => sub.value?.current_period_end ? new Date(sub.value.current_period_end).toLocaleDateString('ja-JP') : '')
 function actionLabel(_t: number) { return subTier.value ? 'プランを変更' : '申し込む' }
-function ask(t: 300 | 500) { confirmTier.value = t; dlg.value?.showModal() }
+async function ask(t: 300 | 500) {
+  confirmTier.value = t
+  await nextTick()
+  if (confirmTier.value && !dlg.value?.open) dlg.value?.showModal()
+}
 async function go() {
   const t = confirmTier.value
   if (!t) return

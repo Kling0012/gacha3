@@ -6,10 +6,30 @@ import { toasts, toastState, pauseAll, resumeAll, dismiss, runToastAction } from
 import { dismissBySwipe, resist, stackLayout } from '../domain/toasts.ts'
 
 defineProps<{ lift?: boolean }>()
+const toaster = ref<HTMLElement>()
 const els = ref<Record<number, HTMLElement>>({})
 const heights = ref<Record<number, number>>({})
 const drag = ref<{ id: number; dy: number; y0: number; t0: number; pid: number } | null>(null)
-watch(() => toasts.map((t) => t.id + t.text).join(), async () => { await nextTick(); for (const t of toasts) { const e = els.value[t.id]; if (e) heights.value[t.id] = e.offsetHeight } }, { immediate: true })
+let topKey = ''
+function syncPopover() {
+  const el = toaster.value
+  if (!el || typeof el.showPopover !== 'function' || typeof el.hidePopover !== 'function') return
+  if (toasts.length === 0) {
+    topKey = ''
+    try { if (el.matches(':popover-open')) el.hidePopover() } catch { /* unsupported */ }
+    return
+  }
+  const nextKey = `${toasts[0].id}:${toasts[0].text}`
+  const open = el.matches(':popover-open')
+  if (!open || nextKey !== topKey) {
+    topKey = nextKey
+    try {
+      if (open) el.hidePopover()
+      el.showPopover()
+    } catch { /* disconnected or unsupported */ }
+  }
+}
+watch(() => toasts.map((t) => t.id + t.text).join(), async () => { await nextTick(); syncPopover(); for (const t of toasts) { const e = els.value[t.id]; if (e) heights.value[t.id] = e.offsetHeight } }, { immediate: true })
 const places = computed(() => stackLayout(toasts.map((t) => heights.value[t.id] ?? 44), toastState.paused))
 function style(i: number, id: number) {
   const p = places.value[i]; const d = drag.value?.id === id ? drag.value.dy : 0
@@ -32,13 +52,13 @@ function up(e: PointerEvent) {
 </script>
 
 <template>
-  <div class="sr-only" role="status" aria-live="polite">{{ toastState.announce }}</div>
-  <section class="toaster" :class="{ lift }" aria-label="お知らせ" @pointerenter="enter" @pointerleave="leave" @focusin="enter" @focusout="leave">
+  <section ref="toaster" class="toaster" :class="{ lift }" popover="manual" aria-label="お知らせ" @pointerenter="enter" @pointerleave="leave" @focusin="enter" @focusout="leave">
+    <div class="sr-only" role="status" aria-live="polite">{{ toastState.announce }}</div>
     <TransitionGroup name="toast">
       <div v-for="(t, i) in toasts" :key="t.id" :ref="(e) => { if (e) els[t.id] = e as HTMLElement }" class="toast" :style="style(i, t.id)"
         @pointerdown="down($event, t.id)" @pointermove="move" @pointerup="up" @pointercancel="up">
-        <span class="tx" aria-hidden="true">{{ t.text }}</span>
-        <button v-if="t.action" class="toast-btn" type="button" @click="runToastAction(t.id)">{{ t.action.label }}</button>
+        <span :id="`toast-tx-${t.id}`" class="tx">{{ t.text }}</span>
+        <button v-if="t.action" class="toast-btn" type="button" :aria-describedby="`toast-tx-${t.id}`" @click="runToastAction(t.id)">{{ t.action.label }}</button>
       </div>
     </TransitionGroup>
   </section>

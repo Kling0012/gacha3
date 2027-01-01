@@ -262,6 +262,7 @@ details.fold > .body .row { flex-wrap: wrap; }
 @media (min-width: 1024px) { .tabbar.ev { display: none; } }
 
 .toaster { position: fixed; left: 16px; right: 16px; bottom: calc(148px + env(safe-area-inset-bottom)); height: 0; z-index: var(--z-toast); pointer-events: none; }
+.toaster[popover] { top: auto; width: auto; margin: 0; padding: 0; border: 0; background: transparent; overflow: visible; }
 .toaster.lift { bottom: calc(84px + env(safe-area-inset-bottom)); }
 /* #135: 左右 16px の間で中身の幅、最大 356px（left:50% の shrink-to-fit で半分に折れていた） */
 .toast {

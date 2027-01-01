@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // 設定のログインと安全（/settings/login、docs/design/mock の viewSecurity）: ログインの方法。普段あまり触らない設定なので主な画面とは別のページ。
 // パスワード・パスキー（追加・名前の変更・削除は行の右端）。外部ログインの連携は段 5 でここに入る。
-import { onMounted, ref } from 'vue'
+import { nextTick, onMounted, ref } from 'vue'
 import Icon from '../../components/Icon.vue'
 import SettingsTabs from '../../components/SettingsTabs.vue'
 import { ApiError } from '../../api/index.ts'
@@ -16,6 +16,8 @@ const s = ref<Security | null>(null)
 const err = ref('')
 const busy = ref(false)
 const askDisable = ref(false)
+const disableDlg = ref<HTMLDialogElement>()
+const addBtn = ref<HTMLButtonElement>()
 const editing = ref<number | null>(null)
 const draft = ref('')
 
@@ -48,9 +50,24 @@ async function act<T>(fn: () => Promise<T>, done?: string): Promise<T | undefine
 }
 async function add() {
   const r = await act(() => addPasskey(), 'パスキーを追加しました')
-  if (r) { s.value = r; askDisable.value = r.ask_disable_password }
+  if (r) {
+    s.value = r
+    askDisable.value = r.ask_disable_password
+    if (r.ask_disable_password) {
+      await nextTick()
+      if (askDisable.value && !disableDlg.value?.open) {
+        addBtn.value?.focus()
+        disableDlg.value?.showModal()
+      }
+    }
+  }
 }
-async function disablePw() { const r = await act(() => paid.disablePassword(), 'パスワードを無効にしました'); if (r) s.value = r; askDisable.value = false }
+async function disablePw() {
+  const r = await act(() => paid.disablePassword(), 'パスワードを無効にしました')
+  if (r) s.value = r
+  disableDlg.value?.close()
+  askDisable.value = false
+}
 async function enablePw() { const r = await act(() => paid.enablePassword(), 'パスワードを有効にしました'); if (r) s.value = r }
 function startEdit(id: number, name: string | null) { editing.value = id; draft.value = name ?? '' }
 async function save(id: number) {
@@ -79,12 +96,7 @@ const date = (v: string | null) => (v ? new Date(v).toLocaleDateString('ja-JP') 
         <section v-if="features.passkey" class="card" aria-labelledby="h-pk">
           <div class="card-h">
             <h2 id="h-pk">パスキー</h2>
-            <button class="btn" type="button" :disabled="busy" @click="add"><Icon name="plus" size="sm" />パスキーを追加</button>
-          </div>
-          <div v-if="askDisable" class="card-b ac-acts" role="alertdialog" aria-labelledby="ask-h">
-            <p id="ask-h" class="grow"><strong>パスワードを無効にしますか</strong></p>
-            <button class="btn" type="button" :disabled="busy" @click="disablePw">無効にする</button>
-            <button class="btn primary" type="button" @click="askDisable = false">そのまま使う</button>
+            <button ref="addBtn" class="btn" type="button" :disabled="busy" @click="add"><Icon name="plus" size="sm" />パスキーを追加</button>
           </div>
           <ul v-if="s.passkeys.length" class="list">
             <li v-for="p in s.passkeys" :key="p.id" class="item wrap">
@@ -137,5 +149,14 @@ const date = (v: string | null) => (v ? new Date(v).toLocaleDateString('ja-JP') 
         </section>
       </div>
     </SettingsTabs>
+    <dialog ref="disableDlg" class="ac-confirm" role="alertdialog" aria-labelledby="ask-h" @close="askDisable = false">
+      <div v-if="askDisable" class="stack">
+        <h2 id="ask-h">パスワードを無効にしますか</h2>
+        <div class="row ac-end">
+          <button class="btn" type="button" :disabled="busy" @click="disablePw">無効にする</button>
+          <button class="btn primary" type="button" @click="disableDlg?.close()">そのまま使う</button>
+        </div>
+      </div>
+    </dialog>
   </main>
 </template>
