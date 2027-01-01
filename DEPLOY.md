@@ -268,22 +268,22 @@ cd /opt/gacha3
 
 ```bash
 # ビルド
-docker compose -f docker-compose.prod.yml build
+docker compose -f docker-compose.prod.yml --env-file .env.prod build
 
 # 起動
-docker compose -f docker-compose.prod.yml up -d
+docker compose -f docker-compose.prod.yml --env-file .env.prod up -d
 
 # DB 起動確認
-docker compose -f docker-compose.prod.yml exec db pg_isready -U postgres
+docker compose -f docker-compose.prod.yml --env-file .env.prod exec db pg_isready -U postgres
 
 # マイグレーション
-docker compose -f docker-compose.prod.yml exec backend alembic upgrade head
+docker compose -f docker-compose.prod.yml --env-file .env.prod exec backend alembic upgrade head
 ```
 
 ### コンテナ状態確認
 
 ```bash
-docker compose -f docker-compose.prod.yml ps
+docker compose -f docker-compose.prod.yml --env-file .env.prod ps
 ```
 
 期待される出力：
@@ -368,12 +368,12 @@ git pull origin main
 
 ```bash
 # バックアップ取得
-docker compose -f docker-compose.prod.yml exec db \
+docker compose -f docker-compose.prod.yml --env-file .env.prod exec db \
   pg_dump -U postgres gacha3 | gzip > backup_$(date +%Y%m%d_%H%M%S).sql.gz
 
 # リストア
 gunzip -c backup_YYYYMMDD_HHMMSS.sql.gz | \
-  docker compose -f docker-compose.prod.yml exec -T db \
+  docker compose -f docker-compose.prod.yml --env-file .env.prod exec -T db \
   psql -U postgres gacha3
 ```
 
@@ -395,7 +395,7 @@ sudo crontab -e
 
 ```cron
 # 毎日 3:00 に DB バックアップ（30日分保持）
-0 3 * * * cd /opt/gacha3 && docker compose -f docker-compose.prod.yml exec -T db pg_dump -U postgres gacha3 | gzip > /opt/backups/gacha3_$(date +\%Y\%m\%d).sql.gz && find /opt/backups -name "gacha3_*.sql.gz" -mtime +30 -delete
+0 3 * * * cd /opt/gacha3 && docker compose -f docker-compose.prod.yml --env-file .env.prod exec -T db pg_dump -U postgres gacha3 | gzip > /opt/backups/gacha3_$(date +\%Y\%m\%d).sql.gz && find /opt/backups -name "gacha3_*.sql.gz" -mtime +30 -delete
 ```
 
 ---
@@ -429,10 +429,10 @@ grep DATABASE_URL backend/.env
 **マイグレーションエラー**
 ```bash
 # 現在のマイグレーション状態確認
-docker compose -f docker-compose.prod.yml exec backend alembic current
+docker compose -f docker-compose.prod.yml --env-file .env.prod exec backend alembic current
 
 # マイグレーション履歴
-docker compose -f docker-compose.prod.yml exec backend alembic history
+docker compose -f docker-compose.prod.yml --env-file .env.prod exec backend alembic history
 ```
 
 **HTTPS が動かない**
@@ -458,11 +458,11 @@ sudo ss -tlnp | grep -E '80|443'
 
 ```bash
 # バックエンドコンテナに入る
-docker compose -f docker-compose.prod.yml exec backend bash
+docker compose -f docker-compose.prod.yml --env-file .env.prod exec backend bash
 
 # DB に接続
-docker compose -f docker-compose.prod.yml exec db psql -U postgres -d gacha3
+docker compose -f docker-compose.prod.yml --env-file .env.prod exec db psql -U postgres -d gacha3
 
 # Redis に接続
-docker compose -f docker-compose.prod.yml exec redis redis-cli
+docker compose -f docker-compose.prod.yml --env-file .env.prod exec redis redis-cli
 ```
