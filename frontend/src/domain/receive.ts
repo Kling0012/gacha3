@@ -66,3 +66,6 @@ export function saveBlob({ blob, filename }: { blob: Blob; filename: string }) {
   a.click()
   setTimeout(() => URL.revokeObjectURL(a.href), 1000)
 }
+
+/** 受け取りリンク自体が無効・期限切れか（404・410・アーカイブ）。通信障害や 5xx は一時エラーとして再試行できる */
+export const isPermanentLinkError = (status: number | null, archived = false) => archived || status === 404 || status === 410

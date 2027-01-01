@@ -10,6 +10,7 @@ import { errText, num } from '../../components/account/util.ts'
 import { fromLocalInput, localInput, shortText } from '../../domain/ptEntries.ts'
 import type { PtBulkResult } from '../../api/index.ts'
 import { toast } from '../../toast.ts'
+import { useBusyGuard } from '../../composables/actState.ts'
 
 const people = ref<Person[] | null>(null)
 const archived = ref<Person[]>([])
@@ -21,6 +22,7 @@ const sort = ref<'name' | 'left' | 'pt' | 'new'>('name')
 const ev = ref('')
 
 async function load() {
+  loadErr.value = null
   try {
     const [all, ps] = await Promise.all([api.listPeople(true), api.myProjects()])
     people.value = all.filter((p) => !p.is_archived); archived.value = all.filter((p) => p.is_archived)
@@ -80,8 +82,11 @@ const shown = computed(() => {
 const evName = computed(() => (ev.value ? projects.value.get(Number(ev.value)) ?? '' : ''))
 // 1 つのイベントだけならその名前、2 つ以上は数
 const where = (p: Person) => (p.project_ids.length > 1 ? `${num(p.project_ids.length)} イベント` : projects.value.get(p.project_ids[0]) ?? '')
+const { isBusy, guard } = useBusyGuard()
 async function restore(p: Person) {
-  try { await api.restorePerson(p.id); toast(`${p.name} さんを戻しました`); await load() } catch (e) { toast(errText(e, '戻せませんでした')) }
+  await guard(`restore-${p.id}`, async () => {
+    try { await api.restorePerson(p.id); toast(`${p.name} さんを戻しました`); await load() } catch (e) { toast(errText(e, '戻せませんでした')) }
+  })
 }
 </script>
 
@@ -93,7 +98,7 @@ async function restore(p: Person) {
         <p class="ph-lead"><template v-if="people">{{ num(people.length) }} 人。</template>すべてのイベントで共通の名簿です。名前を押すと、その人の参加したイベント・抽選の記録・pt の記録がすべて確認できます。</p>
       </div>
     </header>
-    <LoadError v-if="loadErr" :error="loadErr" />
+    <LoadError v-if="loadErr" :error="loadErr" @retry="load" />
     <div v-else class="pe-stack">
       <section class="card" aria-labelledby="add-h">
         <div class="card-h"><h2 id="add-h">参加者を追加</h2></div>
@@ -154,7 +159,7 @@ async function restore(p: Person) {
         <ul class="pe-rows">
           <li v-for="p in archived" :key="p.id">
             <span class="pe-main"><RouterLink class="pe-title" :to="`/listeners/${p.id}`">{{ p.name }} さん</RouterLink><span class="pe-sub num">使った {{ num(p.total_pt_spent) }}pt</span></span>
-            <button class="btn quiet" type="button" @click="restore(p)">元に戻す</button>
+            <button class="btn quiet" type="button" :disabled="isBusy(`restore-${p.id}`)" :aria-busy="isBusy(`restore-${p.id}`)" @click="restore(p)">{{ isBusy(`restore-${p.id}`) ? '戻しています…' : '元に戻す' }}</button>
           </li>
         </ul>
       </section>

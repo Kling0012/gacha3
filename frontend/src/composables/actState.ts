@@ -13,3 +13,19 @@ export function useActState(holdMs = 2000) {
   }
   return { st, act }
 }
+
+/** 連打防止: key ごとに実行中を持ち、終わるまで同じ key の再実行を止める */
+export function useBusyGuard() {
+  const busy = reactive<Record<string, boolean>>({})
+  const isBusy = (key: string) => !!busy[key]
+  async function guard<T>(key: string, fn: () => Promise<T>): Promise<T | undefined> {
+    if (busy[key]) return undefined
+    busy[key] = true
+    try {
+      return await fn()
+    } finally {
+      delete busy[key]
+    }
+  }
+  return { busy, isBusy, guard }
+}
