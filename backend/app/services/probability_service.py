@@ -3,6 +3,7 @@ Probability calculation and validation service for gacha sets.
 Supports Weight mode and Fixed probability mode.
 """
 from decimal import Decimal
+import random
 from typing import List, Dict, Optional, Tuple
 from collections import defaultdict
 from fastapi import HTTPException, status
@@ -238,7 +239,8 @@ def calculate_prize_probabilities(
         Dictionary mapping prize_id to probability (0.0 to 1.0)
     """
     if available_prize_ids is not None:
-        prizes = [p for p in prizes if p.id in available_prize_ids]
+        available_ids = set(available_prize_ids)
+        prizes = [p for p in prizes if p.id in available_ids]
     
     if not prizes:
         return {}
@@ -328,3 +330,200 @@ def weighted_random_select_many(
     last = len(prizes) - 1
     rnd = random.random
     return [prizes[min(bisect_right(cum, rnd()), last)] for _ in range(k)]
+
+
+def _decimals_to_scaled_ints(values: List[Decimal]) -> List[int]:
+    """Scale non-negative Decimals to exact integers sharing a common power-of-10 factor."""
+    max_scale = 0
+    for v in values:
+        exp = v.as_tuple().exponent
+        if isinstance(exp, int) and exp < 0 and -exp > max_scale:
+            max_scale = -exp
+    return [int(v.scaleb(max_scale)) for v in values]
+
+
+class _FenwickTree:
+    """1-indexed Fenwick tree (Binary Indexed Tree) storing exact integer weights."""
+
+    __slots__ = ("_size", "_max_bit", "_tree", "_values", "total")
+
+    def __init__(self, weights: List[int]) -> None:
+        n = len(weights)
+        self._size = n
+        self._max_bit = 1 << (n.bit_length() - 1) if n > 0 else 0
+        self._values = list(weights)
+        tree = [0] * (n + 1)
+        total = 0
+        for idx, w in enumerate(weights, 1):
+            tree[idx] += w
+            total += w
+            parent = idx + (idx & -idx)
+            if parent <= n:
+                tree[parent] += tree[idx]
+        self._tree = tree
+        self.total = total
+
+    def add(self, index: int, delta: int) -> None:
+        """Add delta to 0-based index in O(log N) time."""
+        if delta == 0:
+            return
+        self._values[index] += delta
+        self.total += delta
+        i = index + 1
+        n = self._size
+        tree = self._tree
+        while i <= n:
+            tree[i] += delta
+            i += i & -i
+
+    def set_zero(self, index: int) -> None:
+        """Zero out 0-based index in O(log N) time."""
+        cur = self._values[index]
+        if cur != 0:
+            self.add(index, -cur)
+
+    def find_by_prefix(self, target: int) -> int:
+        """Return smallest 0-based index whose inclusive prefix sum > target (0 <= target < total)."""
+        pos = 0
+        acc = 0
+        bit = self._max_bit
+        size = self._size
+        tree = self._tree
+        while bit:
+            nxt = pos + bit
+            if nxt <= size and acc + tree[nxt] <= target:
+                acc += tree[nxt]
+                pos = nxt
+            bit >>= 1
+        return pos
+
+
+class ExhaustiblePrizeSampler:
+    """Two-level Fenwick-tree sampler for exhaustible gacha draws.
+
+    Builds in O(P) time and performs each weighted draw and removal in O(log P) time,
+    preserving exact probability distributions for weight mode (grouped by (is_lose, tag_id))
+    and fixed probability mode (grouped by tag_id), including pickup multipliers and
+    renormalization as groups become empty.
+    """
+
+    def __init__(
+        self,
+        gacha_set: GachaSet,
+        prizes: List[GachaPrize],
+        tags: Dict[int, PrizeTag],
+        pickup: bool = True,
+    ) -> None:
+        self._group_prizes: List[List[GachaPrize]] = []
+        self._group_trees: List[_FenwickTree] = []
+        self._group_active: List[int] = []
+        self._group_totals: List[int] = []
+        # prize_id -> (group_idx, slot_idx, top_level_decrement_on_remove)
+        self._prize_loc: Dict[int, Tuple[int, int, int]] = {}
+        self.remaining_count: int = 0
+
+        if gacha_set.is_fixed_probability:
+            groups_fixed: Dict[int, List[GachaPrize]] = defaultdict(list)
+            for p in prizes:
+                if not p.tag_id:
+                    continue
+                tag = tags.get(p.tag_id)
+                if not tag or tag.probability is None:
+                    continue
+                if Decimal(str(tag.probability)) <= 0:
+                    continue
+                groups_fixed[p.tag_id].append(p)
+
+            tag_ids = list(groups_fixed.keys())
+            top_weights = _decimals_to_scaled_ints(
+                [Decimal(str(tags[tid].probability)) for tid in tag_ids]
+            )
+            for g_idx, (tid, top_w) in enumerate(zip(tag_ids, top_weights)):
+                g_prizes = groups_fixed[tid]
+                factors = [
+                    pickup_factor(gacha_set, p) if pickup else Decimal(1)
+                    for p in g_prizes
+                ]
+                inner_weights = _decimals_to_scaled_ints(factors)
+                self._group_prizes.append(g_prizes)
+                self._group_trees.append(_FenwickTree(inner_weights))
+                self._group_active.append(len(g_prizes))
+                self._group_totals.append(top_w)
+                for s_idx, p in enumerate(g_prizes):
+                    self._prize_loc[p.id] = (g_idx, s_idx, 0)
+                self.remaining_count += len(g_prizes)
+            self._top_tree = _FenwickTree(top_weights)
+        else:
+            groups_weight: Dict[Tuple[bool, Optional[int]], List[GachaPrize]] = defaultdict(list)
+            for p in prizes:
+                if (p.weight or 0) > 0:
+                    groups_weight[(bool(p.is_lose), p.tag_id)].append(p)
+
+            top_weights = []
+            for g_idx, g_prizes in enumerate(groups_weight.values()):
+                group_w = sum(int(p.weight) for p in g_prizes)
+                top_weights.append(group_w)
+                eff_weights = [
+                    Decimal(int(p.weight)) * (pickup_factor(gacha_set, p) if pickup else Decimal(1))
+                    for p in g_prizes
+                ]
+                inner_weights = _decimals_to_scaled_ints(eff_weights)
+                self._group_prizes.append(g_prizes)
+                self._group_trees.append(_FenwickTree(inner_weights))
+                self._group_active.append(len(g_prizes))
+                self._group_totals.append(group_w)
+                for s_idx, p in enumerate(g_prizes):
+                    self._prize_loc[p.id] = (g_idx, s_idx, int(p.weight))
+                self.remaining_count += len(g_prizes)
+            self._top_tree = _FenwickTree(top_weights)
+
+    def sample(self, rng: Optional[random.Random] = None) -> GachaPrize:
+        """Sample one active prize in O(log P) time without removing it."""
+        top_total = self._top_tree.total
+        if self.remaining_count <= 0 or top_total <= 0:
+            raise ValueError("No prizes to select from")
+        randrange = rng.randrange if rng is not None else random.randrange
+        g_idx = self._top_tree.find_by_prefix(randrange(top_total))
+        g_tree = self._group_trees[g_idx]
+        s_idx = g_tree.find_by_prefix(randrange(g_tree.total))
+        return self._group_prizes[g_idx][s_idx]
+
+    def remove(self, prize_id: int) -> bool:
+        """Remove a prize from the sampler in O(log P) time. Idempotent."""
+        loc = self._prize_loc.pop(prize_id, None)
+        if loc is None:
+            return False
+        g_idx, s_idx, top_delta = loc
+        self._group_trees[g_idx].set_zero(s_idx)
+        self._group_active[g_idx] -= 1
+        self.remaining_count -= 1
+        if self._group_active[g_idx] == 0:
+            self._group_totals[g_idx] = 0
+            self._top_tree.set_zero(g_idx)
+        elif top_delta:
+            self._group_totals[g_idx] -= top_delta
+            self._top_tree.add(g_idx, -top_delta)
+        return True
+
+    def probabilities(self) -> Dict[int, Decimal]:
+        """Return exact current sampling probabilities for all remaining active prizes."""
+        top_total = self._top_tree.total
+        if self.remaining_count <= 0 or top_total <= 0:
+            return {}
+        top_total_dec = Decimal(top_total)
+        out: Dict[int, Decimal] = {}
+        for g_idx, g_prizes in enumerate(self._group_prizes):
+            if self._group_active[g_idx] <= 0:
+                continue
+            g_top = self._group_totals[g_idx]
+            if g_top <= 0:
+                continue
+            g_tree = self._group_trees[g_idx]
+            g_inner_total = Decimal(g_tree.total)
+            g_prob = Decimal(g_top) / top_total_dec
+            for s_idx, p in enumerate(g_prizes):
+                w = g_tree._values[s_idx]
+                if w > 0:
+                    out[p.id] = g_prob * Decimal(w) / g_inner_total
+        return out
+
