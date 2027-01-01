@@ -21,7 +21,7 @@
 @media (hover: hover) and (pointer: fine) { .pe-link:hover { background: var(--color-muted); } }
 .pe-main { display: grid; gap: 2px; flex: 1 1 0; min-width: 0; }
 .pe-main > * { display: block; min-width: 0; }
-.pe-title { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pe-title { font-weight: 600; white-space: normal; overflow-wrap: anywhere; }
 .pe-sub { font-size: var(--text-sm); color: var(--color-muted-foreground); overflow-wrap: anywhere; }
 .pe-end { flex: none; white-space: nowrap; }
 /* 日付などのまとまりの見出しの行 */
@@ -45,10 +45,10 @@
 .pe-stat-sub { font-size: var(--text-xs); color: var(--color-muted-foreground); overflow-wrap: anywhere; }
 @media (max-width: 767px) { .pe-stats { --pe-cols: 2; gap: var(--space-3); } .pe-stats.three { --pe-cols: 1; } }
 
-/* 切り替えの札を横に並べる（入りきらなければ横にスクロール） */
+/* 切り替えの札を横に並べる（入りきらなければ折り返す） */
 .pe-tabs-scroll { position: relative; min-width: 0; }
-.pe-tabs { display: flex; gap: var(--space-2); overflow-x: auto; overscroll-behavior-x: contain; padding: 0 2px 2px; scrollbar-width: thin; scroll-padding-inline: var(--space-2); }
-.pe-tabs > .fchip { flex: none; }
+.pe-tabs { display: flex; flex-wrap: wrap; gap: var(--space-2); overflow-x: visible; padding: 0 2px 2px; }
+.pe-tabs > .fchip { flex: 0 1 auto; max-width: 100%; min-width: 0; }
 .pe-tabs .fchip .num { margin-left: var(--space-1); font-weight: 400; color: var(--color-muted-foreground); }
 
 /* 絞り込みのカード: 欄を横に並べて折り返す。検索は 1 行を使う */

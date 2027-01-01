@@ -294,8 +294,9 @@ async function createText() {
 }
 .chiprow { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-6); flex: 1 1 100%; min-width: 0; }
 .fchip .num { margin-left: 2px; }
-/* ファイルのカード: 2 列、768px から 3 列、1024px から 4 列。「編集」を開いたカードは 1 行を全部使う */
-.files { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-4); }
+/* ファイルのカード: 480px 未満は 1 列、480px から 2 列、768px から 3 列、1024px から 4 列。「編集」を開いたカードは 1 行を全部使う */
+.files { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-4); }
+@media (min-width: 480px) { .files { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (min-width: 768px) { .files { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 @media (min-width: 1024px) { .files { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
 .ftile { display: grid; gap: var(--space-2); align-content: start; padding: var(--space-3); }
@@ -304,8 +305,8 @@ async function createText() {
 .fthumb .i { width: 32px; height: 32px; }
 .ftile.open .fthumb { display: none; }
 .ft-main { display: grid; gap: 2px; min-width: 0; }
-.ft-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ft-sub { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ft-name { font-weight: 600; white-space: normal; overflow-wrap: anywhere; }
+.ft-sub { white-space: normal; overflow-wrap: anywhere; }
 .ft-sub a { display: inline-flex; align-items: center; gap: 2px; }
 .ft-acts { display: flex; flex-wrap: wrap; gap: var(--space-1); margin-left: calc(-1 * var(--space-3)); }
 .ops { display: grid; gap: var(--space-3); padding-top: var(--space-3); border-top: 1px solid var(--color-border); }

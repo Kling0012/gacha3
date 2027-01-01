@@ -206,6 +206,7 @@ a.item:active { background: var(--color-border); }
 .item .title { font-weight: 600; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .item .sub { font-size: var(--text-sm); color: var(--color-muted-foreground); }
 .item .sub:not(.txt) { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+@media (max-width: 639px) { .item .sub:not(.txt) { white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: anywhere; } }
 .res .title { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .chev { color: var(--color-muted-foreground); }
 
@@ -444,6 +445,7 @@ details.fold > .body .row { flex-wrap: wrap; }
 /* カードの上に載らない参加者詳細の切り替えは、地の色でぼかす */
 .pe-tabs-scroll .nav-scroll-edge.left { background: linear-gradient(90deg, var(--color-background), transparent); }
 .pe-tabs-scroll .nav-scroll-edge.right { background: linear-gradient(270deg, var(--color-background), transparent); }
+.pe-tabs-scroll .nav-scroll-edge { opacity: 0; visibility: hidden; }
 .gnav-strip .gnav-b[aria-current]::after { bottom: 0; }
 .top-q { flex: none; min-width: 44px; min-height: 44px; gap: var(--space-1); padding: 0 var(--space-3); font-size: var(--text-sm); }
 .evsw { flex: 0 1 auto; width: auto; max-width: 240px; min-height: 44px; font-size: var(--text-sm); font-weight: 600; }
@@ -453,7 +455,14 @@ details.fold > .body .row { flex-wrap: wrap; }
 @media (max-width: 1279px) { .acct-name { display: none; } }
 @media (max-width: 1023px) { .gnav-top { display: none; } .gnav-strip { display: block; } .evsw { max-width: 160px; } }
 @media (prefers-reduced-motion: reduce) { .nav-scroll-edge { transition: none; } }
-@media (max-width: 639px) { .top-q-t { display: none; } .topbar-in { gap: var(--space-2); } .evsw { max-width: 140px; } }
+@media (max-width: 639px) {
+  .top-q-t { display: none; }
+  .topbar-in { gap: var(--space-2); }
+  .evsw { max-width: 140px; }
+  .gnav-strip .gnav { flex-wrap: wrap; overflow-x: visible; row-gap: 2px; padding-top: var(--space-1); padding-bottom: var(--space-1); }
+  .gnav-strip .gnav-b[aria-current]::after { bottom: 2px; }
+  .gnav-strip .nav-scroll-edge { opacity: 0; visibility: hidden; }
+}
 @media (max-width: 479px) { .logo-t { display: none; } }
 
 /* 上のバーから開く小さなメニュー（.acct はアカウントのメニューの外側）。縦に収まらなければ中でスクロール */

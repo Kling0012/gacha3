@@ -51,11 +51,11 @@ const settingsScroll = useHorizontalScroll<HTMLElement>(computed(() => route.ful
 .acct-main { min-width: 0; max-width: 880px; }
 @media (max-width: 1023px) {
   .acct-grid { grid-template-columns: minmax(0, 1fr); gap: var(--space-4); }
-  .acct-nav { position: relative; display: block; overflow: hidden; }
-  .acct-nav-scroll { display: flex; align-items: center; gap: var(--space-1); overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; }
-  .acct-nav-scroll::-webkit-scrollbar { display: none; }
+  .acct-nav { position: relative; top: auto; display: block; overflow: visible; }
+  .acct-nav .nav-scroll-edge { display: none; }
+  .acct-nav-scroll { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1); overflow-x: visible; }
   .nav-lbl { display: none; }
-  .acct-nav ul { display: flex; flex: none; gap: var(--space-1); }
-  .acct-nav .nav-btn { width: auto; white-space: nowrap; }
+  .acct-nav ul { display: flex; flex-wrap: wrap; flex: 0 1 auto; gap: var(--space-1); min-width: 0; }
+  .acct-nav .nav-btn { width: auto; max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
 }
 </style>
