@@ -92,6 +92,8 @@ def _build_prize_response(p, calculated_probability: Optional[float] = None) -> 
             "id": p.file.id,
             "original_name": p.file.original_name,
             "file_size": p.file.file_size,
+            "stock_quantity": p.file.stock_quantity,
+            "mime_type": p.file.mime_type,
         }
     return GachaPrizeResponse(
         id=p.id,

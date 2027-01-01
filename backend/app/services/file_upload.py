@@ -7,8 +7,9 @@ import aiofiles
 from pathlib import Path
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import defer
 from sqlalchemy import select, func, case, or_, update
-from typing import Optional, List
+from typing import Optional, List, Sequence
 from fastapi import HTTPException, status, UploadFile
 
 from app.config import settings
@@ -275,13 +276,19 @@ async def get_project_files(
     page: int = 1,
     page_size: int = 50,
     owner_id: Optional[int] = None,
-) -> tuple[List[File], int, dict[str, int]]:
+    exclude_ids: Optional[Sequence[int]] = None,
+    include_summary: bool = True,
+    include_text_content: bool = True,
+) -> tuple[List[File], int, Optional[dict[str, int]]]:
     """景品ライブラリ（配信者の全部の景品ファイル）を、絞り込み・並べ替え・まとめの数つきで返す。
 
     project_id を渡すとそのイベントの配信者のライブラリ、owner_id を渡すとその配信者のライブラリ。
     """
     owned = in_library_of(project_id) if owner_id is None else File.owner_id == owner_id
     filters = [owned]
+
+    if exclude_ids:
+        filters.append(File.id.notin_(list(exclude_ids)))
 
     trimmed_search = search.strip() if search else None
     if trimmed_search:
@@ -318,19 +325,29 @@ async def get_project_files(
         select(func.count(File.id)).where(*filters)
     ) or 0
 
-    summary_row = (
-        await db.execute(
-            select(
-                func.count(File.id),
-                func.coalesce(func.sum(case((File.file_type == "file", 1), else_=0)), 0),
-                func.coalesce(func.sum(case((File.file_type == "text", 1), else_=0)), 0),
-                func.coalesce(func.sum(File.file_size), 0),
-                func.coalesce(func.sum(case((File.stock_quantity.is_(None), 1), else_=0)), 0),
-                func.coalesce(func.sum(case((File.stock_quantity == 0, 1), else_=0)), 0),
+    summary: Optional[dict[str, int]] = None
+    if include_summary:
+        summary_row = (
+            await db.execute(
+                select(
+                    func.count(File.id),
+                    func.coalesce(func.sum(case((File.file_type == "file", 1), else_=0)), 0),
+                    func.coalesce(func.sum(case((File.file_type == "text", 1), else_=0)), 0),
+                    func.coalesce(func.sum(File.file_size), 0),
+                    func.coalesce(func.sum(case((File.stock_quantity.is_(None), 1), else_=0)), 0),
+                    func.coalesce(func.sum(case((File.stock_quantity == 0, 1), else_=0)), 0),
+                )
+                .where(owned)
             )
-            .where(owned)
-        )
-    ).one()
+        ).one()
+        summary = {
+            "total_files": int(summary_row[0] or 0),
+            "uploaded_file_count": int(summary_row[1] or 0),
+            "text_entry_count": int(summary_row[2] or 0),
+            "total_bytes": int(summary_row[3] or 0),
+            "unlimited_stock_count": int(summary_row[4] or 0),
+            "out_of_stock_count": int(summary_row[5] or 0),
+        }
 
     sort_columns = {
         "created_at": File.created_at,
@@ -339,6 +356,8 @@ async def get_project_files(
     }
 
     query = select(File).where(*filters)
+    if not include_text_content:
+        query = query.options(defer(File.text_content))
 
     if sort_by == "stock_quantity":
         if sort_order == "asc":
@@ -363,15 +382,6 @@ async def get_project_files(
     result = await db.execute(
         query.offset((page - 1) * page_size).limit(page_size)
     )
-
-    summary = {
-        "total_files": int(summary_row[0] or 0),
-        "uploaded_file_count": int(summary_row[1] or 0),
-        "text_entry_count": int(summary_row[2] or 0),
-        "total_bytes": int(summary_row[3] or 0),
-        "unlimited_stock_count": int(summary_row[4] or 0),
-        "out_of_stock_count": int(summary_row[5] or 0),
-    }
 
     return list(result.scalars().all()), int(total), summary
 

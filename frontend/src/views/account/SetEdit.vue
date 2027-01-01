@@ -11,9 +11,8 @@ import FilePicker from '../../components/account/FilePicker.vue'
 import LoadError from '../../components/account/LoadError.vue'
 import MenuImage from '../../components/account/MenuImage.vue'
 import PrizeOverrides from '../../components/account/PrizeOverrides.vue'
-import { allFiles } from '../../domain/files.ts'
 import { canAddPrizes, prizeUndo, usedFileIds } from '../../domain/prizeImport.ts'
-import { api, type FileItem, type GachaPrize, type GachaSet, type GachaSetPatch, type PrizeTag, type ServerPityRule } from '../../api/index.ts'
+import { api, type FileItem, type GachaPrize, type GachaSet, type GachaSetPatch, type PrizeFile, type PrizeTag, type ServerPityRule } from '../../api/index.ts'
 import { bundleProblem } from '../../domain/pt.ts'
 import { fromServerSet } from '../../domain/rateSim.ts'
 import { RARITY_PRESETS } from '../../domain/tags.ts'
@@ -27,13 +26,13 @@ const route = useRoute()
 
 const g = ref<GachaSet | null>(null)
 const tags = ref<PrizeTag[]>([])
-const files = ref<FileItem[]>([])
+const fileMap = ref<Map<number, PrizeFile>>(new Map())
 const loadErr = ref<unknown>(null)
 // 新しいデザイン（docs/design/mock の viewGacha、2026-11-28）: 左に「景品と排出率」、右に天井・排出率の目安・設定・置き場所。
 // 景品は等級ごとにまとめ、押した景品だけその下で編集する
 const selId = ref<number | null>(null)
 const sel = computed(() => g.value?.prizes.find((p) => p.id === selId.value) ?? null)
-const fileStock = (fid: number | null) => { if (!fid) return null; const f = files.value.find((x) => x.id === fid); return f ? f.stock_quantity : null }
+const fileStock = (fid: number | null) => { if (!fid) return null; return fileMap.value.get(fid)?.stock_quantity ?? null }
 const stockText = (fid: number | null) => { if (!fid) return '—'; const v = fileStock(fid); return v == null ? '無制限' : v === 0 ? '在庫切れ' : String(v) }
 const simSet = computed(() => (g.value ? fromServerSet(g.value, tags.value, fileStock) : null))
 const outCount = computed(() => (g.value?.prizes ?? []).filter((p) => p.file_id && fileStock(p.file_id) === 0).length)
@@ -55,16 +54,26 @@ const tagsFold = ref<HTMLDetailsElement>()
 function openTags() { const d = tagsFold.value; if (!d) return; d.open = true; d.scrollIntoView({ block: 'start' }); d.querySelector('summary')?.focus() }
 const evName = ref('')
 
+function syncFilesFromSet(set: GachaSet | null, reset = false) {
+  const next = reset ? new Map<number, PrizeFile>() : new Map(fileMap.value)
+  for (const p of set?.prizes ?? []) {
+    if (p.file) next.set(p.file.id, p.file)
+  }
+  fileMap.value = next
+}
+
 async function reload() {
   try { g.value = await api.getSet(props.pid, props.sid) } catch (e) { toast(errText(e, '読み込めませんでした')) }
 }
 // 複製した先へ移ると同じ画面が使い回されるので、id が変わるたびに読み直す
 watch(() => props.sid, async () => {
-  g.value = null; picking.value = null; loadErr.value = null
+  g.value = null; picking.value = null; loadErr.value = null; fileMap.value = new Map()
   try {
-    ;[g.value, tags.value, files.value] = await Promise.all([api.getSet(props.pid, props.sid), api.listTags(props.pid, props.sid), allFiles((q) => api.listFiles(props.pid, q))])
+    ;[g.value, tags.value] = await Promise.all([api.getSet(props.pid, props.sid), api.listTags(props.pid, props.sid)])
+    syncFilesFromSet(g.value, true)
   } catch (e) { loadErr.value = e }
 }, { immediate: true })
+watch(g, (s) => { if (s) syncFilesFromSet(s) })
 api.getProject(props.pid).then((p) => { evName.value = p.name }).catch(() => {})
 // 「新しく取った景品だけ送る」（#385）は Bot をつないだ配信者にだけ出す
 const discordOn = ref(false)
@@ -72,7 +81,6 @@ api.discordState().then((s) => { discordOn.value = s.enabled && !!s.guilds?.leng
 
 const sortedTags = computed(() => byRank(tags.value))
 const tagMap = computed(() => new Map(tags.value.map((t) => [t.id, t])))
-const fileMap = computed(() => new Map(files.value.map((f) => [f.id, f])))
 const fmtRate = (n: number) => (n >= 10 ? n.toFixed(0) : n >= 1 ? n.toFixed(1) : n.toFixed(2)).replace(/\.0+$/, '')
 const priceText = computed(() => (g.value ? [g.value.pt_per_roll != null ? `1 回 ${num(g.value.pt_per_roll)}pt` : '1 回の pt 未設定', ...g.value.bundles.map((b) => `${b.rolls}連 ${num(b.pt)}pt`)].join(' · ') : ''))
 const hasWin = computed(() => (g.value?.prizes ?? []).some((p) => !p.is_lose))
@@ -157,14 +165,18 @@ async function movePrize(list: GachaPrize[], p: GachaPrize, d: -1 | 1) {
 }
 
 const fileName = (id: number | null) => (id ? fileMap.value.get(id)?.original_name ?? 'ファイル' : null)
-function remember(f: FileItem) { if (!fileMap.value.has(f.id)) files.value = [f, ...files.value] }
+function remember(f: PrizeFile) {
+  const next = new Map(fileMap.value)
+  next.set(f.id, { id: f.id, original_name: f.original_name, file_size: f.file_size, stock_quantity: f.stock_quantity, mime_type: f.mime_type })
+  fileMap.value = next
+}
 // 抽選したガチャで在庫が絡むファイルの差し替え（サーバーが断る、#275）を選んだ景品。その行に案内と「複製して調整」を出す
 const stockLocked = ref<number | null>(null)
 async function attach(p: GachaPrize, f: FileItem | null) {
-  if (f) remember(f)
   picking.value = null
   if (f && !g.value?.can_edit && p.file_id && p.file_id !== f.id && (fileStock(p.file_id) != null || f.stock_quantity != null)) { stockLocked.value = p.id; return }
   stockLocked.value = null
+  if (f) remember(f)
   await updatePrize(p, { file_id: f?.id ?? null })
   toast(f ? `「${f.original_name}」を設定しました` : 'ファイルを解除しました')
 }
@@ -206,8 +218,7 @@ async function addFiles(fs: FileItem[]) {
   pasting.value = true
   try {
     for (const f of fs) {
-      remember(f)
-      try { await api.addPrize(props.pid, props.sid, { name: undefined, weight: newWeight(newTag.value), is_lose: false, tag_id, file_id: f.id, lose_message: null }); done++ } catch (e) { failed.push(`${f.original_name}: ${errText(e, '追加できませんでした')}`) }
+      try { await api.addPrize(props.pid, props.sid, { name: undefined, weight: newWeight(newTag.value), is_lose: false, tag_id, file_id: f.id, lose_message: null }); remember(f); done++ } catch (e) { failed.push(`${f.original_name}: ${errText(e, '追加できませんでした')}`) }
     }
   } finally { pasting.value = false }
   picking.value = null
@@ -218,10 +229,10 @@ async function addFiles(fs: FileItem[]) {
 async function addPrize(f?: FileItem) {
   addErr.value = ''
   if (!f && !newName.value.trim()) { addErr.value = '名前を入れるか、ファイルを選んでください'; nameInput.value?.focus(); return }
-  if (f) remember(f)
   const lose = newTag.value === LOSE
   try {
     await api.addPrize(props.pid, props.sid, { name: newName.value.trim() || undefined, weight: newWeight(newTag.value), is_lose: lose, tag_id: lose || !newTag.value ? null : Number(newTag.value), file_id: lose ? null : f?.id ?? null, lose_message: lose ? loseMessage.value ?? '残念…また来てね' : null })
+    if (f && !lose) remember(f)
     newName.value = ''
     picking.value = null
     await reload()
@@ -369,7 +380,7 @@ const pitySummary = computed(() => (rules.value.length ? `${rules.value.length} 
 
 // ---- 在庫（ファイルごと）
 async function setStock(fid: number, v: string) {
-  try { const f = await api.updateFileStock(props.pid, fid, v.trim() === '0' ? 0 : optInt(v)); files.value = files.value.map((x) => (x.id === f.id ? f : x)) } catch (e) { toast(errText(e, '在庫を変更できませんでした')) }
+  try { const f = await api.updateFileStock(props.pid, fid, v.trim() === '0' ? 0 : optInt(v)); remember(f) } catch (e) { toast(errText(e, '在庫を変更できませんでした')) }
 }
 const withFile = computed(() => {
   const seen = new Set<number>()

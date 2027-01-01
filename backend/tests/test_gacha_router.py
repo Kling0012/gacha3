@@ -1202,3 +1202,95 @@ async def test_roll_gacha_large_count(
 
     # Should either work, be limited, or rejected
     assert response.status_code in [200, 400, 422]
+
+
+@pytest.mark.asyncio
+async def test_get_gacha_set_embeds_prize_file_stock_and_mime_type(
+    client: AsyncClient,
+    db_session: AsyncSession,
+    test_user: User,
+    test_user_token: str,
+    test_project: Project,
+    test_gacha_set: GachaSet,
+):
+    """GET gacha set embeds stock_quantity and mime_type on each attached prize.file."""
+    img_file = File(
+        project_id=test_project.id,
+        owner_id=test_user.id,
+        filename="menu_art.png",
+        original_name="メニュー画像.png",
+        file_path="/tmp/menu_art.png",
+        file_size=4096,
+        mime_type="image/png",
+        uploaded_by=test_user.id,
+        file_type="file",
+        stock_quantity=0,
+    )
+    unlimited_file = File(
+        project_id=test_project.id,
+        owner_id=test_user.id,
+        filename="voice.mp3",
+        original_name="ボイス.mp3",
+        file_path="/tmp/voice.mp3",
+        file_size=8192,
+        mime_type="audio/mpeg",
+        uploaded_by=test_user.id,
+        file_type="file",
+        stock_quantity=None,
+    )
+    db_session.add_all([img_file, unlimited_file])
+    await db_session.commit()
+    await db_session.refresh(img_file)
+    await db_session.refresh(unlimited_file)
+
+    await add_gacha_prize(
+        db_session,
+        gacha_set_id=test_gacha_set.id,
+        name="画像景品",
+        weight=10,
+        file_id=img_file.id,
+    )
+    await add_gacha_prize(
+        db_session,
+        gacha_set_id=test_gacha_set.id,
+        name="ボイス景品",
+        weight=10,
+        file_id=unlimited_file.id,
+    )
+    await add_gacha_prize(
+        db_session,
+        gacha_set_id=test_gacha_set.id,
+        name="ハズレ",
+        weight=10,
+        is_lose=True,
+        lose_message="残念",
+    )
+
+    project_id = test_project.id
+    set_id = test_gacha_set.id
+    img_file_id = img_file.id
+    unlimited_file_id = unlimited_file.id
+    db_session.expire_all()
+
+    response = await client.get(
+        f"/api/projects/{project_id}/gacha-sets/{set_id}",
+        headers={"Authorization": f"Bearer {test_user_token}"},
+    )
+    assert response.status_code == 200
+    prizes_by_name = {p["name"]: p for p in response.json()["prizes"]}
+    assert prizes_by_name["画像景品"]["file"] == {
+        "id": img_file_id,
+        "original_name": "メニュー画像.png",
+        "file_size": 4096,
+        "stock_quantity": 0,
+        "mime_type": "image/png",
+    }
+    assert prizes_by_name["ボイス景品"]["file"] == {
+        "id": unlimited_file_id,
+        "original_name": "ボイス.mp3",
+        "file_size": 8192,
+        "stock_quantity": None,
+        "mime_type": "audio/mpeg",
+    }
+    assert prizes_by_name["ハズレ"]["file"] is None
+

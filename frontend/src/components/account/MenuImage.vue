@@ -7,7 +7,7 @@ import { drawMenu, menuOrder, menuPng, menuPsd, MENU_THEMES, type MenuItem, type
 import { saveBlob } from '../../domain/receive.ts'
 import { toast } from '../../toast.ts'
 
-const props = defineProps<{ g: GachaSet; tags: PrizeTag[]; files: Map<number, FileItem> }>()
+const props = defineProps<{ g: GachaSet; tags: PrizeTag[]; files: Map<number, Pick<FileItem, 'id' | 'mime_type'>> }>()
 const sort = ref<MenuSort>('asis')
 const theme = ref<MenuTheme>('light')
 const manual = ref<string[]>([])
