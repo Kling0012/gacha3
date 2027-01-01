@@ -53,6 +53,23 @@ def _bad(msg: str):
     raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=msg)
 
 
+def _remap_rule_refs(rule: dict, tag_map: dict, prize_map: dict) -> None:
+    """天井の決まりのレアリティ・景品の参照を新しい id に直す。ファイルに無い参照（消したレアリティ・景品、#703）は落とす
+    （元のイベントでも引く時に使われない）。引く時の候補は prize_ids、無ければ tag_ids、どちらも無ければハズレ以外の全部なので、
+    落とすと候補を決める方が空になる時は、元のイベントと同じく消した物を指したまま残す（どの景品にも当たらず何も渡さない）。"""
+    pids, tids = [str(x) for x in rule.get("prize_ids") or []], [str(x) for x in rule.get("tag_ids") or []]
+    new = {"prize_ids": [prize_map[x] for x in pids if x in prize_map], "tag_ids": [tag_map[x] for x in tids if x in tag_map]}
+    key, old = ("prize_ids", pids) if pids else ("tag_ids", tids)
+    if old and not new[key]:
+        try:
+            new[key] = [int(x) for x in old]
+        except ValueError:
+            _bad("天井の決まりが正しくありません")
+    for k, v in new.items():
+        if k in rule:
+            rule[k] = v
+
+
 async def export_project(db: AsyncSession, project: Project, include_participants: bool, include_records: bool) -> dict:
     pid = project.id
     tags = (await db.scalars(select(PrizeTag).where(PrizeTag.project_id == pid).order_by(PrizeTag.id))).all()
@@ -191,8 +208,9 @@ async def import_project(db: AsyncSession, user_id: int, doc: dict, include_part
                 _bad("存在しないレアリティを指す景品があります")
         _validate_bundles(g.get("pt_per_roll"), g.get("bundles"))
         for rule in g.get("pity_rules") or []:
-            if set(map(str, rule.get("tag_ids") or [])) - tag_ids or any(prize_set.get(str(x)) != str(g.get("id")) for x in rule.get("prize_ids") or []):
-                _bad("天井の決まりが存在しないレアリティ・景品を指しています")
+            # ファイルに無いレアリティ・景品（消した物）は取り込みで落とす（#703）。ほかのガチャの景品を指すのは断る
+            if any(prize_set.get(str(x), str(g.get("id"))) != str(g.get("id")) for x in rule.get("prize_ids") or []):
+                _bad("天井の決まりがほかのガチャの景品を指しています")
     def ref(r, *, prize=True):
         if str(r.get("gacha_id")) not in gacha_ids or str(r.get("participant_id")) not in part_ids:
             _bad("記録が存在しないガチャ・参加者を指しています")
@@ -282,10 +300,7 @@ async def import_project(db: AsyncSession, user_id: int, doc: dict, include_part
         if g.get("pity_rules"):
             rules = []
             for rule in copy.deepcopy(g["pity_rules"]):
-                if "tag_ids" in rule:
-                    rule["tag_ids"] = [tag_map[str(x)] for x in rule["tag_ids"] or []]
-                if "prize_ids" in rule:
-                    rule["prize_ids"] = [prize_map[str(x)] for x in rule["prize_ids"] or []]
+                _remap_rule_refs(rule, tag_map, prize_map)
                 ui = rule.get("ui")
                 if isinstance(ui, dict) and ui.get("tag_id") is not None and str(ui["tag_id"]) in tag_map:
                     ui["tag_id"] = tag_map[str(ui["tag_id"])]
