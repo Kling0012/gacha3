@@ -111,6 +111,8 @@ async def export_project(db: AsyncSession, project: Project, include_participant
         # 配ポスの使用・天井の権利を作った引き（#579）。書き出しに無い引き（消した引き）はつながり無しで出す
         draw_ids = {d.id for d in draws}
         link = lambda x: str(x.draw_id) if x.draw_id in draw_ids else None
+        # 交換・持ち越しを渡した引き（#573・#604）も同じく、書き出しに入っている引きの時だけ
+        gave = lambda x: str(x.granted_draw_id) if x.granted_draw_id in draw_ids else None
         doc["records"] = {
             "draws": [{"id": str(d.id), "gacha_id": str(d.gacha_set_id), "participant_id": str(d.target_id), "kind": d.kind, "at": _iso(d.created_at),
                        "voided_at": _iso(d.voided_at)} for d in draws],
@@ -118,9 +120,10 @@ async def export_project(db: AsyncSession, project: Project, include_participant
                        "is_pity": r.is_pity, "is_free_draw": r.is_free_draw, "is_comp": r.is_comp, "is_swap": r.is_swap, "pt_spent": r.pt_spent,
                        "draw_id": str(r.draw_id) if r.draw_id is not None else None, "at": _iso(r.rolled_at)} for r in rolls],
             "pity_grants": [{"gacha_id": str(g.gacha_set_id), "participant_id": str(g.target_id), "prize_id": str(g.gacha_prize_id), "status": g.status,
-                             "granted_at": _iso(g.granted_at), "at": _iso(g.created_at), "draw_id": link(g)} for g in grants],
+                             "granted_at": _iso(g.granted_at), "at": _iso(g.created_at), "draw_id": link(g), "granted_draw_id": gave(g)} for g in grants],
             "deferred_pity_grants": [{"gacha_id": str(g.gacha_set_id), "participant_id": str(g.target_id), "prize_id": str(g.gacha_prize_id), "status": g.status,
-                                      "attempts": g.attempts, "granted_at": _iso(g.granted_at), "at": _iso(g.created_at), "draw_id": link(g)} for g in deferred],
+                                      "attempts": g.attempts, "granted_at": _iso(g.granted_at), "at": _iso(g.created_at), "draw_id": link(g),
+                                      "granted_draw_id": gave(g)} for g in deferred],
             "bonus_uses": [{"gacha_id": str(b.gacha_set_id), "participant_id": str(b.target_id), "at": _iso(b.created_at), "draw_id": link(b)} for b in bonus],
             "distributions": [{"participant_id": str(d.target_id), "gacha_id": str(d.gacha_set_id) if d.gacha_set_id is not None else None,
                                "file_ids": list(d.file_ids or []), "is_downloaded": d.is_downloaded, "downloaded_at": _iso(d.downloaded_at),
@@ -199,9 +202,9 @@ async def import_project(db: AsyncSession, user_id: int, doc: dict, include_part
         ref(r)
     for r in records.get("bonus_uses", []):
         ref(r, prize=False)
-    # draw_id の無い前のファイルは今まで通り（#579）
+    # draw_id（#579）・granted_draw_id（#702）の無い前のファイルは今まで通り
     for r in records.get("pity_grants", []) + records.get("deferred_pity_grants", []) + records.get("bonus_uses", []):
-        if r.get("draw_id") is not None and str(r["draw_id"]) not in draw_ids:
+        if any(r.get(k) is not None and str(r[k]) not in draw_ids for k in ("draw_id", "granted_draw_id")):
             _bad("記録が存在しない引きを指しています")
     for r in records.get("target_tallies", []):
         ref(r, prize=False)
@@ -326,10 +329,11 @@ async def import_project(db: AsyncSession, user_id: int, doc: dict, include_part
                 d = ndraws[nd_id]
                 rows.sort(key=lambda x: x["roll_number"])
                 await roll_store.write_draw(db, gacha_set_id=d.gacha_set_id, target_id=d.target_id, rolls=rows, draw=d)
-        drew = lambda r: dmap[str(r["draw_id"])] if r.get("draw_id") is not None else None
+        drew = lambda r, k="draw_id": dmap[str(r[k])] if r.get(k) is not None else None
         for g in records.get("pity_grants", []):
             db.add(GachaPityGrant(gacha_set_id=set_map[str(g["gacha_id"])], target_id=part_map[str(g["participant_id"])], gacha_prize_id=prize_map[str(g["prize_id"])],
-                                  status=g.get("status") or "pending", granted_at=_dt(g.get("granted_at")), created_at=_dt(g.get("at")), draw_id=drew(g)))
+                                  status=g.get("status") or "pending", granted_at=_dt(g.get("granted_at")), created_at=_dt(g.get("at")), draw_id=drew(g),
+                                  granted_draw_id=drew(g, "granted_draw_id")))
         # 持ち越しはガチャ×参加×景品、配ポスの使用はガチャ×参加で 1 行。まとめたメンバーの参加が同じ参加に
         # まとまると重なるので、ファイルの順で先の行だけを入れる（#578）
         seen: set = set()
@@ -339,7 +343,8 @@ async def import_project(db: AsyncSession, user_id: int, doc: dict, include_part
                 continue
             seen.add(key)
             x = DeferredPityGrant(gacha_set_id=key[0], target_id=key[1], gacha_prize_id=key[2],
-                                  status=g.get("status") or "pending", attempts=g.get("attempts") or 0, granted_at=_dt(g.get("granted_at")), draw_id=drew(g))
+                                  status=g.get("status") or "pending", attempts=g.get("attempts") or 0, granted_at=_dt(g.get("granted_at")), draw_id=drew(g),
+                                  granted_draw_id=drew(g, "granted_draw_id"))
             if g.get("at"):
                 x.created_at = _dt(g["at"])
             db.add(x)
