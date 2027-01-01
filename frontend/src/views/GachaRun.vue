@@ -85,7 +85,8 @@ function draw() {
   try {
     const o = roll(ws, g.value, l.local_id, req)
     const at = new Date().toISOString()
-    const drawId = trial.value ? null : uid('d')
+    // 結果が 0 個の引き（渡す物が無いコンプ）は記録しない（サーバーと同じ、#612）
+    const drawId = trial.value || o.results.length === 0 ? null : uid('d')
     if (drawId) addDraw(toDraw(o, g.value.local_id, l.local_id, drawId))
     still.value = viaKey.value
     shown.value = { outcome: o, listenerName: l.name, listenerId: l.local_id, trial: trial.value, at, drawId }
