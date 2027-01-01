@@ -748,6 +748,9 @@ export const api: Api = {
     const t = db.tags.find((x) => x.id === tid && x.project_id === pid)
     if (!t) throw new ApiError(404, 'タグが見つかりません')
     if (body.name != null && body.name !== t.name) tagNameFree(pid, t.gacha_set_id, body.name, t.id)
+    // サーバーと同じ: 引いたガチャのレアリティは並びを変えられない（天井の「〜以上」は保存した時の一覧で数えるため、#614）
+    const drawn = (t.gacha_set_id != null && hasRolls(t.gacha_set_id)) || db.prizes.some((p) => p.tag_id === t.id && hasRolls(p.gacha_set_id))
+    if (body.sort_order != null && body.sort_order !== t.sort_order && drawn) throw new ApiError(400, '既にガチャ実行履歴があるため、レアリティの並びは変更できません。複製して調整してください')
     Object.assign(t, body); save(); return t
   },
   async deleteTag(pid, tid) {
