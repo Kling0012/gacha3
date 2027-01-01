@@ -178,6 +178,14 @@ async def _used_by_drawn_set(db: AsyncSession, tag_id: int) -> bool:
     return bool(await roll_store.sets_with_rolls(db, set_ids))
 
 
+async def _in_drawn_set(db: AsyncSession, tag: PrizeTag) -> bool:
+    """その等級のガチャ（等級がガチャごとの時）か、その等級を使う景品のガチャが抽選済みか。並びを止める判定（#614）。"""
+    from app.services import roll_store
+    if tag.gacha_set_id is not None and await roll_store.set_has_rolls(db, tag.gacha_set_id):
+        return True
+    return await _used_by_drawn_set(db, tag.id)
+
+
 async def update_tag(
     db: AsyncSession,
     tag_id: int,
@@ -225,6 +233,10 @@ async def update_tag(
                                 detail="既にガチャ実行履歴があるため、この等級の確率は変更できません。複製して調整してください")
         tag.probability = probability
     if sort_order is not None:
+        # 天井の「〜以上」は保存した時のレアリティの一覧で数えるので、引いた後は並びを変えない（#614）
+        if sort_order != tag.sort_order and await _in_drawn_set(db, tag):
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST,
+                                detail="既にガチャ実行履歴があるため、レアリティの並びは変更できません。複製して調整してください")
         tag.sort_order = sort_order
 
     await db.commit()

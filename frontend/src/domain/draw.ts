@@ -174,7 +174,8 @@ export function roll(ws: Workspace, g: Gacha, listenerId: string, req: RollReque
       take(p)
       results.push({ prize_local_id: p.local_id, is_pity: false })
     }
-    return { kind: 'comp', pt_spent: ptSet.comp_pt, pt_leftover: null, paid_rolls: 0, haipos_rolls: 0, results, stock_out_prize_names: out, undrawn: { paid: 0, haipos: 0 } }
+    // 渡す物が 0 個のコンプは断らないが、pt も使わない（サーバーと同じ、#612）
+    return { kind: 'comp', pt_spent: results.length ? ptSet.comp_pt : 0, pt_leftover: null, paid_rolls: 0, haipos_rolls: 0, results, stock_out_prize_names: out, undrawn: { paid: 0, haipos: 0 } }
   }
 
   const results: DrawResult[] = []
@@ -207,9 +208,13 @@ export function roll(ws: Workspace, g: Gacha, listenerId: string, req: RollReque
   const added: DrawResult[] = []
   const grant = (idx: number, reward: PityReward, qty: number) => {
     for (let k = 0; k < qty; k++) {
+      // 好きな物と交換: 景品は配信者があとで選ぶ（サーバーの pending の権利と同じ）
+      if (reward.kind === 'choice') { added.push({ prize_local_id: null, is_pity: true, pity_rule_index: idx }); continue }
       const p = pickWeighted(rewardCandidates(g, ws.tags, reward, available), rng)
-      if (p) { take(p); added.push({ prize_local_id: p.local_id, is_pity: true, pity_rule_index: idx }) }
-      else added.push({ prize_local_id: null, is_pity: true, pity_rule_index: idx }) // 交換・持ち越し
+      // 渡せる景品が残っていない時は、サーバーと同じく何も足さない（#583）
+      if (!p) break
+      take(p)
+      added.push({ prize_local_id: p.local_id, is_pity: true, pity_rule_index: idx })
     }
   }
   g.pity_rules.forEach((rule, idx) => {
@@ -223,6 +228,7 @@ export function roll(ws: Workspace, g: Gacha, listenerId: string, req: RollReque
       for (let j = drawn - 1; j >= 0 && have < rule.quantity; j--) {
         const r = results[j]
         if (r.prize_local_id && ok.has(r.prize_local_id)) continue
+        if (r.is_pity) continue // 前の確定枠で入れた景品は置き換えない（サーバーと同じ、#603）
         const p = pickWeighted(rewardCandidates(g, ws.tags, rule.reward, available), rng)
         if (!p) break
         if (r.prize_local_id) pending[r.prize_local_id] = Math.max(0, countOf(pending, r.prize_local_id) - 1)
