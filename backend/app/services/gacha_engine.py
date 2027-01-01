@@ -940,8 +940,9 @@ async def choose_pity_grant(
     # 選んだ景品を天井の 1 回として記録する（受け取りページ・履歴はここから出る。累計の連数には数えない）
     # 古い形では引きの無い 1 行だった。新しい形では kind="pity" の引き（累計の連数・コンプの扱いは同じ）
     last = await roll_store.max_roll_number(db, gacha_set_id, grant.target_id)
-    await roll_store.write_draw(db, gacha_set_id=gacha_set_id, target_id=grant.target_id, kind="pity", rolls=[dict(
+    delivered = await roll_store.write_draw(db, gacha_set_id=gacha_set_id, target_id=grant.target_id, kind="pity", rolls=[dict(
         gacha_prize_id=prize_id, roll_number=last + 1, is_pity=True, is_free_draw=False, is_comp=False, pt_spent=0)])
+    grant.granted_draw_id = delivered.id  # この引きを取り消したら権利を交換待ちに戻す（#573）
     await db.flush()
     await db.refresh(grant)
     return grant
