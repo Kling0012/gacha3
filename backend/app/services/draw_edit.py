@@ -225,22 +225,25 @@ async def _prize_in_set(db: AsyncSession, gs: GachaSet, prize_id: int) -> GachaP
 async def _unlink_grants(db: AsyncSession, draw: GachaDraw) -> dict:
     """取り消す引きが作った配ポスの使用を消し、まだ使っていない天井の権利を voided にする（#445）。
     この引きで渡した「好きな物と交換」の権利は交換待ちに戻す（選び直せる、#573）。
-    この引きで渡した在庫切れの持ち越しは「まだ渡していない」に戻す（また渡せる、#604）。"""
+    この引きで渡した在庫切れの持ち越しは「まだ渡していない」に戻す（また渡せる、#604）。
+    ただし権利を作った引きがもう取り消してあれば、戻さずに「取り消し」にする（作った引きを戻すと交換待ちに戻る、#699）。"""
     haipos = (await db.execute(delete(DistributionBonusUse).where(DistributionBonusUse.draw_id == draw.id))).rowcount or 0
     choice = (await db.execute(update(GachaPityGrant).where(
         GachaPityGrant.draw_id == draw.id, GachaPityGrant.status == "pending").values(status="voided"))).rowcount or 0
     deferred = (await db.execute(update(DeferredPityGrant).where(
         DeferredPityGrant.draw_id == draw.id, DeferredPityGrant.status == "pending").values(status="voided"))).rowcount or 0
-    reopened_choice = list((await db.scalars(select(GachaPityGrant.id).where(
-        GachaPityGrant.granted_draw_id == draw.id, GachaPityGrant.status == "granted"))).all())
-    if reopened_choice:
-        await db.execute(update(GachaPityGrant).where(GachaPityGrant.id.in_(reopened_choice)).values(
-            status="pending", granted_at=None, granted_draw_id=None))
-    reopened_deferred = list((await db.scalars(select(DeferredPityGrant.id).where(
-        DeferredPityGrant.granted_draw_id == draw.id, DeferredPityGrant.status == "granted"))).all())
-    if reopened_deferred:
-        await db.execute(update(DeferredPityGrant).where(DeferredPityGrant.id.in_(reopened_deferred)).values(
-            status="pending", granted_at=None, granted_draw_id=None))
+    reopened = {}
+    for grant in (GachaPityGrant, DeferredPityGrant):
+        creator_voided = select(GachaDraw.id).where(GachaDraw.id == grant.draw_id, GachaDraw.voided_at.isnot(None)).exists()
+        rows = (await db.execute(select(grant.id, creator_voided).where(
+            grant.granted_draw_id == draw.id, grant.status == "granted"))).all()
+        for gone in (False, True):
+            ids = [gid for gid, v in rows if bool(v) == gone]
+            if ids:
+                await db.execute(update(grant).where(grant.id.in_(ids)).values(
+                    status="voided" if gone else "pending", granted_at=None, granted_draw_id=None))
+        reopened[grant] = [gid for gid, _ in rows]
+    reopened_choice, reopened_deferred = reopened[GachaPityGrant], reopened[DeferredPityGrant]
     return {"haipos": haipos > 0, "choice_grants": choice, "deferred_grants": deferred,
             "reopened_choice_grants": reopened_choice, "reopened_deferred_grants": reopened_deferred}
 
