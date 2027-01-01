@@ -20,7 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.config import settings
 from app.models.distribution import Distribution, DistributionBonusUse
 from app.models.file import File
-from app.models.gacha import DeferredPityGrant, GachaDraw, GachaPityGrant, GachaPrize, GachaRoll, GachaSet, GachaSetStatus, GachaTargetTally
+from app.models.gacha import DeferredPityGrant, GachaDraw, GachaDrawLog, GachaPityGrant, GachaPrize, GachaRoll, GachaSet, GachaSetStatus, GachaTargetTally
 from app.models.listener import Listener
 from app.models.prize_tag import PrizeTag
 from app.models.project import Project, ProjectStatus
@@ -51,6 +51,23 @@ def _dt(s: Optional[str]) -> Optional[datetime]:
 
 def _bad(msg: str):
     raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=msg)
+
+
+def _remap_rule_refs(rule: dict, tag_map: dict, prize_map: dict) -> None:
+    """天井の決まりのレアリティ・景品の参照を新しい id に直す。ファイルに無い参照（消したレアリティ・景品、#703）は落とす
+    （元のイベントでも引く時に使われない）。引く時の候補は prize_ids、無ければ tag_ids、どちらも無ければハズレ以外の全部なので、
+    落とすと候補を決める方が空になる時は、元のイベントと同じく消した物を指したまま残す（どの景品にも当たらず何も渡さない）。"""
+    pids, tids = [str(x) for x in rule.get("prize_ids") or []], [str(x) for x in rule.get("tag_ids") or []]
+    new = {"prize_ids": [prize_map[x] for x in pids if x in prize_map], "tag_ids": [tag_map[x] for x in tids if x in tag_map]}
+    key, old = ("prize_ids", pids) if pids else ("tag_ids", tids)
+    if old and not new[key]:
+        try:
+            new[key] = [int(x) for x in old]
+        except ValueError:
+            _bad("天井の決まりが正しくありません")
+    for k, v in new.items():
+        if k in rule:
+            rule[k] = v
 
 
 async def export_project(db: AsyncSession, project: Project, include_participants: bool, include_records: bool) -> dict:
@@ -99,7 +116,9 @@ async def export_project(db: AsyncSession, project: Project, include_participant
         draws = (await db.scalars(select(GachaDraw).where(GachaDraw.gacha_set_id.in_(ids)).order_by(GachaDraw.id))).all()
         # 書き出しの形は前と同じ 1 連 1 行（新しい形の引きは広げる、2026-11-22）
         from app.services import roll_store
-        rolls = await roll_store.rolls_for(db, gacha_set_ids=ids, order="id")
+        # 取り消した回も中身ごと出す（#607）。直した古い 1 連 1 行（gacha_rolls の印つき）は中身が新しい形の行にあるので出さない
+        rolls = [r for r in await roll_store.rolls_for(db, gacha_set_ids=ids, order="id", include_voided=True)
+                 if r.draw_index is not None or not r.voided]
         grants = (await db.scalars(select(GachaPityGrant).where(GachaPityGrant.gacha_set_id.in_(ids)).order_by(GachaPityGrant.id))).all()
         deferred = (await db.scalars(select(DeferredPityGrant).where(DeferredPityGrant.gacha_set_id.in_(ids)).order_by(DeferredPityGrant.id))).all()
         bonus = (await db.scalars(select(DistributionBonusUse).where(DistributionBonusUse.gacha_set_id.in_(ids)).order_by(DistributionBonusUse.id))).all()
@@ -109,15 +128,26 @@ async def export_project(db: AsyncSession, project: Project, include_participant
         # 配ポスの使用・天井の権利を作った引き（#579）。書き出しに無い引き（消した引き）はつながり無しで出す
         draw_ids = {d.id for d in draws}
         link = lambda x: str(x.draw_id) if x.draw_id in draw_ids else None
+        # 交換・持ち越しを渡した引き（#573・#604）も同じく、書き出しに入っている引きの時だけ
+        gave = lambda x: str(x.granted_draw_id) if x.granted_draw_id in draw_ids else None
+        # 取り消した回は、戻す時に元に戻す物（最後の取り消しの記録の detail）も出す。権利は書き出しの id で指す（#701）
+        last_void = {lg.draw_id: lg.detail or {} for lg in (await db.scalars(select(GachaDrawLog).where(
+            GachaDrawLog.draw_id.in_([d.id for d in draws if d.voided_at is not None] or [0]), GachaDrawLog.action == "void")
+            .order_by(GachaDrawLog.id))).all()}
+        exported = {"reopened_choice_grants": {g.id for g in grants}, "reopened_deferred_grants": {g.id for g in deferred}}
+        void_of = lambda v: None if v is None else {"haipos": bool(v.get("haipos")),
+                                                    **{k: [str(x) for x in v.get(k) or [] if x in ids] for k, ids in exported.items()}}
         doc["records"] = {
-            "draws": [{"id": str(d.id), "gacha_id": str(d.gacha_set_id), "participant_id": str(d.target_id), "kind": d.kind, "at": _iso(d.created_at)} for d in draws],
+            "draws": [{"id": str(d.id), "gacha_id": str(d.gacha_set_id), "participant_id": str(d.target_id), "kind": d.kind, "at": _iso(d.created_at),
+                       "voided_at": _iso(d.voided_at), "void": void_of(last_void.get(d.id))} for d in draws],
             "rolls": [{"gacha_id": str(r.gacha_set_id), "participant_id": str(r.target_id), "prize_id": str(r.gacha_prize_id), "roll_number": r.roll_number,
                        "is_pity": r.is_pity, "is_free_draw": r.is_free_draw, "is_comp": r.is_comp, "is_swap": r.is_swap, "pt_spent": r.pt_spent,
                        "draw_id": str(r.draw_id) if r.draw_id is not None else None, "at": _iso(r.rolled_at)} for r in rolls],
-            "pity_grants": [{"gacha_id": str(g.gacha_set_id), "participant_id": str(g.target_id), "prize_id": str(g.gacha_prize_id), "status": g.status,
-                             "granted_at": _iso(g.granted_at), "at": _iso(g.created_at), "draw_id": link(g)} for g in grants],
-            "deferred_pity_grants": [{"gacha_id": str(g.gacha_set_id), "participant_id": str(g.target_id), "prize_id": str(g.gacha_prize_id), "status": g.status,
-                                      "attempts": g.attempts, "granted_at": _iso(g.granted_at), "at": _iso(g.created_at), "draw_id": link(g)} for g in deferred],
+            "pity_grants": [{"id": str(g.id), "gacha_id": str(g.gacha_set_id), "participant_id": str(g.target_id), "prize_id": str(g.gacha_prize_id), "status": g.status,
+                             "granted_at": _iso(g.granted_at), "at": _iso(g.created_at), "draw_id": link(g), "granted_draw_id": gave(g)} for g in grants],
+            "deferred_pity_grants": [{"id": str(g.id), "gacha_id": str(g.gacha_set_id), "participant_id": str(g.target_id), "prize_id": str(g.gacha_prize_id), "status": g.status,
+                                      "attempts": g.attempts, "granted_at": _iso(g.granted_at), "at": _iso(g.created_at), "draw_id": link(g),
+                                      "granted_draw_id": gave(g)} for g in deferred],
             "bonus_uses": [{"gacha_id": str(b.gacha_set_id), "participant_id": str(b.target_id), "at": _iso(b.created_at), "draw_id": link(b)} for b in bonus],
             "distributions": [{"participant_id": str(d.target_id), "gacha_id": str(d.gacha_set_id) if d.gacha_set_id is not None else None,
                                "file_ids": list(d.file_ids or []), "is_downloaded": d.is_downloaded, "downloaded_at": _iso(d.downloaded_at),
@@ -178,8 +208,9 @@ async def import_project(db: AsyncSession, user_id: int, doc: dict, include_part
                 _bad("存在しないレアリティを指す景品があります")
         _validate_bundles(g.get("pt_per_roll"), g.get("bundles"))
         for rule in g.get("pity_rules") or []:
-            if set(map(str, rule.get("tag_ids") or [])) - tag_ids or any(prize_set.get(str(x)) != str(g.get("id")) for x in rule.get("prize_ids") or []):
-                _bad("天井の決まりが存在しないレアリティ・景品を指しています")
+            # ファイルに無いレアリティ・景品（消した物）は取り込みで落とす（#703）。ほかのガチャの景品を指すのは断る
+            if any(prize_set.get(str(x), str(g.get("id"))) != str(g.get("id")) for x in rule.get("prize_ids") or []):
+                _bad("天井の決まりがほかのガチャの景品を指しています")
     def ref(r, *, prize=True):
         if str(r.get("gacha_id")) not in gacha_ids or str(r.get("participant_id")) not in part_ids:
             _bad("記録が存在しないガチャ・参加者を指しています")
@@ -196,10 +227,17 @@ async def import_project(db: AsyncSession, user_id: int, doc: dict, include_part
         ref(r)
     for r in records.get("bonus_uses", []):
         ref(r, prize=False)
-    # draw_id の無い前のファイルは今まで通り（#579）
+    # draw_id（#579）・granted_draw_id（#702）の無い前のファイルは今まで通り
     for r in records.get("pity_grants", []) + records.get("deferred_pity_grants", []) + records.get("bonus_uses", []):
-        if r.get("draw_id") is not None and str(r["draw_id"]) not in draw_ids:
+        if any(r.get(k) is not None and str(r[k]) not in draw_ids for k in ("draw_id", "granted_draw_id")):
             _bad("記録が存在しない引きを指しています")
+    # 取り消した回の印（#701）。印の無い前のファイルは今まで通り
+    for k, rows in (("reopened_choice_grants", "pity_grants"), ("reopened_deferred_grants", "deferred_pity_grants")):
+        known = {str(g["id"]) for g in records.get(rows, []) if g.get("id") is not None}
+        for d in records.get("draws", []):
+            v = d.get("void")
+            if v is not None and (not isinstance(v, dict) or not isinstance(v.get(k) or [], list) or set(map(str, v.get(k) or [])) - known):
+                _bad("取り消した回の記録が存在しない天井の権利を指しています")
     for r in records.get("target_tallies", []):
         ref(r, prize=False)
         counts = r.get("prizes") or {}
@@ -262,10 +300,7 @@ async def import_project(db: AsyncSession, user_id: int, doc: dict, include_part
         if g.get("pity_rules"):
             rules = []
             for rule in copy.deepcopy(g["pity_rules"]):
-                if "tag_ids" in rule:
-                    rule["tag_ids"] = [tag_map[str(x)] for x in rule["tag_ids"] or []]
-                if "prize_ids" in rule:
-                    rule["prize_ids"] = [prize_map[str(x)] for x in rule["prize_ids"] or []]
+                _remap_rule_refs(rule, tag_map, prize_map)
                 ui = rule.get("ui")
                 if isinstance(ui, dict) and ui.get("tag_id") is not None and str(ui["tag_id"]) in tag_map:
                     ui["tag_id"] = tag_map[str(ui["tag_id"])]
@@ -298,8 +333,9 @@ async def import_project(db: AsyncSession, user_id: int, doc: dict, include_part
     if include_records:
         dmap = {}
         for d in records.get("draws", []):
+            # 取り消した回は取り消した回のまま入れる（#607）。voided_at の無い前のファイルは今まで通り
             nd = GachaDraw(gacha_set_id=set_map[str(d["gacha_id"])], target_id=part_map[str(d["participant_id"])], kind=d.get("kind"),
-                           created_at=_dt(d["at"]) if d.get("at") else datetime.now(timezone.utc))
+                           created_at=_dt(d["at"]) if d.get("at") else datetime.now(timezone.utc), voided_at=_dt(d.get("voided_at")))
             db.add(nd)
             await db.flush()
             dmap[str(d["id"])] = nd.id
@@ -322,23 +358,41 @@ async def import_project(db: AsyncSession, user_id: int, doc: dict, include_part
                 d = ndraws[nd_id]
                 rows.sort(key=lambda x: x["roll_number"])
                 await roll_store.write_draw(db, gacha_set_id=d.gacha_set_id, target_id=d.target_id, rolls=rows, draw=d)
-        drew = lambda r: dmap[str(r["draw_id"])] if r.get("draw_id") is not None else None
+        drew = lambda r, k="draw_id": dmap[str(r[k])] if r.get(k) is not None else None
+        new_grant: dict = {}
         for g in records.get("pity_grants", []):
-            db.add(GachaPityGrant(gacha_set_id=set_map[str(g["gacha_id"])], target_id=part_map[str(g["participant_id"])], gacha_prize_id=prize_map[str(g["prize_id"])],
-                                  status=g.get("status") or "pending", granted_at=_dt(g.get("granted_at")), created_at=_dt(g.get("at")), draw_id=drew(g)))
+            x = GachaPityGrant(gacha_set_id=set_map[str(g["gacha_id"])], target_id=part_map[str(g["participant_id"])], gacha_prize_id=prize_map[str(g["prize_id"])],
+                               status=g.get("status") or "pending", granted_at=_dt(g.get("granted_at")), created_at=_dt(g.get("at")), draw_id=drew(g),
+                               granted_draw_id=drew(g, "granted_draw_id"))
+            db.add(x)
+            new_grant[("c", str(g.get("id")))] = x
         # 持ち越しはガチャ×参加×景品、配ポスの使用はガチャ×参加で 1 行。まとめたメンバーの参加が同じ参加に
         # まとまると重なるので、ファイルの順で先の行だけを入れる（#578）
-        seen: set = set()
+        seen: dict = {}
         for g in records.get("deferred_pity_grants", []):
             key = (set_map[str(g["gacha_id"])], part_map[str(g["participant_id"])], prize_map[str(g["prize_id"])])
             if key in seen:
+                new_grant[("d", str(g.get("id")))] = seen[key]  # 取り消しの印は先の行を指す
                 continue
-            seen.add(key)
             x = DeferredPityGrant(gacha_set_id=key[0], target_id=key[1], gacha_prize_id=key[2],
-                                  status=g.get("status") or "pending", attempts=g.get("attempts") or 0, granted_at=_dt(g.get("granted_at")), draw_id=drew(g))
+                                  status=g.get("status") or "pending", attempts=g.get("attempts") or 0, granted_at=_dt(g.get("granted_at")), draw_id=drew(g),
+                                  granted_draw_id=drew(g, "granted_draw_id"))
             if g.get("at"):
                 x.created_at = _dt(g["at"])
             db.add(x)
+            seen[key] = new_grant[("d", str(g.get("id")))] = x
+        await db.flush()
+        # 取り消した回の印から、戻す時に読む取り消しの記録を新しい id で作る（#701）
+        for d in records.get("draws", []):
+            v = d.get("void")
+            if v is not None:
+                ids = lambda k, c: list(dict.fromkeys(new_grant[(c, str(i))].id for i in v.get(k) or []))
+                lg = GachaDrawLog(project_id=project.id, draw_id=dmap[str(d["id"])], target_id=part_map[str(d["participant_id"])], action="void",
+                                  detail={"haipos": bool(v.get("haipos")), "reopened_choice_grants": ids("reopened_choice_grants", "c"),
+                                          "reopened_deferred_grants": ids("reopened_deferred_grants", "d")})
+                if d.get("voided_at"):
+                    lg.created_at = _dt(d["voided_at"])
+                db.add(lg)
         seen = set()
         for b in records.get("bonus_uses", []):
             key = (set_map[str(b["gacha_id"])], part_map[str(b["participant_id"])])
