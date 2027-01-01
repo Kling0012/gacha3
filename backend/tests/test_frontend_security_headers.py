@@ -11,6 +11,8 @@ nginx は location 固有の add_header を持つ location では server 段の�
 import pathlib
 import re
 
+import pytest
+
 PROJECT_ROOT = pathlib.Path(__file__).resolve().parents[2]
 
 HEADERS = [
@@ -21,6 +23,9 @@ HEADERS = [
 ]
 
 NGINX_CONF = PROJECT_ROOT / "frontend" / "nginx.conf"
+PON_APP_NGINX_CONF = PROJECT_ROOT / "deploy" / "pon-app" / "nginx" / "default.conf"
+NGINX_CONFS = [NGINX_CONF, PON_APP_NGINX_CONF]
+NGINX_CONF_IDS = [str(p.relative_to(PROJECT_ROOT)) for p in NGINX_CONFS]
 VITE_CONFIG = PROJECT_ROOT / "frontend" / "vite.config.ts"
 
 
@@ -38,8 +43,8 @@ def _block(text: str, opener: str) -> str:
     raise AssertionError(f"閉じていないブロック: {opener}")
 
 
-def _nginx_location(opener: str) -> str:
-    return _block(NGINX_CONF.read_text(encoding="utf-8"), opener)
+def _nginx_location(nginx_conf: pathlib.Path, opener: str) -> str:
+    return _block(nginx_conf.read_text(encoding="utf-8"), opener)
 
 
 def _assert_header_with_always(body: str, name: str, value: str) -> None:
@@ -51,9 +56,9 @@ def _assert_header_with_always(body: str, name: str, value: str) -> None:
     ), f"add_header {name} … always; が無い"
 
 
-def _server_level_of_nginx_conf() -> str:
+def _server_level_of_nginx_conf(nginx_conf: pathlib.Path) -> str:
     """server 段の本体から location ブロックを取り除いた物（server 直下の残り）。"""
-    body = _block(NGINX_CONF.read_text(encoding="utf-8"), "server {")
+    body = _block(nginx_conf.read_text(encoding="utf-8"), "server {")
     out, i = [], 0
     pattern = re.compile(r"^\s*location [^{]*\{", re.M)
     while True:
@@ -75,25 +80,34 @@ def _server_level_of_nginx_conf() -> str:
             raise AssertionError("閉じていない location ブロック")
 
 
-def test_spa_location_has_all_four_headers_with_always():
+@pytest.mark.parametrize("nginx_conf", NGINX_CONFS, ids=NGINX_CONF_IDS)
+def test_spa_location_has_all_four_headers_with_always(nginx_conf: pathlib.Path):
     """location /（SPA の index.html）に 4 つが always 付きで並ぶこと。"""
-    body = _nginx_location("location / {")
+    body = _nginx_location(nginx_conf, "location / {")
     for name, value in HEADERS:
         _assert_header_with_always(body, name, value)
 
 
-def test_static_location_has_all_four_headers_with_always():
+@pytest.mark.parametrize("nginx_conf", NGINX_CONFS, ids=NGINX_CONF_IDS)
+def test_static_location_has_all_four_headers_with_always(nginx_conf: pathlib.Path):
     """静的ファイルの location に 4 つが always 付きで並ぶこと（継承されないため）。"""
-    body = _nginx_location("location ~*")
+    body = _nginx_location(nginx_conf, "location ~*")
     for name, value in HEADERS:
         _assert_header_with_always(body, name, value)
 
 
-def test_server_level_has_none_of_the_headers():
+@pytest.mark.parametrize("nginx_conf", NGINX_CONFS, ids=NGINX_CONF_IDS)
+def test_server_level_has_none_of_the_headers(nginx_conf: pathlib.Path):
     """server 段には頭書きが無いこと（/api・/c で backend 分と二重になるのを避ける）。"""
-    server_level = _server_level_of_nginx_conf()
+    server_level = _server_level_of_nginx_conf(nginx_conf)
     for name, _value in HEADERS:
         assert f"add_header {name}" not in server_level
+
+
+def test_pon_app_server_tokens_off():
+    """deploy/pon-app/nginx/default.conf の server 段で server_tokens off が設定されていること。"""
+    server_level = _server_level_of_nginx_conf(PON_APP_NGINX_CONF)
+    assert any(ln.strip() == "server_tokens off;" for ln in server_level.splitlines())
 
 
 def test_vite_dev_server_headers_match():
