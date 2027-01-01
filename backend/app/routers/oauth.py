@@ -49,8 +49,40 @@ def _safe_next(n: Optional[str]) -> str:
     return n if n and n.startswith("/") and not n.startswith("//") else "/p"
 
 
+OAUTH_STATE_COOKIE_NAME = "oauth_state"
+OAUTH_STATE_COOKIE_PATH = "/api/auth/oauth"
+OAUTH_STATE_TTL = 600
+
+
 def _go(path: str) -> RedirectResponse:
     return RedirectResponse(oauth.base() + path, status_code=status.HTTP_302_FOUND)
+
+
+def _set_state_cookie(resp: Response, nonce: str) -> None:
+    resp.set_cookie(
+        key=OAUTH_STATE_COOKIE_NAME,
+        value=nonce,
+        max_age=OAUTH_STATE_TTL,
+        httponly=True,
+        secure=settings.ENVIRONMENT == "production",
+        samesite="lax",
+        path=OAUTH_STATE_COOKIE_PATH,
+    )
+
+
+def _clear_state_cookie(resp: Response) -> Response:
+    resp.delete_cookie(
+        key=OAUTH_STATE_COOKIE_NAME,
+        httponly=True,
+        secure=settings.ENVIRONMENT == "production",
+        samesite="lax",
+        path=OAUTH_STATE_COOKIE_PATH,
+    )
+    return resp
+
+
+def _cb_go(path: str) -> RedirectResponse:
+    return _clear_state_cookie(_go(path))
 
 
 def _login(resp: Response, user: User) -> None:
@@ -106,41 +138,51 @@ async def start(p: str, request: Request, mode: str = "login", invite: Optional[
     if mode == "link" and user is None:
         return _go("/login?oauth=need_login")
     verifier, challenge = oauth.pkce()
+    nonce = secrets.token_urlsafe(24)
     state = await onetime.put("oauth", {"p": p, "v": verifier, "m": "link" if mode == "link" else "login",
                                         "u": user.id if (mode == "link" and user) else None,
                                         "i": (invite or "")[:20] or None, "n": _safe_next(next),
-                                        "a": bool(agree_terms) and mode != "link"}, ttl=600)
-    return RedirectResponse(oauth.authorize_url(p, state, challenge), status_code=status.HTTP_302_FOUND)
+                                        "a": bool(agree_terms) and mode != "link", "c": nonce}, ttl=OAUTH_STATE_TTL)
+    resp = RedirectResponse(oauth.authorize_url(p, state, challenge), status_code=status.HTTP_302_FOUND)
+    _set_state_cookie(resp, nonce)
+    return resp
 
 
 @router.get("/oauth/{p}/callback")
 async def callback(p: str, request: Request, code: Optional[str] = None, state: Optional[str] = None,
-                   error: Optional[str] = None, db: AsyncSession = Depends(get_db)):
+                   error: Optional[str] = None, user: Optional[User] = Depends(get_current_user_optional),
+                   db: AsyncSession = Depends(get_db)):
     _need(p)
     await check_rate_limit(request, settings.LOGIN_RATE_LIMIT_PER_MINUTE, "oauth_callback")
     st = await onetime.take("oauth", state or "")
     if not st or st.get("p") != p:
-        return _go("/login?oauth=expired")
+        return _cb_go("/login?oauth=expired")
     back = "/security" if st["m"] == "link" else "/login"
+    cookie_nonce = request.cookies.get(OAUTH_STATE_COOKIE_NAME)
+    expected_nonce = st.get("c")
+    if not cookie_nonce or not isinstance(expected_nonce, str) or not hmac.compare_digest(cookie_nonce, expected_nonce):
+        return _cb_go(f"{back}?oauth=expired")
+    if st["m"] == "link" and (user is None or user.id != st.get("u")):
+        return _cb_go("/security?oauth=expired")
     if error or not code:
-        return _go(f"{back}?oauth=cancelled")
+        return _cb_go(f"{back}?oauth=cancelled")
     prof = await oauth.fetch_profile(p, code, st["v"])
     if prof is None or not prof.subject:
-        return _go(f"{back}?oauth=failed")
+        return _cb_go(f"{back}?oauth=failed")
     ident = (await db.execute(select(AuthIdentity).where(AuthIdentity.provider == p, AuthIdentity.subject == prof.subject))).scalars().first()
 
     if st["m"] == "link":
         if ident is not None:
-            return _go("/security?oauth=" + ("linked" if ident.user_id == st["u"] else "taken"))
+            return _cb_go("/security?oauth=" + ("linked" if ident.user_id == st["u"] else "taken"))
         db.add(AuthIdentity(user_id=st["u"], provider=p, subject=prof.subject, email=prof.email, email_verified=prof.email_verified))
         await db.commit()
-        return _go("/security?oauth=linked")
+        return _cb_go("/security?oauth=linked")
 
     if ident is not None:
         u = await db.get(User, ident.user_id)
         if u is None or not u.is_active:
-            return _go("/login?oauth=failed")
-        resp = _go(await _existing_next(db, u, st.get("i"), st["n"]))
+            return _cb_go("/login?oauth=failed")
+        resp = _cb_go(await _existing_next(db, u, st.get("i"), st["n"]))
         _login(resp, u)
         return resp
     if not prof.email or not prof.email_verified:
@@ -149,16 +191,16 @@ async def callback(p: str, request: Request, code: Optional[str] = None, state: 
         agreed = bool(st.get("a"))
         pend = await onetime.put("oauth-pending", {"p": p, "s": prof.subject, "name": prof.name, "i": st.get("i"), "n": st["n"], "a": agreed}, ttl=1800)
         why = "&why=unverified" if prof.email else ""
-        return _go(f"/signup/email?pending={quote(pend)}" + ("&agreed=1" if agreed else "") + why)
+        return _cb_go(f"/signup/email?pending={quote(pend)}" + ("&agreed=1" if agreed else "") + why)
     if await get_user_by_email(db, prof.email):
-        return _go("/login?oauth=exists")
+        return _cb_go("/login?oauth=exists")
     if not st.get("a"):
         # 同意せずに来た人: まだ作らない。同意の画面で同意したら作る（#306）
         pend = await onetime.put("oauth-terms", {"p": p, "s": prof.subject, "email": prof.email, "v": bool(prof.email_verified),
                                                  "name": prof.name, "i": st.get("i"), "n": st["n"]}, ttl=1800)
-        return _go(f"/signup/terms?pending={quote(pend)}")
+        return _cb_go(f"/signup/terms?pending={quote(pend)}")
     u, granted = await _create(db, prof.email, prof.email_verified, prof.name, p, prof.subject, st.get("i"), agreed=True)
-    resp = _go(_granted_next(granted, st["n"]))
+    resp = _cb_go(_granted_next(granted, st["n"]))
     _login(resp, u)
     return resp
 
