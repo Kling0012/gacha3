@@ -19,6 +19,7 @@ import { fromServerSet } from '../../domain/rateSim.ts'
 import { RARITY_PRESETS } from '../../domain/tags.ts'
 import type { Bundle, PityType } from '../../domain/types.ts'
 import { toast } from '../../toast.ts'
+import { useFocusReturn, type FocusTarget } from '../../composables/focusReturn.ts'
 import { byRank, errText, modeLabel, num, optInt, pityToResync, rescale, statusLabel } from '../../components/account/util.ts'
 
 const props = defineProps<{ pid: number; sid: number }>()
@@ -49,6 +50,9 @@ const q = ref('')
 const closed = ref(new Set<string>())
 function onToggle(key: string, e: Event) { if (q.value.trim()) return; const s = new Set(closed.value); if ((e.target as HTMLDetailsElement).open) s.delete(key); else s.add(key); closed.value = s }
 const adding = ref(false)
+const addPrizeBtn = ref<HTMLButtonElement>()
+const addFileBtn = ref<HTMLButtonElement>()
+const addFilePanel = ref<HTMLDivElement>()
 const bulkOpen = ref(false)
 // 「等級を編集」: 右の設定のカードのレアリティの欄を開いて移る
 const tagsFold = ref<HTMLDetailsElement>()
@@ -162,11 +166,45 @@ function remember(f: FileItem) { if (!fileMap.value.has(f.id)) files.value = [f,
 const stockLocked = ref<number | null>(null)
 async function attach(p: GachaPrize, f: FileItem | null) {
   if (f) remember(f)
+  const { restoreFocus } = useFocusReturn(
+    () => document.getElementById(`pk-btn-${p.id}`),
+    {
+      panel: () => document.getElementById(`pk-${p.id}`),
+      fallbacks: [() => document.getElementById(`pr-btn-${p.id}`), addPrizeBtn],
+    },
+  )
   picking.value = null
+  await restoreFocus()
   if (f && !g.value?.can_edit && p.file_id && p.file_id !== f.id && (fileStock(p.file_id) != null || f.stock_quantity != null)) { stockLocked.value = p.id; return }
   stockLocked.value = null
   await updatePrize(p, { file_id: f?.id ?? null })
+  await restoreFocus()
   toast(f ? `「${f.original_name}」を設定しました` : 'ファイルを解除しました')
+}
+function deletePrize(group: (typeof groups.value)[number], p: GachaPrize) {
+  const idx = group.hits.findIndex((item) => item.id === p.id)
+  const nextId = idx >= 0 && idx + 1 < group.hits.length ? group.hits[idx + 1].id : null
+  const prevId = idx > 0 ? group.hits[idx - 1].id : null
+  const gIdx = groups.value.findIndex((gr) => gr.key === group.key)
+  const nextGroupKey = gIdx >= 0 && gIdx + 1 < groups.value.length ? groups.value[gIdx + 1].key : null
+  const prevGroupKey = gIdx > 0 ? groups.value[gIdx - 1].key : null
+
+  const targets: FocusTarget[] = []
+  if (nextId != null) targets.push(() => document.getElementById(`pr-btn-${nextId}`))
+  if (prevId != null) targets.push(() => document.getElementById(`pr-btn-${prevId}`))
+  if (group.hits.length > 1) targets.push(() => document.getElementById(`grp-sum-${group.key}`))
+  if (nextGroupKey != null) targets.push(() => document.getElementById(`grp-sum-${nextGroupKey}`))
+  if (prevGroupKey != null) targets.push(() => document.getElementById(`grp-sum-${prevGroupKey}`))
+  targets.push(addPrizeBtn)
+
+  const [primary, ...fallbacks] = targets
+  const { restoreFocus } = useFocusReturn(primary, {
+    panel: () => document.getElementById(`pe-${p.id}`),
+    fallbacks,
+  })
+  selId.value = null
+  void restoreFocus()
+  void removePrize(p)
 }
 
 // 追加
@@ -174,6 +212,10 @@ const newTag = ref('')
 const newName = ref('')
 const addErr = ref('')
 const nameInput = ref<HTMLInputElement>()
+const { restoreFocus: restoreAddFileFocus } = useFocusReturn(addFileBtn, {
+  panel: addFilePanel,
+  fallbacks: [nameInput, addPrizeBtn],
+})
 watch(sortedTags, (ts) => { if (!newTag.value && ts.length) newTag.value = String(ts[ts.length - 1].id) }, { immediate: true })
 function newWeight(tagValue: string) {
   const ps = g.value?.prizes ?? []
@@ -211,7 +253,9 @@ async function addFiles(fs: FileItem[]) {
     }
   } finally { pasting.value = false }
   picking.value = null
+  await restoreAddFileFocus()
   await reload()
+  await restoreAddFileFocus()
   if (done) toast(`${done} 件を追加しました`)
   if (failed.length) addErr.value = failed.join(' / ')
 }
@@ -431,7 +475,7 @@ async function del() {
       <section class="card ge-pz" aria-labelledby="pz-h">
         <div class="card-h">
           <h2 id="pz-h">景品と排出率</h2>
-          <button class="btn" type="button" :aria-expanded="adding || !g.prizes.length" aria-controls="ge-add" @click="adding = !adding"><Icon name="plus" size="sm" />景品を追加</button>
+          <button ref="addPrizeBtn" class="btn" type="button" :aria-expanded="adding || !g.prizes.length" aria-controls="ge-add" @click="adding = !adding"><Icon name="plus" size="sm" />景品を追加</button>
         </div>
 
         <div v-if="adding || !g.prizes.length" id="ge-add" class="card-b ge-add">
@@ -449,9 +493,9 @@ async function del() {
               <button class="btn primary" type="submit">追加</button>
             </form>
             <div class="ge-addx">
-              <button v-if="newTag !== LOSE" class="btn quiet" type="button" :aria-expanded="picking === 'new'" aria-controls="pk-new" @click="picking = picking === 'new' ? null : 'new'"><Icon name="file" size="sm" />ファイルから追加</button>
+              <button v-if="newTag !== LOSE" ref="addFileBtn" class="btn quiet" type="button" :aria-expanded="picking === 'new'" aria-controls="pk-new" @click="picking = picking === 'new' ? null : 'new'"><Icon name="file" size="sm" />ファイルから追加</button>
             </div>
-            <div v-if="picking === 'new'" id="pk-new" class="ge-pick">
+            <div v-if="picking === 'new'" id="pk-new" ref="addFilePanel" class="ge-pick">
               <FilePicker :pid="pid" label="追加する景品のファイル" multiple :exclude="used" @pick="addPrize($event)" @pick-many="addFiles" />
             </div>
             <PasteRows :existing="g.prizes.map((p) => p.name)" :busy="pasting" @add="addMany" />
@@ -492,10 +536,10 @@ async function del() {
             <span class="small muted num">{{ num(g.prizes.length) }} 件 · 重みの合計 {{ num(weightSum) }}<span :class="{ warn: outCount }"> · 在庫切れ {{ num(outCount) }}</span></span>
           </div>
           <details v-for="x in groups" :key="x.key" class="ge-grp" :open="!!q.trim() || !closed.has(x.key)" @toggle="onToggle(x.key, $event)">
-            <summary class="ge-gh"><Icon name="chevron" size="sm" class="chev" /><Rarity box :name="x.name" :color="x.color" :lose="x.lose" /><span class="grow small muted num">{{ q.trim() ? `${num(x.hits.length)} / ` : '' }}{{ num(x.list.length) }} 件</span><span class="ge-rate num">{{ fmtRate(x.pct) }}%</span></summary>
+            <summary :id="`grp-sum-${x.key}`" class="ge-gh"><Icon name="chevron" size="sm" class="chev" /><Rarity box :name="x.name" :color="x.color" :lose="x.lose" /><span class="grow small muted num">{{ q.trim() ? `${num(x.hits.length)} / ` : '' }}{{ num(x.list.length) }} 件</span><span class="ge-rate num">{{ fmtRate(x.pct) }}%</span></summary>
             <ul class="ge-rows">
               <li v-for="p in x.hits" :key="p.id" :class="{ on: selId === p.id }">
-                <button class="ge-row" type="button" :aria-expanded="selId === p.id" :aria-controls="`pe-${p.id}`" @click="selId = selId === p.id ? null : p.id; picking = null; stockLocked = null">
+                <button :id="`pr-btn-${p.id}`" class="ge-row" type="button" :aria-expanded="selId === p.id" :aria-controls="`pe-${p.id}`" @click="selId = selId === p.id ? null : p.id; picking = null; stockLocked = null">
                   <span class="ge-rm"><span class="ge-rt">{{ p.name }}</span><span class="ge-rs">{{ subText(p) }}</span></span>
                   <span v-if="p.is_pending" class="gtag bad">未設定</span>
                   <span v-else-if="p.file_id && fileStock(p.file_id) === 0" class="gtag bad">在庫切れ</span>
@@ -517,7 +561,7 @@ async function del() {
                   <label v-if="p.file_id" class="field">ファイルの在庫<input :value="fileStock(p.file_id) ?? ''" inputmode="numeric" placeholder="無制限" @change="setStock(p.file_id!, val($event))" /></label>
                   <div v-if="!p.is_lose" class="field ge-file">ファイル
                     <span class="ge-fl"><span class="grow small"><span v-if="p.is_pending" class="gtag bad">未設定</span><template v-else>{{ fileName(p.file_id) ?? 'なし' }}</template></span>
-                      <button class="btn" type="button" :aria-expanded="picking === p.id" :aria-controls="`pk-${p.id}`" @click="picking = picking === p.id ? null : p.id">{{ p.file_id ? '変更' : '設定' }}</button></span>
+                      <button :id="`pk-btn-${p.id}`" class="btn" type="button" :aria-expanded="picking === p.id" :aria-controls="`pk-${p.id}`" @click="picking = picking === p.id ? null : p.id">{{ p.file_id ? '変更' : '設定' }}</button></span>
                   </div>
                   <div v-if="picking === p.id" :id="`pk-${p.id}`" class="ge-pick">
                     <FilePicker :pid="pid" :label="`${p.name} のファイル`" @pick="attach(p, $event)" />
@@ -534,7 +578,7 @@ async function del() {
                       <button :id="`mv-up-${p.id}`" class="btn icon quiet" type="button" :disabled="x.list[0] === p" :aria-label="`${p.name} を上へ`" @click="movePrize(x.list, p, -1)"><Icon name="arrowUp" /></button>
                       <button :id="`mv-dn-${p.id}`" class="btn icon quiet" type="button" :disabled="x.list[x.list.length - 1] === p" :aria-label="`${p.name} を下へ`" @click="movePrize(x.list, p, 1)"><Icon name="arrowDown" /></button>
                     </span>
-                    <button v-if="g.can_edit" class="btn quiet danger" type="button" @click="removePrize(p); selId = null"><Icon name="trash" size="sm" />削除</button>
+                    <button v-if="g.can_edit" class="btn quiet danger" type="button" @click="deletePrize(x, p)"><Icon name="trash" size="sm" />削除</button>
                   </div>
                 </div>
               </li>
