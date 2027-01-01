@@ -3,14 +3,14 @@
 既存の行はすべて NULL のまま有効（後方互換）。
 
 Revision ID: file_captions_transcripts_001
-Revises: pity_counts_free_001
+Revises: deferred_granted_draw_001
 Create Date: 2026-12-23 00:00:00
 """
 import sqlalchemy as sa
 from alembic import op
 
 revision = "file_captions_transcripts_001"
-down_revision = "pity_counts_free_001"
+down_revision = "deferred_granted_draw_001"
 branch_labels = None
 depends_on = None
 
