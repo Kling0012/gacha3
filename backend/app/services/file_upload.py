@@ -76,6 +76,8 @@ def validate_file_name_and_type(filename: Optional[str], content_type: Optional[
             "application/x-bat", "application/x-csh",
             "text/x-php", "application/x-httpd-php",
             "application/java-archive", "application/x-apple-diskimage",
+            "text/html", "application/xhtml+xml",
+            "text/javascript", "application/javascript",
         }
         normalized = content_type.lower().split(";")[0].strip()
         if normalized in _DANGEROUS_MIME_TYPES:
