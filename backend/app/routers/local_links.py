@@ -6,10 +6,10 @@
 ログインした後に /claim で、その端末のゲストの持ち物を自分のアカウントへ移せる。
 """
 from datetime import datetime, timezone
-from typing import List, Optional
+from typing import Iterable, List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
@@ -41,12 +41,16 @@ class LocalResult(BaseModel):
     tag: Optional[LocalTag] = None
 
 
+MAX_RESULTS_PER_DRAW = 1000
+MAX_TOTAL_RESULTS = 10000
+
+
 class LocalDraw(BaseModel):
     local_id: str = Field(..., min_length=1, max_length=64)
     at: Optional[datetime] = None
     kind: str = Field("count", pattern="^(count|pt|comp)$")
     pt_spent: int = Field(0, ge=0)
-    results: List[LocalResult] = Field(...)
+    results: List[LocalResult] = Field(..., max_length=MAX_RESULTS_PER_DRAW)
 
 
 class LocalLinkRequest(BaseModel):
@@ -56,6 +60,55 @@ class LocalLinkRequest(BaseModel):
     draws: List[LocalDraw] = Field(..., max_length=1000)
     # 画面がログインしていないと分かっている時だけ真（#389）。偽でログインの印が無ければ今まで通り 401（切れた cookie を黙ってゲストにしない）
     guest: bool = False
+
+    @model_validator(mode="after")
+    def check_total_results(self) -> "LocalLinkRequest":
+        if sum(len(d.results) for d in self.draws) > MAX_TOTAL_RESULTS:
+            raise ValueError(f"total results across draws must not exceed {MAX_TOTAL_RESULTS}")
+        return self
+
+
+def _unseen_draws(draws: List[LocalDraw], seen: set[str]) -> List[LocalDraw]:
+    pending: List[LocalDraw] = []
+    known = set(seen)
+    for d in sorted(draws, key=lambda x: x.at or datetime.min):
+        if d.local_id in known:
+            continue
+        known.add(d.local_id)
+        pending.append(d)
+    return pending
+
+
+def _estimate_guest_bytes(
+    data: LocalLinkRequest,
+    pending_draws: List[LocalDraw],
+    *,
+    has_target: bool,
+    has_gacha_set: bool,
+    existing_tags: Iterable[str],
+    existing_prizes: Iterable[tuple[str, bool]],
+) -> int:
+    estimated = 0
+    if not has_target:
+        estimated += guest_links.text_bytes(data.listener_name.strip())
+    if not has_gacha_set:
+        estimated += guest_links.text_bytes(data.gacha_name.strip())
+    known_tags = set(existing_tags)
+    known_prizes = set(existing_prizes)
+    for d in pending_draws:
+        estimated += guest_links.ROW_BYTES * len(d.results)
+        for r in d.results:
+            pkey = (r.name.strip(), r.is_lose)
+            if pkey in known_prizes:
+                continue
+            known_prizes.add(pkey)
+            if r.tag and not r.is_lose and r.tag.name not in known_tags:
+                known_tags.add(r.tag.name)
+                estimated += guest_links.text_bytes(r.tag.name)
+            if not r.is_lose:
+                estimated += guest_links.text_bytes(pkey[0])
+            estimated += guest_links.text_bytes(pkey[0])
+    return estimated
 
 
 class ClaimRequest(BaseModel):
@@ -93,6 +146,24 @@ async def publish_local_draws(data: LocalLinkRequest, request: Request, current_
                                                   Target.is_archived.is_(False), guest_links.live())) if project else None
     if guest:
         await guest_links.check_rate(request, key, new_link=target is None)
+
+    gacha_set = await db.scalar(
+        select(GachaSet).options(selectinload(GachaSet.prizes)).where(GachaSet.project_id == project.id, GachaSet.name == data.gacha_name.strip())
+    ) if project else None
+    # レアリティはガチャごと（2026-11-27）: このガチャのレアリティだけを名前で使い、無ければこのガチャの物として作る
+    tags = {t.name: t for t in (await db.scalars(select(PrizeTag).where(PrizeTag.gacha_set_id == gacha_set.id))).all()} if gacha_set else {}
+    prizes = {(p.name, p.is_lose): p for p in gacha_set.prizes} if gacha_set else {}
+    seen = set((await db.scalars(select(GachaDraw.local_id).where(
+        GachaDraw.gacha_set_id == gacha_set.id, GachaDraw.target_id == target.id, GachaDraw.local_id.isnot(None)))).all()) if (gacha_set and target) else set()
+    pending_draws = _unseen_draws(data.draws, seen)
+
+    if guest:
+        estimated_used = _estimate_guest_bytes(
+            data, pending_draws,
+            has_target=target is not None, has_gacha_set=gacha_set is not None,
+            existing_tags=tags.keys(), existing_prizes=prizes.keys(),
+        )
+        await guest_links.check_room(db, owner.id if owner else None, estimated_used)
         owner = owner or await guest_links.add_guest(db, key)
     used = 0  # ゲストが新しく預ける量（文字の UTF-8 のバイト数と記録の行）
 
@@ -110,20 +181,12 @@ async def publish_local_draws(data: LocalLinkRequest, request: Request, current_
         await db.flush()
         used += guest_links.text_bytes(target.name)
 
-    gacha_set = await db.scalar(
-        select(GachaSet).options(selectinload(GachaSet.prizes)).where(GachaSet.project_id == project.id, GachaSet.name == data.gacha_name.strip())
-    )
     if gacha_set is None:
         gacha_set = GachaSet(project_id=project.id, name=data.gacha_name.strip(), draw_mode="repeatable", probability_mode="weight",
                              status=GachaSetStatus.ACTIVE.value)
         db.add(gacha_set)
         await db.flush()
-        await db.refresh(gacha_set, attribute_names=["prizes"])
         used += guest_links.text_bytes(gacha_set.name)
-
-    # レアリティはガチャごと（2026-11-27）: このガチャのレアリティだけを名前で使い、無ければこのガチャの物として作る
-    tags = {t.name: t for t in (await db.scalars(select(PrizeTag).where(PrizeTag.gacha_set_id == gacha_set.id))).all()}
-    prizes = {(p.name, p.is_lose): p for p in gacha_set.prizes}
 
     async def prize_for(r: LocalResult) -> GachaPrize:
         nonlocal used
@@ -155,14 +218,9 @@ async def publish_local_draws(data: LocalLinkRequest, request: Request, current_
         used += guest_links.text_bytes(p.name)
         return p
 
-    seen = set((await db.scalars(select(GachaDraw.local_id).where(
-        GachaDraw.gacha_set_id == gacha_set.id, GachaDraw.target_id == target.id, GachaDraw.local_id.isnot(None)))).all())
     roll_no = await roll_store.max_roll_number(db, gacha_set.id, target.id)
     added, won_files = 0, set()
-    for d in sorted(data.draws, key=lambda x: x.at or datetime.min):
-        if d.local_id in seen:
-            continue
-        seen.add(d.local_id)
+    for d in pending_draws:
         draw = GachaDraw(gacha_set_id=gacha_set.id, target_id=target.id, kind=d.kind, local_id=d.local_id,
                          created_at=d.at if d.at is not None else datetime.now(timezone.utc))
         db.add(draw)
