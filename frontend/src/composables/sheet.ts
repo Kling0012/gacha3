@@ -1,21 +1,16 @@
 // <dialog class="sheet"> の開け閉め（skill 版）: スマホは下から 500ms の iOS の曲線、PC は右から 300ms（CSS）。
-// 閉じるときは同じ辺へ戻す。Esc は動きつきで閉じる。スマホは上の帯を指で下げて閉じられる（× と Esc も残す）
+// 閉じるときは同じ辺へ戻す（CSS の discrete transition）。dialog.close() は同期で呼び、<main> の inert をすぐ解く。
+// スマホは上の帯を指で下げて閉じられる（× と Esc も残す）
 import type { Ref } from 'vue'
 import { backdropFor, sheetDismiss, sheetResist } from '../domain/sheet.ts'
 
 export function useSheet(dlg: Ref<HTMLDialogElement | undefined>) {
-  const reduce = () => matchMedia('(prefers-reduced-motion: reduce)').matches
   const wide = () => matchMedia('(min-width: 1024px)').matches
-  let timer: ReturnType<typeof setTimeout> | undefined
-  function reset(d: HTMLDialogElement) { d.classList.remove('closing'); d.style.transform = ''; d.style.transition = ''; d.style.removeProperty('--bd') }
-  function open() { const d = dlg.value; if (!d) return; clearTimeout(timer); reset(d); if (!d.open) d.showModal() }
-  function close() {
-    const d = dlg.value; if (!d || !d.open || d.classList.contains('closing')) return
-    d.style.transition = ''; d.style.transform = ''; d.classList.add('closing')
-    timer = setTimeout(() => { reset(d); d.close() }, reduce() ? 170 : 320)
-  }
-  function onCancel(e: Event) { e.preventDefault(); close() }
   let drag: { y0: number; t0: number; id: number; h: number; dy: number } | null = null
+  function reset(d: HTMLDialogElement) { d.style.transform = ''; d.style.transition = ''; d.style.removeProperty('--bd') }
+  function open() { const d = dlg.value; if (!d) return; drag = null; reset(d); if (!d.open) d.showModal() }
+  function close() { const d = dlg.value; if (!d || !d.open) return; drag = null; reset(d); d.close() }
+  function onCancel() { const d = dlg.value; drag = null; if (d) reset(d) }
   function down(e: PointerEvent) {
     const d = dlg.value
     if (!d || wide() || drag || (e.target as HTMLElement).closest('button, select, input, a')) return
