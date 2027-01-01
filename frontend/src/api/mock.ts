@@ -289,7 +289,8 @@ function doRoll(pid: number, sid: number, body: RollBody, write: boolean): RollR
       is_pity: r.is_pity, pity_rule_index: r.pity_rule_index ?? null, tag: tag ? { id: tag.id, name: tag.name, color: tag.color } : null }
   })
   let draw_id: number | null = null
-  if (write) {
+  // 結果が 0 個の引き（渡す物が無いコンプ）は記録しない（サーバーと同じ、#612）
+  if (write && results.length) {
     const d = toDraw(o, g.local_id, ll(t.id), 'x')
     draw_id = nid()
     db.draws.push({ id: draw_id, gacha_set_id: s.id, target_id: t.id, kind: d.kind, pt_spent: d.pt_spent, paid_rolls: d.paid_rolls, haipos_rolls: d.haipos_rolls, created_at: d.at,
