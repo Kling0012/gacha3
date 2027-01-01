@@ -74,7 +74,9 @@ test('引いた記録が履歴・受け取りページ・天井の数えに入�
   assert.equal(set.can_edit, false)
   const h = await api.history(pid, { gacha_set_id: sid })
   // 古い順に番号が振られる（端末は新しい順に持つ）。履歴は新しい順
-  assert.deepEqual(h.items.map((x) => [x.prize_name, x.roll_number]), [['好きな物と交換', 5], [p2.name, 4], [p2.name, 3], [p1.name, 2], [p0.name, 1]])
+  // 好きな物と交換の権利は記録に入れず交換待ちにする（サーバーの import_local_project と同じ、#706）
+  assert.deepEqual(h.items.map((x) => [x.prize_name, x.roll_number]), [[p2.name, 4], [p2.name, 3], [p1.name, 2], [p0.name, 1]])
+  assert.deepEqual((await api.pityGrants(pid, sid)).map((g) => [g.target_id, g.status]), [[tid, 'pending']])
   const prog = await api.progress(pid, sid, tid)
   assert.equal(prog.rolls, 4) // 有料の連数（配ポスは数えない）
   assert.equal(prog.pt_spent, 1500)
