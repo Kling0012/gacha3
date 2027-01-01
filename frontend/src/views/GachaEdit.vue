@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import PasteRows from '../components/PasteRows.vue'
-import { computed, ref, watch } from 'vue'
+import { computed, reactive, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { isLoseTag, LOSE_TAG_ID, nextTopOrder, RARITY_PRESETS, sortTags } from '../domain/tags.ts'
+import ConfirmSheet from '../components/ConfirmSheet.vue'
 import Icon from '../components/Icon.vue'
 import Rarity from '../components/Rarity.vue'
 import RateSim from '../components/RateSim.vue'
@@ -12,6 +13,7 @@ import { bundleProblem } from '../domain/pt.ts'
 import { prizeRates } from '../domain/draw.ts'
 import { copyGacha, uid } from '../domain/templates.ts'
 import type { Gacha, PityRule, PityType, Prize, Tag } from '../domain/types.ts'
+import { canClearPtPerRoll, parseStrictInt, validateRequiredName } from '../domain/validate.ts'
 import { findGacha, ready, removeGacha, ws } from '../store/workspace.ts'
 import { toast } from '../toast.ts'
 
@@ -24,7 +26,25 @@ const sortedTags = computed(() => sortTags(ws.tags))
 const rates = computed(() => (g.value ? prizeRates(g.value) : new Map<string, number>()))
 const fmtRate = (n: number) => (n >= 10 ? n.toFixed(0) : n >= 1 ? n.toFixed(1) : n.toFixed(2)).replace(/\.0+$/, '')
 // 見た目はログインした配信者のガチャの中身（SetEdit、モックの viewGacha）とそろえる。データはこの端末の中だけ
+const confirmSheet = ref<InstanceType<typeof ConfirmSheet>>()
 const selId = ref<string | null>(null)
+const fieldErr = reactive({ gachaName: '', ptPerRoll: '', haipos: '', compPt: '', rarityName: '' })
+const prizeNameErr = reactive<Record<string, string>>({})
+const stockErr = reactive<Record<string, string>>({})
+const rarityInvalid = ref<string | null>(null)
+
+function clearErrors() {
+  fieldErr.gachaName = ''
+  fieldErr.ptPerRoll = ''
+  fieldErr.haipos = ''
+  fieldErr.compPt = ''
+  fieldErr.rarityName = ''
+  rarityInvalid.value = null
+  for (const k of Object.keys(prizeNameErr)) delete prizeNameErr[k]
+  for (const k of Object.keys(stockErr)) delete stockErr[k]
+}
+watch(() => props.id, clearErrors)
+watch(selId, () => { for (const k of Object.keys(prizeNameErr)) delete prizeNameErr[k] })
 const q = ref('')
 const closed = ref(new Set<string>())
 function onToggle(key: string, e: Event) { if (q.value.trim()) return; const s = new Set(closed.value); if ((e.target as HTMLDetailsElement).open) s.delete(key); else s.add(key); closed.value = s }
@@ -108,11 +128,68 @@ function setTag(p: Prize, tagId: string) {
   p.tag_local_id = tagId
   p.is_lose = tagId === LOSE_TAG_ID
 }
+function renamePrize(p: Prize, e: Event) {
+  const el = e.target as HTMLInputElement
+  const res = validateRequiredName(el.value, '景品の名前')
+  if (!res.ok) { prizeNameErr[p.local_id] = res.error; el.value = p.name; return }
+  delete prizeNameErr[p.local_id]
+  p.name = res.value
+  el.value = res.value
+}
 
 // 数の欄（空 = 使わない）
-function optInt(v: string): number | null {
-  const n = Number(v)
-  return v.trim() === '' || !Number.isFinite(n) || n < 1 ? null : Math.floor(n)
+function setGachaName(e: Event) {
+  if (!g.value) return
+  const el = e.target as HTMLInputElement
+  const res = validateRequiredName(el.value, 'ガチャの名前')
+  if (!res.ok) { fieldErr.gachaName = res.error; el.value = g.value.name; return }
+  fieldErr.gachaName = ''
+  g.value.name = res.value
+  el.value = res.value
+}
+function setPtPerRoll(e: Event) {
+  if (!g.value) return
+  const el = e.target as HTMLInputElement
+  const res = parseStrictInt(el.value, { allowEmpty: true, min: 1 })
+  if (!res.ok) { fieldErr.ptPerRoll = res.error; return }
+  if (res.value == null) {
+    const warn = canClearPtPerRoll(g.value.pt.bundles.length, g.value.pity_rules.some((r) => r.type === 'total_pt'))
+    if (warn) { fieldErr.ptPerRoll = warn; return }
+  }
+  fieldErr.ptPerRoll = ''
+  g.value.pt.pt_per_roll = res.value
+}
+function setHaipos(e: Event) {
+  if (!g.value) return
+  const el = e.target as HTMLInputElement
+  const res = parseStrictInt(el.value, { allowEmpty: true, min: 1 })
+  if (!res.ok) { fieldErr.haipos = res.error; return }
+  fieldErr.haipos = ''
+  g.value.pt.haipos_free_rolls = res.value
+}
+function setCompPt(e: Event) {
+  if (!g.value) return
+  const el = e.target as HTMLInputElement
+  const res = parseStrictInt(el.value, { allowEmpty: true, min: 1 })
+  if (!res.ok) { fieldErr.compPt = res.error; return }
+  fieldErr.compPt = ''
+  g.value.pt.comp_pt = res.value
+}
+function setStock(p: Prize, e: Event) {
+  const el = e.target as HTMLInputElement
+  const res = parseStrictInt(el.value, { allowEmpty: true, min: 0 })
+  if (!res.ok) { stockErr[p.local_id] = res.error; return }
+  delete stockErr[p.local_id]
+  p.stock_quantity = res.value
+}
+function renameRarity(t: Tag, e: Event) {
+  const el = e.target as HTMLInputElement
+  const res = validateRequiredName(el.value, 'レアリティの名前')
+  if (!res.ok) { fieldErr.rarityName = res.error; rarityInvalid.value = t.local_id; el.value = t.name; return }
+  fieldErr.rarityName = ''
+  rarityInvalid.value = null
+  t.name = res.value
+  el.value = res.value
 }
 const ptLabel = (n: number | null | undefined) => (n == null ? '' : `${n.toLocaleString('ja-JP')}pt`)
 
@@ -215,8 +292,15 @@ function duplicate() {
   router.push(`/local/g/${c.local_id}`)
 }
 
-function del() {
-  if (!g.value || !confirm(`「${g.value.name}」と引いた記録を削除します`)) return
+async function del() {
+  if (!g.value) return
+  const ok = await confirmSheet.value?.ask({
+    title: 'ガチャの削除',
+    message: `「${g.value.name}」と引いた記録を削除します。`,
+    confirmLabel: '削除',
+    danger: true,
+  })
+  if (!ok) return
   removeGacha(g.value.local_id)
   router.replace('/local')
 }
@@ -290,10 +374,11 @@ function del() {
                   <span class="ge-rate num">{{ fmtRate(rates.get(p.local_id) ?? 0) }}%</span>
                 </button>
                 <div v-if="selId === p.local_id" :id="`pe-${p.local_id}`" class="ge-edit">
-                  <label class="field">名前<input v-model.lazy="p.name" maxlength="80" autocomplete="off" /></label>
+                  <label class="field">名前<input :value="p.name" maxlength="80" autocomplete="off" :aria-invalid="!!prizeNameErr[p.local_id]" :aria-describedby="`pe-name-err-${p.local_id}`" @change="renamePrize(p, $event)" /></label>
                   <label class="field">レアリティ<select :value="p.tag_local_id ?? ''" @change="setTag(p, ($event.target as HTMLSelectElement).value)">
                     <option v-for="t in sortedTags" :key="t.local_id" :value="t.local_id">{{ t.name }}</option>
                   </select></label>
+                  <p :id="`pe-name-err-${p.local_id}`" class="err ge-span" role="alert"><template v-if="prizeNameErr[p.local_id]"><Icon name="alert" size="sm" />{{ prizeNameErr[p.local_id] }}</template></p>
                   <div class="ge-editf">
                     <span class="small muted num">確率 {{ fmtRate(rates.get(p.local_id) ?? 0) }}%</span>
                     <button class="btn quiet danger" type="button" @click="removePrize(p); selId = null"><Icon name="trash" size="sm" />削除</button>
@@ -320,12 +405,12 @@ function del() {
                 <option v-for="t in PITY_TYPES" :key="t.v" :value="t.v">{{ t.label }}</option>
               </select>
               <div class="ge-sent">
-                <span class="unit ge-n"><input class="pt" inputmode="numeric" :value="g.pity_count" aria-label="残り全部確定 の値" :aria-invalid="g.pity_count < 1"
+                <span class="unit ge-n"><input class="pt" inputmode="numeric" :value="g.pity_count" aria-label="残り全部確定 の値" :aria-invalid="g.pity_count < 1" aria-describedby="pt-all"
                   @change="g.pity_count = Math.floor(Number(($event.target as HTMLInputElement).value) || 0)" /><span>連</span></span>
                 <span class="grow small muted">未排出の当たりをすべて</span>
                 <button class="btn icon quiet" type="button" aria-label="残り全部確定 を削除" @click="g.pity_count = null"><Icon name="x" /></button>
               </div>
-              <p v-if="g.pity_count < 1" class="err">n は 1 以上</p>
+              <p id="pt-all" class="err" role="alert">{{ g.pity_count < 1 ? 'n は 1 以上' : '' }}</p>
             </fieldset>
             <fieldset v-for="(r, i) in g.pity_rules" :key="i" class="ge-rule">
               <legend class="sr-only">天井 {{ i + 1 }}</legend>
@@ -333,7 +418,7 @@ function del() {
                 <option v-for="t in PITY_TYPES" :key="t.v" :value="t.v" :disabled="t.v === 'all' && g.pity_count != null">{{ t.label }}</option>
               </select>
               <div class="ge-sent">
-                <span class="unit ge-n"><input class="pt" inputmode="numeric" :value="r.n" :aria-label="`天井 ${i + 1} の値`" :aria-invalid="!!pityProblem(r)"
+                <span class="unit ge-n"><input class="pt" inputmode="numeric" :value="r.n" :aria-label="`天井 ${i + 1} の値`" :aria-invalid="!!pityProblem(r)" :aria-describedby="`pt-${i}`"
                   @change="r.n = Math.floor(Number(($event.target as HTMLInputElement).value) || 0)" /><span>{{ r.type === 'total_pt' ? 'pt' : '連' }}</span></span>
                 <select class="grow" :value="rewardValue(r)" :aria-label="`天井 ${i + 1} の景品`" @change="setReward(r, ($event.target as HTMLSelectElement).value)">
                   <option v-for="t in sortedTags.filter((t) => !isLoseTag(t))" :key="t.local_id" :value="`t:${t.local_id}`">{{ t.name }} 以上</option>
@@ -345,7 +430,7 @@ function del() {
                 </select>
                 <button class="btn icon quiet" type="button" :aria-label="`天井 ${i + 1} を削除`" @click="g.pity_rules.splice(i, 1)"><Icon name="x" /></button>
               </div>
-              <p v-if="pityProblem(r)" class="err">{{ pityProblem(r) }}</p>
+              <p :id="`pt-${i}`" class="err" role="alert">{{ pityProblem(r) ?? '' }}</p>
               <label v-if="r.type === 'per_draw' && g.pt.haipos_free_rolls" class="check"><input v-model="r.include_haipos" type="checkbox" /><span class="grow">配ポスの無料分を連数に含める</span></label>
             </fieldset>
             <p v-if="g.pity_count == null && !g.pity_rules.length" class="small muted">天井はまだありません。</p>
@@ -358,12 +443,14 @@ function del() {
           <div class="card-h"><h2 id="set-h">設定</h2></div>
           <div class="card-b ge-base">
             <label class="field">ガチャの名前
-              <input v-model="g.name" maxlength="60" autocomplete="off" />
+              <input :value="g.name" maxlength="60" autocomplete="off" :aria-invalid="!!fieldErr.gachaName" aria-describedby="ge-name-err" @change="setGachaName($event)" />
             </label>
             <label class="field ge-ppr">1 回
-              <span class="unit"><input class="pt" inputmode="numeric" :value="g.pt.pt_per_roll ?? ''" placeholder="回数だけ"
-                @change="g.pt.pt_per_roll = optInt(($event.target as HTMLInputElement).value)" /><span>pt</span></span>
+              <span class="unit"><input class="pt" inputmode="numeric" :value="g.pt.pt_per_roll ?? ''" placeholder="回数だけ" :aria-invalid="!!fieldErr.ptPerRoll" aria-describedby="ge-ppr-err"
+                @change="setPtPerRoll($event)" /><span>pt</span></span>
             </label>
+            <p id="ge-name-err" class="err ge-span" role="alert"><template v-if="fieldErr.gachaName"><Icon name="alert" size="sm" />{{ fieldErr.gachaName }}</template></p>
+            <p id="ge-ppr-err" class="err ge-span" role="alert"><template v-if="fieldErr.ptPerRoll"><Icon name="alert" size="sm" />{{ fieldErr.ptPerRoll }}</template></p>
           </div>
           <div class="folds ge-folds">
             <details class="fold">
@@ -371,13 +458,13 @@ function del() {
               <div class="body">
                 <div v-for="(b, i) in g.pt.bundles" :key="i" class="ge-bundle">
                   <div class="row">
-                    <span class="unit grow"><input class="pt" inputmode="numeric" :value="b.rolls" :aria-label="`まとめ買い ${i + 1} の連数`" :aria-invalid="!!bundleProblem(b, g.pt.pt_per_roll)"
+                    <span class="unit grow"><input class="pt" inputmode="numeric" :value="b.rolls" :aria-label="`まとめ買い ${i + 1} の連数`" :aria-invalid="!!bundleProblem(b, g.pt.pt_per_roll)" :aria-describedby="`bd-${i}`"
                       @change="b.rolls = Math.floor(Number(($event.target as HTMLInputElement).value) || 0)" /><span>連</span></span>
-                    <span class="unit grow"><input class="pt" inputmode="numeric" :value="b.pt" :aria-label="`まとめ買い ${i + 1} の pt`" :aria-invalid="!!bundleProblem(b, g.pt.pt_per_roll)"
+                    <span class="unit grow"><input class="pt" inputmode="numeric" :value="b.pt" :aria-label="`まとめ買い ${i + 1} の pt`" :aria-invalid="!!bundleProblem(b, g.pt.pt_per_roll)" :aria-describedby="`bd-${i}`"
                       @change="b.pt = Math.floor(Number(($event.target as HTMLInputElement).value) || 0)" /><span>pt</span></span>
                     <button class="btn icon quiet" type="button" :aria-label="`まとめ買い ${i + 1} を削除`" @click="g.pt.bundles.splice(i, 1)"><Icon name="x" /></button>
                   </div>
-                  <p v-if="bundleProblem(b, g.pt.pt_per_roll)" class="err">{{ bundleProblem(b, g.pt.pt_per_roll) }}</p>
+                  <p :id="`bd-${i}`" class="err" role="alert">{{ bundleProblem(b, g.pt.pt_per_roll) ?? '' }}</p>
                 </div>
                 <button class="btn quiet ge-start" type="button" :disabled="g.pt.bundles.length >= 5 || g.pt.pt_per_roll == null" @click="addBundle">まとめ買いを追加</button>
               </div>
@@ -387,9 +474,10 @@ function del() {
               <summary>配ポス特典<span class="val num">{{ g.pt.haipos_free_rolls ? `${g.pt.haipos_free_rolls}回無料` : 'なし' }}</span></summary>
               <div class="body">
                 <label class="field">1 人 1 回の無料回数
-                  <span class="unit"><input class="pt" inputmode="numeric" :value="g.pt.haipos_free_rolls ?? ''" placeholder="なし"
-                    @change="g.pt.haipos_free_rolls = optInt(($event.target as HTMLInputElement).value)" /><span>回</span></span>
+                  <span class="unit"><input class="pt" inputmode="numeric" :value="g.pt.haipos_free_rolls ?? ''" placeholder="なし" :aria-invalid="!!fieldErr.haipos" aria-describedby="ge-haipos-err"
+                    @change="setHaipos($event)" /><span>回</span></span>
                 </label>
+                <p id="ge-haipos-err" class="err" role="alert"><template v-if="fieldErr.haipos"><Icon name="alert" size="sm" />{{ fieldErr.haipos }}</template></p>
               </div>
             </details>
 
@@ -397,9 +485,10 @@ function del() {
               <summary>コンプ<span class="val num">{{ ptLabel(g.pt.comp_pt) || 'なし' }}</span></summary>
               <div class="body">
                 <label class="field">全種類の当たりを 1 個ずつ
-                  <span class="unit"><input class="pt" inputmode="numeric" :value="g.pt.comp_pt ?? ''" placeholder="なし"
-                    @change="g.pt.comp_pt = optInt(($event.target as HTMLInputElement).value)" /><span>pt</span></span>
+                  <span class="unit"><input class="pt" inputmode="numeric" :value="g.pt.comp_pt ?? ''" placeholder="なし" :aria-invalid="!!fieldErr.compPt" aria-describedby="ge-comp-err"
+                    @change="setCompPt($event)" /><span>pt</span></span>
                 </label>
+                <p id="ge-comp-err" class="err" role="alert"><template v-if="fieldErr.compPt"><Icon name="alert" size="sm" />{{ fieldErr.compPt }}</template></p>
               </div>
             </details>
 
@@ -412,10 +501,13 @@ function del() {
                   <label><input v-model="g.draw_mode" type="radio" value="exhaustible_set" />引切・全体</label>
                 </fieldset>
                 <ul class="list">
-                  <li v-for="p in g.prizes.filter((p) => !p.is_lose)" :key="p.local_id" class="item">
-                    <span class="grow title">{{ p.name }}</span>
-                    <span class="unit ge-stock"><input class="pt" inputmode="numeric" :value="p.stock_quantity ?? ''" placeholder="無制限" :aria-label="`${p.name} の在庫`"
-                      @change="p.stock_quantity = optInt(($event.target as HTMLInputElement).value)" /><span>個</span></span>
+                  <li v-for="p in g.prizes.filter((p) => !p.is_lose)" :key="p.local_id" class="ge-stock-li">
+                    <div class="item">
+                      <span class="grow title">{{ p.name }}</span>
+                      <span class="unit ge-stock"><input class="pt" inputmode="numeric" :value="p.stock_quantity ?? ''" placeholder="無制限" :aria-label="`${p.name} の在庫`"
+                        :aria-invalid="!!stockErr[p.local_id]" :aria-describedby="`fold-stock-err-${p.local_id}`" @change="setStock(p, $event)" /><span>個</span></span>
+                    </div>
+                    <p :id="`fold-stock-err-${p.local_id}`" class="err" role="alert"><template v-if="stockErr[p.local_id]"><Icon name="alert" size="sm" />{{ stockErr[p.local_id] }}</template></p>
                   </li>
                 </ul>
               </div>
@@ -437,7 +529,7 @@ function del() {
                 <ul class="list">
                   <li v-for="(t, i) in rarities" :key="t.local_id" class="ge-tagrow">
                     <input v-model="t.color" class="ge-color" type="color" :aria-label="`${t.name} の色`" />
-                    <input v-model.lazy="t.name" class="inline grow" maxlength="20" :aria-label="`${t.name} の名前`" @change="t.name = t.name.trim() || 'レアリティ'" />
+                    <input :value="t.name" class="inline grow" maxlength="20" :aria-label="`${t.name} の名前`" :aria-invalid="rarityInvalid === t.local_id" aria-describedby="ge-tag-err" @change="renameRarity(t, $event)" />
                     <span class="muted small num">{{ usedBy(t) }}</span>
                     <button class="btn icon quiet" type="button" :aria-label="`${t.name} を上へ`" :disabled="i === 0" @click="moveRarity(i, -1)"><Icon name="arrowUp" /></button>
                     <button class="btn icon quiet" type="button" :aria-label="`${t.name} を下へ`" :disabled="i === rarities.length - 1" @click="moveRarity(i, 1)"><Icon name="arrowDown" /></button>
@@ -452,6 +544,7 @@ function del() {
                     </form>
                   </li>
                 </ul>
+                <p id="ge-tag-err" class="err" role="alert"><template v-if="fieldErr.rarityName"><Icon name="alert" size="sm" />{{ fieldErr.rarityName }}</template></p>
               </div>
             </details>
           </div>
@@ -469,6 +562,7 @@ function del() {
         </section>
       </div>
     </div>
+    <ConfirmSheet ref="confirmSheet" />
   </main>
 </template>
 

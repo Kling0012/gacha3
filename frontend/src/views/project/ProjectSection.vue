@@ -1,15 +1,19 @@
 <script setup lang="ts">
 // イベントの 1 ページ（設計案 6 章: 今の本番の 8 ページを 1 対 1 で持つ）。
-import { computed, ref, watch } from 'vue'
-import { useRouter } from 'vue-router'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { onBeforeRouteLeave, onBeforeRouteUpdate, useRouter } from 'vue-router'
+import ConfirmSheet from '../../components/ConfirmSheet.vue'
 import Icon from '../../components/Icon.vue'
+import SaveStatus from '../../components/SaveStatus.vue'
 import LoadError from '../../components/account/LoadError.vue'
 import SetsTab from '../../components/account/SetsTab.vue'
 import TargetsTab from '../../components/account/TargetsTab.vue'
 import HistoryTab from '../../components/account/HistoryTab.vue'
 import DiscordFeed from '../../components/account/DiscordFeed.vue'
 import WatchShare from '../../components/account/WatchShare.vue'
+import { useSaveStatus } from '../../composables/saveStatus.ts'
 import { api, type GachaSet, type Project } from '../../api/index.ts'
+import { validateRequiredName } from '../../domain/validate.ts'
 import { features } from '../../store/features.ts'
 import { toast } from '../../toast.ts'
 import { errText, num } from '../../components/account/util.ts'
@@ -22,24 +26,42 @@ const title = computed(() => TITLES[props.section])
 
 const project = ref<Project | null>(null)
 const loadErr = ref<unknown>(null)
+const confirmSheet = ref<InstanceType<typeof ConfirmSheet>>()
+const save = useSaveStatus()
+const bypassLeave = ref(false)
+const newName = ref('')
+const descDraft = ref('')
+const nameErr = ref('')
+const actionErr = ref('')
+const busy = ref(false)
 watch(() => props.pid, async () => {
-  project.value = null; loadErr.value = null
-  try { project.value = await api.getProject(props.pid); newName.value = project.value.name } catch (e) { loadErr.value = e }
+  project.value = null; loadErr.value = null; nameErr.value = ''; actionErr.value = ''; save.reset()
+  try {
+    project.value = await api.getProject(props.pid)
+    newName.value = project.value.name
+    descDraft.value = project.value.description ?? ''
+  } catch (e) { loadErr.value = e }
 }, { immediate: true })
 
 // アーカイブ（#352、画面ではモック 2026-11-28 に合わせて「終了」）: 一覧の「開催中」から外すだけ。回す・記録・受け取りリンクはそのまま。すぐ戻せるので確認は挟まない
 async function setArchived(v: boolean) {
+  actionErr.value = ''
   busy.value = true
   try {
     if (v) await api.archiveProject(props.pid); else await api.unarchiveProject(props.pid)
     if (project.value) project.value.status = v ? 'archived' : 'active'
     toast(v ? '終了したイベントにしました' : '開催中に戻しました', v ? { label: '元に戻す', run: () => void setArchived(false) } : undefined)
-  } catch (e) { error.value = errText(e, '変更できませんでした') } finally { busy.value = false }
+  } catch (e) { actionErr.value = errText(e, '変更できませんでした'); toast(actionErr.value) } finally { busy.value = false }
 }
 // ---- ガチャ実行: 前に回したガチャがあればそこへ、無ければ有効なガチャを選ぶ
 // 企画を終える（D9）: まだのガチャを全部終える。回せなくなるだけで受け取りリンクはそのまま
 async function finishAll() {
-  if (!confirm('この企画のガチャを全部終えます。回せなくなります。受け取りリンクと記録はそのまま残ります')) return
+  const ok = await confirmSheet.value?.ask({
+    title: 'すべてのガチャの終了',
+    message: 'この企画のガチャを全部終えます。回せなくなります。受け取りリンクと記録はそのまま残ります。',
+    confirmLabel: 'すべて終了',
+  })
+  if (!ok) return
   try {
     const r = await api.finishProject(props.pid)
     toast(r.finished ? `${r.finished} 個のガチャを終えました` : '終えていないガチャはありません', r.finished ? { label: '元に戻す', run: () => void Promise.all(r.gacha_set_ids.map((id) => api.reopenSet(props.pid, id))).then(() => toast('戻しました')).catch((e) => toast(errText(e, '戻せませんでした'))) } : undefined)
@@ -62,6 +84,7 @@ watch(() => [props.pid, props.section], async () => {
 const exPeople = ref(false)
 const exRecords = ref(false)
 async function exportFile() {
+  actionErr.value = ''
   busy.value = true
   try {
     const doc = await api.exportProject(props.pid, { participants: exPeople.value, records: exRecords.value })
@@ -69,41 +92,90 @@ async function exportFile() {
     const a = Object.assign(document.createElement('a'), { href: url, download: `${project.value?.name ?? 'project'}.gachabox.json` })
     a.click(); setTimeout(() => URL.revokeObjectURL(url), 1000)
     toast('書き出しました')
-  } catch (e) { error.value = errText(e, '書き出せませんでした') } finally { busy.value = false }
+  } catch (e) { actionErr.value = errText(e, '書き出せませんでした'); toast(actionErr.value) } finally { busy.value = false }
 }
 
 // ---- イベントの設定
-const newName = ref('')
-const error = ref('')
-const busy = ref(false)
-async function rename() {
-  error.value = ''; busy.value = true
-  try { project.value = await api.updateProject(props.pid, { name: newName.value }); toast('名前を変更しました') } catch (e) { error.value = errText(e, '変更できませんでした') } finally { busy.value = false }
+async function saveName() {
+  if (!project.value) return
+  const res = validateRequiredName(newName.value, 'イベント名')
+  if (!res.ok) { nameErr.value = res.error; return }
+  nameErr.value = ''
+  if (res.value === project.value.name) { newName.value = project.value.name; return }
+  const r = await save.run(() => api.updateProject(props.pid, { name: res.value }), '変更できませんでした')
+  if (r.ok) { project.value = r.value; newName.value = r.value.name }
+  else nameErr.value = r.error
 }
 async function setPublic(v: boolean) {
+  actionErr.value = ''
   busy.value = true
-  try { await api.updateProject(props.pid, { allow_search: v }); if (project.value) project.value.allow_search = v; toast(v ? '公開一覧に掲載しました' : '公開一覧への掲載を停止しました') } catch (e) { error.value = errText(e, '変更できませんでした') } finally { busy.value = false }
+  try { await api.updateProject(props.pid, { allow_search: v }); if (project.value) project.value.allow_search = v; toast(v ? '公開一覧に掲載しました' : '公開一覧への掲載を停止しました') } catch (e) { actionErr.value = errText(e, '変更できませんでした'); toast(actionErr.value) } finally { busy.value = false }
 }
 // 公開ページ（D8）と説明文（D11）
 async function setPage(v: boolean) {
+  actionErr.value = ''
   busy.value = true
-  try { await api.updateProject(props.pid, { is_public: v }); if (project.value) project.value.is_public = v; toast(v ? '公開しました' : '非公開にしました') } catch (e) { error.value = errText(e, '変更できませんでした') } finally { busy.value = false }
+  try { await api.updateProject(props.pid, { is_public: v }); if (project.value) project.value.is_public = v; toast(v ? '公開しました' : '非公開にしました') } catch (e) { actionErr.value = errText(e, '変更できませんでした'); toast(actionErr.value) } finally { busy.value = false }
 }
-async function setDesc(v: string) {
-  const d = v.trim() || null
+async function saveDesc() {
+  const d = descDraft.value.trim() || null
   if (!project.value || d === (project.value.description ?? null)) return
-  try { await api.updateProject(props.pid, { description: d }); project.value.description = d; toast('説明を保存しました') } catch (e) { error.value = errText(e, '保存できませんでした') }
+  const r = await save.run(() => api.updateProject(props.pid, { description: d }), '保存できませんでした')
+  if (r.ok && project.value) project.value.description = d
+  else if (!r.ok) toast(r.error)
 }
 async function del() {
-  if (!project.value || !confirm(`「${project.value.name}」を削除します。ガチャ・レアリティ・参加者・履歴が消えます。景品ファイルとメンバーは残ります`)) return
-  try { await api.deleteProject(props.pid); toast('削除しました'); router.replace('/p') } catch (e) { error.value = errText(e, '削除できませんでした') }
+  if (!project.value) return
+  const ok = await confirmSheet.value?.ask({
+    title: 'イベントの削除',
+    message: `「${project.value.name}」を削除します。ガチャ・レアリティ・参加者・履歴が消えます。景品ファイルとメンバーは残ります。`,
+    confirmLabel: '削除',
+    danger: true,
+  })
+  if (!ok) return
+  try { bypassLeave.value = true; await api.deleteProject(props.pid); toast('削除しました'); router.replace('/p') } catch (e) { bypassLeave.value = false; actionErr.value = errText(e, '削除できませんでした'); toast(actionErr.value) }
 }
+
+const hasPendingOrInvalid = computed(() =>
+  props.section === 'settings' &&
+  !bypassLeave.value &&
+  (save.isPending.value ||
+    !!nameErr.value ||
+    (project.value != null &&
+      (newName.value.trim() !== project.value.name || (descDraft.value.trim() || null) !== (project.value.description ?? null)))),
+)
+
+async function confirmLeave() {
+  return (await confirmSheet.value?.ask({
+    title: '未保存の変更',
+    message: '保存中または入力に誤りのある項目があります。このまま移動すると、反映されていない変更は失われます。',
+    confirmLabel: 'このまま移動',
+    danger: true,
+  })) ?? false
+}
+
+onBeforeRouteLeave(async () => {
+  if (!hasPendingOrInvalid.value) return true
+  return await confirmLeave()
+})
+onBeforeRouteUpdate(async (to, from) => {
+  if (to.params.section === from.params.section && to.params.pid === from.params.pid) return true
+  if (!hasPendingOrInvalid.value) return true
+  return await confirmLeave()
+})
+function onBeforeUnload(e: BeforeUnloadEvent) {
+  if (!hasPendingOrInvalid.value) return
+  e.preventDefault()
+  e.returnValue = ''
+}
+onMounted(() => window.addEventListener('beforeunload', onBeforeUnload))
+onUnmounted(() => window.removeEventListener('beforeunload', onBeforeUnload))
 </script>
 
 <template>
   <main id="main" class="page has-nav" :class="{ wide: section === 'sets' || section === 'history' || section === 'targets' }" tabindex="-1">
     <!-- 設定・ガチャ・実行は新しいデザインの見出し（.ph）。ガチャの説明の 1 文と操作は SetsTab が #ph-t・#bar-acts へ入れる。参加者・履歴は今の帯のまま -->
-    <div v-if="section === 'settings'" class="ph"><div class="ph-t"><h1>設定</h1></div></div>
+    <div v-if="section === 'settings'" class="ph"><div class="ph-t"><h1>設定</h1><SaveStatus :status="save.status.value" :error-text="save.errorText.value" /></div></div>
     <header v-else-if="section === 'sets'" class="ph"><div id="ph-t" class="ph-t"><h1>{{ title }}</h1></div><div id="bar-acts" class="ph-acts" /></header>
     <div v-else-if="section === 'run'" class="ph"><div class="ph-t"><h1>ガチャ実行</h1><p class="ph-lead">抽選するガチャを選択してください。</p></div></div>
     <header v-else class="bar">
@@ -126,14 +198,14 @@ async function del() {
       </template>
       <!-- イベントの設定（新しいデザインのモック 2026-11-28 の viewSettings）: 1 つの用事を 1 枚のカードに -->
       <div v-else-if="section === 'settings' && project" class="ev-set">
-        <p id="pj-err" class="err" role="alert"><template v-if="error"><Icon name="alert" size="sm" />{{ error }}</template></p>
+        <p id="pj-action-err" class="err" role="alert"><template v-if="actionErr"><Icon name="alert" size="sm" />{{ actionErr }}</template></p>
         <section class="card" aria-labelledby="pj-h">
           <div class="card-h"><h2 id="pj-h">イベント</h2></div>
-          <form class="card-b ev-set-b" novalidate @submit.prevent="rename">
+          <form class="card-b ev-set-b" novalidate @submit.prevent="saveName">
             <label class="field"><span>イベント名<span class="ev-req">必須</span></span>
-              <input v-model="newName" maxlength="60" autocomplete="off" required :aria-invalid="!!error" aria-describedby="pj-err" />
+              <input v-model="newName" maxlength="60" autocomplete="off" required :aria-invalid="!!nameErr" aria-describedby="pj-err" @change="saveName" />
             </label>
-            <button class="btn primary ev-start" type="submit" :disabled="busy || !newName.trim() || newName.trim() === project.name">保存</button>
+            <p id="pj-err" class="err" role="alert"><template v-if="nameErr"><Icon name="alert" size="sm" />{{ nameErr }}</template></p>
           </form>
         </section>
 
@@ -143,7 +215,7 @@ async function del() {
             <label class="check"><input type="checkbox" :checked="project.is_public === true" :disabled="busy" @change="setPage(($event.target as HTMLInputElement).checked)" />公開ページでガチャと履歴を公開する</label>
             <a v-if="project.is_public" class="linkish" :href="`/pp/${pid}`" target="_blank" rel="noopener">公開ページを開く<Icon name="external" size="sm" /></a>
             <label class="check"><input type="checkbox" :checked="project.allow_search === true" :disabled="busy" @change="setPublic(($event.target as HTMLInputElement).checked)" />公開一覧に掲載する</label>
-            <label class="field">説明<textarea :value="project.description ?? ''" rows="3" maxlength="1000" @change="setDesc(($event.target as HTMLTextAreaElement).value)" /></label>
+            <label class="field">説明<textarea v-model="descDraft" rows="3" maxlength="1000" @change="saveDesc" /></label>
           </div>
         </section>
 
@@ -187,6 +259,7 @@ async function del() {
         </section>
       </div>
     </template>
+    <ConfirmSheet ref="confirmSheet" />
   </main>
 </template>
 

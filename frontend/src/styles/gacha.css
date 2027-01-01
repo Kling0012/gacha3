@@ -136,6 +136,9 @@
 .ge-qty { width: 76px; flex: none; }
 /* 設定のカード: 名前と 1 回の pt、その下に畳んだ欄（枠はカードに任せる） */
 .ge-base { display: grid; grid-template-columns: minmax(0, 1fr) 128px; gap: var(--space-3); }
+.ge-base > .ge-span, .ge-edit > .ge-span { grid-column: 1 / -1; }
+.ge-stock-li { display: grid; gap: var(--space-1); }
+.ge-stock-li > .item { border: 0; padding-inline: 0; }
 @media (max-width: 359px) { .ge-base { grid-template-columns: minmax(0, 1fr); } }
 .ge-folds details.fold { border: 0; border-top: 1px solid var(--color-border); border-radius: 0; background: none; }
 .ge-folds details.fold:last-child { border-radius: 0 0 var(--radius-lg) var(--radius-lg); }
