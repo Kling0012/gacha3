@@ -238,7 +238,8 @@ async def update_target(
         created_at=target.created_at,
         updated_at=target.updated_at,
         prize_count=stats["prize_count"],
-        file_count=stats["file_count"]
+        file_count=stats["file_count"],
+        listener_id=target.listener_id,
     )
 
 
@@ -302,7 +303,8 @@ async def rotate_token(
         created_at=target.created_at,
         updated_at=target.updated_at,
         prize_count=stats["prize_count"],
-        file_count=stats["file_count"]
+        file_count=stats["file_count"],
+        listener_id=target.listener_id,
     )
 
 
