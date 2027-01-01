@@ -493,7 +493,7 @@ async def import_local_project(
             row = starts.setdefault(key, GachaTargetTally(gacha_set_id=key[0], target_id=key[1], paid_rolls=0, pt_spent=0,
                                                          haipos_used=False, prizes={}, source="local_import"))
             row.paid_rolls += t.paid
-            row.pt_spent += t.pt + t.comp_pt  # サーバーの pt はコンプの pt を含む
+            row.pt_spent += t.pt  # 開始値の pt は累計 pt の天井にだけ使う。コンプの pt（comp_pt）は数えない（端末と同じ、#560）
             row.haipos_used = row.haipos_used or t.haipos > 0
             prizes = dict(row.prizes)
             for plid, n in t.prizes.items():

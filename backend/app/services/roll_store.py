@@ -209,7 +209,7 @@ async def target_roll_snapshot(
                 ),
                 0,
             ),
-            func.coalesce(func.sum(L.c.pt_spent), 0),
+            func.coalesce(func.sum(case((L.c.is_comp == False, L.c.pt_spent), else_=0)), 0),  # noqa: E712
         )
         .select_from(L)
         .outerjoin(GachaPrize, L.c.gacha_prize_id == GachaPrize.id)
@@ -275,6 +275,15 @@ async def sum_pt(db: AsyncSession, *conds) -> int:
     L = lines()
     where = [c(L) if callable(c) else c for c in conds]
     return int(await db.scalar(select(func.coalesce(func.sum(L.c.pt_spent), 0)).where(*where)) or 0)
+
+
+async def pity_pt(db: AsyncSession, gacha_set_id: int, target_id: Optional[int]) -> int:
+    """累計 pt の天井（total_pt）と回す画面の pt（記録＋取り込みの開始値）。コンプの引きの pt は数えない
+    （端末の tally.ts・draw.ts と同じ、#560）。コンプの pt は使った pt として記録には残る。"""
+    # コンプの行は必ず is_comp の印を持つ（in_cum は kind が NULL の古い引きも外すので使わない）
+    recorded = await sum_pt(db, lambda L: L.c.gacha_set_id == gacha_set_id, lambda L: L.c.target_id == target_id,
+                            lambda L: L.c.is_comp == False)  # noqa: E712
+    return recorded + (await tally(db, gacha_set_id, target_id)).pt_spent
 
 
 async def draw_totals(db: AsyncSession, *conds) -> tuple[int, int]:

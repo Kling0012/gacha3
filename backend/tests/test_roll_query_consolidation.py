@@ -323,7 +323,7 @@ async def test_target_roll_snapshot_parity_with_mixed_legacy_compact_and_tally(
         GachaDrawItem(draw_id=d_norm.id, gacha_set_id=gs.id, target_id=target.id, gacha_prize_id=p_cmp.id, is_pity=True, is_free_draw=False, is_comp=False, is_swap=True, count=1, pt_spent=50, created_at=now),
         # Free draw row (counts as paid only when pity_counts_free=True)
         GachaDrawItem(draw_id=d_norm.id, gacha_set_id=gs.id, target_id=target.id, gacha_prize_id=p_lose.id, is_pity=False, is_free_draw=True, is_comp=False, is_swap=False, count=1, pt_spent=0, created_at=now),
-        # Comp draw item (excluded from in_cum and paid, included in pt_spent)
+        # Comp draw item (excluded from in_cum, paid, and pity pt_spent per #560)
         GachaDrawItem(draw_id=d_comp.id, gacha_set_id=gs.id, target_id=target.id, gacha_prize_id=p_cmp.id, is_pity=False, is_free_draw=False, is_comp=True, is_swap=False, count=1, pt_spent=300, created_at=now),
         # Voided draw item (excluded from everything)
         GachaDrawItem(draw_id=d_void.id, gacha_set_id=gs.id, target_id=target.id, gacha_prize_id=p_cmp.id, is_pity=False, is_free_draw=False, is_comp=False, is_swap=False, count=5, pt_spent=777, created_at=now),
@@ -369,7 +369,7 @@ async def test_target_roll_snapshot_parity_with_mixed_legacy_compact_and_tally(
             or 0
         )
         exp_tally = await roll_store.tally(db_session, gs.id, target.id)
-        exp_cum_pt = await roll_store.sum_pt(db_session, *mine) + exp_tally.pt_spent
+        exp_cum_pt = await roll_store.pity_pt(db_session, gs.id, target.id)
 
         loaded_gs = await gacha_engine.get_gacha_set_by_id(db_session, gs.id, include_roll_stats=False)
         for prizes_arg in (loaded_gs.prizes, None):
