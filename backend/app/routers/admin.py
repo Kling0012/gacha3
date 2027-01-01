@@ -19,7 +19,7 @@ from app.models.project import Project
 from app.models.invitation import InvitationToken
 from app.schemas.user import UserResponse, UserCreate
 from app.services.auth import create_user, get_user_by_id
-from app.utils.security import hash_password
+from app.utils.security import hash_password_async
 
 
 router = APIRouter()
@@ -348,7 +348,7 @@ async def change_user_password(
             detail="ユーザーが見つかりません"
         )
 
-    user.password_hash = hash_password(data.new_password)
+    user.password_hash = await hash_password_async(data.new_password)
     await db.commit()
 
     return {"message": "パスワードを変更しました"}

@@ -9,7 +9,7 @@ from fastapi import HTTPException, status
 from datetime import datetime, timezone, timedelta
 
 from app.models.user import User
-from app.utils.security import hash_password, verify_password, create_access_token
+from app.utils.security import hash_password_async, verify_password_async, create_access_token
 from app.config import settings
 from app.schemas.ui_tour import new_account_tour
 
@@ -61,7 +61,7 @@ async def create_user(
         )
 
     # Create user with hashed password
-    hashed_password = hash_password(password)
+    hashed_password = await hash_password_async(password)
     user = User(
         email=email,
         password_hash=hashed_password,
@@ -163,7 +163,7 @@ async def authenticate_user(
     if getattr(user, "password_disabled", False) or (user.password_hash or "").startswith("!"):
         return None
 
-    if not verify_password(password, user.password_hash):
+    if not await verify_password_async(password, user.password_hash):
         await record_failed_login(db, user)
         return None
 
