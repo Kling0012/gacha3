@@ -20,11 +20,15 @@ test('種類の推定: 音声と動画は mime から（読み込まずに決ま
   assert.equal(await kindOfFile(new Blob(['x'], { type: 'application/zip' })), null)
 })
 
-test('再生ボタンを出す行: mime が音声・動画、または種類が音声・動画', () => {
+test('再生・表示ボタンを出す行: mime が音声・動画・表示可能な画像、または種類が音声・動画', () => {
   assert.equal(mediaOf(null, 'audio/mpeg'), 'voice')
   assert.equal(mediaOf('other', 'video/mp4'), 'video')
   assert.equal(mediaOf('voice', 'application/octet-stream'), 'voice')
-  assert.equal(mediaOf(null, 'image/png'), null)
+  for (const m of ['image/png', 'image/jpeg', 'image/webp', 'image/gif', 'image/avif', 'image/bmp', 'IMAGE/PNG; charset=utf-8']) {
+    assert.equal(mediaOf(null, m), 'image', m)
+  }
+  assert.equal(mediaOf(null, 'image/svg+xml'), null)
+  assert.equal(mediaOf(null, 'image/tiff'), null)
   assert.equal(mediaOf('wallpaper', null), null)
 })
 
@@ -82,11 +86,55 @@ test('部品: 読み込みの error が起きたら部品を消して案内に�
   assert.match(textOf(p.root), /この形式はここでは再生できません/)
 })
 
-test('受け取りページ: 再生の部品は押した行にだけ出す', () => {
+test('部品: 画像は img とダウンロードのボタンを出し、error で案内に替える', async () => {
+  const p = await mountPlayer({ kind: 'image', mime: 'image/png', src: '/img/1', label: 'スタンプ.png' })
+  const img = p.find('img')!
+  assert.equal(img.props.src, '/img/1')
+  assert.equal(img.props.alt, 'スタンプ.png')
+  assert.equal(p.find('audio'), undefined)
+  assert.equal(p.find('video'), undefined)
+  const btn = p.find('button')!
+  assert.match(textOf(btn), /ダウンロード/)
+  ;(btn.props.onClick as () => void)()
+  assert.equal(p.saved(), 1)
+  ;(img.props.onError as () => void)()
+  await nextTick()
+  assert.equal(p.find('img'), undefined)
+  assert.match(textOf(p.root), /この画像はここでは表示できません/)
+  ;(p.find('button')!.props.onClick as () => void)()
+  assert.equal(p.saved(), 2)
+})
+
+test('部品: 画像の src が空なら読み込み前に案内とダウンロードを出す', async () => {
+  const p = await mountPlayer({ kind: 'image', mime: 'image/png', src: '', label: '空.png' })
+  assert.equal(p.find('img'), undefined)
+  assert.match(textOf(p.root), /この画像はここでは表示できません/)
+  assert.ok(p.find('button'))
+})
+
+test('受け取りページ: 再生・表示の部品は押した行にだけ出す', () => {
   const t = readFileSync(new URL('../src/views/Receive.vue', import.meta.url), 'utf8')
   assert.match(t, /<MediaPlayer v-if="playing === r\.key"/)
   assert.match(t, /を再生/)
-  assert.doesNotMatch(t, /<(audio|video)[\s>]/)
+  assert.match(t, /を表示/)
+  assert.match(t, /'eye'/)
+  assert.doesNotMatch(t, /<(audio|video|img)[\s>]/)
+})
+
+test('まとめた一覧（MergedPrizes）: 再生・表示・イベントへのリンク・イベントごとの ZIP 保存を持ち、無効リンクは除外する', () => {
+  const t = readFileSync(new URL('../src/components/MergedPrizes.vue', import.meta.url), 'utf8')
+  assert.match(t, /<MediaPlayer v-if="playing === r\.key && media\(r\)"/)
+  assert.match(t, /!r\.dead \? mediaOf\(r\.kind, r\.mime\) : null/)
+  assert.match(t, /<RouterLink v-if="!e\.dead"[^>]*:to="`\/dl\/\$\{encodeURIComponent\(e\.token\)\}`"/)
+  assert.match(t, /api\.downloadZip\(token\)/)
+  assert.match(t, /v-else-if="e\.hasFiles"/)
+  assert.doesNotMatch(t, /<(audio|video|img)[\s>]/)
+})
+
+test('モックの mediaUrl: image/* ファイルには画像の data URI を返す', async () => {
+  const s = readFileSync(new URL('../src/api/mock.ts', import.meta.url), 'utf8')
+  assert.match(s, /f\?\.mime_type\?\.startsWith\('image\/'\)/)
+  assert.match(s, /data:image\/svg\+xml;charset=utf-8,/)
 })
 
 test('同じファイルを別の等級で当てた行は別々に再生する（行のキーが重ならない）', () => {
