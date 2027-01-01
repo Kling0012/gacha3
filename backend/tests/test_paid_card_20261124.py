@@ -113,68 +113,6 @@ async def test_shared_rate_limit_per_user(client, test_user_token, test_other_us
     assert other.status_code == 201
 
 
-async def test_shared_max_per_user_evicts_oldest_and_ignores_missing_file(
-    client, test_user, test_user_token, test_other_user_token, db_session, billing_on, monkeypatch, tmp_path
-):
-    monkeypatch.setattr(settings, "SHARED_CARD_MAX_PER_USER", 2)
-    monkeypatch.setattr(settings, "SHARED_CARD_RATE_LIMIT_PER_HOUR", 100)
-
-    # 他ユーザーのカードは削除されないことを確認する
-    other_r = await client.post("/api/shared-cards", headers=H(test_other_user_token), files={"file": ("c.png", png(), "image/png")})
-    assert other_r.status_code == 201
-    other_cid = other_r.json()["id"]
-
-    # 期限切れの行は上限カウント前に purge され、有効なカードを押し出さない
-    r1 = await client.post("/api/shared-cards", headers=H(test_user_token), files={"file": ("c.png", png(), "image/png")})
-    assert r1.status_code == 201
-    cid1 = r1.json()["id"]
-
-    r2 = await client.post("/api/shared-cards", headers=H(test_user_token), files={"file": ("c.png", png(), "image/png")})
-    assert r2.status_code == 201
-    cid2 = r2.json()["id"]
-
-    # 1 枚目のファイルがディスク上で先に消えていても新しいアップロードを妨げない
-    row1 = await db_session.get(SharedCard, cid1)
-    assert row1 is not None
-    os.remove(row1.file_path)
-
-    r3 = await client.post("/api/shared-cards", headers=H(test_user_token), files={"file": ("c.png", png(), "image/png")})
-    assert r3.status_code == 201
-    cid3 = r3.json()["id"]
-
-    # cid1 は押し出され、cid2 と cid3 が残る
-    assert (await db_session.get(SharedCard, cid1)) is None
-    assert (await client.get(f"/c/{cid1}")).status_code == 404
-    assert (await client.get(f"/c/{cid2}")).status_code == 200
-    assert (await client.get(f"/c/{cid3}")).status_code == 200
-
-    # 4 枚目で cid2 のファイルもディスクから消える
-    row2 = await db_session.get(SharedCard, cid2)
-    assert row2 is not None and os.path.exists(row2.file_path)
-    path2 = row2.file_path
-
-    r4 = await client.post("/api/shared-cards", headers=H(test_user_token), files={"file": ("c.png", png(), "image/png")})
-    assert r4.status_code == 201
-    cid4 = r4.json()["id"]
-    assert not os.path.exists(path2)
-    assert (await db_session.get(SharedCard, cid2)) is None
-
-    user_rows = (await db_session.execute(select(SharedCard).where(SharedCard.user_id == test_user.id))).scalars().all()
-    assert {r.id for r in user_rows} == {cid3, cid4}
-    assert len(os.listdir(tmp_path / "shared")) == 3  # test_user の 2 枚 + other_user の 1 枚
-    assert (await db_session.get(SharedCard, other_cid)) is not None
-
-    # 期限切れカードがある状態でも有効カードは押し出されない
-    row3 = await db_session.get(SharedCard, cid3)
-    row3.expires_at = datetime.now(timezone.utc) - timedelta(seconds=1)
-    await db_session.commit()
-    r5 = await client.post("/api/shared-cards", headers=H(test_user_token), files={"file": ("c.png", png(), "image/png")})
-    assert r5.status_code == 201
-    cid5 = r5.json()["id"]
-    user_rows = (await db_session.execute(select(SharedCard).where(SharedCard.user_id == test_user.id))).scalars().all()
-    assert {r.id for r in user_rows} == {cid4, cid5}
-
-
 async def test_shared_rejects_fake_prefix_truncated_and_bomb_png(
     client, test_user_token, db_session, billing_on, monkeypatch, tmp_path
 ):

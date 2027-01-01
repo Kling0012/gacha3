@@ -1,7 +1,7 @@
 """結果のカードの設定と共有ページ（2026-11-24 設計案 v13、段 8）。
 
 GET/PUT /api/card-design            カードの設定（テンプレート・縦横・品目が多い時・ウォーターマーク・自分の画像・タグ）と週間予定の画像の設定 sched_*
-POST    /api/shared-cards           X 投稿用の共有ページを作る（PNG 2MB まで、90 日で消す、容量に数えない）
+POST    /api/shared-cards           X 投稿用の共有ページを作る（PNG 2MB まで、90 日で消す、容量に数えない、期限内は 1 人 50 枚まで）
 GET     /api/shared-cards/{id}/image  共有ページの画像
 GET     /c/{id}                     共有ページ（リンクのプレビュー画像の og・twitter:card）。カード 1 枚とホームへの案内だけ
 BILLING_ENABLED が false なら /api の口は 404（画像で共有は今まで通りブラウザだけで出来る）。
@@ -15,7 +15,7 @@ from datetime import datetime, timedelta, timezone
 from fastapi import APIRouter, Depends, File as Upload, HTTPException, Request, UploadFile, status
 from fastapi.responses import FileResponse, HTMLResponse
 from pydantic import BaseModel
-from sqlalchemy import delete, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
@@ -159,6 +159,19 @@ async def purge_expired(db: AsyncSession) -> int:
     return len(rows)
 
 
+async def _check_limit(db: AsyncSession, user_id: int) -> None:
+    """期限内の共有カードが上限に達していたら断る。古い物を消して入れ替えない（#540）。"""
+    live = await db.scalar(select(func.count()).select_from(SharedCard).where(
+        SharedCard.user_id == user_id, SharedCard.expires_at >= datetime.now(timezone.utc)))
+    mx = settings.SHARED_CARD_MAX_PER_USER
+    if live >= mx:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"共有カードは 1 人 {mx} 枚までです。期限の過ぎたカードは数えないため、"
+                   f"作ってから {settings.SHARED_CARD_DAYS} 日たつと、その分また作れるようになります。",
+        )
+
+
 @router.post("/shared-cards", status_code=status.HTTP_201_CREATED)
 async def create_shared(request: Request, file: UploadFile = Upload(...), title: str | None = None,
                         user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
@@ -167,6 +180,8 @@ async def create_shared(request: Request, file: UploadFile = Upload(...), title:
     await check_rate_limit(
         request, settings.SHARED_CARD_RATE_LIMIT_PER_HOUR, "shared_card", window=3600, ident=str(user.id)
     )
+    await purge_expired(db)  # 期限の過ぎた物はここで消す（作るたびに）
+    await _check_limit(db, user.id)
     data = await file.read(MAX_PNG + 1)
     if len(data) > MAX_PNG:
         raise HTTPException(status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, detail="画像は 2MB までです")
@@ -187,22 +202,6 @@ async def create_shared(request: Request, file: UploadFile = Upload(...), title:
             png_bytes = buf.getvalue()
     except (UnidentifiedImageError, OSError, SyntaxError, Image.DecompressionBombError):
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="PNG の画像を送ってください")
-    await purge_expired(db)  # 期限の過ぎた物はここで消す（上限のカウントより先）
-    existing = (
-        await db.execute(
-            select(SharedCard)
-            .where(SharedCard.user_id == user.id)
-            .order_by(SharedCard.created_at.asc(), SharedCard.id.asc())
-        )
-    ).scalars().all()
-    if settings.SHARED_CARD_MAX_PER_USER > 0 and len(existing) >= settings.SHARED_CARD_MAX_PER_USER:
-        evict = existing[: len(existing) - settings.SHARED_CARD_MAX_PER_USER + 1]
-        for r in evict:
-            try:
-                os.remove(r.file_path)
-            except OSError:
-                pass
-        await db.execute(delete(SharedCard).where(SharedCard.id.in_([r.id for r in evict])))
     cid = secrets.token_urlsafe(12)
     path = os.path.join(_dir(), f"{cid}.png")
     with open(path, "wb") as f:
