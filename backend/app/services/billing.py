@@ -178,6 +178,8 @@ async def sync(db: AsyncSession, sub: dict, user_id: Optional[int] = None) -> Op
         uid = user_id or int(((sub.get("metadata") or {}).get("user_id")) or 0)
         if not uid:
             return None
+        if await db.get(User, uid) is None:
+            return None  # 消えた利用者の契約（#432）: 行を作らない
         row = await sub_row(db, uid) or Subscription(user_id=uid, provider="stripe")
         row.customer_id = sub.get("customer")
         db.add(row)
