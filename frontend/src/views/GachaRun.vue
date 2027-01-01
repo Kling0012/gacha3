@@ -85,7 +85,8 @@ function draw() {
   try {
     const o = roll(ws, g.value, l.local_id, req)
     const at = new Date().toISOString()
-    const drawId = trial.value ? null : uid('d')
+    // 結果が 0 個の引き（渡す物が無いコンプ）は記録しない（サーバーと同じ、#612）
+    const drawId = trial.value || o.results.length === 0 ? null : uid('d')
     if (drawId) addDraw(toDraw(o, g.value.local_id, l.local_id, drawId))
     still.value = viaKey.value
     shown.value = { outcome: o, listenerName: l.name, listenerId: l.local_id, trial: trial.value, at, drawId }
@@ -240,6 +241,13 @@ const time = (iso: string) => new Date(iso).toLocaleTimeString('ja-JP', { hour: 
       </div>
       <div v-if="!shown" class="empty"><Icon name="gift" /><p class="small muted">参加者と連数を選んで抽選すると、ここに結果が表示されます。</p></div>
       <div v-else class="card-b run-b">
+        <!-- 渡す物が無かったコンプ（結果 0 個・pt 0・記録なし、#612）は、その旨だけを出す。一覧と共有の操作は出さない（#709） -->
+        <template v-if="!shown.outcome.results.length">
+          <p class="run-who"><strong>{{ shown.listenerName }} さん</strong></p>
+          <p class="small">渡せる景品がなかったため、何も渡していません。pt は使っていません。</p>
+          <p v-if="shown.outcome.stock_out_prize_names.length" class="small muted">在庫切れ: {{ shown.outcome.stock_out_prize_names.join('、') }}</p>
+        </template>
+        <template v-else>
         <p class="run-who"><strong>{{ shown.listenerName }} さん</strong><span class="small muted num">{{ rollsOf(shown.outcome) }}{{ shown.outcome.kind === 'comp' ? '個' : '連' }}<template v-if="shown.outcome.pt_spent"> · {{ shown.outcome.pt_spent.toLocaleString('ja-JP') }}pt</template> · 当たり {{ winNames.length }} 件</span></p>
         <ul :key="shown.at" class="list run-list" :class="{ still: still || reveal === 'off', rich: reveal === 'rich' }">
           <li v-for="(x, i) in grouped" :key="x.key" class="item res reveal" :class="[{ lose: x.lose, shine: !x.lose && x.sort === top }, reveal === 'rich' ? `t${revealTier(i, x.sort, x.lose, winSorts)}` : '']" :style="{ ...revealVars(i), '--c': x.tag?.color ?? undefined }">
@@ -264,6 +272,7 @@ const time = (iso: string) => new Date(iso).toLocaleTimeString('ja-JP', { hour: 
             <button class="btn quiet" type="button" @click="copyShare"><Icon name="copy" size="sm" />X 用にコピー</button>
             <button class="btn quiet" type="button" :disabled="carding" @click="saveCard"><Icon name="image" size="sm" />画像で共有</button>
           </div>
+        </template>
         </template>
       </div>
     </section>

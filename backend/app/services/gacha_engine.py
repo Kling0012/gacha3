@@ -940,8 +940,9 @@ async def choose_pity_grant(
     # 選んだ景品を天井の 1 回として記録する（受け取りページ・履歴はここから出る。累計の連数には数えない）
     # 古い形では引きの無い 1 行だった。新しい形では kind="pity" の引き（累計の連数・コンプの扱いは同じ）
     last = await roll_store.max_roll_number(db, gacha_set_id, grant.target_id)
-    await roll_store.write_draw(db, gacha_set_id=gacha_set_id, target_id=grant.target_id, kind="pity", rolls=[dict(
+    delivered = await roll_store.write_draw(db, gacha_set_id=gacha_set_id, target_id=grant.target_id, kind="pity", rolls=[dict(
         gacha_prize_id=prize_id, roll_number=last + 1, is_pity=True, is_free_draw=False, is_comp=False, pt_spent=0)])
+    grant.granted_draw_id = delivered.id  # この引きを取り消したら権利を交換待ちに戻す（#573）
     await db.flush()
     await db.refresh(grant)
     return grant
@@ -1043,6 +1044,7 @@ async def process_deferred_pity_grants(
         db, lambda L: L.c.gacha_set_id == gacha_set_id, lambda L: L.c.target_id == target_id)
     next_roll_number = int(current_count) + 1
     grant_rolls: List[dict] = []
+    delivered: List[DeferredPityGrant] = []
     granted_file_ids: List[int] = []
     now = datetime.now(timezone.utc)
 
@@ -1073,6 +1075,7 @@ async def process_deferred_pity_grants(
         next_roll_number += 1
         grant.status = "granted"
         grant.granted_at = now
+        delivered.append(grant)
         if file is not None and file.stock_quantity is not None:
             file.stock_quantity -= 1
         if prize.file_id is not None:
@@ -1081,7 +1084,9 @@ async def process_deferred_pity_grants(
         owned_prize_ids.add(prize.id)
 
     pending_count = sum(grant.status == "pending" for grant in grants)
-    await roll_store.write_draw(db, gacha_set_id=gacha_set_id, target_id=target_id, kind="pity", rolls=grant_rolls)
+    draw = await roll_store.write_draw(db, gacha_set_id=gacha_set_id, target_id=target_id, kind="pity", rolls=grant_rolls)
+    for grant in delivered:
+        grant.granted_draw_id = draw.id  # この引きを取り消したら持ち越しを pending に戻す（#604）
     await db.commit()
     return {
         "granted_count": len(grants) - pending_count,
@@ -1325,13 +1330,15 @@ def apply_pity_rules(
             def ok(r):
                 return (r.get("tag") or {}).get("id") in tags or r.get("prize_id") in pids
 
-            window = [i for i, r in enumerate(results) if not r.get("is_pity")][:drawn]
+            # 数える回は前から drawn 個（前の確定枠で置き換えた回も入れ、その景品も数える。端末の draw.ts と同じ、#603・#611）。
+            # 配ポスの無料分は有料分の後ろに並ぶので、配ポスを連数に入れない確定枠は配ポスの回を置き換えない
+            window = range(min(drawn, len(results)))
             have = sum(1 for i in window if ok(results[i]))
             for i in reversed(window):
                 if have >= need:
                     break
-                if ok(results[i]):
-                    continue
+                if ok(results[i]) or results[i].get("is_pity"):
+                    continue  # 前の確定枠で入れた景品は置き換えない（#603）
                 p = take(rule)
                 if p is None:
                     break
@@ -1730,7 +1737,8 @@ async def roll_gacha(
             "remaining_rolls": remaining_rolls,
             "exhausted": exhausted,
             "is_pity": False,
-            "pt_spent": gacha_set.completion_pt,
+            # 渡す景品が無いコンプは何も書かないので、pt も使っていない（#612）
+            "pt_spent": gacha_set.completion_pt if comp_prizes else 0,
             "draw_id": comp_draw_id,
             "stock_out_prize_names": _get_stock_out_prize_names(),
             "all_prizes_out_of_stock": _are_all_winning_prizes_out_of_stock(),
@@ -1940,6 +1948,8 @@ async def roll_gacha(
     # 頼んだより少なく引けた時は、引けた数を返す。有料分が前、配ポスは後ろに並ぶ（端末の draw.ts と同じ、#537）
     drawn_paid_rolls = min(count, i)
     drawn_haipos_rolls = i - drawn_paid_rolls
+    # 「無料で引く」回（is_free_draw）は有料の 1 回が無い。天井と応答の paid_rolls は 0 で数える（#575）
+    pity_paid_rolls = 0 if is_free_draw else drawn_paid_rolls
     drawn_for_pity = i if counts_free else paid_drawn  # 天井の累計に足す今回の分（記録に書く行と同じ数え方）
     if bonus_use is not None and drawn_haipos_rolls == 0:
         # 配ポスの無料分を 1 回も引けなかった時は、配ポスを使った扱いにしない
@@ -1963,17 +1973,17 @@ async def roll_gacha(
         # 今回の分はまだ書いていないので、DB の数はそのまま「前の分」
         cum_pt_before = 0
         if any(r.get("type") == "total_pt" for r in gacha_set.pity_rules):
-            cum_pt_before = await roll_store.sum_pt(db, *_mine) + (await roll_store.tally(db, gacha_set_id, target_id)).pt_spent
+            cum_pt_before = await roll_store.pity_pt(db, gacha_set_id, target_id)  # コンプの pt は数えない（#560）
         # 累計の連数はガチャ設定どおり（既定は有料の 1 回。「無料の回も含める」なら今回の配ポスの無料分も足す）
         bonus_number = current_count + actual_rolls
         for rule, roll_item in apply_pity_rules(
             gacha_set=gacha_set,
             results=results,
-            paid_count=drawn_paid_rolls,  # 「◯連で確定」は実際に引けた回数で見る（端末の draw.ts と同じ、#602）
+            paid_count=pity_paid_rolls,  # 「◯連で確定」は実際に引けた有料の回数で見る（端末の draw.ts と同じ、#602。無料で引く回は 0、#575）
             cum_before=paid_before,
             cum_after=paid_before + drawn_for_pity,
             pt_before=cum_pt_before,
-            pt_after=cum_pt_before + (pt_spent or 0),
+            pt_after=cum_pt_before + (0 if is_free_draw else (pt_spent or 0)),  # 無料で引く回は払った pt が 0（#575）
             won_prize_ids=set(won_prize_ids) if gacha_set.is_exhaustible else set(),
             has_stock=_has_available_stock,
             free_count=drawn_haipos_rolls,
@@ -2190,7 +2200,7 @@ async def roll_gacha(
         "pity_choice_new": choice_count,
         "pt_spent": pt_spent,
         "pt_leftover": pt_leftover,
-        "paid_rolls": drawn_paid_rolls if not comp else 0,
+        "paid_rolls": pity_paid_rolls if not comp else 0,
         "haipos_rolls": drawn_haipos_rolls,
         "draw_id": draw_id,
         "stock_out_prize_names": _get_stock_out_prize_names(),
