@@ -5,7 +5,10 @@ import { computed, ref } from 'vue'
 import Icon from '../Icon.vue'
 import { api, type DrawDetail, type GachaPrize, type RollItem } from '../../api/index.ts'
 import { toast } from '../../toast.ts'
+import { useConfirm } from '../../composables/confirm.ts'
 import { errText } from './util.ts'
+
+const { confirm } = useConfirm()
 
 const props = defineProps<{ pid: number; drawRef: string; prizes: GachaPrize[]; items: RollItem[]; voided: boolean; name: string }>()
 const emit = defineEmits<{ changed: [d: DrawDetail] }>()
@@ -63,7 +66,12 @@ async function convert() {
 }
 const restore = () => run(() => api.editDraw(props.pid, props.drawRef, 'restore'), '取り消しを戻しました')
 async function cancelDraw() {
-  if (!confirm(`${props.name} さんのこの回を取り消します。受け取りページと履歴の集計からも外れます`)) return
+  if (!await confirm({
+    title: `${props.name} さんのこの回を取り消しますか？`,
+    message: '受け取りページと履歴の集計からも外れます。',
+    confirmLabel: '取り消す',
+    tone: 'danger',
+  })) return
   await run(() => api.editDraw(props.pid, props.drawRef, 'void'), '取り消しました', () => void restore())
 }
 </script>

@@ -13,7 +13,10 @@ import LoadError from '../../components/account/LoadError.vue'
 import DiscordPick from '../../components/account/DiscordPick.vue'
 import { api, ApiError, type DiscordChannels, type DiscordForTarget, type DiscordMember, type DiscordProjectGuild, type DiscordState } from '../../api/index.ts'
 import { toast } from '../../toast.ts'
+import { useConfirm } from '../../composables/confirm.ts'
 import { paid } from '../../api/paid.ts'
+
+const { confirm } = useConfirm()
 import { errText, timeText } from '../../components/account/util.ts'
 import { counts, filterMembers, memberState, type MemberFilter } from '../../domain/discordMembers.ts'
 import { NO_CATEGORY, toVisible } from '../../domain/discordVisible.ts'
@@ -92,7 +95,12 @@ async function saveCats() {
   catch (e) { toast(errText(e, '保存できませんでした')) } finally { busy.value = false }
 }
 async function unlink(id: string, name: string | null) {
-  if (!confirm(`「${name || id}」との連携を外します。このサーバーに送っていた参加者の送り先も外れます。Discord のチャンネルは削除しません`)) return
+  if (!await confirm({
+    title: `「${name || id}」との連携を外しますか？`,
+    message: 'このサーバーに送っていた参加者の送り先も外れます。Discord のチャンネルは削除しません。',
+    confirmLabel: '連携を外す',
+    tone: 'danger',
+  })) return
   try { await api.discordUnlinkGuild(id); if (openG.value === id) openG.value = null; await load(); toast('外しました') } catch (e) { toast(errText(e, '外せませんでした')) }
 }
 

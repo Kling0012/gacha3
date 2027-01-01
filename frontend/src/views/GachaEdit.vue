@@ -14,6 +14,9 @@ import { copyGacha, uid } from '../domain/templates.ts'
 import type { Gacha, PityRule, PityType, Prize, Tag } from '../domain/types.ts'
 import { findGacha, ready, removeGacha, ws } from '../store/workspace.ts'
 import { toast } from '../toast.ts'
+import { useConfirm } from '../composables/confirm.ts'
+
+const { confirm } = useConfirm()
 
 const props = defineProps<{ id: string }>()
 const router = useRouter()
@@ -215,8 +218,13 @@ function duplicate() {
   router.push(`/local/g/${c.local_id}`)
 }
 
-function del() {
-  if (!g.value || !confirm(`「${g.value.name}」と引いた記録を削除します`)) return
+async function del() {
+  if (!g.value || !await confirm({
+    title: `「${g.value.name}」を削除しますか？`,
+    message: '引いた記録もすべて削除されます。この操作は取り消せません。',
+    confirmLabel: '削除する',
+    tone: 'danger',
+  })) return
   removeGacha(g.value.local_id)
   router.replace('/local')
 }

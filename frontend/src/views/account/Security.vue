@@ -11,6 +11,9 @@ import { oauthMessage } from '../../domain/oauth.ts'
 import { addPasskey, cancelled } from '../../domain/passkey.ts'
 import { features, featuresLoaded } from '../../store/features.ts'
 import { toast } from '../../toast.ts'
+import { useConfirm } from '../../composables/confirm.ts'
+
+const { confirm } = useConfirm()
 
 const s = ref<Security | null>(null)
 const err = ref('')
@@ -36,7 +39,12 @@ onMounted(async () => {
   } catch (e) { err.value = e instanceof ApiError ? e.message : '読み込めませんでした' }
 })
 async function unlink(p: string) {
-  if (!confirm(`${NAMES[p]} の連携を解除しますか`)) return
+  if (!await confirm({
+    title: `${NAMES[p]} の連携を解除しますか？`,
+    message: `${NAMES[p]} でのログインができなくなります。`,
+    confirmLabel: '解除する',
+    tone: 'danger',
+  })) return
   const r = await act(() => paid.unlinkIdentity(p), '連携を解除しました')
   if (r) linked.value = r.items
 }
@@ -58,7 +66,12 @@ async function save(id: number) {
   if (r) { s.value = r; editing.value = null }
 }
 async function remove(id: number, name: string | null) {
-  if (!confirm(`「${name ?? 'パスキー'}」を削除しますか`)) return
+  if (!await confirm({
+    title: `「${name ?? 'パスキー'}」を削除しますか？`,
+    message: 'このパスキーではログインできなくなります。',
+    confirmLabel: '削除する',
+    tone: 'danger',
+  })) return
   const r = await act(() => paid.deletePasskey(id), '削除しました')
   if (r) s.value = r
 }

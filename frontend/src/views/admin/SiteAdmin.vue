@@ -7,7 +7,10 @@ import SettingsTabs from '../../components/SettingsTabs.vue'
 import { api, type AdminGuestLink, type AdminGuestLinks, type AdminStats, type AdminUsage, type AdminUser } from '../../api/index.ts'
 import { user } from '../../store/session.ts'
 import { toast } from '../../toast.ts'
+import { useConfirm } from '../../composables/confirm.ts'
 import { errText, fmtBytes, num, timeText } from '../../components/account/util.ts'
+
+const { confirm } = useConfirm()
 import { usagePct } from '../../domain/listing.ts'
 import { PLAN_QUOTA_BYTES, bytesLabel } from '../../domain/plan.ts'
 import { USAGE_DAYS, periodOf } from '../../domain/siteUsage.ts'
@@ -62,7 +65,12 @@ async function loadGuest(next = false) {
 }
 onMounted(() => loadGuest())
 async function stopGuest(l: AdminGuestLink) {
-  if (!confirm(`リンク ${l.id} を停止します。元に戻せません。`)) return
+  if (!await confirm({
+    title: `リンク ${l.id} を停止しますか？`,
+    message: '停止すると元に戻せません。',
+    confirmLabel: '停止する',
+    tone: 'danger',
+  })) return
   busy.value = true
   try { Object.assign(l, await api.adminStopGuestLink(l.id)); toast('停止しました') } catch (e) { toast(errText(e, 'できませんでした')) } finally { busy.value = false }
 }
@@ -110,8 +118,13 @@ function savePw(u: AdminUser) {
   if (pw.value.length < 8) { toast('8 文字以上にしてください'); return }
   void run(() => api.adminSetPassword(u.id, pw.value), 'パスワードを変更しました')
 }
-function del(u: AdminUser) {
-  if (!confirm(`${u.email} を削除します。イベントと景品も削除されます。元に戻せません。`)) return
+async function del(u: AdminUser) {
+  if (!await confirm({
+    title: `${u.email} を削除しますか？`,
+    message: 'イベントと景品も削除されます。この操作は取り消せません。',
+    confirmLabel: '削除する',
+    tone: 'danger',
+  })) return
   void run(() => api.adminDeleteUser(u.id), '削除しました').then(() => (openId.value = null))
 }
 </script>

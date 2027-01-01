@@ -9,6 +9,9 @@ import { drawLogText, maxOf } from '../../domain/drawLog.ts'
 import { toast } from '../../toast.ts'
 import { errText, num, timeText } from './util.ts'
 import { useSheet } from '../../composables/sheet.ts'
+import { useConfirm } from '../../composables/confirm.ts'
+
+const { confirm } = useConfirm()
 
 const props = defineProps<{ pid: number }>()
 const emit = defineEmits<{ changed: [] }>()
@@ -63,7 +66,12 @@ function setCount(prizeId: number, v: string, was: number) {
 const convert = () => run('convert', { from_prize_id: cFrom.value, to_prize_id: cTo.value, count: cN.value }, '替えました')
 const move = () => run('transfer', tPrize.value === '' ? { target_id: tTo.value } : { target_id: tTo.value, prize_id: tPrize.value, count: tN.value }, `${memberName(tTo.value ?? 0)}へ移しました`)
 async function resend() {
-  if (!confirm(`${d.value?.target_name ?? ''}さんの Discord へ、この回の結果をもう一度送ります`)) return
+  if (!await confirm({
+    title: `${d.value?.target_name ?? ''}さんの Discord へもう一度送りますか？`,
+    message: 'この回の結果が Discord チャンネルに再送信されます。',
+    confirmLabel: 'もう一度送る',
+    tone: 'primary',
+  })) return
   busy.value = true; err.value = ''
   try { await api.resendDraw(props.pid, ref_.value); set(await api.getDraw(props.pid, ref_.value)); toast('送りました') } catch (e) { err.value = errText(e, '送れませんでした') } finally { busy.value = false }
 }

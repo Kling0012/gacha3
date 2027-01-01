@@ -7,7 +7,10 @@ import { api, ApiError, type Project } from '../../api/index.ts'
 import { paid, type DesignImage, type ThemeState } from '../../api/paid.ts'
 import { DEFAULT_TOKENS, FONTS, PRESETS, themeStyle, withoutBgImage, type ThemeTokens } from '../../domain/theme.ts'
 import { toast } from '../../toast.ts'
+import { useConfirm } from '../../composables/confirm.ts'
 import CardSettings from '../../components/account/CardSettings.vue'
+
+const { confirm } = useConfirm()
 import SettingsTabs from '../../components/SettingsTabs.vue'
 import { user } from '../../store/session.ts'
 
@@ -55,7 +58,12 @@ async function upload(ev: Event) {
   finally { busy.value = false; if (file.value) file.value.value = '' }
 }
 async function removeImage(id: number) {
-  if (!confirm('この画像を削除しますか')) return
+  if (!await confirm({
+    title: 'この画像を削除しますか？',
+    message: '背景に設定しているデザインからも外れます。この操作は取り消せません。',
+    confirmLabel: '削除する',
+    tone: 'danger',
+  })) return
   // 消せなかった時は一覧と背景の指定をそのままにしてエラーを出す（#516）
   try { await paid.deleteDesignImage(id) } catch (e) { toast(e instanceof ApiError ? e.message : '削除できませんでした'); return }
   images.value = images.value.filter((i) => i.id !== id)

@@ -12,7 +12,10 @@ import WatchShare from '../../components/account/WatchShare.vue'
 import { api, type GachaSet, type Project } from '../../api/index.ts'
 import { features } from '../../store/features.ts'
 import { toast } from '../../toast.ts'
+import { useConfirm } from '../../composables/confirm.ts'
 import { errText, num } from '../../components/account/util.ts'
+
+const { confirm } = useConfirm()
 
 type Section = 'sets' | 'run' | 'targets' | 'history' | 'settings'
 const props = defineProps<{ pid: number; section: Section }>()
@@ -39,7 +42,12 @@ async function setArchived(v: boolean) {
 // ---- ガチャ実行: 前に回したガチャがあればそこへ、無ければ有効なガチャを選ぶ
 // 企画を終える（D9）: まだのガチャを全部終える。回せなくなるだけで受け取りリンクはそのまま
 async function finishAll() {
-  if (!confirm('この企画のガチャを全部終えます。回せなくなります。受け取りリンクと記録はそのまま残ります')) return
+  if (!await confirm({
+    title: 'この企画のガチャを全部終えますか？',
+    message: '回せなくなります。受け取りリンクと記録はそのまま残ります。',
+    confirmLabel: '全部終える',
+    tone: 'primary',
+  })) return
   try {
     const r = await api.finishProject(props.pid)
     toast(r.finished ? `${r.finished} 個のガチャを終えました` : '終えていないガチャはありません', r.finished ? { label: '元に戻す', run: () => void Promise.all(r.gacha_set_ids.map((id) => api.reopenSet(props.pid, id))).then(() => toast('戻しました')).catch((e) => toast(errText(e, '戻せませんでした'))) } : undefined)
@@ -95,7 +103,12 @@ async function setDesc(v: string) {
   try { await api.updateProject(props.pid, { description: d }); project.value.description = d; toast('説明を保存しました') } catch (e) { error.value = errText(e, '保存できませんでした') }
 }
 async function del() {
-  if (!project.value || !confirm(`「${project.value.name}」を削除します。ガチャ・レアリティ・参加者・履歴が消えます。景品ファイルとメンバーは残ります`)) return
+  if (!project.value || !await confirm({
+    title: `「${project.value.name}」を削除しますか？`,
+    message: 'ガチャ・レアリティ・参加者・履歴が消えます。景品ファイルとメンバーは残ります。',
+    confirmLabel: '削除する',
+    tone: 'danger',
+  })) return
   try { await api.deleteProject(props.pid); toast('削除しました'); router.replace('/p') } catch (e) { error.value = errText(e, '削除できませんでした') }
 }
 </script>

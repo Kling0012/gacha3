@@ -5,6 +5,7 @@ import TabBar from './components/TabBar.vue'
 import StreamerNav from './components/StreamerNav.vue'
 import Toaster from './components/Toaster.vue'
 import AuthLost from './components/AuthLost.vue'
+import ConfirmDialog from './components/ConfirmDialog.vue'
 
 const route = useRoute()
 // 下のタブは上の階層の画面だけ（深い画面は戻るで上がる。回す画面は「引く」の帯を優先）
@@ -37,4 +38,5 @@ watch(() => route.fullPath, async () => {
   <TabBar v-if="showTabs" />
   <Toaster :lift="showTabs || navTabs" />
   <AuthLost />
+  <ConfirmDialog />
 </template>
